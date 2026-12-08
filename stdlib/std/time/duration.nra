@@ -11,75 +11,75 @@ import Std.Core.Result as result;
 .Since("0.1.0")
 export let Duration = module (
     /// @brief An immutable signed duration represented as an exact count of nanoseconds.
-    .[Final, NoDiscard, Immutable, ThreadSafe]
-    export let Duration = class implements Comparable<Duration> (
+    .[NoDiscard, Immutable, ThreadSafe]
+    export const Duration = class implements Comparable<Duration> (
         /// @brief The signed number of nanoseconds.
         last total: int64;
 
         /// @brief Stores the signed nanosecond count.
-        export let init = func(nanos: int64) {
+        export const init = func(nanos: int64) {
             total = nanos;
         };
 
         /// @brief Adds two durations with checked nanosecond arithmetic.
         .Pure
-        export let plus = func(other: Duration) -> Duration => new(total + other.total);
+        export const plus = func(other: Duration) -> Duration => new(total + other.total);
 
         /// @brief Subtracts another duration with checked nanosecond arithmetic.
         .Pure
-        export let minus = func(other: Duration) -> Duration => new(total - other.total);
+        export const minus = func(other: Duration) -> Duration => new(total - other.total);
 
         /// @brief Scales the duration by an integer. Overflow traps.
         .Pure
-        export let multiplied_by = func(factor: int64) -> Duration => new(total * factor);
+        export const multiplied_by = func(factor: int64) -> Duration => new(total * factor);
 
         /// @brief Truncates toward zero. A zero divisor traps (reason 1), as does the most negative duration
         /// divided by -1.
         .Pure
-        export let divided_by = func(divisor: int64) -> Duration => new(total / divisor);
+        export const divided_by = func(divisor: int64) -> Duration => new(total / divisor);
 
         /// @brief Reverses the sign. The most negative duration cannot be negated.
         .Pure
-        export let negated = func -> Duration => new(-total);
+        export const negated = func -> Duration => new(-total);
 
         /// @brief Returns the nonnegative magnitude. The most negative duration traps.
         .Pure
-        export let abs = func -> Duration {
+        export const abs = func -> Duration {
             return if (total < 0) new(-total) else new(total);
         };
 
         /// @brief Reports whether the nanosecond count is zero.
         .Pure
-        export let is_zero = func -> bool => total == 0;
+        export const is_zero = func -> bool => total == 0;
 
         /// @brief Reports whether the nanosecond count is below zero.
         .Pure
-        export let is_negative = func -> bool => total < 0;
+        export const is_negative = func -> bool => total < 0;
 
         /// @brief Returns the exact signed nanosecond count.
         .Pure
-        export let to_nanos = func -> int64 => total;
+        export const to_nanos = func -> int64 => total;
 
         /// @brief The to_ conversions truncate toward zero.
         .Pure
-        export let to_micros = func -> int64 => total / 1000;
+        export const to_micros = func -> int64 => total / 1000;
 
         /// @brief Returns whole milliseconds, truncating toward zero.
         .Pure
-        export let to_millis = func -> int64 => total / 1000000;
+        export const to_millis = func -> int64 => total / 1000000;
 
         /// @brief Returns whole seconds, truncating toward zero.
         .Pure
-        export let to_seconds = func -> int64 => total / calendar.NanosPerSecond;
+        export const to_seconds = func -> int64 => total / calendar.NanosPerSecond;
 
         /// @brief The nanoseconds converted to float64, divided by 10^9. Exact conversion, so correctly
         /// rounded, while the count is at most 2^53.
         .Pure
-        export let to_seconds_float64 = func -> float64 => (total as float64) / 1000000000.0;
+        export const to_seconds_float64 = func -> float64 => (total as float64) / 1000000000.0;
 
         /// @brief Orders durations by their signed nanosecond counts.
         .Pure
-        export let compare_to = func(other: Duration) -> Ordering {
+        export const compare_to = func(other: Duration) -> Ordering {
             if (total < other.total) {
                 return Ordering.Less;
             }
@@ -88,7 +88,7 @@ export let Duration = module (
 
         /// @brief Tests equality of signed nanosecond counts.
         /// Reading the argument can run its class hook.
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is that: Duration) {
                 return false;
             }
@@ -97,14 +97,14 @@ export let Duration = module (
 
         /// @brief Hashes the signed nanosecond count.
         .Pure
-        export override let hash_code = func -> uint32 => hashing.combine(17, hashing.of_int64(total));
+        export override const hash_code = func -> uint32 => hashing.combine(17, hashing.of_int64(total));
 
         /// @brief ISO 8601: PT, then hours, minutes, and seconds with their unit letters, zero units omitted,
         /// the fraction trimmed of trailing zeros.
         ///
         /// Zero is PT0S; a negative duration is - and the text of its magnitude.
         .Pure
-        export override let to_string = func -> string {
+        export override const to_string = func -> string {
             last magnitude = magnitude_of(total);
             if (magnitude == 0) {
                 return "PT0S";

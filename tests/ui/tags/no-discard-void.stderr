@@ -3,8 +3,8 @@ error[E0916]: .NoDiscard on function 'log', which returns nothing
   |
 2 | .NoDiscard
   | ^^^^^^^^^^ there is no result to discard
-3 | let log = func(message: string) -> void {
-  |     --- 'log' returns void
+3 | const log = func(message: string) -> void {
+  |       --- 'log' returns void
   |
   = help: remove .NoDiscard, or return a value
 

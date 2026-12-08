@@ -13,7 +13,7 @@ import Std.Program as program;
 import Std.Core.Result as result;
 import Std.Net.TcpStream as streams;
 
-let bytes_of = func(text: string) -> uint8[list] {
+const bytes_of = func(text: string) -> uint8[list] {
     let out: uint8[list] = new;
     let i = 0;
     while (i < text.byte_length) {
@@ -23,7 +23,7 @@ let bytes_of = func(text: string) -> uint8[list] {
     return out;
 };
 
-let text_of = func(data: uint8[list]) -> string {
+const text_of = func(data: uint8[list]) -> string {
     let (valid, text) = string.from_utf8(data);
     if (!valid) {
         return "<invalid>";
@@ -33,7 +33,7 @@ let text_of = func(data: uint8[list]) -> string {
 
 // Echoes everything the peer sends until it closes its side; the number of
 // bytes echoed, or -1 on a failure.
-let echo_all = func(stream: streams.TcpStream) -> int {
+const echo_all = func(stream: streams.TcpStream) -> int {
     let total = 0;
     let more = true;
     while (more) {
@@ -55,7 +55,7 @@ let echo_all = func(stream: streams.TcpStream) -> int {
     return total;
 };
 
-let serve = func(ports: channels.Sender<int>, served: channels.Sender<int>) {
+const serve = func(ports: channels.Sender<int>, served: channels.Sender<int>) {
     match (listeners.bind("127.0.0.1", 0)) {
         result.Result.Err(_) => {
             ports.send(0 - 1);
@@ -77,7 +77,7 @@ let serve = func(ports: channels.Sender<int>, served: channels.Sender<int>) {
     }
 };
 
-let ask = func(stream: streams.TcpStream, line: string) -> string {
+const ask = func(stream: streams.TcpStream, line: string) -> string {
     let sent = stream.write(bytes_of(line));
     // Half-close is not offered, so read exactly what was sent.
     let reply: uint8[list] = new;
@@ -100,7 +100,7 @@ let ask = func(stream: streams.TcpStream, line: string) -> string {
     return text_of(reply);
 };
 
-let client = func(id: int, ports: channels.Receiver<int>, replies: channels.Sender<string>) {
+const client = func(id: int, ports: channels.Receiver<int>, replies: channels.Sender<string>) {
     let port = 0 - 1;
     match (ports.receive()) {
         channels.Received.Value(chosen) => {
@@ -123,7 +123,7 @@ let client = func(id: int, ports: channels.Receiver<int>, replies: channels.Send
     }
 };
 
-let collect = func(label: string, replies: channels.Receiver<string>, served: channels.Receiver<int>) {
+const collect = func(label: string, replies: channels.Receiver<string>, served: channels.Receiver<int>) {
     match (replies.receive()) {
         channels.Received.Value(text) => {
             console.print_line(label + " heard: " + text);

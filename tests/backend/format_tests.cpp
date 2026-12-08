@@ -1732,7 +1732,7 @@ NEURA_TEST(format, concat_text_needs_version_1_9) {
     fs::create_directories(path.parent_path());
     std::ofstream(path) << R"(import Std.Program as program;
 
-let join = func(a: string, b: string, c: string) -> string => a + b + c;
+const join = func(a: string, b: string, c: string) -> string => a + b + c;
 
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

@@ -8,9 +8,9 @@ let limit = 3;
 let unannotated = Calls.record(count: limit);
 let annotated: int = Calls.record(count: limit);
 last assigned_once = Calls.record(count: limit);
-let twice = func(value: int) -> int => value * 2;
+const twice = func(value: int) -> int => value * 2;
 let nested = twice(Calls.record(count: limit));
-let use = func() -> int {
+const use = func() -> int {
     Calls.record(count: limit);
     let local = 0;
     local = Calls.record(count: limit);

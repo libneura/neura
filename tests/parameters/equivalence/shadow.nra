@@ -1,13 +1,10 @@
-// A parameter named like the receiver cannot redirect the shorthand's store;
-// the written-out form has no spelling for this, so the test checks the result.
+// A component named like the receiver is stored in its field: the header's
+// constructor stores it, where in an explicit 'init' the parameter would
+// hide the receiver, so the test checks the result.
 import Std.Io.Console as console;
 import Std.Program as program;
 
-let Shadow = class (
-    export let instance: int = 0;
-
-    export let init = func(instance: int) => set;
-);
+let Shadow = class (export instance: int);
 
 let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

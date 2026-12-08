@@ -93,8 +93,8 @@ export let Der = module (
         Result<T>.Err(Error.Parse { kind: ParseErrorKind.UnexpectedEnd, offset: offset, message: message });
 
     /// @brief One DER element: a view of a tag, a length and contents inside an input list.
-    .[Final, Since("0.3.0")]
-    export let Element = class (
+    .[Since("0.3.0")]
+    export const Element = class (
         /// @brief The whole input. Do not change it.
         export last data: uint8[list];
         /// @brief The position of the first identifier byte.
@@ -115,7 +115,7 @@ export let Der = module (
         export last max_depth: int;
 
         /// @brief Records a checked element; `parse` and `Reader` build elements.
-        export let init = func(input: uint8[list], at: int, header: int, content_length: int, class_bits: int,
+        export const init = func(input: uint8[list], at: int, header: int, content_length: int, class_bits: int,
             is_constructed: bool, number: int, level: int, limit: int) {
             data = input;
             offset = at;
@@ -129,29 +129,29 @@ export let Der = module (
         };
 
         /// @brief The position of the first content byte.
-        export let content_offset = func -> int => offset + header_length;
+        export const content_offset = func -> int => offset + header_length;
 
         /// @brief The position after the last content byte.
-        export let end = func -> int => offset + header_length + length;
+        export const end = func -> int => offset + header_length + length;
 
         /// @brief A copy of the content bytes.
-        export let content = func -> uint8[list] => copy_range(data, content_offset(), end());
+        export const content = func -> uint8[list] => copy_range(data, content_offset(), end());
 
         /// @brief A copy of the whole encoding: identifier, length and content.
-        export let encoded = func -> uint8[list] => copy_range(data, offset, end());
+        export const encoded = func -> uint8[list] => copy_range(data, offset, end());
 
         /// @brief Whether the tag is the universal tag with the number.
-        export let is_universal = func(number: int) -> bool => tag_class == Universal && tag_number == number;
+        export const is_universal = func(number: int) -> bool => tag_class == Universal && tag_number == number;
 
         /// @brief Whether the tag is the context-specific tag [number].
-        export let is_context = func(number: int) -> bool => tag_class == ContextSpecific && tag_number == number;
+        export const is_context = func(number: int) -> bool => tag_class == ContextSpecific && tag_number == number;
 
         /// @brief A reader over the contents of a constructed element.
-        export let reader = func -> Reader => new Reader(data, content_offset(), end(), depth + 1, max_depth, true);
+        export const reader = func -> Reader => new Reader(data, content_offset(), end(), depth + 1, max_depth, true);
 
         /// @brief The elements inside a constructed element.
         .NoDiscard
-        export let children = func -> Result<Element[list]> {
+        export const children = func -> Result<Element[list]> {
             return unless (constructed) fail<Element[list]>(offset, "expected a constructed element");
             let r = reader();
             let out: Element[list] = new;
@@ -163,7 +163,7 @@ export let Der = module (
 
         /// @brief The single element inside an explicitly tagged element.
         .NoDiscard
-        export let explicit_inner = func -> Result<Element> {
+        export const explicit_inner = func -> Result<Element> {
             return unless (constructed) fail<Element>(offset, "explicit tag must be constructed");
             let r = reader();
             last inner = r.next()?;
@@ -173,7 +173,7 @@ export let Der = module (
 
         /// @brief The value of a BOOLEAN: one content byte, 0x00 or 0xFF.
         .NoDiscard
-        export let boolean = func -> Result<bool> {
+        export const boolean = func -> Result<bool> {
             expect_tag(TagBoolean, "BOOLEAN")?;
             if (length != 1) {
                 return fail<bool>(offset, "BOOLEAN must have one content byte");
@@ -190,14 +190,14 @@ export let Der = module (
 
         /// @brief The two's-complement content of an INTEGER, checked to be minimal.
         .NoDiscard
-        export let integer = func -> Result<uint8[list]> {
+        export const integer = func -> Result<uint8[list]> {
             expect_tag(TagInteger, "INTEGER")?;
             return integer_content();
         };
 
         /// @brief The two's-complement content of an implicitly tagged INTEGER, checked to be minimal.
         .NoDiscard
-        export let integer_content = func -> Result<uint8[list]> {
+        export const integer_content = func -> Result<uint8[list]> {
             if (constructed) {
                 return fail<uint8[list]>(offset, "INTEGER must be primitive");
             }
@@ -212,12 +212,12 @@ export let Der = module (
         };
 
         /// @brief Whether an INTEGER (already checked) is negative.
-        export let is_negative = func -> bool => length > 0 && data[content_offset()] >= 128;
+        export const is_negative = func -> bool => length > 0 && data[content_offset()] >= 128;
 
         /// @brief The value of an INTEGER or ENUMERATED that must be from 0 to `max`; a negative value or one
         /// above `max` is an `OutOfRange` error.
         .NoDiscard
-        export let small_integer = func(max: int64) -> Result<int64> {
+        export const small_integer = func(max: int64) -> Result<int64> {
             if (!(is_universal(TagInteger) || is_universal(TagEnumerated))) {
                 return fail<int64>(offset, "expected an INTEGER");
             }
@@ -245,7 +245,7 @@ export let Der = module (
 
         /// @brief Checks a NULL: no content.
         .NoDiscard
-        export let null = func -> Result<Unit> {
+        export const null = func -> Result<Unit> {
             expect_tag(TagNull, "NULL")?;
             if (length != 0) {
                 return fail<Unit>(offset, "NULL must be empty");
@@ -255,21 +255,21 @@ export let Der = module (
 
         /// @brief The value of an OBJECT IDENTIFIER.
         .NoDiscard
-        export let oid = func -> Result<Oid> {
+        export const oid = func -> Result<Oid> {
             expect_tag(TagOid, "OBJECT IDENTIFIER")?;
             return oids.from_content(content(), content_offset());
         };
 
         /// @brief The value of a BIT STRING (or of an implicitly tagged one when `implicit` is true).
         .NoDiscard
-        export let bit_string = func -> Result<BitString> {
+        export const bit_string = func -> Result<BitString> {
             expect_tag(TagBitString, "BIT STRING")?;
             return bit_string_content();
         };
 
         /// @brief The value of an implicitly tagged BIT STRING.
         .NoDiscard
-        export let bit_string_content = func -> Result<BitString> {
+        export const bit_string_content = func -> Result<BitString> {
             if (constructed) {
                 return fail<BitString>(offset, "BIT STRING must be primitive");
             }
@@ -289,13 +289,13 @@ export let Der = module (
 
         /// @brief The content of an OCTET STRING.
         .NoDiscard
-        export let octet_string = func -> Result<uint8[list]> {
+        export const octet_string = func -> Result<uint8[list]> {
             expect_tag(TagOctetString, "OCTET STRING")?;
             return Result<uint8[list]>.Ok(content());
         };
 
         /// @brief Whether the tag is one of the string types `text` reads.
-        export let is_string = func -> bool => tag_class == Universal && (tag_number == TagUtf8String
+        export const is_string = func -> bool => tag_class == Universal && (tag_number == TagUtf8String
             || tag_number == TagNumericString || tag_number == TagPrintableString || tag_number == TagTeletexString
             || tag_number == TagIa5String || tag_number == TagVisibleString || tag_number == TagUniversalString
             || tag_number == TagBmpString);
@@ -304,14 +304,14 @@ export let Der = module (
         /// IA5String (bytes below 128), VisibleString (32 to 126), TeletexString (read as Latin-1, as most
         /// software does), BMPString (UCS-2, no surrogates) or UniversalString (UCS-4).
         .NoDiscard
-        export let text = func -> Result<string> {
+        export const text = func -> Result<string> {
             return unless (is_string()) fail<string>(offset, "expected a string type");
             return string_content(tag_number);
         };
 
         /// @brief The content read as the universal string type `kind` (for implicit tags such as dNSName).
         .NoDiscard
-        export let string_content = func(kind: int) -> Result<string> {
+        export const string_content = func(kind: int) -> Result<string> {
             if (constructed) {
                 return fail<string>(offset, "string must be primitive");
             }
@@ -365,7 +365,7 @@ export let Der = module (
         /// @brief The instant of a UTCTime (`YYMMDDHHMMSSZ`, years 1950 to 2049) or a GeneralizedTime
         /// (`YYYYMMDDHHMMSSZ`, no fraction).
         .NoDiscard
-        export let time = func -> Result<instant.Instant> {
+        export const time = func -> Result<instant.Instant> {
             if (constructed || tag_class != Universal || (tag_number != TagUtcTime && tag_number != TagGeneralizedTime)) {
                 return fail<instant.Instant>(offset, "expected UTCTime or GeneralizedTime");
             }
@@ -419,9 +419,9 @@ export let Der = module (
             return Result<instant.Instant>.Ok(instant.of_epoch_seconds(seconds, 0));
         };
 
-        let digits2 = func(at: int) -> int => ((data[at] - 48) as int) * 10 + ((data[at + 1] - 48) as int);
+        const digits2 = func(at: int) -> int => ((data[at] - 48) as int) * 10 + ((data[at + 1] - 48) as int);
 
-        let expect_tag = func(number: int, name: string) -> Result<Unit> {
+        const expect_tag = func(number: int, name: string) -> Result<Unit> {
             if (tag_class != Universal || tag_number != number) {
                 return fail<Unit>(offset, "expected " + name);
             }
@@ -432,7 +432,7 @@ export let Der = module (
         };
 
         /// @brief Equal when the encodings are equal.
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is that: Element) {
                 return false;
             }
@@ -447,18 +447,18 @@ export let Der = module (
             return true;
         };
 
-        export override let hash_code = func -> uint32 => hash_range(data, offset, end());
+        export override const hash_code = func -> uint32 => hash_range(data, offset, end());
 
         /// @brief "Element(class <c>, tag <n>, <length> bytes at <offset>)".
-        export override let to_string = func -> string {
+        export override const to_string = func -> string {
             last form = if (constructed) " constructed" else "";
             return $"Element(class {tag_class}, tag {tag_number}{form}, {length} bytes at {offset})";
         };
     );
 
     /// @brief Reads consecutive DER elements from a range of an input list.
-    .[Final, Since("0.3.0")]
-    export let Reader = class (
+    .[Since("0.3.0")]
+    export const Reader = class (
         last data: uint8[list];
         /// @brief The position of the next element.
         export let position: int;
@@ -474,7 +474,7 @@ export let Der = module (
         /// @brief A reader over input[start, end) at the nesting depth, with the nesting limit. `checked` says
         /// that the range was already checked in full (as inside a parsed element), so constructed elements
         /// are not checked again; pass false for any other input.
-        export let init = func(input: uint8[list], start: int, stop: int, level: int, limit_depth: int,
+        export const init = func(input: uint8[list], start: int, stop: int, level: int, limit_depth: int,
             inside_checked: bool) {
             data = input;
             position = start;
@@ -485,10 +485,10 @@ export let Der = module (
         };
 
         /// @brief Whether bytes remain.
-        export let has_more = func -> bool => position < limit;
+        export const has_more = func -> bool => position < limit;
 
         /// @brief Whether the next element has the tag class and number (false at the end).
-        export let peek_is = func(class_bits: int, number: int) -> bool {
+        export const peek_is = func(class_bits: int, number: int) -> bool {
             if (position >= limit) {
                 return false;
             }
@@ -513,7 +513,7 @@ export let Der = module (
 
         /// @brief The next element, fully checked.
         .NoDiscard
-        export let next = func -> Result<Element> {
+        export const next = func -> Result<Element> {
             last e = read_header(data, position, limit, depth, max_depth, !checked)?;
             position = e.end();
             return Result<Element>.Ok(e);
@@ -521,7 +521,7 @@ export let Der = module (
 
         /// @brief The next element, which must have the universal tag `number`.
         .NoDiscard
-        export let next_universal = func(number: int, name: string) -> Result<Element> {
+        export const next_universal = func(number: int, name: string) -> Result<Element> {
             if (!peek_is(Universal, number)) {
                 if (position >= limit) {
                     return truncated<Element>(position, "missing " + name);
@@ -533,7 +533,7 @@ export let Der = module (
 
         /// @brief The next element if it has the context tag [number], else None.
         .NoDiscard
-        export let optional_context = func(number: int) -> Result<Optional<Element>> {
+        export const optional_context = func(number: int) -> Result<Optional<Element>> {
             if (!peek_is(ContextSpecific, number)) {
                 return Result<Optional<Element>>.Ok(Optional<Element>.None);
             }
@@ -543,7 +543,7 @@ export let Der = module (
 
         /// @brief The next element if it has the universal tag, else None.
         .NoDiscard
-        export let optional_universal = func(number: int) -> Result<Optional<Element>> {
+        export const optional_universal = func(number: int) -> Result<Optional<Element>> {
             if (!peek_is(Universal, number)) {
                 return Result<Optional<Element>>.Ok(Optional<Element>.None);
             }
@@ -553,7 +553,7 @@ export let Der = module (
 
         /// @brief Fails when bytes remain.
         .NoDiscard
-        export let finish = func -> Result<Unit> {
+        export const finish = func -> Result<Unit> {
             if (position < limit) {
                 return fail<Unit>(position, "unexpected trailing data");
             }
@@ -561,7 +561,7 @@ export let Der = module (
         };
 
         /// @brief "Reader(<position>..<limit>)".
-        export override let to_string = func -> string => $"Reader({position}..{limit})";
+        export override const to_string = func -> string => $"Reader({position}..{limit})";
     );
 
     /// @brief Parses an input that holds exactly one DER element, with the default nesting limit.

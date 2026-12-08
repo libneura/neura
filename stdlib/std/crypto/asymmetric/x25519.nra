@@ -24,32 +24,32 @@ import Std.Crypto.Internal.Words as words;
 .Since("0.3.0")
 export let X25519 = module (
     /// @brief The X25519 key-agreement primitive, for the policy and for `PrivateKey<X25519>`.
-    .[Final, Since("0.3.0")]
-    export let X25519 = class implements CryptographicPrimitive<X25519> (
+    .[Since("0.3.0")]
+    export const X25519 = class implements CryptographicPrimitive<X25519> (
         /// @brief Checks the policy.
-        export let init = func {
+        export const init = func {
             crypto_policy.require(Algorithm.X25519);
         };
 
         /// @brief `Algorithm.X25519`.
-        export let algorithm = func -> Algorithm => Algorithm.X25519;
+        export const algorithm = func -> Algorithm => Algorithm.X25519;
 
         /// @brief The shared secret of the private key and the peer's public key; see
         /// `X25519PrivateKey.diffie_hellman`.
         .NoDiscard
-        export let diffie_hellman = func(private_key: X25519PrivateKey, peer: X25519PublicKey) -> Result<SecretBytes> =>
+        export const diffie_hellman = func(private_key: X25519PrivateKey, peer: X25519PublicKey) -> Result<SecretBytes> =>
             private_key.diffie_hellman(peer);
 
-        export override let to_string = func -> string => "X25519";
+        export override const to_string = func -> string => "X25519";
     );
 
     /// @brief An X25519 public key: 32 bytes, the u-coordinate little-endian. Equal keys have equal bytes.
-    .[Final, Since("0.3.0")]
-    export let X25519PublicKey = class (
+    .[Since("0.3.0")]
+    export const X25519PublicKey = class (
         last encoded: uint8[list];
 
         /// @brief Copies the 32 bytes; another length traps (use `parse_public_key` for outside input).
-        export let init = func(bytes: uint8[list]) {
+        export const init = func(bytes: uint8[list]) {
             crypto_policy.require(Algorithm.X25519);
             if (bytes.length != 32) {
                 trap_with_message("invalid argument: X25519 public key must be 32 bytes");
@@ -59,16 +59,16 @@ export let X25519 = module (
 
         /// @brief A copy of the 32 bytes.
         .NoDiscard
-        export let to_bytes = func -> uint8[list] => words.copy(encoded);
+        export const to_bytes = func -> uint8[list] => words.copy(encoded);
 
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is that: X25519PublicKey) {
                 return false;
             }
             return constant_time.ct_eq(encoded, that.to_bytes());
         };
 
-        export override let hash_code = func -> uint32 {
+        export override const hash_code = func -> uint32 {
             let h: uint32 = 25519;
             for (let b in encoded) {
                 h = hashing.combine(h, b as uint32);
@@ -76,18 +76,18 @@ export let X25519 = module (
             return h;
         };
 
-        export override let to_string = func -> string => "X25519PublicKey(32 bytes)";
+        export override const to_string = func -> string => "X25519PublicKey(32 bytes)";
     );
 
     /// @brief An X25519 private key: 32 bytes in secret memory, with its public key. `to_string` never prints
     /// it.
-    .[Final, Since("0.3.0")]
-    export let X25519PrivateKey = class implements PrivateKey<X25519> (
+    .[Since("0.3.0")]
+    export const X25519PrivateKey = class implements PrivateKey<X25519> (
         last material: SecretBytes;
         last public_encoded: uint8[list];
 
         /// @brief Copies the 32 bytes and computes the public key; another length traps.
-        export let init = func(bytes: uint8[list]) {
+        export const init = func(bytes: uint8[list]) {
             crypto_policy.require(Algorithm.X25519);
             if (bytes.length != 32) {
                 trap_with_message("invalid argument: X25519 private key must be 32 bytes");
@@ -96,20 +96,20 @@ export let X25519 = module (
             public_encoded = montgomery.x25519(bytes, base_point());
         };
 
-        export let expose = func -> uint8[list] => material.expose();
-        export let wipe = func => material.wipe();
-        export let is_wiped = func -> bool => material.is_wiped();
-        export let lock = func => material.lock();
-        export let public_key_bytes = func -> uint8[list] => words.copy(public_encoded);
+        export const expose = func -> uint8[list] => material.expose();
+        export const wipe = func => material.wipe();
+        export const is_wiped = func -> bool => material.is_wiped();
+        export const lock = func => material.lock();
+        export const public_key_bytes = func -> uint8[list] => words.copy(public_encoded);
 
         /// @brief The matching public key.
         .NoDiscard
-        export let public_key = func -> X25519PublicKey => new(public_encoded);
+        export const public_key = func -> X25519PublicKey => new(public_encoded);
 
         /// @brief X25519(this key, the peer's key). An all-zero result is `Custom` code `crypto.key_agreement`:
         /// the peer sent a small-order point.
         .NoDiscard
-        export let diffie_hellman = func(peer: X25519PublicKey) -> Result<SecretBytes> {
+        export const diffie_hellman = func(peer: X25519PublicKey) -> Result<SecretBytes> {
             let shared = montgomery.x25519(material.expose(), peer.to_bytes());
             if (constant_time.ct_eq(shared, words.zeros(32))) {
                 return Result<SecretBytes>.Err(error.custom("crypto.key_agreement",
@@ -121,7 +121,7 @@ export let X25519 = module (
         };
 
         /// @brief A fixed placeholder, never the key.
-        export override let to_string = func -> string => "X25519PrivateKey(<redacted>)";
+        export override const to_string = func -> string => "X25519PrivateKey(<redacted>)";
     );
 
     /// @brief The u-coordinate 9 of the base point.

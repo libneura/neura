@@ -9,13 +9,13 @@ import Std.Text.Strings as strings;
 export let RegexParser = module (
     /// @brief Zero-width assertions. The parser produces StartText and EndText for ^ and $; the compiler turns
     /// them into the line forms under multi_line.
-    export let Anchor = enum (StartText, EndText, StartLine, EndLine, WordBoundary, NotWordBoundary);
+    export const Anchor = enum (StartText, EndText, StartLine, EndLine, WordBoundary, NotWordBoundary);
 
     /// @brief The syntax tree.
     ///
     /// Class ranges are inclusive [low, high] pairs of scalar values; a Repeat's max is -1 when unbounded;
     /// Group is a capturing group (non-capturing groups leave only their contents).
-    export let Node = enum (
+    export const Node = enum (
         Empty,
         Literal(uint32),
         Any,
@@ -29,18 +29,17 @@ export let RegexParser = module (
 
     /// @brief The link from a Repeat or Group node to the node it holds. An enum value is stored inline, so a
     /// Node cannot hold another Node directly; the class holds it by reference instead.
-    .Final
-    export let NodeLink = class (
+    export const NodeLink = class (
         /// @brief The node that the Repeat or Group holds.
         export last node: Node;
 
         /// @brief Links to the given node.
-        export let init = func(value: Node) {
+        export const init = func(value: Node) {
             node = value;
         };
 
         /// @brief Names the link.
-        export override let to_string = func -> string => "NodeLink";
+        export override const to_string = func -> string => "NodeLink";
     );
 
     /// @brief The maximum accepted explicit repetition count.
@@ -61,8 +60,7 @@ export let RegexParser = module (
     /// After parse returns, `failed` says whether the pattern was rejected; otherwise `root` is the tree,
     /// `size` its instruction count, `groups` the number of capturing groups, and names[i] the name of group i
     /// + 1 or "".
-    .Final
-    export let Parser = class (
+    export const Parser = class (
         /// @brief The UTF-8 source pattern.
         export last pattern: string;
         /// @brief The byte offset of the next input byte.
@@ -91,13 +89,13 @@ export let RegexParser = module (
         let last_was_assertion: bool = false;
 
         /// @brief Initializes parsing at the start of the supplied pattern.
-        export let init = func(text: string) {
+        export const init = func(text: string) {
             pattern = text;
             length = text.byte_length;
         };
 
         /// @brief Parses a complete pattern and stores its tree and size estimate or the first failure.
-        export let parse = func {
+        export const parse = func {
             let (node, node_size) = parse_alternation();
             if (failed) {
                 return;
@@ -111,7 +109,7 @@ export let RegexParser = module (
         };
 
         /// @brief Records only the first parser failure.
-        let fail = func(kind: error.ParseErrorKind, offset: int, message: string) {
+        const fail = func(kind: error.ParseErrorKind, offset: int, message: string) {
             if (!failed) {
                 failed = true;
                 error_kind = kind;
@@ -121,30 +119,30 @@ export let RegexParser = module (
         };
 
         /// @brief Records a syntax failure at the given byte offset.
-        let fail_syntax = func(offset: int, message: string) {
+        const fail_syntax = func(offset: int, message: string) {
             fail(error.ParseErrorKind.Syntax, offset, message);
         };
 
         /// @brief Records premature end at the pattern's byte length.
-        let fail_end = func(message: string) {
+        const fail_end = func(message: string) {
             fail(error.ParseErrorKind.UnexpectedEnd, length, message);
         };
 
         /// @brief Reads the pattern byte at the current position.
-        let peek = func -> uint8 => pattern.byte_at(position);
+        const peek = func -> uint8 => pattern.byte_at(position);
 
         /// @brief Tests whether the input has been consumed.
-        let at_end = func -> bool => position >= length;
+        const at_end = func -> bool => position >= length;
 
         /// @brief Fails when a node's instruction count leaves no room in a program.
-        let check_size = func(node_size: int, offset: int) {
+        const check_size = func(node_size: int, offset: int) {
             if (node_size > MaxBody) {
                 fail(error.ParseErrorKind.OutOfRange, offset, "pattern exceeds 10000 instructions");
             }
         };
 
         /// @brief Parses alternatives in priority order and estimates split and jump instructions.
-        let parse_alternation = func -> (Node, int) {
+        const parse_alternation = func -> (Node, int) {
             last start = position;
             let (first, first_size) = parse_concat();
             if (failed) {
@@ -172,7 +170,7 @@ export let RegexParser = module (
         };
 
         /// @brief Parses successive atoms and quantifiers up to an alternative, closing group, or end.
-        let parse_concat = func -> (Node, int) {
+        const parse_concat = func -> (Node, int) {
             last items: Node[list] = new;
             let total = 0;
             while (!at_end()) {
@@ -203,7 +201,7 @@ export let RegexParser = module (
         };
 
         /// @brief Parses one literal, group, class, wildcard, anchor, or escape.
-        let parse_atom = func -> (Node, int) {
+        const parse_atom = func -> (Node, int) {
             last_was_assertion = false;
             last b = peek();
             if (b == 40) {
@@ -240,7 +238,7 @@ export let RegexParser = module (
 
         /// @brief A quantifier after an atom, with its lazy form. A second quantifier, a possessive +, or a
         /// quantified assertion fails.
-        let parse_quantifiers = func(atom: Node, atom_size: int, atom_start: int) -> (Node, int) {
+        const parse_quantifiers = func(atom: Node, atom_size: int, atom_start: int) -> (Node, int) {
             if (at_end()) {
                 return (atom, atom_size);
             }
@@ -295,7 +293,7 @@ export let RegexParser = module (
         };
 
         /// @brief {n}, {n,}, or {n,m} at the current position.
-        let parse_counts = func -> (int, int) {
+        const parse_counts = func -> (int, int) {
             last open = position++;
             last low = parse_count();
             if (failed) {
@@ -346,7 +344,7 @@ export let RegexParser = module (
 
         /// @brief Decimal digits, or -1 when there are none. A value above the repetition limit fails at its
         /// first digit.
-        let parse_count = func -> int {
+        const parse_count = func -> int {
             last start = position;
             let value = 0;
             while (!at_end() && peek() >= 48 && peek() <= 57) {
@@ -366,7 +364,7 @@ export let RegexParser = module (
         };
 
         /// @brief Parses capturing, noncapturing, and named groups and assigns capture indices.
-        let parse_group = func -> (Node, int) {
+        const parse_group = func -> (Node, int) {
             last open = position;
             position += 1;
             depth += 1;
@@ -441,7 +439,7 @@ export let RegexParser = module (
         };
 
         /// @brief An identifier ended by >, unique among the pattern's group names.
-        let parse_group_name = func -> string {
+        const parse_group_name = func -> string {
             last start = position;
             while (!at_end() && peek() != 62) {
                 last b = peek();
@@ -473,7 +471,7 @@ export let RegexParser = module (
         };
 
         /// @brief Parses a possibly negated character class and collects its scalar ranges.
-        let parse_class = func -> (Node, int) {
+        const parse_class = func -> (Node, int) {
             position += 1;
             let negated = false;
             if (!at_end() && peek() == 94) {
@@ -523,7 +521,7 @@ export let RegexParser = module (
 
         /// @brief One class member: a scalar value, returned, or a shorthand class, whose ranges are appended
         /// and which returns -1.
-        let parse_class_atom = func(ranges: uint32[list]) -> int {
+        const parse_class_atom = func(ranges: uint32[list]) -> int {
             if (peek() != 92) {
                 last value = strings.scalar_at(pattern, position);
                 position = position + scalar_values.utf8_length(value);
@@ -552,7 +550,7 @@ export let RegexParser = module (
         };
 
         /// @brief Parses an escape outside a character class into an assertion, class, or literal.
-        let parse_escape = func -> (Node, int) {
+        const parse_escape = func -> (Node, int) {
             last escape_start = position;
             position += 1;
             if (at_end()) {
@@ -581,7 +579,7 @@ export let RegexParser = module (
         };
 
         /// @brief The scalar an escape denotes; the position is after the backslash.
-        let parse_escaped_scalar = func(escape_start: int) -> int {
+        const parse_escaped_scalar = func(escape_start: int) -> int {
             last b = peek();
             if (b == 116) {
                 position += 1;
@@ -616,7 +614,7 @@ export let RegexParser = module (
         };
 
         /// @brief \u{X} with one through six hexadecimal digits naming a scalar value.
-        let parse_unicode_escape = func(escape_start: int) -> int {
+        const parse_unicode_escape = func(escape_start: int) -> int {
             if (at_end()) {
                 fail_end("incomplete escape");
                 return 0;
@@ -655,7 +653,7 @@ export let RegexParser = module (
         };
 
         /// @brief Names the parser and its position.
-        export override let to_string = func -> string => "Parser(at " + position.to_string() + ")";
+        export override const to_string = func -> string => "Parser(at " + position.to_string() + ")";
     );
 
     /// @brief The ranges of \d, \w, and \s (by their lowercase letter) or of their negations (by the uppercase

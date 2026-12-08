@@ -220,7 +220,7 @@ let point: class (
     export let label: string = "p";
 ) = new;
 /// Shows a point.
-let show = func(p: class (export let x: int; export let label: string;)) -> string => p.label;
+const show = func(p: class (export let x: int; export let label: string;)) -> string => p.label;
 /// A pair.
 let (count, items): (int, class (export let v: int;)[]) = 1, [];
 ]=])
@@ -273,20 +273,20 @@ file(WRITE "${tagged}" [=[
 /// Before the tags.
 .Deprecated(as_of: "0.2.0", use_instead: next)
 .[Since("0.1.0"), Author("Ada")]
-let before = func() -> int32 {
+const before = func() -> int32 {
     return 1;
 };
 
 .Stable
 /// Between the tags and the declaration.
-let between = func() -> int32 {
+const between = func() -> int32 {
     return 2;
 };
 
 .Example("Tagged.count()")
 /// Among the tags.
 .SeeAlso(between)
-let among = func() -> int32 {
+const among = func() -> int32 {
     return 3;
 };
 
@@ -299,7 +299,7 @@ let Secret = module (
     };
 );
 
-let Colors = enum (
+const Colors = enum (
     /// The first color.
     .Likely Red,
     .Removed(version: "1.0.0", reason: "unused")
@@ -348,7 +348,7 @@ let Named = interface (
         | get;
 );
 /// A user.
-let User = record implements Named (
+const User = record implements Named (
     /// The identifier.
     id: int64,
     name: string,
@@ -356,7 +356,7 @@ let User = record implements Named (
 /// A type with a zero.
 let Zero = interface<T> (
     /// The zero of the type.
-    static let zero = func() -> T;
+    static const zero = func() -> T;
 );
 /// The user's JSON form.
 export let UserJson = derive json.Codec<User> {

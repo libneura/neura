@@ -7,10 +7,10 @@ error[E0284]: 'last' is a reserved word
   = help: give the member a name that is not a reserved word
 
 error[E0284]: 'last' is a reserved word
-  --> $DIR/reserved-word-promoted.nra:12:28
+  --> $DIR/reserved-word-promoted.nra:12:30
    |
-12 | let first = func -> int => last;
-   |                            ^^^^ a member with this name is reached only through a receiver
+12 | const first = func -> int => last;
+   |                              ^^^^ a member with this name is reached only through a receiver
    |
    = help: give the member a name that is not a reserved word
 

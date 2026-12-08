@@ -4,5 +4,5 @@
 export let Unit = module (
     /// @brief The single value used when success has no payload.
     .Since("0.1.0")
-    export let Unit = enum (Value);
+    export const Unit = enum (Value);
 );

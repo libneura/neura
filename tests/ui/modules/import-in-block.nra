@@ -1,5 +1,5 @@
 // An import statement does not stand in a function body (E0704).
-let greet = func() {
+const greet = func() {
     import Std.Io.Console;
     Console.print_line("hello");
 };

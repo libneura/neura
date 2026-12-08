@@ -18,7 +18,7 @@ export let BiscuitDatalog = module (
     export let fail = func<T>(code: string, message: string) -> Result<T> =>
         Result<T>.Err(errors.custom(code, message));
 
-    export let Scope = enum (Authority, Previous, External(string));
+    export const Scope = enum (Authority, Previous, External(string));
 
     export let Predicate = class (
         export last name: string;
@@ -72,7 +72,7 @@ export let BiscuitDatalog = module (
         export override let to_string = func -> string => "Biscuit Rule";
     );
 
-    export let CheckKind = enum (One, All, Reject);
+    export const CheckKind = enum (One, All, Reject);
 
     export let Check = class (
         export last kind: CheckKind;

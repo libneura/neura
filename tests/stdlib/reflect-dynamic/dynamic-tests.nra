@@ -7,7 +7,7 @@ import Std.Reflect.Type.TypeDescriptor as types;
 import Std.Reflect.Dynamic.Variant as variants;
 import Std.Test as test;
 
-let Point = record (x: int32, y: int32);
+const Point = record (x: int32, y: int32);
 
 let Counter = class (
     export let count: int32 = 0;
@@ -32,7 +32,7 @@ let Counter = class (
     };
 );
 
-let Shape = enum (Dot, Line(int32), Box { width: int32, height: int32 });
+const Shape = enum (Dot, Line(int32), Box { width: int32, height: int32 });
 
 let DynamicTests = module (
     export let test_scalars_round_trip = func() -> void {

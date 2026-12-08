@@ -8,7 +8,7 @@ import Std.Concurrent.Cancellation as cancellation;
 import Std.Time.Duration as durations;
 import Std.Core.Result as result;
 
-let spin_until_cancelled = func -> bool {
+const spin_until_cancelled = func -> bool {
     while (!cancellation.requested()) { }
     return true;
 };

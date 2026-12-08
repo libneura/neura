@@ -5,7 +5,7 @@ import Std.Io.Console as console;
 import Std.Program as program;
 import Std.Reflect.Dynamic.Variant as variants;
 
-let Point = record (x: int32, y: int32);
+const Point = record (x: int32, y: int32);
 
 export let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

@@ -6,13 +6,17 @@ let Session = class (
     | set: value;
 
     export let user: string = "";
-    export let init = func(user: string) => set;
+    export let init = func(user: string) {
+        instance.user = user;
+    };
     export let touch = func(other: Session) -> int32 => 1;
 );
 
 let Holder = class (
     export let held: Session = nil;
-    export let init = func(held: Session) => set;
+    export let init = func(held: Session) {
+        instance.held = held;
+    };
     export let keep = func(session: Session) {
         held = session;
     };
@@ -30,7 +34,7 @@ let Derived = class:Holder (
     };
 );
 
-let Maybe = enum (
+const Maybe = enum (
     Some(Session),
     None,
 );

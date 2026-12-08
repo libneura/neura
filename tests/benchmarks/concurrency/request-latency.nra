@@ -10,9 +10,9 @@ import Std.Collections.HashMap as maps;
 
 const requests: int = 2000;
 
-let Lookup = enum (Get { key: int, reply: channels.Sender<int> });
+const Lookup = enum (Get { key: int, reply: channels.Sender<int> });
 
-let table_owner = func(incoming: channels.Receiver<Lookup>) {
+const table_owner = func(incoming: channels.Receiver<Lookup>) {
     let table = maps.create<int, int>();
     for (let key: int = 0; key < 256; key++) {
         table.set(key, key * key);
@@ -33,7 +33,7 @@ let table_owner = func(incoming: channels.Receiver<Lookup>) {
     }
 };
 
-let request = func(index: int, owner: channels.Sender<Lookup>, results: channels.Sender<int>) {
+const request = func(index: int, owner: channels.Sender<Lookup>, results: channels.Sender<int>) {
     let (reply, answer, closer) = channels.open<int>(1);
     owner.send(Lookup.Get { key: index % 256, reply: reply });
     let value = match (answer.receive()) {
@@ -48,7 +48,7 @@ let request = func(index: int, owner: channels.Sender<Lookup>, results: channels
 
 // The results channel holds every answer, so a finished request never waits
 // for the collector.
-let serve_all = func(owner: channels.Sender<Lookup>) -> int64 {
+const serve_all = func(owner: channels.Sender<Lookup>) -> int64 {
     let total: int64 = 0;
     let (results, collected, results_closer) = channels.open<int>(requests);
     scope {

@@ -14,8 +14,8 @@ import Std.Text.Strings as strings;
 .Since("0.3.0")
 export let Headers = module (
     /// @brief Header fields in insertion order, looked up without regard to ASCII case.
-    .[Final, NotThreadSafe]
-    export let Headers = class (
+    .[NotThreadSafe]
+    export const Headers = class (
         /// @brief Field names as added.
         last names: string[list] = new;
         /// @brief Lowercase field names, parallel to `names`.
@@ -24,11 +24,11 @@ export let Headers = module (
         last values: string[list] = new;
 
         /// @brief An empty map.
-        export let init = func {
+        export const init = func {
         };
 
         /// @brief Appends a field; earlier values of the same name stay.
-        export let add = func(name: string, value: string) {
+        export const add = func(name: string, value: string) {
             check_name(name);
             last cleaned = trim_value(value);
             check_value(cleaned);
@@ -38,7 +38,7 @@ export let Headers = module (
         };
 
         /// @brief Replaces every value of `name` with `value`, at the position of the first one (or at the end).
-        export let set = func(name: string, value: string) {
+        export const set = func(name: string, value: string) {
             check_name(name);
             last cleaned = trim_value(value);
             check_value(cleaned);
@@ -56,7 +56,7 @@ export let Headers = module (
         };
 
         /// @brief Removes every value of `name`; returns how many were removed.
-        export let remove = func(name: string) -> int {
+        export const remove = func(name: string) -> int {
             last key = strings.to_ascii_lower(name);
             last before = keys.length;
             remove_after(key, 0);
@@ -65,7 +65,7 @@ export let Headers = module (
 
         /// @brief The first value of `name`.
         .NoDiscard
-        export let get = func(name: string) -> Optional<string> {
+        export const get = func(name: string) -> Optional<string> {
             last at = index_of(strings.to_ascii_lower(name));
             return if (at < 0) Optional<string>.None
                 else Optional<string>.Some(values[at]);
@@ -73,7 +73,7 @@ export let Headers = module (
 
         /// @brief Every value of `name` in order, as a new list.
         .NoDiscard
-        export let get_all = func(name: string) -> string[list] {
+        export const get_all = func(name: string) -> string[list] {
             last key = strings.to_ascii_lower(name);
             last found: string[list] = new;
             for (let i = 0; i < keys.length; i++) {
@@ -86,7 +86,7 @@ export let Headers = module (
 
         /// @brief Every value of `name` joined with ", " (RFC 9110 section 5.3), or None when absent.
         .NoDiscard
-        export let joined = func(name: string) -> Optional<string> {
+        export const joined = func(name: string) -> Optional<string> {
             last all = get_all(name);
             return if (all.length == 0) Optional<string>.None
                 else Optional<string>.Some(strings.join(all, ", "));
@@ -95,7 +95,7 @@ export let Headers = module (
         /// @brief The comma-separated elements of every value of `name` (RFC 9110 section 5.6.1), each trimmed,
         /// empty elements dropped. Quoted strings are not split.
         .NoDiscard
-        export let list_elements = func(name: string) -> string[list] {
+        export const list_elements = func(name: string) -> string[list] {
             last elements: string[list] = new;
             for (let value in get_all(name)) {
                 for (let part in split_list(value)) {
@@ -106,10 +106,10 @@ export let Headers = module (
         };
 
         /// @brief Whether `name` has a value.
-        export let contains = func(name: string) -> bool => index_of(strings.to_ascii_lower(name)) >= 0;
+        export const contains = func(name: string) -> bool => index_of(strings.to_ascii_lower(name)) >= 0;
 
         /// @brief Whether any element of `name`'s list values equals `token` without regard to ASCII case.
-        export let has_token = func(name: string, token: string) -> bool {
+        export const has_token = func(name: string, token: string) -> bool {
             for (let element in list_elements(name)) {
                 if (strings.equals_ignore_ascii_case(element, token)) {
                     return true;
@@ -119,17 +119,17 @@ export let Headers = module (
         };
 
         /// @brief The number of fields (a name with two values counts twice).
-        export let size = func -> int => names.length;
+        export const size = func -> int => names.length;
 
         /// @brief The name of field `index` as it was added.
-        export let name_at = func(index: int) -> string => names[index];
+        export const name_at = func(index: int) -> string => names[index];
 
         /// @brief The value of field `index`.
-        export let value_at = func(index: int) -> string => values[index];
+        export const value_at = func(index: int) -> string => values[index];
 
         /// @brief The distinct lowercase names in order of first appearance.
         .NoDiscard
-        export let lower_names = func -> string[list] {
+        export const lower_names = func -> string[list] {
             last seen: string[list] = new;
             for (let key in keys) {
                 let present = false;
@@ -148,7 +148,7 @@ export let Headers = module (
 
         /// @brief An independent copy.
         .NoDiscard
-        export let copy = func -> Headers {
+        export const copy = func -> Headers {
             last other = new Headers();
             for (let i = 0; i < names.length; i++) {
                 other.add(names[i], values[i]);
@@ -157,14 +157,14 @@ export let Headers = module (
         };
 
         /// @brief Adds every field of `other` after this map's fields.
-        export let add_all = func(other: Headers) {
+        export const add_all = func(other: Headers) {
             for (let i = 0; i < other.size(); i++) {
                 add(other.name_at(i), other.value_at(i));
             }
         };
 
         /// @brief Equal when both hold the same fields in the same order, names compared without case.
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is map: Headers) {
                 return false;
             }
@@ -180,7 +180,7 @@ export let Headers = module (
         };
 
         /// @brief Combines each lowercase name and value in order.
-        export override let hash_code = func -> uint32 {
+        export override const hash_code = func -> uint32 {
             let hash: uint32 = 17;
             for (let i = 0; i < keys.length; i++) {
                 hash = hashing.combine(hash, strings.hash(keys[i]));
@@ -190,7 +190,7 @@ export let Headers = module (
         };
 
         /// @brief The fields as "Name: value" lines joined by "; ", in braces.
-        export override let to_string = func -> string {
+        export override const to_string = func -> string {
             last parts: string[list] = new;
             for (let i = 0; i < names.length; i++) {
                 parts.append(names[i] + ": " + values[i]);
@@ -199,7 +199,7 @@ export let Headers = module (
         };
 
         /// @brief The position of the first field with lowercase name `key`, or -1.
-        let index_of = func(key: string) -> int {
+        const index_of = func(key: string) -> int {
             for (let i = 0; i < keys.length; i++) {
                 if (keys[i] == key) {
                     return i;
@@ -209,7 +209,7 @@ export let Headers = module (
         };
 
         /// @brief Removes the fields named `key` at or after `start`, keeping the order of the rest.
-        let remove_after = func(key: string, start: int) {
+        const remove_after = func(key: string, start: int) {
             let i = keys.length - 1;
             while (i >= start) {
                 if (keys[i] == key) {

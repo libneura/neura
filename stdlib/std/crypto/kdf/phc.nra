@@ -18,8 +18,8 @@ export let Phc = module (
     /// is absent (a hash needs a salt). `to_string` gives the canonical encoding, which is also what `equals`
     /// and `hash_code` compare: a PHC string is a stored verifier, not a secret. The constructor copies the
     /// lists it is given; do not change `salt` or `hash` afterwards.
-    .[Final, Since("0.3.0")]
-    export let PhcString = class (
+    .[Since("0.3.0")]
+    export const PhcString = class (
         /// @brief The function identifier, such as "argon2id".
         export last algorithm: string;
         /// @brief The `v=` version, or -1.
@@ -34,7 +34,7 @@ export let Phc = module (
         /// @brief Builds a PHC string; parameter names and values are given in order. An invalid identifier,
         /// name or value, lists of different lengths, or a hash without a salt traps with "invalid argument:
         /// PHC ...".
-        export let init = func(id: string, version_number: int, parameter_names: string[list],
+        export const init = func(id: string, version_number: int, parameter_names: string[list],
             parameter_values: string[list], salt_bytes: uint8[list], hash_bytes: uint8[list]) {
             if (!is_name(id)) {
                 trap_with_message("invalid argument: PHC identifier");
@@ -59,7 +59,7 @@ export let Phc = module (
         };
 
         /// @brief The value of the named parameter.
-        export let parameter = func(name: string) -> Optional<string> {
+        export const parameter = func(name: string) -> Optional<string> {
             for (let i = 0; i < names.length; i++) {
                 if (names[i] == name) {
                     return Optional<string>.Some(values[i]);
@@ -69,7 +69,7 @@ export let Phc = module (
         };
 
         /// @brief The parameter names, in order.
-        export let parameter_names = func -> string[list] {
+        export const parameter_names = func -> string[list] {
             let out: string[list] = new;
             for (let name in names) {
                 out.append(name);
@@ -77,7 +77,7 @@ export let Phc = module (
             return out;
         };
 
-        export override let to_string = func -> string {
+        export override const to_string = func -> string {
             last text = builders.create();
             text.append("$" + algorithm);
             if (version >= 0) {
@@ -101,14 +101,14 @@ export let Phc = module (
             return text.to_string();
         };
 
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is that: PhcString) {
                 return false;
             }
             return to_string() == that.to_string();
         };
 
-        export override let hash_code = func -> uint32 => to_string().hash_code();
+        export override const hash_code = func -> uint32 => to_string().hash_code();
     );
 
     let copy_strings = func(items: string[list]) -> string[list] {

@@ -23,7 +23,7 @@ import Std.Encoding.Utf8 as utf8;
 .Since("0.3.0")
 export let Message = module (
     /// @brief A whole data message.
-    export let Message = enum (Text(string), Binary(uint8[list]));
+    export const Message = enum (Text(string), Binary(uint8[list]));
 
     /// @brief The payload bytes of a message: the UTF-8 bytes of text.
     .NoDiscard
@@ -68,8 +68,8 @@ export let Message = module (
     };
 
     /// @brief Reassembles messages from data frames received in order.
-    .[Final, NotThreadSafe]
-    export let MessageAssembler = class (
+    .[NotThreadSafe]
+    export const MessageAssembler = class (
         /// @brief The largest message accepted, in bytes.
         last max_message_size: int;
         /// @brief The opcode of the open message, or -1 when none is open.
@@ -83,7 +83,7 @@ export let Message = module (
 
         /// @brief An assembler that accepts messages of at most `max_size` bytes. A negative maximum traps
         /// with "invalid argument: max_message_size".
-        export let init = func(max_size: int) {
+        export const init = func(max_size: int) {
             if (max_size < 0) {
                 trap_with_message("invalid argument: max_message_size");
             }
@@ -92,19 +92,19 @@ export let Message = module (
 
         /// @brief Decompresses messages whose first frame has RSV1 with the codec of an agreed
         /// permessage-deflate.
-        export let use_deflate = func(agreed: permessage.DeflateCodec) {
+        export const use_deflate = func(agreed: permessage.DeflateCodec) {
             codec = Optional<permessage.DeflateCodec>.Some(agreed);
         };
 
         /// @brief Whether a fragmented message is open.
         .NoDiscard
-        export let in_message = func -> bool => open_code >= 0;
+        export const in_message = func -> bool => open_code >= 0;
 
         /// @brief Adds a data frame (opcode 0, 1 or 2). Returns the message when the frame completes one, `None`
         /// when more fragments are needed, or the failure of a broken sequence. A control frame traps with
         /// "invalid argument: control frame".
         .NoDiscard
-        export let add = func(frame: frames.Frame) -> Result<Optional<Message>> {
+        export const add = func(frame: frames.Frame) -> Result<Optional<Message>> {
             if (frame.is_control()) {
                 trap_with_message("invalid argument: control frame");
             }
@@ -170,11 +170,11 @@ export let Message = module (
         };
 
         /// @brief Whether a message is open and how many bytes it holds.
-        export override let to_string = func -> string =>
+        export override const to_string = func -> string =>
             "MessageAssembler(" + (if (open_code >= 0) "open, " + pending.length.to_string() + " bytes" else "idle") + ")";
 
         /// @brief Drops the open message and returns the failure.
-        let fail = func(status: int, message: string) -> Result<Optional<Message>> {
+        const fail = func(status: int, message: string) -> Result<Optional<Message>> {
             open_code = -1;
             compressed = false;
             pending = new;

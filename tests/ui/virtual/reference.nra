@@ -3,6 +3,6 @@ let Shape = class (
     export let label: string = "shape";
         | virtual get: label;
 );
-let refer = func(shape: Shape) {
+const refer = func(shape: Shape) {
     let r: &string = shape.label;
 };

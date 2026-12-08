@@ -9,7 +9,7 @@ let Box = class (
     export let n: int = 0;
 );
 
-let run = func() -> int {
+const run = func() -> int {
     let items: Box[list] = new([new Box(), new Box()]);
     let taken = sequences.from_list<Box>(items).take(1);
     let made = sequences.generate<Box>(func() -> Box => new Box()).take(2);

@@ -15,7 +15,9 @@ let Session = class (
     };
 
     export last user: string;
-    export let init = func(user: string) => set;
+    export let init = func(user: string) {
+        instance.user = user;
+    };
 );
 
 // An administrator's references accept nil; the getter is inherited.

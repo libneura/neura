@@ -30,11 +30,11 @@ import * from Std.Core.Unit;
 
 const Size = 65536;
 
-let quic_config = func(settings: tls.TlsConfig) -> config.QuicConfig => result.expect<config.QuicConfig>(
+const quic_config = func(settings: tls.TlsConfig) -> config.QuicConfig => result.expect<config.QuicConfig>(
     config.create(settings, connections.StackStreamLimit, connections.StackStreamLimit, 0u64, durations.of_seconds(30),
         1200, config.CongestionAlgorithm.NewReno, false), "QUIC configuration");
 
-let tls_settings = func(server: bool, certificate: string, key: string) -> tls.TlsConfig {
+const tls_settings = func(server: bool, certificate: string, key: string) -> tls.TlsConfig {
     let builder = tls.builder();
     builder.set_versions(tls.TlsVersion.Tls13, tls.TlsVersion.Tls13);
     builder.set_alpn(new(["spike"]));
@@ -48,7 +48,7 @@ let tls_settings = func(server: bool, certificate: string, key: string) -> tls.T
     return result.expect<tls.TlsConfig>(if (server) builder.build_server() else builder.build_client(), "TLS configuration");
 };
 
-let client = func(port: int, certificate: string) -> bool {
+const client = func(port: int, certificate: string) -> bool {
     let target = new socket_addr.SocketAddr(ip.IpAddr.V4(ipv4.localhost()), port);
     let connection = result.expect<connections.QuicConnection>(connections.connect(target,
         quic_config(tls_settings(false, certificate, "")), optional.Optional<tickets.SessionTicket>.None, new),

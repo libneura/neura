@@ -18,7 +18,7 @@ export let SystemResolver = module (
     export const Ipv6Only: int = 6;
 
     /// @brief Numeric address texts, or an unsigned host error code (as `Std.Net.Internal.Sockets.AddressesOutcome`).
-    let AddressesOutcome = enum (Ok(string[list]), Error(uint32));
+    const AddressesOutcome = enum (Ok(string[list]), Error(uint32));
 
     /// @brief The addresses of `host` from the system resolver: `family` 0 (any), 4 or 6. Err (Io NotFound) when
     /// the name does not exist; other host errors as Stdlib.md section 4.5 maps them. A family other than 0, 4 or

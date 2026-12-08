@@ -2,12 +2,12 @@
 import Std.Io.Console as console;
 import Std.Program as program;
 
-let note = func(text: string, value: int) -> int {
+const note = func(text: string, value: int) -> int {
     console.print_line(text);
     return value;
 };
 
-let down = func(n: int) -> int {
+const down = func(n: int) -> int {
     return if (n > 0) down(n - 1) else 7;
 };
 

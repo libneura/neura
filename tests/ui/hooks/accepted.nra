@@ -24,7 +24,9 @@ let Session = class (
     get: instance;
 
     export last user: string;
-    export let init = func(user: string) => set;
+    export let init = func(user: string) {
+        instance.user = user;
+    };
 
     export let rename = func(get: string, set: string) -> string {
         let value = get + set;
@@ -52,7 +54,9 @@ let Box = class<T> (
     | get: instance;
 
     export let item: T;
-    export let init = func(item: T) => set;
+    export let init = func(item: T) {
+        instance.item = item;
+    };
 );
 
 let Empty = class (
@@ -78,12 +82,11 @@ let Linked = class (
     };
 );
 
-.Final
-let Token = class (
+const Token = class (
     | get: new Token();
 );
 
-let One = singleton (
+const One = singleton (
     | get: instance;
 
     export let value: int32 = 1;
@@ -91,12 +94,9 @@ let One = singleton (
 
 let current: Session = nil;
 let anything: class = nil;
-let Holder = class (
-    export last owner: Session;
-    export let init = func(owner: Session) => set;
-);
+let Holder = class (export owner: Session);
 
-let assign = func() -> Session {
+const assign = func() -> Session {
     last later: Session;
     later = current;
     return later;

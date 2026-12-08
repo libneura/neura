@@ -30,15 +30,15 @@ export let Baggage = module (
     export const MaxParsedMembers: int = 180;
 
     /// @brief One property of a list-member: a key with an optional decoded value.
-    .[Final, Immutable]
-    export let Property = class (
+    .[Immutable]
+    export const Property = class (
         /// @brief The property key, a token.
         export last key: string;
         /// @brief The decoded value, absent for a key-only property.
         export last value: Optional<string>;
 
         /// @brief A property. A key that is not a token traps with "invalid argument: key".
-        export let init = func(name: string, decoded: Optional<string>) {
+        export const init = func(name: string, decoded: Optional<string>) {
             if (!headers.is_token(name)) {
                 trap_with_message("invalid argument: key");
             }
@@ -48,13 +48,13 @@ export let Baggage = module (
 
         /// @brief The encoded form, `key` or `key=value`.
         .NoDiscard
-        export let to_header = func -> string => match (value) {
+        export const to_header = func -> string => match (value) {
             Optional.Some(text) => key + "=" + encode(text),
             Optional.None => key,
         };
 
         /// @brief Equal when the key and value are.
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is that: Property) {
                 return false;
             }
@@ -62,15 +62,14 @@ export let Baggage = module (
         };
 
         /// @brief The hash of the encoded form.
-        export override let hash_code = func -> uint32 => strings.hash(to_header());
+        export override const hash_code = func -> uint32 => strings.hash(to_header());
 
         /// @brief The encoded form.
-        export override let to_string = func -> string => to_header();
+        export override const to_string = func -> string => to_header();
     );
 
     /// @brief One list-member: key, decoded value, and properties in order.
-    .Final
-    export let Entry = class (
+    export const Entry = class (
         /// @brief The key, a token.
         export last key: string;
         /// @brief The decoded value.
@@ -80,7 +79,7 @@ export let Baggage = module (
 
         /// @brief An entry (the property list is copied). A key that is not a token traps with "invalid argument:
         /// key".
-        export let init = func(name: string, decoded: string, properties: Property[list]) {
+        export const init = func(name: string, decoded: string, properties: Property[list]) {
             if (!headers.is_token(name)) {
                 trap_with_message("invalid argument: key");
             }
@@ -94,15 +93,15 @@ export let Baggage = module (
 
         /// @brief The number of properties.
         .NoDiscard
-        export let property_count = func -> int => props.length;
+        export const property_count = func -> int => props.length;
 
         /// @brief The property at `index`.
         .NoDiscard
-        export let property_at = func(index: int) -> Property => props[index];
+        export const property_at = func(index: int) -> Property => props[index];
 
         /// @brief The encoded member, `key=value;prop;prop=value`, without spaces.
         .NoDiscard
-        export let to_header = func -> string {
+        export const to_header = func -> string {
             let text = key + "=" + encode(value);
             for (let p in props) {
                 text += ";" + p.to_header();
@@ -111,7 +110,7 @@ export let Baggage = module (
         };
 
         /// @brief Equal when the encoded members are.
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is that: Entry) {
                 return false;
             }
@@ -119,20 +118,19 @@ export let Baggage = module (
         };
 
         /// @brief The hash of the encoded member.
-        export override let hash_code = func -> uint32 => strings.hash(to_header());
+        export override const hash_code = func -> uint32 => strings.hash(to_header());
 
         /// @brief The encoded member.
-        export override let to_string = func -> string => to_header();
+        export override const to_string = func -> string => to_header();
     );
 
     /// @brief The list-members of one baggage, in order; duplicate keys are kept as received.
-    .Final
-    export let Baggage = class (
+    export const Baggage = class (
         /// @brief The members.
         last members: Entry[list];
 
         /// @brief A baggage over `entries` (copied).
-        export let init = func(entries: Entry[list]) {
+        export const init = func(entries: Entry[list]) {
             members = new;
             for (let e in entries) {
                 members.append(e);
@@ -141,19 +139,19 @@ export let Baggage = module (
 
         /// @brief The number of list-members.
         .NoDiscard
-        export let size = func -> int => members.length;
+        export const size = func -> int => members.length;
 
         /// @brief Whether there are no list-members.
         .NoDiscard
-        export let is_empty = func -> bool => members.length == 0;
+        export const is_empty = func -> bool => members.length == 0;
 
         /// @brief The member at `index`.
         .NoDiscard
-        export let entry_at = func(index: int) -> Entry => members[index];
+        export const entry_at = func(index: int) -> Entry => members[index];
 
         /// @brief The value of the first member named `key`.
         .NoDiscard
-        export let get = func(key: string) -> Optional<string> {
+        export const get = func(key: string) -> Optional<string> {
             for (let e in members) {
                 if (e.key == key) {
                     return Optional<string>.Some(e.value);
@@ -166,7 +164,7 @@ export let Baggage = module (
         /// place and later ones removed, or the member is appended. A key that is not a token traps with "invalid
         /// argument: key".
         .NoDiscard
-        export let set = func(key: string, value: string) -> Baggage {
+        export const set = func(key: string, value: string) -> Baggage {
             last entry = new Entry(key, value, new);
             last out: Entry[list] = new;
             let placed = false;
@@ -186,7 +184,7 @@ export let Baggage = module (
 
         /// @brief A baggage without the members named `key`.
         .NoDiscard
-        export let remove = func(key: string) -> Baggage {
+        export const remove = func(key: string) -> Baggage {
             last out: Entry[list] = new;
             for (let e in members) {
                 if (e.key != key) {
@@ -199,7 +197,7 @@ export let Baggage = module (
         /// @brief The header value within the propagation limits: whole members from the left while the result
         /// holds at most 64 members and 8192 bytes; members are joined by "," without spaces.
         .NoDiscard
-        export let to_header = func -> string {
+        export const to_header = func -> string {
             let text = "";
             let count = 0;
             for (let e in members) {
@@ -215,7 +213,7 @@ export let Baggage = module (
         };
 
         /// @brief Equal when every member and the order are.
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is that: Baggage) {
                 return false;
             }
@@ -229,7 +227,7 @@ export let Baggage = module (
         };
 
         /// @brief Combines the member hashes.
-        export override let hash_code = func -> uint32 {
+        export override const hash_code = func -> uint32 {
             let hash: uint32 = 17;
             for (let e in members) {
                 hash = hashing.combine(hash, e.hash_code());
@@ -238,7 +236,7 @@ export let Baggage = module (
         };
 
         /// @brief Text such as "Baggage(3 members)".
-        export override let to_string = func -> string => "Baggage(" + members.length.to_string() + " members)";
+        export override const to_string = func -> string => "Baggage(" + members.length.to_string() + " members)";
     );
 
     /// @brief A baggage with no members.

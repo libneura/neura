@@ -9,61 +9,61 @@ import Std.Core.Optional as optional;
 .Since("0.1.0")
 export let ImmutableMap = module (
     /// @brief A private token type that restricts construction to module factories.
-    let Seal = enum (Token);
+    const Seal = enum (Token);
 
     /// @brief A read-only hash map with entries in construction order.
-    .[Final, NoDiscard]
-    export let ImmutableMap = class<K, V> implements Map<K, V> (
+    .[NoDiscard]
+    export const ImmutableMap = class<K, V> implements Map<K, V> (
         /// @brief The private backing hash map created from the input entries.
         last associations: hash_map.HashMap<K, V>;
 
         /// @brief Adopts the privately built table without exposing it for mutation.
-        export let init = func(seal: Seal, contents: hash_map.HashMap<K, V>) {
+        export const init = func(seal: Seal, contents: hash_map.HashMap<K, V>) {
             associations = contents;
         };
 
         /// @brief Returns the number of entries.
-        export let size = func -> int => associations.size();
+        export const size = func -> int => associations.size();
 
         /// @brief Returns true when there are no entries.
-        export let is_empty = func -> bool => associations.size() == 0;
+        export const is_empty = func -> bool => associations.size() == 0;
 
         /// @brief Reports whether an entry exists for `key`.
-        export let contains_key = func(key: K) -> bool => associations.contains_key(key);
+        export const contains_key = func(key: K) -> bool => associations.contains_key(key);
 
         /// @brief Returns the associated value as `Some`, or `None` when the key is absent.
         .NoDiscard
-        export let get = func(key: K) -> optional.Optional<V> => associations.get(key);
+        export const get = func(key: K) -> optional.Optional<V> => associations.get(key);
 
         /// @brief Returns the associated value, or `fallback` when the key is absent.
-        export let get_or = func(key: K, fallback: V) -> V => associations.get_or(key, fallback);
+        export const get_or = func(key: K, fallback: V) -> V => associations.get_or(key, fallback);
 
         /// @brief Returns the associated value. Traps with `no such element` when the key is absent.
-        export let require = func(key: K) -> V => associations.require(key);
+        export const require = func(key: K) -> V => associations.require(key);
 
         /// @brief Copies the keys to a new built-in list in construction order.
-        export let keys = func -> K[list] => associations.keys();
+        export const keys = func -> K[list] => associations.keys();
 
         /// @brief Copies the values to a new built-in list in construction order.
-        export let values = func -> V[list] => associations.values();
+        export const values = func -> V[list] => associations.values();
 
         /// @brief Copies the `[key, value]` tuples to a new built-in list in construction order.
-        export let entries = func -> (K, V)[list] => associations.entries();
+        export const entries = func -> (K, V)[list] => associations.entries();
 
         /// @brief Tests whether `value.equals(held_value)` is true for any entry.
-        export let contains_value = func(value: V) -> bool => associations.contains_value(value);
+        export const contains_value = func(value: V) -> bool => associations.contains_value(value);
 
         /// @brief Calls `action` with the key and value of each entry in construction order.
-        export let for_each = func(action: func(K, V) -> void) {
+        export const for_each = func(action: func(K, V) -> void) {
             associations.for_each(action);
         };
 
         /// @brief Returns an iterator over `[key, value]` tuples in construction order.
-        export let iterator = func -> Iterator<(K, V)> => associations.iterator();
+        export const iterator = func -> Iterator<(K, V)> => associations.iterator();
 
         /// @brief Another ImmutableMap of the same size in which, for each of its
         /// entries, this map holds an equal value for the key.
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is that: ImmutableMap<K, V>) {
                 return false;
             }
@@ -92,11 +92,11 @@ export let ImmutableMap = module (
 
         /// @brief The wrapping sum over entries of the key hash exclusive-or the
         /// value hash.
-        export override let hash_code = func -> uint32 => associations.hash_code();
+        export override const hash_code = func -> uint32 => associations.hash_code();
 
         /// @brief `{k: v, k2: v2}` in iteration order. The entries exist before the
         /// map, so it can never contain itself.
-        export override let to_string = func -> string => associations.to_string();
+        export override const to_string = func -> string => associations.to_string();
     );
 
     /// @brief Copies `entries`. Traps with "invalid argument: duplicate key" when two

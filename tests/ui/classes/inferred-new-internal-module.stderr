@@ -3,10 +3,10 @@ error[E0525]: this 'new' would construct 'Scope', which cannot be named here
    |
  7 |     last arena = new arenas.Arena(new(true));
    |                                   ^^^^^^^^^ 'Scope' belongs to a module that only the standard library imports
-  ::: $ROOT/stdlib/std/dynamic-foreign/arena.nra:22:32
+  ::: $ROOT/stdlib/std/dynamic-foreign/arena.nra:22:34
    |
-22 |         export let init = func(memory_scope: scopes.Scope) {
-   |                                ------------ parameter 'memory_scope' is declared here
+22 |         export const init = func(memory_scope: scopes.Scope) {
+   |                                  ------------ parameter 'memory_scope' is declared here
    |
    = note: 'new' without a class constructs only a class whose name could be written in its place
    = help: get a value of 'Scope' from the library that declares it

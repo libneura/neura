@@ -19,7 +19,7 @@ export let PercentEncoding = module (
     /// query string. Form: ALPHA, DIGIT, `*`, `-`, `.`, `_`, with space written as `+` (the WHATWG URL
     /// application/x-www-form-urlencoded serializer). `%` is never kept.
     .Since("0.3.0")
-    export let EncodeSet = enum (
+    export const EncodeSet = enum (
         Unreserved, UserInfo, RegName, PathSegment, Path, Query, QueryComponent, Fragment, Form
     );
 

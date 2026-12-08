@@ -8,14 +8,14 @@ import Std.Concurrent.Cancellation as cancellation;
 import Std.Concurrent.Channel as channels;
 import Std.Concurrent.Task as tasks;
 
-let received = func(r: channels.Received<int>) -> string => match (r) {
+const received = func(r: channels.Received<int>) -> string => match (r) {
     channels.Received.Value(value) => "value " + value.to_string(),
     channels.Received.Closed => "closed",
     channels.Received.Cancelled => "cancelled",
 };
 
 // Gives every other task a turn: the loop polls more often than a quantum, and each task runs until it parks.
-let let_others_run = func -> int {
+const let_others_run = func -> int {
     let rounds = 0;
     for (let i: int = 0; i < 4000; i++) {
         rounds += 1;
@@ -23,17 +23,17 @@ let let_others_run = func -> int {
     return rounds;
 };
 
-let parked_send = func(full: channels.Sender<int>) -> void {
+const parked_send = func(full: channels.Sender<int>) -> void {
     console.print_line("send task: send -> " + full.send(2).to_string());
 };
 
-let parked_receive = func(empty: channels.Receiver<int>) -> void {
+const parked_receive = func(empty: channels.Receiver<int>) -> void {
     console.print_line("receive task: receive -> " + received(empty.receive()));
 };
 
 // Two selects in one task: the preferred arm of the first is arm a, of the second arm b, so each channel arm
 // reports Cancelled once.
-let parked_selects = func(a: channels.Receiver<int>, b: channels.Receiver<int>) -> void {
+const parked_selects = func(a: channels.Receiver<int>, b: channels.Receiver<int>) -> void {
     select {
         let x = a.receive() => { console.print_line("first select: arm a " + received(x)); },
         let y = b.receive() => { console.print_line("first select: arm b " + received(y)); },
@@ -45,7 +45,7 @@ let parked_selects = func(a: channels.Receiver<int>, b: channels.Receiver<int>) 
 };
 
 // Does not look at cancellation: it computes, so a cancellation cannot interrupt it.
-let slow = func -> int {
+const slow = func -> int {
     console.print_line("slow task: cancelled on entry is " + cancellation.requested().to_string());
     let rounds = 0;
     for (let i: int = 0; i < 9000; i++) {
@@ -56,7 +56,7 @@ let slow = func -> int {
 };
 
 // A select whose only arm is a join: cancellation does not wake it, only the join does.
-let join_only = func -> void {
+const join_only = func -> void {
     scope {
         let child = spawn slow();
         select {
@@ -69,7 +69,7 @@ let join_only = func -> void {
 };
 
 // A task cancelled before it first ran. Everything that can commit does, and what would park is Cancelled.
-let already_cancelled = func(ready: channels.Receiver<int>, room: channels.Sender<int>,
+const already_cancelled = func(ready: channels.Receiver<int>, room: channels.Sender<int>,
         empty: channels.Receiver<int>, full: channels.Sender<int>) -> void {
     console.print_line("started cancelled: " + cancellation.requested().to_string());
     console.print_line("receive from a buffer -> " + received(ready.receive()));
@@ -86,18 +86,18 @@ let already_cancelled = func(ready: channels.Receiver<int>, room: channels.Sende
     console.print_line("try_receive -> " + tried(empty.try_receive()));
 };
 
-let tried = func(r: channels.TryReceived<int>) -> string => match (r) {
+const tried = func(r: channels.TryReceived<int>) -> string => match (r) {
     channels.TryReceived.Value(value) => "value " + value.to_string(),
     channels.TryReceived.Empty => "empty",
     channels.TryReceived.Closed => "closed",
 };
 
-let probe = func -> void {
+const probe = func -> void {
     console.print_line("probe: started, cancelled is " + cancellation.requested().to_string());
 };
 
 // One scope per level, each with a task that opens the next level and parks on the same channel.
-let level = func(depth: int, never: channels.Receiver<int>) -> void {
+const level = func(depth: int, never: channels.Receiver<int>) -> void {
     scope {
         if (depth > 1) {
             spawn level(depth - 1, never);

@@ -31,7 +31,7 @@ import * from Std.Core.Unit;
 .Since("0.3.1")
 export let AcceptedConnection = module (
     /// @brief The stream a connection becomes: TCP for `TcpStream.adopt`, TLS for `TlsStream.adopt`.
-    export let ConnectionKind = enum (Tcp, Tls);
+    export const ConnectionKind = enum (Tcp, Tls);
 
     /// @brief The default of `TcpListener.max_unadopted`.
     export const DefaultMaxUnadopted: int = 64;
@@ -43,8 +43,8 @@ export let AcceptedConnection = module (
     export const KindCode: string = "net.handoff_kind";
 
     /// @brief An accepted connection waiting for the task that will serve it.
-    .[Final, Immutable]
-    export let AcceptedConnection = class (
+    .[Immutable]
+    export const AcceptedConnection = class (
         /// @brief The kind of stream it becomes.
         export last kind: ConnectionKind;
         /// @brief The host's connection ID, never reused within a run.
@@ -71,7 +71,7 @@ export let AcceptedConnection = module (
         export last kernel_offload: bool;
 
         /// @brief A TCP connection. Only the library creates one: its argument comes from an internal module.
-        export let init = func(opened: socket.Handle) {
+        export const init = func(opened: socket.Handle) {
             kind = ConnectionKind.Tcp;
             id = opened.id;
             label = opened.address;
@@ -103,7 +103,7 @@ export let AcceptedConnection = module (
         /// @brief Adopts the connection and closes it, for a connection no task will serve. Fails as `adopt`
         /// does, and then closes nothing: a connection another task adopted stays that task's.
         .NoDiscard
-        export let close = func -> Result<Unit> {
+        export const close = func -> Result<Unit> {
             handoff.claim(handoff.KindTcp, id, label)?;
             return match (host.close(id)) {
                 host.DoneOutcome.Ok => bytes.ok(),
@@ -112,7 +112,7 @@ export let AcceptedConnection = module (
         };
 
         /// @brief "AcceptedConnection(Tcp, ID)" or "AcceptedConnection(Tls, ID)".
-        export override let to_string = func -> string =>
+        export override const to_string = func -> string =>
             "AcceptedConnection(" + kind.to_string() + ", " + id.to_string() + ")";
     );
 );

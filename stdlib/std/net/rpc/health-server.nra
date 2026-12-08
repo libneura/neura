@@ -22,8 +22,7 @@ import Std.Net.Rpc.Status as statuses;
 .Since("0.3.1")
 export let HealthServer = module (
     /// @brief The registry's state, which only its guard reaches.
-    .Final
-    let Table = class (
+    const Table = class (
         /// @brief Registered names, parallel to `values`.
         let names: string[list] = new;
         /// @brief The status of each name.
@@ -38,12 +37,12 @@ export let HealthServer = module (
         let next_id: int = 1;
 
         /// @brief A table with only the server entry `""` set to SERVING.
-        export let init = func {
+        export const init = func {
             names.append("");
             values.append(health.ServingStatus.Serving);
         };
 
-        export let set_status = func(service: string, value: health.ServingStatus) -> int {
+        export const set_status = func(service: string, value: health.ServingStatus) -> int {
             for (let i = 0; i < names.length; i++) {
                 if (names[i] == service) {
                     if (health.number(values[i]) != health.number(value)) {
@@ -59,7 +58,7 @@ export let HealthServer = module (
             return 0;
         };
 
-        export let clear_status = func(service: string) -> int {
+        export const clear_status = func(service: string) -> int {
             for (let i = 0; i < names.length; i++) {
                 if (names[i] == service) {
                     names.remove_at(i);
@@ -71,7 +70,7 @@ export let HealthServer = module (
             return 0;
         };
 
-        export let shutdown = func -> int {
+        export const shutdown = func -> int {
             for (let i = 0; i < names.length; i++) {
                 if (health.number(values[i]) != 2) {
                     values[i] = health.ServingStatus.NotServing;
@@ -82,7 +81,7 @@ export let HealthServer = module (
         };
 
         /// @brief The status number of `service`, or -1 when it is not registered.
-        export let check = func(service: string) -> int {
+        export const check = func(service: string) -> int {
             for (let i = 0; i < names.length; i++) {
                 if (names[i] == service) {
                     return health.number(values[i]);
@@ -91,7 +90,7 @@ export let HealthServer = module (
             return -1;
         };
 
-        export let subscribe = func(service: string, to: channels.Sender<health.ServingStatus>) -> int {
+        export const subscribe = func(service: string, to: channels.Sender<health.ServingStatus>) -> int {
             last id = next_id;
             next_id++;
             ids.append(id);
@@ -102,7 +101,7 @@ export let HealthServer = module (
             return id;
         };
 
-        export let unsubscribe = func(id: int) -> bool {
+        export const unsubscribe = func(id: int) -> bool {
             for (let i = 0; i < ids.length; i++) {
                 if (ids[i] == id) {
                     drop_at(i);
@@ -112,10 +111,10 @@ export let HealthServer = module (
             return false;
         };
 
-        export let size = func -> int => names.length;
+        export const size = func -> int => names.length;
 
         /// @brief Sends `value` to the subscribers of `service`, dropping those whose channel is closed.
-        let notify = func(service: string, value: health.ServingStatus) {
+        const notify = func(service: string, value: health.ServingStatus) {
             let i = 0;
             while (i < ids.length) {
                 if (watched[i] == service && senders[i].try_send(value) == channels.TrySendOutcome.Closed) {
@@ -127,7 +126,7 @@ export let HealthServer = module (
         };
 
         /// @brief Removes subscriber `i`.
-        let drop_at = func(i: int) {
+        const drop_at = func(i: int) {
             ids.remove_at(i);
             watched.remove_at(i);
             senders.remove_at(i);
@@ -135,33 +134,32 @@ export let HealthServer = module (
     );
 
     /// @brief Serving statuses by service name, with subscribers, shared by tasks.
-    .[Final]
-    export synchronized let HealthRegistry = class (
+    export synchronized const HealthRegistry = class (
         last table: guarded.Guarded<Table>;
 
         /// @brief A registry with only the server entry `""` set to SERVING.
-        export let init = func {
+        export const init = func {
             table = guarded.create<Table>(new func -> Table => new Table());
         };
 
         /// @brief Sets the status of `service` (registering it) and sends a change to its subscribers.
-        export let set_status = func(service: string, value: health.ServingStatus) {
+        export const set_status = func(service: string, value: health.ServingStatus) {
             let _ = table.with<int>(new func(state: Table) -> int => state.set_status(service, value));
         };
 
         /// @brief Unregisters `service`; its subscribers get SERVICE_UNKNOWN.
-        export let clear_status = func(service: string) {
+        export const clear_status = func(service: string) {
             let _ = table.with<int>(new func(state: Table) -> int => state.clear_status(service));
         };
 
         /// @brief Marks every registered service NOT_SERVING, as a server does when it shuts down.
-        export let shutdown = func {
+        export const shutdown = func {
             let _ = table.with<int>(new func(state: Table) -> int => state.shutdown());
         };
 
         /// @brief The status of a registered `service`, or a NOT_FOUND status error.
         .NoDiscard
-        export let check = func(service: string) -> Result<health.ServingStatus> {
+        export const check = func(service: string) -> Result<health.ServingStatus> {
             last found = table.with<int>(new func(state: Table) -> int => state.check(service));
             if (found < 0) {
                 return Result<health.ServingStatus>.Err(statuses.error(statuses.Code.NotFound,
@@ -172,15 +170,15 @@ export let HealthServer = module (
 
         /// @brief Sends the current status of `service` to `to` at once (SERVICE_UNKNOWN when not registered),
         /// then every change; returns the subscriber id.
-        export let subscribe = func(service: string, to: channels.Sender<health.ServingStatus>) -> int =>
+        export const subscribe = func(service: string, to: channels.Sender<health.ServingStatus>) -> int =>
             table.with<int>(new func(state: Table) -> int => state.subscribe(service, to));
 
         /// @brief Removes a subscriber; returns whether it existed.
-        export let unsubscribe = func(id: int) -> bool =>
+        export const unsubscribe = func(id: int) -> bool =>
             table.with<bool>(new func(state: Table) -> bool => state.unsubscribe(id));
 
         /// @brief The number of registered names.
-        export override let to_string = func -> string => "HealthRegistry("
+        export override const to_string = func -> string => "HealthRegistry("
             + table.with<int>(new func(state: Table) -> int => state.size()).to_string() + " services)";
     );
 

@@ -3,4 +3,4 @@
 import Std.Net.Core.SocketAddr as socket_addr;
 import Std.Net.Socket.UdpSocket as udp;
 
-let make = func(address: socket_addr.SocketAddr) -> udp.UdpSocket => new udp.UdpSocket(0, address);
+const make = func(address: socket_addr.SocketAddr) -> udp.UdpSocket => new udp.UdpSocket(0, address);

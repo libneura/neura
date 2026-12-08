@@ -30,20 +30,20 @@ export let LoadBalancer = module (
     );
 
     /// @brief One pick: the endpoint and its position in the balancer's list.
-    .[Final, NoDiscard]
-    export let Selection = class<Endpoint> (
+    .[NoDiscard]
+    export const Selection = class<Endpoint> (
         /// @brief The position of the endpoint in the balancer's list.
         export last index: int;
         /// @brief The chosen endpoint.
         export last endpoint: Endpoint;
 
         /// @brief The pick of `chosen` at `position`.
-        export let init = func(position: int, chosen: Endpoint) {
+        export const init = func(position: int, chosen: Endpoint) {
             index = position;
             endpoint = chosen;
         };
 
         /// @brief Text such as "Selection(index 2)".
-        export override let to_string = func -> string => "Selection(index " + index.to_string() + ")";
+        export override const to_string = func -> string => "Selection(index " + index.to_string() + ")";
     );
 );

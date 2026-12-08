@@ -31,12 +31,12 @@ Neura has structured concurrency with no `async`/`await`. A call runs as a *task
 import Std.Io.Console as console;
 import Std.Program as program;
 
-let say = func(text: string) -> int {
+const say = func(text: string) -> int {
     console.print_line(text);
     return text.byte_length;
 };
 
-let report = func -> int {
+const report = func -> int {
     scope {
         let left = spawn say("left task");       // Task<int>
         let right = spawn say("right task");
@@ -74,7 +74,7 @@ import Std.Io.Console as console;
 import Std.Program as program;
 import Std.Concurrent.Channel as channels;
 
-let produce = func(out: channels.Sender<int>, closer: channels.Closer<int>, count: int) {
+const produce = func(out: channels.Sender<int>, closer: channels.Closer<int>, count: int) {
     for (let i in 0 .. count) {
         out.send(i * i);                         // parks while the buffer is full
     }
@@ -118,7 +118,7 @@ total 30
 import Std.Io.Console as console;
 import Std.Concurrent.Channel as channels;
 
-let drain = func(inbox: channels.Receiver<int>, spare: channels.Receiver<int>) {
+const drain = func(inbox: channels.Receiver<int>, spare: channels.Receiver<int>) {
     for (let round: int = 0; round < 3; round++) {
         select {
             let first = inbox.receive() => {
@@ -155,7 +155,7 @@ import Std.Time.Duration as durations;
 import Std.Concurrent.Timer as timers;
 import Std.Core.Result as result;
 
-let count_until_stopped = func -> int {
+const count_until_stopped = func -> int {
     let laps = 0;
     while (!cancellation.requested()) {      // cooperative: running tasks must ask
         laps = laps + 1;
@@ -163,7 +163,7 @@ let count_until_stopped = func -> int {
     return laps;
 };
 
-let stop_early = func -> bool {
+const stop_early = func -> bool {
     scope (group) {                          // binds group: Std.Concurrent.Scope
         let counter = spawn count_until_stopped();
         let _ = group.cancel_after(durations.of_millis(50));   // a deadline (needs the clock)
@@ -172,7 +172,7 @@ let stop_early = func -> bool {
     }
 };
 
-let wait_briefly = func {
+const wait_briefly = func {
     match (timers.after(durations.of_millis(10))) {
         result.Result.Ok(timer) => {
             let outcome = timer.wait();      // Fired or Cancelled
@@ -216,14 +216,14 @@ import Std.Concurrent.AtomicInt64 as atomics;
 import Std.Concurrent.Semaphore as semaphores;
 import Std.Collections.HashMap as maps;
 
-let count_visit = func(visits: guards.Guarded<maps.HashMap<string, int>>, page: string) {
+const count_visit = func(visits: guards.Guarded<maps.HashMap<string, int>>, page: string) {
     visits.with<bool>(func(table: maps.HashMap<string, int>) -> bool {   // exclusive access
         table.set(page, table.get_or(page, 0) + 1);
         return true;
     });
 };
 
-let tally = func -> int64 {
+const tally = func -> int64 {
     let visits = guards.create<maps.HashMap<string, int>>(
         func -> maps.HashMap<string, int> => maps.create<string, int>());
     let hits = atomics.create(0);
@@ -267,7 +267,7 @@ synchronized let Tally = class (
     export let total = func -> int64 => count;
 );
 
-let contribute = func(tally: Tally) -> int64 => tally.add_twice(25);
+const contribute = func(tally: Tally) -> int64 => tally.add_twice(25);
 
 let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
@@ -305,21 +305,21 @@ Choose a monitor for an object with a few short operations that tasks call direc
 
 <!-- example: check -->
 ```neura
-.[Immutable, Final]
-let Reading = class (
+.[Immutable]
+const Reading = class (
     export last sensor: string;
     export last celsius: int32;
 
-    export let init = func(name: string, degrees: int32) {
+    export const init = func(name: string, degrees: int32) {
         sensor = name;
         celsius = degrees;
     };
 );
 
 .ThreadSafe
-let describe = func(reading: Reading) -> string => reading.sensor + " " + reading.celsius.to_string();
+const describe = func(reading: Reading) -> string => reading.sensor + " " + reading.celsius.to_string();
 
-let report = func -> string {
+const report = func -> string {
     let reading: Reading = new("greenhouse", 22);
     scope {
         let text = spawn describe(reading);   // an .Immutable object crosses to the task
@@ -337,9 +337,9 @@ import Std.Program as program;
 import Std.Concurrent.Parallel as parallel;
 import Std.Concurrent.Tasks as tasks;
 
-let square = func(value: int) -> int => value * value;
-let one = func -> int => 1;
-let two = func -> int => 2;
+const square = func(value: int) -> int => value * value;
+const one = func -> int => 1;
+const two = func -> int => 2;
 
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

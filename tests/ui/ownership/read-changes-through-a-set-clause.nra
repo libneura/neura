@@ -19,7 +19,7 @@ let Point = class (
     export let tag: Tag = new Tag();
 );
 
-let run = func(owner: UniquePointer<Point>) -> int64 {
+const run = func(owner: UniquePointer<Point>) -> int64 {
     return owner.with_read<int64>(func(p: Point) -> int64 {
         let t: Tag = p.tag;
         t = new Tag();

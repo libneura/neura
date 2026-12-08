@@ -23,8 +23,8 @@ import * from Std.Core.Unit;
 .Since("0.3.0")
 export let UnixDatagram = module (
     /// @brief One Unix-domain datagram socket.
-    .[Final, NoDiscard(reason: "a socket must be closed"), NotThreadSafe]
-    export let UnixDatagram = class implements DatagramSocket<UnixAddr> (
+    .[NoDiscard(reason: "a socket must be closed"), NotThreadSafe]
+    export const UnixDatagram = class implements DatagramSocket<UnixAddr> (
         /// @brief The host's socket ID.
         last id: int64;
         /// @brief The bound address, if any.
@@ -36,14 +36,14 @@ export let UnixDatagram = module (
 
         /// @brief Use `bind` or `unbound`; the ID comes from the library.
         .Internal
-        export let init = func(opened: int64, address: Optional<UnixAddr>) {
+        export const init = func(opened: int64, address: Optional<UnixAddr>) {
             id = opened;
             bound = address;
         };
 
         /// @brief The bound address. An unbound socket has none: Err with InvalidInput.
         .NoDiscard
-        export let local_address = func -> Result<UnixAddr> {
+        export const local_address = func -> Result<UnixAddr> {
             return unless (open_now) Result<UnixAddr>.Err(bytes.closed("socket", label()));
             return match (bound) {
                 Optional.Some(address) => Result<UnixAddr>.Ok(address),
@@ -54,7 +54,7 @@ export let UnixDatagram = module (
 
         /// @brief Sends `data` as one datagram to `target`; the count the host sent.
         .NoDiscard
-        export let send_to = func(data: uint8[list], target: UnixAddr) -> Result<int> {
+        export const send_to = func(data: uint8[list], target: UnixAddr) -> Result<int> {
             return unless (open_now) Result<int>.Err(bytes.closed("socket", label()));
             return match (host.unix_send_to(id, target.to_string(), data)) {
                 host.CountOutcome.Ok(count) => Result<int>.Ok(count),
@@ -65,7 +65,7 @@ export let UnixDatagram = module (
 
         /// @brief One datagram of at most `max` bytes, waiting up to the read timeout. A maximum below 1 traps.
         .NoDiscard
-        export let receive_from = func(max: int) -> Result<Datagram<UnixAddr>> {
+        export const receive_from = func(max: int) -> Result<Datagram<UnixAddr>> {
             bytes.check_maximum(max);
             return unless (open_now) Result<Datagram<UnixAddr>>.Err(bytes.closed("socket", label()));
             return match (host.unix_receive_from(id, max, timeout_nanos)) {
@@ -76,15 +76,15 @@ export let UnixDatagram = module (
         };
 
         /// @brief The longest a receive waits; zero waits without limit.
-        export let read_timeout = func -> Duration => of_nanos(timeout_nanos);
+        export const read_timeout = func -> Duration => of_nanos(timeout_nanos);
 
         /// @brief Sets the read timeout. A negative timeout traps with "invalid argument: negative timeout".
-        export let set_read_timeout = func(timeout: Duration) {
+        export const set_read_timeout = func(timeout: Duration) {
             timeout_nanos = support.timeout_nanos(timeout);
         };
 
         /// @brief Releases the socket. Closing again returns Ok.
-        export let close = func -> Result<Unit> {
+        export const close = func -> Result<Unit> {
             return unless (open_now) bytes.ok();
             open_now = false;
             return match (host.close(id)) {
@@ -94,10 +94,10 @@ export let UnixDatagram = module (
         };
 
         /// @brief Text such as "UnixDatagram(/run/app.sock)" or "UnixDatagram(unbound)".
-        export override let to_string = func -> string => "UnixDatagram(" + label() + ")";
+        export override const to_string = func -> string => "UnixDatagram(" + label() + ")";
 
         /// @brief The bound address text, or "unbound".
-        let label = func -> string => match (bound) {
+        const label = func -> string => match (bound) {
             Optional.Some(address) => address.to_string(),
             Optional.None => "unbound",
         };

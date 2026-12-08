@@ -4,8 +4,8 @@
 export let BitString = module (
     /// @brief A bit string: whole bytes, of which the last `unused_bits` low-order bits are not part of the
     /// value and are zero. Bit 0 is the most significant bit of the first byte, as ASN.1 numbers named bits.
-    .[Final, Since("0.3.0")]
-    export let BitString = class (
+    .[Since("0.3.0")]
+    export const BitString = class (
         /// @brief The bytes. Do not change the list.
         export last bytes: uint8[list];
         /// @brief The number of unused bits in the last byte, 0 to 7 (0 for an empty string).
@@ -13,7 +13,7 @@ export let BitString = module (
 
         /// @brief A copy of the bytes with the count of unused bits. An unused count outside 0 to 7, a nonzero
         /// count on an empty string, or a set unused bit traps with "invalid argument: BIT STRING ...".
-        export let init = func(value: uint8[list], unused: int) {
+        export const init = func(value: uint8[list], unused: int) {
             if (unused < 0 || unused > 7 || (value.length == 0 && unused != 0)) {
                 trap_with_message("invalid argument: BIT STRING unused bit count");
             }
@@ -29,17 +29,17 @@ export let BitString = module (
         };
 
         /// @brief The number of bits in the value.
-        export let bit_length = func -> int => bytes.length * 8 - unused_bits;
+        export const bit_length = func -> int => bytes.length * 8 - unused_bits;
 
         /// @brief Whether bit `index` is set; a bit past the end reads as unset.
-        export let bit = func(index: int) -> bool {
+        export const bit = func(index: int) -> bool {
             if (index < 0 || index >= bit_length()) {
                 return false;
             }
             return (bytes[index / 8] & ((128 >> (index % 8)) as uint8)) != 0;
         };
 
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is that: BitString) {
                 return false;
             }
@@ -54,7 +54,7 @@ export let BitString = module (
             return true;
         };
 
-        export override let hash_code = func -> uint32 {
+        export override const hash_code = func -> uint32 {
             let h: uint32 = (unused_bits as uint32) + 17;
             for (let b in bytes) {
                 h = ((((h as uint64) * 31) + (b as uint64)) & 4294967295) as uint32;
@@ -63,6 +63,6 @@ export let BitString = module (
         };
 
         /// @brief "BitString(<bits> bits)".
-        export override let to_string = func -> string => "BitString(" + bit_length().to_string() + " bits)";
+        export override const to_string = func -> string => "BitString(" + bit_length().to_string() + " bits)";
     );
 );

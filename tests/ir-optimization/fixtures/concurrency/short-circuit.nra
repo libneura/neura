@@ -4,12 +4,12 @@
 import Std.Io.Console as console;
 import Std.Program as program;
 
-let compute = func(label: string, value: int) -> int {
+const compute = func(label: string, value: int) -> int {
     console.print_line("compute " + label);
     return value;
 };
 
-let decide = func -> int {
+const decide = func -> int {
     let hits = 0;
     scope {
         let task = spawn compute("a", 3);

@@ -20,8 +20,8 @@ import Std.Digest.Sha256 as sha256;
 .Since("0.3.0")
 export let ReplayFilter = module (
     /// @brief The double-hashing Bloom filter with two generations.
-    .[Final, NotThreadSafe]
-    export let ReplayFilter = class (
+    .[NotThreadSafe]
+    export const ReplayFilter = class (
         /// @brief The number of bits per generation.
         export last bits: int64;
         /// @brief The number of probes per token.
@@ -42,7 +42,7 @@ export let ReplayFilter = module (
         /// @brief An empty filter. A bit count that is not a multiple of 64 from 64 through 2^32 traps with
         /// "invalid argument: bits", a probe count outside 1 through 32 with "invalid argument: hashes", and a
         /// window that is not positive with "invalid argument: window".
-        export let init = func(bit_count: int64, probe_count: int, secret: uint8[list], source: Clock,
+        export const init = func(bit_count: int64, probe_count: int, secret: uint8[list], source: Clock,
             window: Duration) {
             if (bit_count < 64 || bit_count > 4294967296 || bit_count % 64 != 0) {
                 trap_with_message("invalid argument: bits");
@@ -68,7 +68,7 @@ export let ReplayFilter = module (
 
         /// @brief The probe positions of `token`, in probe order (see the module documentation).
         .NoDiscard
-        export let positions = func(token: uint8[list]) -> int64[list] {
+        export const positions = func(token: uint8[list]) -> int64[list] {
             let input: uint8[list] = new;
             for (let b in seed) {
                 input.append(b);
@@ -92,7 +92,7 @@ export let ReplayFilter = module (
         /// @brief Records `token` and returns Ok(true) when it was not seen within the window (accept the early
         /// data), Ok(false) when it may have been (refuse it). Err only when the clock fails.
         .NoDiscard
-        export let check_and_insert = func(token: uint8[list]) -> Result<bool> {
+        export const check_and_insert = func(token: uint8[list]) -> Result<bool> {
             rotate()?;
             last probes = positions(token);
             last seen = all_set(current, probes) || all_set(previous, probes);
@@ -106,18 +106,18 @@ export let ReplayFilter = module (
         /// @brief True when `token` may have been recorded within the window, without recording it. Err only
         /// when the clock fails.
         .NoDiscard
-        export let may_contain = func(token: uint8[list]) -> Result<bool> {
+        export const may_contain = func(token: uint8[list]) -> Result<bool> {
             rotate()?;
             last probes = positions(token);
             return Result<bool>.Ok(all_set(current, probes) || all_set(previous, probes));
         };
 
         /// @brief Text such as "ReplayFilter(4096 bits, 4 hashes)". The seed is not shown.
-        export override let to_string = func -> string =>
+        export override const to_string = func -> string =>
             "ReplayFilter(" + bits.to_string() + " bits, " + hashes.to_string() + " hashes)";
 
         /// @brief Moves to a new generation when the window has passed.
-        let rotate = func -> Result<bool> {
+        const rotate = func -> Result<bool> {
             last now = (clock.monotonic()?).to_nanos();
             if (started < 0) {
                 started = now;

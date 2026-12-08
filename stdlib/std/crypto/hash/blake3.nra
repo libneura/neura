@@ -157,8 +157,8 @@ export let Blake3 = module (
 
     /// @brief A running BLAKE3 hash in one of its three modes. `finish` returns 32 bytes; `squeeze` and `read`
     /// continue the output stream.
-    .[Final, Since("0.3.0")]
-    export let Blake3 = class implements ExtendableOutput<Blake3> (
+    .[Since("0.3.0")]
+    export const Blake3 = class implements ExtendableOutput<Blake3> (
         let key: uint32[list] = new;
         let flags: int = 0;
         let stack: uint32[list][list] = new;
@@ -173,7 +173,7 @@ export let Blake3 = module (
         let squeezing: bool = false;
 
         /// @brief The plain hash; with a 32-byte key, the keyed hash (any other key length traps).
-        export let init = func {
+        export const init = func {
             start(iv_words(), 0);
         } or func(key_bytes: uint8[list]) {
             if (key_bytes.length != 32) {
@@ -184,7 +184,7 @@ export let Blake3 = module (
 
         /// @brief A hasher with the key words and mode flags: the start of every mode.
         .Internal
-        export let start = func(key_value: uint32[list], mode: int) {
+        export const start = func(key_value: uint32[list], mode: int) {
             crypto_policy.require(Algorithm.Blake3);
             key = key_value;
             flags = mode;
@@ -192,16 +192,16 @@ export let Blake3 = module (
         };
 
         /// @brief A new plain hasher.
-        export static let create = func() -> Blake3 => new Blake3();
+        export static const create = func() -> Blake3 => new Blake3();
         /// @brief 32.
-        export static let output_length = func() -> int => 32;
+        export static const output_length = func() -> int => 32;
         /// @brief 64.
-        export static let block_length = func() -> int => 64;
+        export static const block_length = func() -> int => 64;
         /// @brief `Algorithm.Blake3`.
-        export let algorithm = func -> Algorithm => Algorithm.Blake3;
+        export const algorithm = func -> Algorithm => Algorithm.Blake3;
 
         /// @brief Adds the bytes. Traps with "invalid state: digest finished" once output was read.
-        export let update = func(bytes: uint8[list]) {
+        export const update = func(bytes: uint8[list]) {
             if (squeezing) {
                 trap_with_message("invalid state: digest finished");
             }
@@ -225,13 +225,13 @@ export let Blake3 = module (
             }
         };
 
-        let start_flag = func -> int => if (blocks_done == 0) ChunkStart else 0;
+        const start_flag = func -> int => if (blocks_done == 0) ChunkStart else 0;
 
-        let chunk_node = func -> Node =>
+        const chunk_node = func -> Node =>
             new Node(chunk_cv, block_words(chunk_block), chunk_counter, chunk_block.length, flags | start_flag() | ChunkEnd);
 
         /// @brief Merges completed subtrees: one parent per trailing zero bit of the chunk count.
-        let push_chunk = func(cv: uint32[list], total: uint64) {
+        const push_chunk = func(cv: uint32[list], total: uint64) {
             let node_cv = cv;
             let count = total;
             while ((count & 1) == 0) {
@@ -243,7 +243,7 @@ export let Blake3 = module (
             stack.append(node_cv);
         };
 
-        let parent = func(left: uint32[list], right: uint32[list]) -> Node {
+        const parent = func(left: uint32[list], right: uint32[list]) -> Node {
             let block: uint32[list] = new;
             for (let w in left) {
                 block.append(w);
@@ -255,10 +255,10 @@ export let Blake3 = module (
         };
 
         /// @brief The first 32 bytes of output (or the next 32, if output was already read).
-        export let finish = func -> uint8[list] => squeeze(32);
+        export const finish = func -> uint8[list] => squeeze(32);
 
         /// @brief The next `count` bytes of output.
-        export let squeeze = func(count: int) -> uint8[list] {
+        export const squeeze = func(count: int) -> uint8[list] {
             if (!squeezing) {
                 squeezing = true;
                 let node = chunk_node();
@@ -280,7 +280,7 @@ export let Blake3 = module (
             return out;
         };
 
-        export override let to_string = func -> string => "BLAKE3(<redacted>)";
+        export override const to_string = func -> string => "BLAKE3(<redacted>)";
     );
 
     /// @brief The first `length` bytes of the BLAKE3 hash of the bytes.

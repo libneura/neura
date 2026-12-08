@@ -18,22 +18,22 @@ export let CircuitBreakerFilter = module (
     export const OpenCode = "resilience.circuit_open";
 
     /// @brief Guards the next service with a circuit breaker.
-    .[Final, NotThreadSafe]
-    export let CircuitBreakerFilter = class<Req, Resp> implements SimpleFilter<Req, Resp> (
+    .[NotThreadSafe]
+    export const CircuitBreakerFilter = class<Req, Resp> implements SimpleFilter<Req, Resp> (
         /// @brief The breaker that admits calls.
         last breaker: breakers.CircuitBreaker;
         /// @brief Returns true for a result that counts as a failure.
         last is_failure: func(Result<Resp>) -> bool;
 
         /// @brief A filter over `guard` that counts the results `classify` returns true for as failures.
-        export let init = func(guard: breakers.CircuitBreaker, classify: func(Result<Resp>) -> bool) {
+        export const init = func(guard: breakers.CircuitBreaker, classify: func(Result<Resp>) -> bool) {
             breaker = guard;
             is_failure = classify;
         };
 
         /// @brief Calls `next` when the breaker admits the request and reports the outcome; otherwise returns the
         /// `resilience.circuit_open` error without calling it.
-        export let apply = func(request: Req, next: Service<Req, Resp>) -> Result<Resp> {
+        export const apply = func(request: Req, next: Service<Req, Resp>) -> Result<Resp> {
             last admitted = breaker.try_acquire()?;
             return unless (admitted) Result<Resp>.Err(errors.custom(OpenCode, "circuit breaker is open"));
             last outcome = next.call(request);
@@ -46,7 +46,7 @@ export let CircuitBreakerFilter = module (
         };
 
         /// @brief Text such as "CircuitBreakerFilter(CircuitBreaker(Open))".
-        export override let to_string = func -> string => "CircuitBreakerFilter(" + breaker.to_string() + ")";
+        export override const to_string = func -> string => "CircuitBreakerFilter(" + breaker.to_string() + ")";
     );
 
     /// @brief A filter over `breaker` that counts every `Err` as a failure.

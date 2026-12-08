@@ -5,12 +5,12 @@ let Holder = class (
     export static last seed: int[] = [17];
 );
 
-let Outcome = enum (
+const Outcome = enum (
     Empty,
     Grid(int[][]),
 );
 
-let grid = func(size: int) -> int[][] {
+const grid = func(size: int) -> int[][] {
     last row = 0 .. size;
     {
         last middle = [9];
@@ -18,14 +18,14 @@ let grid = func(size: int) -> int[][] {
     }
 };
 
-let maybe_grid = func(present: bool) -> Outcome {
+const maybe_grid = func(present: bool) -> Outcome {
     if (!present) {
         return Outcome.Empty;
     }
     return Outcome.Grid(grid(4));
 };
 
-let pair_of_arrays = func() -> (int[], int[]) {
+const pair_of_arrays = func() -> (int[], int[]) {
     last row = [3, 4];
     return (row, row);
 };

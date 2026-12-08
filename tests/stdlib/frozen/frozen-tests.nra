@@ -3,12 +3,7 @@ import ModelRandom as model_random;
 import Std.Test as test;
 
 .Immutable
-let Stock = class (
-    export last name: string;
-    export last count: int32;
-
-    export let init = func(name: string, count: int32) => set;
-
+let Stock = class (export name: string, export count: int32) (
     export override let equals = func(other: class) -> bool {
         if (!(other is Stock)) {
             return false;

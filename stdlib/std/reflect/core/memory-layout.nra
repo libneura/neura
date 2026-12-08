@@ -7,12 +7,12 @@ export let MemoryLayout = module (
     /// @brief The shape of a value: one word, an inline tuple, an inline payload enum, a class reference, or an
     /// `any` (tag, scalar, text and reference words).
     .Since("0.3.0")
-    export let Form = enum (Word, Tuple, Enum, Reference, Any);
+    export const Form = enum (Word, Tuple, Enum, Reference, Any);
 
     /// @brief The value words a value occupies, its form, whether it is plain data (no reference, text or `any`
     /// word), and the bit width of a scalar (0 for other types).
     .Since("0.3.0")
-    export let MemoryLayout = record (words: int, form: Form, plain: bool, bits: int);
+    export const MemoryLayout = record (words: int, form: Form, plain: bool, bits: int);
 
     /// @brief The form a descriptor reports in its text form.
     .Since("0.3.0")

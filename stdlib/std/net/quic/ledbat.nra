@@ -32,8 +32,8 @@ export let Ledbat = module (
     const MinuteNanos: int64 = 60000000000;
 
     /// @brief One connection's LEDBAT state.
-    .[Final, NotThreadSafe]
-    export let Ledbat = class implements CongestionController (
+    .[NotThreadSafe]
+    export const Ledbat = class implements CongestionController (
         /// @brief The MSS (maximum datagram size) in bytes.
         export last max_datagram_size: int64;
         /// @brief TARGET in microseconds.
@@ -55,7 +55,7 @@ export let Ledbat = module (
 
         /// @brief A controller with this MSS (1,200 through 65,527 bytes) and TARGET (1 microsecond through 100
         /// ms, else "invalid argument: target").
-        export let init = func(datagram_size: int64, target: Duration) {
+        export const init = func(datagram_size: int64, target: Duration) {
             check_datagram_size(datagram_size);
             if (target.to_micros() < 1 || target.to_nanos() > 100000000) {
                 trap_with_message("invalid argument: target");
@@ -66,29 +66,29 @@ export let Ledbat = module (
         };
 
         /// @brief The congestion window.
-        export let window = func -> int64 => cwnd;
+        export const window = func -> int64 => cwnd;
 
         /// @brief The bytes in flight.
-        export let bytes_in_flight = func -> int64 => in_flight;
+        export const bytes_in_flight = func -> int64 => in_flight;
 
         /// @brief True when `bytes` more fit in the window.
-        export let can_send = func(bytes: int64) -> bool => in_flight + bytes <= cwnd;
+        export const can_send = func(bytes: int64) -> bool => in_flight + bytes <= cwnd;
 
         /// @brief The filtered current delay minus the base delay in microseconds; 0 before any sample.
         .Pure
-        export let queuing_delay_micros = func -> int64 {
+        export const queuing_delay_micros = func -> int64 {
             return if (current_delays.length == 0) 0
                 else minimum(current_delays) - minimum(base_delays);
         };
 
         /// @brief Adds a sent packet to the bytes in flight.
-        export let on_packet_sent = func(bytes: int64, sent_nanos: int64) {
+        export const on_packet_sent = func(bytes: int64, sent_nanos: int64) {
             check_event(bytes, sent_nanos);
             in_flight += bytes;
         };
 
         /// @brief "on acknowledgement" of section 2.4.2; `delay_nanos` is the one-way delay sample.
-        export let on_packet_acked = func(bytes: int64, sent_nanos: int64, now_nanos: int64, delay_nanos: int64) {
+        export const on_packet_acked = func(bytes: int64, sent_nanos: int64, now_nanos: int64, delay_nanos: int64) {
             check_event(bytes, now_nanos);
             if (delay_nanos < 0) {
                 trap_with_message("invalid argument: negative delay");
@@ -118,14 +118,14 @@ export let Ledbat = module (
         };
 
         /// @brief "on data loss" of section 2.4.2, once per recovery period.
-        export let on_packets_lost = func(bytes: int64, latest_sent_nanos: int64, now_nanos: int64) {
+        export const on_packets_lost = func(bytes: int64, latest_sent_nanos: int64, now_nanos: int64) {
             check_event(bytes, now_nanos);
             in_flight = remove_in_flight(in_flight, bytes);
             on_congestion_event(latest_sent_nanos, now_nanos);
         };
 
         /// @brief Halves the window, at most once per recovery period.
-        export let on_congestion_event = func(sent_nanos: int64, now_nanos: int64) {
+        export const on_congestion_event = func(sent_nanos: int64, now_nanos: int64) {
             check_event(0, now_nanos);
             if (sent_nanos <= recovery_start) {
                 return;
@@ -139,25 +139,25 @@ export let Ledbat = module (
         };
 
         /// @brief The congestion timeout: one MSS.
-        export let on_persistent_congestion = func {
+        export const on_persistent_congestion = func {
             cwnd = max_datagram_size;
             recovery_start = -1;
         };
 
         /// @brief Whether the sender is application- or flow-control-limited.
-        export let set_app_limited = func(limited: bool) {
+        export const set_app_limited = func(limited: bool) {
             app_limited = limited;
         };
 
         /// @brief "Ledbat".
-        export let name = func -> string => "Ledbat";
+        export const name = func -> string => "Ledbat";
 
         /// @brief Text such as "Ledbat(window 2400, in flight 0)".
-        export override let to_string = func -> string =>
+        export override const to_string = func -> string =>
             "Ledbat(window " + cwnd.to_string() + ", in flight " + in_flight.to_string() + ")";
 
         /// @brief update_base_delay of section 2.4.2.
-        let update_base_delay = func(delay: int64, now_nanos: int64) {
+        const update_base_delay = func(delay: int64, now_nanos: int64) {
             last minute = now_nanos / MinuteNanos;
             if (minute != last_rollover) {
                 last_rollover = minute;

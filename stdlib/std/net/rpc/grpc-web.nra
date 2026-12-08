@@ -73,8 +73,7 @@ export let GrpcWeb = module (
     };
 
     /// @brief A decoded gRPC-Web response body: its messages in order and its trailers.
-    .Final
-    export let WebBody = class (
+    export const WebBody = class (
         /// @brief The message frames before the trailers.
         export last messages: framing.Frame[list];
         /// @brief The trailers (empty when the body had no trailer frame).
@@ -83,14 +82,14 @@ export let GrpcWeb = module (
         export last has_trailers: bool;
 
         /// @brief A body with every part given.
-        export let init = func(frames: framing.Frame[list], trailer_metadata: metadata.Metadata, present: bool) {
+        export const init = func(frames: framing.Frame[list], trailer_metadata: metadata.Metadata, present: bool) {
             messages = frames;
             trailers = trailer_metadata;
             has_trailers = present;
         };
 
         /// @brief The message count and trailers.
-        export override let to_string = func -> string =>
+        export override const to_string = func -> string =>
             "WebBody(" + messages.length.to_string() + " messages, " + trailers.to_string() + ")";
     );
 
@@ -135,19 +134,19 @@ export let GrpcWeb = module (
 
     /// @brief Decodes a text-variant stream that arrives in chunks: whole 4-character groups are decoded as they
     /// arrive, and padding may end any group, not only the last.
-    .[Final, NotThreadSafe]
-    export let TextDecoder = class (
+    .[NotThreadSafe]
+    export const TextDecoder = class (
         /// @brief Characters of an incomplete group.
         let pending: string = "";
 
         /// @brief An empty decoder.
-        export let init = func {
+        export const init = func {
         };
 
         /// @brief Decodes the whole groups of `pending + chunk`; keeps the rest. A non-ASCII byte or a group with
         /// characters outside the alphabet fails with an Encoding error.
         .NoDiscard
-        export let push = func(chunk: string) -> Result<uint8[list]> {
+        export const push = func(chunk: string) -> Result<uint8[list]> {
             for (let i = 0; i < chunk.byte_length; i++) {
                 if (chunk.byte_at(i) >= 128) {
                     return Result<uint8[list]>.Err(errors.Error.Encoding { offset: i,
@@ -168,10 +167,10 @@ export let GrpcWeb = module (
 
         /// @brief Whether the stream ended on a group boundary.
         .NoDiscard
-        export let is_complete = func -> bool => pending.byte_length == 0;
+        export const is_complete = func -> bool => pending.byte_length == 0;
 
         /// @brief The pending character count.
-        export override let to_string = func -> string =>
+        export override const to_string = func -> string =>
             "TextDecoder(" + pending.byte_length.to_string() + " characters pending)";
     );
 

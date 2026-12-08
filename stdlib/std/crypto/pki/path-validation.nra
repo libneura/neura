@@ -47,8 +47,8 @@ export let PathValidation = module (
     export const MaxNameComparisons: int = 100000;
 
     /// @brief The inputs of section 6.1.1 and this library's extra checks. Set the fields after construction.
-    .[Final, Since("0.3.0")]
-    export let ValidationOptions = class (
+    .[Since("0.3.0")]
+    export const ValidationOptions = class (
         /// @brief The instant at which every certificate must be valid.
         export let time: instant.Instant;
         /// @brief The signature step.
@@ -78,7 +78,7 @@ export let PathValidation = module (
         /// @brief Options for validation at the instant using the library verifier or a supplied verifier.
         /// @see [Std.Crypto.Pki.PathValidation](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pki-PathValidation)
         .Since("0.3.0")
-        export let init = func(at: instant.Instant) {
+        export const init = func(at: instant.Instant) {
             time = at;
             verifier = new algorithm_verifier.AlgorithmVerifier();
         } or func(at: instant.Instant, signature_verifier: SignatureVerifier) {
@@ -86,28 +86,28 @@ export let PathValidation = module (
             verifier = signature_verifier;
         };
 
-        export override let to_string = func -> string => "ValidationOptions(" + time.to_string() + ")";
+        export override const to_string = func -> string => "ValidationOptions(" + time.to_string() + ")";
     );
 
     /// @brief A validated path: the certificates from the leaf to the trust anchor, and the outputs of section
     /// 6.1.6.
-    .[Final, Since("0.3.0")]
-    export let ValidatedPath = class (
+    .[Since("0.3.0")]
+    export const ValidatedPath = class (
         /// @brief Leaf first, trust anchor last.
         export last chain: Certificate[list];
         /// @brief The valid policies at the leaf after the user-initial-policy-set was applied
         /// (2.5.29.32.0 stands for any); empty when the policy tree is NULL.
         export last policies: string[list];
 
-        export let init = func(certificates: Certificate[list], valid_policies: string[list]) {
+        export const init = func(certificates: Certificate[list], valid_policies: string[list]) {
             chain = certificates;
             policies = valid_policies;
         };
 
         /// @brief The trust anchor.
-        export let anchor = func -> Certificate => chain[chain.length - 1];
+        export const anchor = func -> Certificate => chain[chain.length - 1];
 
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is that: ValidatedPath) {
                 return false;
             }
@@ -122,7 +122,7 @@ export let PathValidation = module (
             return true;
         };
 
-        export override let hash_code = func -> uint32 {
+        export override const hash_code = func -> uint32 {
             let h: uint64 = 17;
             for (let c in chain) {
                 h = (h * 31 + c.hash_code() as uint64) & 4294967295;
@@ -130,7 +130,7 @@ export let PathValidation = module (
             return h as uint32;
         };
 
-        export override let to_string = func -> string => $"ValidatedPath({chain.length} certificates)";
+        export override const to_string = func -> string => $"ValidatedPath({chain.length} certificates)";
     );
 
     /// @brief The failure of one validation: a code such as "pki.signature" (see Stdlib.md section 21.10) and a
@@ -138,8 +138,7 @@ export let PathValidation = module (
     let failure = func<T>(code: string, message: string) -> Result<T> => Result<T>.Err(error.custom(code, message));
 
     /// @brief The state of the search for a path.
-    .Final
-    let Search = class (
+    const Search = class (
         export last leaf: Certificate;
         export last intermediates: Certificate[list];
         export last anchors: Certificate[list];
@@ -151,7 +150,7 @@ export let PathValidation = module (
         export let edge_issuers: Certificate[list] = new;
         export let edge_results: bool[list] = new;
 
-        export let init = func(end_entity: Certificate, pool: Certificate[list], trusted: Certificate[list],
+        export const init = func(end_entity: Certificate, pool: Certificate[list], trusted: Certificate[list],
             settings: ValidationOptions) {
             leaf = end_entity;
             intermediates = pool;
@@ -159,7 +158,7 @@ export let PathValidation = module (
             options = settings;
         };
 
-        export let note = func(e: Error) {
+        export const note = func(e: Error) {
             match (first_error) {
                 Optional.None => {
                     first_error = Optional<Error>.Some(e);
@@ -168,7 +167,7 @@ export let PathValidation = module (
             }
         };
 
-        export override let to_string = func -> string => "Search";
+        export override const to_string = func -> string => "Search";
     );
 
     /// @brief The certificates parsed again from their encodings, in order.

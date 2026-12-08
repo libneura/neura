@@ -32,7 +32,7 @@ export let Alpn = module (
     export const H3Id: string = "h3";
 
     /// @brief The outcome of server-side selection (section 3.2).
-    export let Selection = enum (Selected(uint8[list]), NoApplicationProtocol);
+    export const Selection = enum (Selected(uint8[list]), NoApplicationProtocol);
 
     /// @brief The bytes of "http/1.1": 0x68 0x74 0x74 0x70 0x2f 0x31 0x2e 0x31 (RFC 7301 section 6).
     .[NoDiscard, Pure, ThreadSafe]

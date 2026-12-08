@@ -11,11 +11,11 @@ let Log = class implements closeable.Closeable (
 
 let kept: Log = nil;
 
-let stash = func(body: func() -> Log) {
+const stash = func(body: func() -> Log) {
     kept = body();
 };
 
-let work = func() -> Result<int> {
+const work = func() -> Result<int> {
     using (const log = new Log()) {
         stash(func() -> Log => log);
     }

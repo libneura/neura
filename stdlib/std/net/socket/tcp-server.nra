@@ -26,8 +26,8 @@ import * from Std.Core.Unit;
 .Since("0.3.0")
 export let TcpServer = module (
     /// @brief A listening TCP socket that yields `TcpSocket`s.
-    .[Final, NoDiscard(reason: "a server must be closed"), NotThreadSafe]
-    export let TcpServer = class implements Listener<SocketAddr, TcpSocket> (
+    .[NoDiscard(reason: "a server must be closed"), NotThreadSafe]
+    export const TcpServer = class implements Listener<SocketAddr, TcpSocket> (
         /// @brief The host's listener ID.
         last id: int64;
         /// @brief The bound address, with the port the host chose.
@@ -40,7 +40,7 @@ export let TcpServer = module (
         let open_now: bool = true;
 
         /// @brief Use `bind`; the handle comes from the library.
-        export let init = func(opened: socket.Handle, address: SocketAddr, uses_multipath: bool) {
+        export const init = func(opened: socket.Handle, address: SocketAddr, uses_multipath: bool) {
             id = opened.id;
             bound = address;
             listener = new TcpListener(opened, address.port);
@@ -49,15 +49,15 @@ export let TcpServer = module (
 
         /// @brief The bound address; its port is the one the host chose for a bind to port 0. Still available
         /// after close.
-        export let address = func -> SocketAddr => bound;
+        export const address = func -> SocketAddr => bound;
 
         /// @brief The bound port.
-        export let local_port = func -> int => bound.port;
+        export const local_port = func -> int => bound.port;
 
         /// @brief Waits for the next connection. Fails with Closed after close, and with Cancelled when the
         /// task's scope is cancelled first.
         .NoDiscard
-        export let accept = func -> Result<TcpSocket> {
+        export const accept = func -> Result<TcpSocket> {
             return unless (open_now) Result<TcpSocket>.Err(bytes.closed("listener", bound.to_string()));
             return match (host.accept(id)) {
                 host.PeerOutcome.Ok(accepted) => Result<TcpSocket>.Ok(accepted_socket(accepted)),
@@ -67,7 +67,7 @@ export let TcpServer = module (
         };
 
         /// @brief The socket of an accepted stream, with the peer the host reported.
-        let accepted_socket = func(accepted: (int64, string, int)) -> TcpSocket {
+        const accepted_socket = func(accepted: (int64, string, int)) -> TcpSocket {
             let (accepted_id, address, port) = accepted;
             last peer = match (support.socket_address(address, port)) {
                 Result.Ok(reported) => Optional<SocketAddr>.Some(reported),
@@ -77,13 +77,13 @@ export let TcpServer = module (
         };
 
         /// @brief Releases the listener, as `TcpListener.close`. Closing again returns Ok.
-        export let close = func -> Result<Unit> {
+        export const close = func -> Result<Unit> {
             open_now = false;
             return listener.close();
         };
 
         /// @brief Text such as "TcpServer(127.0.0.1:8080)".
-        export override let to_string = func -> string => "TcpServer(" + bound.to_string() + ")";
+        export override const to_string = func -> string => "TcpServer(" + bound.to_string() + ")";
     );
 
     let mptcp_listen_options = func(address: string, port: int, settings: int[list], values: int64[list])

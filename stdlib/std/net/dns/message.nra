@@ -70,15 +70,14 @@ export let Message = module (
     export const HeaderLength: int = 12;
 
     /// @brief One EDNS option: a code and its bytes (RFC 6891 section 6.1.2).
-    .Final
-    export let EdnsOption = class (
+    export const EdnsOption = class (
         /// @brief The option code.
         export last code: int;
         /// @brief The option data.
         export last data: uint8[list];
 
         /// @brief An option; a code outside 0-65535 traps with "invalid argument: option code".
-        export let init = func(option_code: int, option_data: uint8[list]) {
+        export const init = func(option_code: int, option_data: uint8[list]) {
             if (option_code < 0 || option_code > 65535) {
                 trap_with_message("invalid argument: option code");
             }
@@ -87,7 +86,7 @@ export let Message = module (
         };
 
         /// @brief Equal when code and bytes are.
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is that: EdnsOption) {
                 return false;
             }
@@ -95,16 +94,15 @@ export let Message = module (
         };
 
         /// @brief Combines the code and the bytes.
-        export override let hash_code = func -> uint32 => hash_bytes(hashing.combine(41, code as uint32), data);
+        export override const hash_code = func -> uint32 => hash_bytes(hashing.combine(41, code as uint32), data);
 
         /// @brief Text such as "EdnsOption(10, 8 bytes)".
-        export override let to_string = func -> string =>
+        export override const to_string = func -> string =>
             "EdnsOption(" + code.to_string() + ", " + data.length.to_string() + " bytes)";
     );
 
     /// @brief The EDNS(0) parameters an OPT record carries (RFC 6891 section 6.1.3).
-    .Final
-    export let Edns = class (
+    export const Edns = class (
         /// @brief The requester's UDP payload size (the OPT CLASS field).
         export last udp_payload_size: int;
         /// @brief The upper 8 bits of the 12-bit RCODE.
@@ -117,7 +115,7 @@ export let Message = module (
         export last options: EdnsOption[list];
 
         /// @brief EDNS parameters. Fields out of range trap with "invalid argument: edns".
-        export let init = func(payload_size: int, rcode_high: int, edns_version: int, dnssec: bool,
+        export const init = func(payload_size: int, rcode_high: int, edns_version: int, dnssec: bool,
             edns_options: EdnsOption[list]) {
             if (payload_size < 0 || payload_size > 65535 || rcode_high < 0 || rcode_high > 255 || edns_version < 0
                 || edns_version > 255) {
@@ -132,11 +130,11 @@ export let Message = module (
 
         /// @brief The TTL field of the OPT record.
         .NoDiscard
-        export let ttl_field = func -> int64 =>
+        export const ttl_field = func -> int64 =>
             (extended_rcode as int64) * 16777216 + (version as int64) * 65536 + (if (dnssec_ok) 32768 else 0);
 
         /// @brief Equal when every field and option is.
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is that: Edns) {
                 return false;
             }
@@ -151,7 +149,7 @@ export let Message = module (
         };
 
         /// @brief Combines the fields.
-        export override let hash_code = func -> uint32 {
+        export override const hash_code = func -> uint32 {
             let hash = hashing.combine(43, udp_payload_size as uint32);
             hash = hashing.combine(hash, (ttl_field() % 4294967296) as uint32);
             for (let option in options) {
@@ -161,7 +159,7 @@ export let Message = module (
         };
 
         /// @brief Text such as "Edns(udp 1232, version 0, do false, 0 options)".
-        export override let to_string = func -> string => "Edns(udp " + udp_payload_size.to_string() + ", version "
+        export override const to_string = func -> string => "Edns(udp " + udp_payload_size.to_string() + ", version "
             + version.to_string() + ", do " + dnssec_ok.to_string() + ", " + options.length.to_string() + " options)";
     );
 
@@ -170,7 +168,7 @@ export let Message = module (
     export let edns_of = func(payload_size: int) -> Edns => new Edns(payload_size, 0, 0, false, new);
 
     /// @brief The data of one resource record.
-    export let RecordData = enum (
+    export const RecordData = enum (
         A(Ipv4Addr),
         Aaaa(Ipv6Addr),
         Ns(names.DnsName),
@@ -190,8 +188,7 @@ export let Message = module (
     );
 
     /// @brief One question: a name, a QTYPE and a raw QCLASS (16 bits; mDNS uses the top bit).
-    .Final
-    export let Question = class (
+    export const Question = class (
         /// @brief The name asked about.
         export last name: names.DnsName;
         /// @brief The QTYPE.
@@ -200,7 +197,7 @@ export let Message = module (
         export last qclass: int;
 
         /// @brief A question; a type or class outside 0-65535 traps with "invalid argument: question".
-        export let init = func(asked: names.DnsName, question_type: int, question_class: int) {
+        export const init = func(asked: names.DnsName, question_type: int, question_class: int) {
             if (question_type < 0 || question_type > 65535 || question_class < 0 || question_class > 65535) {
                 trap_with_message("invalid argument: question");
             }
@@ -210,7 +207,7 @@ export let Message = module (
         };
 
         /// @brief Equal when the name (ignoring case), type and class are.
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is that: Question) {
                 return false;
             }
@@ -218,17 +215,16 @@ export let Message = module (
         };
 
         /// @brief Combines the name, type and class.
-        export override let hash_code = func -> uint32 =>
+        export override const hash_code = func -> uint32 =>
             hashing.combine(hashing.combine(name.hash_code(), qtype as uint32), qclass as uint32);
 
         /// @brief Text such as "www.example.com. IN A".
-        export override let to_string = func -> string =>
+        export override const to_string = func -> string =>
             name.to_string() + " " + class_name(qclass) + " " + type_name(qtype);
     );
 
     /// @brief One resource record: owner name, type, raw class, TTL (unsigned 32-bit) and data.
-    .Final
-    export let ResourceRecord = class (
+    export const ResourceRecord = class (
         /// @brief The owner name.
         export last name: names.DnsName;
         /// @brief The TYPE.
@@ -242,7 +238,7 @@ export let Message = module (
 
         /// @brief A record. A type or class outside 0-65535, or a TTL outside 0 to 2^32-1, traps with "invalid
         /// argument: record".
-        export let init = func(owner: names.DnsName, record_type: int, record_class: int, time_to_live: int64,
+        export const init = func(owner: names.DnsName, record_type: int, record_class: int, time_to_live: int64,
             record_data: RecordData) {
             if (record_type < 0 || record_type > 65535 || record_class < 0 || record_class > 65535 || time_to_live < 0
                 || time_to_live > 4294967295) {
@@ -257,11 +253,11 @@ export let Message = module (
 
         /// @brief The same record with another TTL.
         .NoDiscard
-        export let with_ttl = func(time_to_live: int64) -> ResourceRecord =>
+        export const with_ttl = func(time_to_live: int64) -> ResourceRecord =>
             new ResourceRecord(name, rtype, rclass, time_to_live, data);
 
         /// @brief Equal when owner (ignoring case), type, class, TTL and data are.
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is that: ResourceRecord) {
                 return false;
             }
@@ -270,7 +266,7 @@ export let Message = module (
         };
 
         /// @brief Combines the owner, type, class, TTL and the data's text.
-        export override let hash_code = func -> uint32 {
+        export override const hash_code = func -> uint32 {
             let hash = hashing.combine(name.hash_code(), rtype as uint32);
             hash = hashing.combine(hash, rclass as uint32);
             hash = hashing.combine(hash, hashing.of_int64(ttl));
@@ -278,14 +274,14 @@ export let Message = module (
         };
 
         /// @brief Master-file-like text: "www.example.com. 300 IN A 192.0.2.1".
-        export override let to_string = func -> string => name.to_string() + " " + ttl.to_string() + " "
+        export override const to_string = func -> string => name.to_string() + " " + ttl.to_string() + " "
             + class_name(rclass) + " " + type_name(rtype) + " " + data_text(data);
     );
 
     /// @brief The header fields (RFC 1035 section 4.1.1). The section counts are filled by `decode` and
     /// recomputed by `encode`.
-    .[Final, NotThreadSafe]
-    export let Header = class (
+    .[NotThreadSafe]
+    export const Header = class (
         /// @brief The 16-bit ID.
         export let id: int = 0;
         /// @brief QR: a response.
@@ -318,12 +314,12 @@ export let Message = module (
         export let additional_count: int = 0;
 
         /// @brief A header with ID 0 and every flag clear.
-        export let init = func {
+        export const init = func {
         };
 
         /// @brief The 16-bit flags word.
         .NoDiscard
-        export let flags = func -> int {
+        export const flags = func -> int {
             if (opcode < 0 || opcode > 15 || rcode < 0 || rcode > 15) {
                 trap_with_message("invalid argument: opcode or rcode");
             }
@@ -334,7 +330,7 @@ export let Message = module (
         };
 
         /// @brief Sets every flag from a 16-bit flags word.
-        export let set_flags = func(word: int) {
+        export const set_flags = func(word: int) {
             is_response = (word / 32768) % 2 == 1;
             opcode = (word / 2048) % 16;
             authoritative = (word / 1024) % 2 == 1;
@@ -348,13 +344,13 @@ export let Message = module (
         };
 
         /// @brief Text such as "Header(id 4660, flags 0x0100)".
-        export override let to_string = func -> string =>
+        export override const to_string = func -> string =>
             "Header(id " + id.to_string() + ", flags " + flags().to_string() + ")";
     );
 
     /// @brief A whole DNS message.
-    .[Final, NotThreadSafe]
-    export let Message = class (
+    .[NotThreadSafe]
+    export const Message = class (
         /// @brief The header.
         export last header: Header = new;
         /// @brief The question section.
@@ -369,19 +365,19 @@ export let Message = module (
         export let edns: Optional<Edns> = Optional<Edns>.None;
 
         /// @brief An empty message (ID 0, a query).
-        export let init = func {
+        export const init = func {
         };
 
         /// @brief The full RCODE: the header's 4 bits plus EDNS's upper 8 bits.
         .NoDiscard
-        export let rcode = func -> int => match (edns) {
+        export const rcode = func -> int => match (edns) {
             Optional.Some(extra) => extra.extended_rcode * 16 + header.rcode,
             Optional.None => header.rcode,
         };
 
         /// @brief The first question; traps with "invalid argument: no question" when there is none.
         .NoDiscard
-        export let question = func -> Question {
+        export const question = func -> Question {
             if (questions.length == 0) {
                 trap_with_message("invalid argument: no question");
             }
@@ -389,7 +385,7 @@ export let Message = module (
         };
 
         /// @brief Text listing the header and section sizes.
-        export override let to_string = func -> string => "Message(id " + header.id.to_string() + ", rcode "
+        export override const to_string = func -> string => "Message(id " + header.id.to_string() + ", rcode "
             + rcode().to_string() + ", " + questions.length.to_string() + "/" + answers.length.to_string() + "/"
             + authorities.length.to_string() + "/" + additionals.length.to_string() + ")";
     );

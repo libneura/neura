@@ -28,21 +28,21 @@ export let Handshake = module (
     export const ErrorCode: string = "ws.handshake";
 
     /// @brief One header field: a name and its value.
-    .[Final, Immutable]
-    export let Header = class (
+    .[Immutable]
+    export const Header = class (
         /// @brief The field name as written.
         export last name: string;
         /// @brief The field value with surrounding whitespace removed.
         export last value: string;
 
         /// @brief Stores the name and value.
-        export let init = func(field: string, text: string) {
+        export const init = func(field: string, text: string) {
             name = field;
             value = text;
         };
 
         /// @brief Equal when the names match without ASCII case and the values match exactly.
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is header: Header) {
                 return false;
             }
@@ -50,16 +50,15 @@ export let Handshake = module (
         };
 
         /// @brief Combines the lowercase name and the value.
-        export override let hash_code = func -> uint32 =>
+        export override const hash_code = func -> uint32 =>
             hashing.combine(strings.hash(strings.to_ascii_lower(name)), strings.hash(value));
 
         /// @brief `name: value`.
-        export override let to_string = func -> string => $"{name}: {value}";
+        export override const to_string = func -> string => $"{name}: {value}";
     );
 
     /// @brief The opening request a client sends (RFC 6455 section 4.1).
-    .Final
-    export let ClientRequest = class (
+    export const ClientRequest = class (
         /// @brief The Host header value, `host` or `host:port`.
         export last host: string;
         /// @brief The request target: the resource name of the WebSocket URI, starting with `/`.
@@ -72,7 +71,7 @@ export let Handshake = module (
         export last extensions: string;
 
         /// @brief Stores the fields; use `client_request` to make one with a fresh key.
-        export let init = func(host_value: string, target: string, nonce: string, offered: string[list],
+        export const init = func(host_value: string, target: string, nonce: string, offered: string[list],
             extension_offer: string) {
             host = host_value;
             path = target;
@@ -83,7 +82,7 @@ export let Handshake = module (
 
         /// @brief The request headers in the order they are written.
         .NoDiscard
-        export let headers = func -> Header[list] {
+        export const headers = func -> Header[list] {
             last list: Header[list] = new;
             list.append(new Header("Host", host));
             list.append(new Header("Upgrade", "websocket"));
@@ -101,16 +100,15 @@ export let Handshake = module (
 
         /// @brief The HTTP/1.1 request head, ending with the empty line.
         .NoDiscard
-        export let to_text = func -> string => request_text("GET", path, headers());
+        export const to_text = func -> string => request_text("GET", path, headers());
 
         /// @brief The host, path and offered protocols; the key is shown because it is a public nonce.
-        export override let to_string = func -> string =>
+        export override const to_string = func -> string =>
             $"ClientRequest(GET {path}, host {host}, protocols [{strings.join(protocols, ", ")}])";
     );
 
     /// @brief What a server learned from a valid client request (RFC 6455 section 4.2.1).
-    .Final
-    export let ClientOffer = class (
+    export const ClientOffer = class (
         /// @brief The request target.
         export last path: string;
         /// @brief The Host header value.
@@ -125,7 +123,7 @@ export let Handshake = module (
         export last extensions: string;
 
         /// @brief Stores the fields; `validate_client_request` makes one.
-        export let init = func(target: string, host_value: string, nonce: string, origin_value: string,
+        export const init = func(target: string, host_value: string, nonce: string, origin_value: string,
             offered: string[list], extension_offer: string) {
             path = target;
             host = host_value;
@@ -138,7 +136,7 @@ export let Handshake = module (
         /// @brief The response headers that accept this offer with the chosen subprotocol and extension
         /// response (each `None` or empty to choose none), status 101.
         .NoDiscard
-        export let accept_headers = func(protocol: Optional<string>, extension_response: string) -> Header[list] {
+        export const accept_headers = func(protocol: Optional<string>, extension_response: string) -> Header[list] {
             last list: Header[list] = new;
             list.append(new Header("Upgrade", "websocket"));
             list.append(new Header("Connection", "Upgrade"));
@@ -156,26 +154,26 @@ export let Handshake = module (
         };
 
         /// @brief The path, host and offered protocols.
-        export override let to_string = func -> string =>
+        export override const to_string = func -> string =>
             $"ClientOffer({path}, host {host}, protocols [{strings.join(protocols, ", ")}])";
     );
 
     /// @brief What a client learned from a valid server response (RFC 6455 section 4.1).
-    .[Final, Immutable]
-    export let ServerAcceptance = class (
+    .[Immutable]
+    export const ServerAcceptance = class (
         /// @brief The subprotocol the server chose, if any.
         export last protocol: Optional<string>;
         /// @brief The Sec-WebSocket-Extensions response, or the empty string.
         export last extensions: string;
 
         /// @brief Stores the fields.
-        export let init = func(chosen: Optional<string>, extension_response: string) {
+        export const init = func(chosen: Optional<string>, extension_response: string) {
             protocol = chosen;
             extensions = extension_response;
         };
 
         /// @brief Equal when the chosen protocol and the extension response are.
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is that: ServerAcceptance) {
                 return false;
             }
@@ -183,11 +181,11 @@ export let Handshake = module (
         };
 
         /// @brief Combines the protocol and the extension response, consistent with equals.
-        export override let hash_code = func -> uint32 =>
+        export override const hash_code = func -> uint32 =>
             hashing.combine(optionals.hash<string>(protocol), strings.hash(extensions));
 
         /// @brief The chosen protocol and extensions.
-        export override let to_string = func -> string {
+        export override const to_string = func -> string {
             last name = match (protocol) {
                 Optional.Some(p) => p,
                 Optional.None => "none",
@@ -197,8 +195,7 @@ export let Handshake = module (
     );
 
     /// @brief An HTTP/1.1 request head: method, target and headers.
-    .Final
-    export let RequestHead = class (
+    export const RequestHead = class (
         /// @brief The method token.
         export last method: string;
         /// @brief The request target.
@@ -209,7 +206,7 @@ export let Handshake = module (
         export last headers: Header[list];
 
         /// @brief Stores the fields.
-        export let init = func(verb: string, request_target: string, http_version: string, fields: Header[list]) {
+        export const init = func(verb: string, request_target: string, http_version: string, fields: Header[list]) {
             method = verb;
             target = request_target;
             version = http_version;
@@ -217,12 +214,11 @@ export let Handshake = module (
         };
 
         /// @brief The request line.
-        export override let to_string = func -> string => $"{method} {target} {version}";
+        export override const to_string = func -> string => $"{method} {target} {version}";
     );
 
     /// @brief An HTTP/1.1 response head: status, reason and headers.
-    .Final
-    export let ResponseHead = class (
+    export const ResponseHead = class (
         /// @brief The three-digit status code.
         export last status: int;
         /// @brief The reason phrase, possibly empty.
@@ -231,14 +227,14 @@ export let Handshake = module (
         export last headers: Header[list];
 
         /// @brief Stores the fields.
-        export let init = func(code: int, phrase: string, fields: Header[list]) {
+        export const init = func(code: int, phrase: string, fields: Header[list]) {
             status = code;
             reason = phrase;
             headers = fields;
         };
 
         /// @brief The status line.
-        export override let to_string = func -> string => $"HTTP/1.1 {status} {reason}";
+        export override const to_string = func -> string => $"HTTP/1.1 {status} {reason}";
     );
 
     /// @brief The 20-byte SHA-1 hash (FIPS 180-4) of the bytes.

@@ -23,8 +23,8 @@ import * from Std.Core.Unit;
 .Since("0.3.1")
 export let QuicStream = module (
     /// @brief A stream of a connection.
-    .[Final, Immutable]
-    export let QuicStream = class (
+    .[Immutable]
+    export const QuicStream = class (
         /// @brief The provider's connection ID.
         last connection: int64;
         /// @brief The QUIC stream ID (RFC 9000 section 2.1).
@@ -37,7 +37,7 @@ export let QuicStream = module (
         last label: string;
 
         /// @brief Use `QuicConnection.open` or `accept`: only the library holds the seal and the provider's IDs.
-        export let init = func(seal: host.Seal, owner: int64, stream: int64, opened_here: bool, default_timeout: int64,
+        export const init = func(seal: host.Seal, owner: int64, stream: int64, opened_here: bool, default_timeout: int64,
             address: string) {
             connection = owner;
             id = stream;
@@ -47,19 +47,19 @@ export let QuicStream = module (
         };
 
         /// @brief Whether data can flow both ways on this stream.
-        export let bidirectional = func -> bool => stream_ids.is_bidirectional(id);
+        export const bidirectional = func -> bool => stream_ids.is_bidirectional(id);
 
         /// @brief Up to `maximum` (1 or more) bytes, or `None` once the peer finished the stream. Uses the
         /// connection's default timeout, or `timeout` (zero: none).
         .NoDiscard
-        export let read = func(maximum: int) -> Result<Optional<uint8[list]>> => read_within(maximum, timeout_nanos)
+        export const read = func(maximum: int) -> Result<Optional<uint8[list]>> => read_within(maximum, timeout_nanos)
             or func(maximum: int, timeout: Duration) -> Result<Optional<uint8[list]>> =>
                 read_within(maximum, support.timeout_nanos(timeout));
 
         /// @brief Sends all of `data`; complete once the provider has accepted every byte for sending. Uses the
         /// connection's default timeout, or `timeout`.
         .NoDiscard
-        export let write = func(data: uint8[list]) -> Result<Unit> => write_within(data, timeout_nanos)
+        export const write = func(data: uint8[list]) -> Result<Unit> => write_within(data, timeout_nanos)
             or func(data: uint8[list], timeout: Duration) -> Result<Unit> =>
                 write_within(data, support.timeout_nanos(timeout));
 
@@ -67,13 +67,13 @@ export let QuicStream = module (
         /// or `timeout`, until the peer has acknowledged every byte written to it. `true` when it did, `false` when
         /// the timeout passed first (the FIN is still sent). Without a timeout it waits for the acknowledgment.
         .NoDiscard
-        export let finish = func -> Result<bool> => finish_within(timeout_nanos)
+        export const finish = func -> Result<bool> => finish_within(timeout_nanos)
             or func(timeout: Duration) -> Result<bool> => finish_within(support.timeout_nanos(timeout));
 
         /// @brief Text such as "QuicStream(4, 127.0.0.1:4433)".
-        export override let to_string = func -> string => "QuicStream(" + id.to_string() + ", " + label + ")";
+        export override const to_string = func -> string => "QuicStream(" + id.to_string() + ", " + label + ")";
 
-        let read_within = func(maximum: int, nanos: int64) -> Result<Optional<uint8[list]>> {
+        const read_within = func(maximum: int, nanos: int64) -> Result<Optional<uint8[list]>> {
             if (maximum < 1) {
                 trap_with_message("invalid argument: maximum count below 1");
             }
@@ -84,7 +84,7 @@ export let QuicStream = module (
             };
         };
 
-        let write_within = func(data: uint8[list], nanos: int64) -> Result<Unit> {
+        const write_within = func(data: uint8[list], nanos: int64) -> Result<Unit> {
             return match (host.stream_write(connection, id, data, false, nanos)) {
                 host.WriteOutcome.Ok(written) => write_result(written, data.length),
                 host.WriteOutcome.Error(code) => Result<Unit>.Err(host.error_of(code, "QUIC stream write failed",
@@ -92,7 +92,7 @@ export let QuicStream = module (
             };
         };
 
-        let finish_within = func(nanos: int64) -> Result<bool> {
+        const finish_within = func(nanos: int64) -> Result<bool> {
             return match (host.stream_write(connection, id, new, true, nanos)) {
                 host.WriteOutcome.Ok(written) => finish_result(written),
                 host.WriteOutcome.Error(code) => Result<bool>.Err(host.error_of(code, "QUIC stream finish failed",
@@ -100,7 +100,7 @@ export let QuicStream = module (
             };
         };
 
-        let finish_result = func(written: (int, int, int64, bool)) -> Result<bool> {
+        const finish_result = func(written: (int, int, int64, bool)) -> Result<bool> {
             let (count, ending, code, acknowledged) = written;
             if (ending != 0) {
                 return Result<bool>.Err(ended(ending, code));
@@ -108,7 +108,7 @@ export let QuicStream = module (
             return Result<bool>.Ok(acknowledged);
         };
 
-        let read_result = func(read: (uint8[list], int, int64), maximum: int) -> Result<Optional<uint8[list]>> {
+        const read_result = func(read: (uint8[list], int, int64), maximum: int) -> Result<Optional<uint8[list]>> {
             let (data, ending, code) = read;
             // An answer longer than the read allowed is an error, never trusted.
             if (data.length > maximum) {
@@ -123,7 +123,7 @@ export let QuicStream = module (
                 else Optional<uint8[list]>.Some(data));
         };
 
-        let write_result = func(written: (int, int, int64, bool), expected: int) -> Result<Unit> {
+        const write_result = func(written: (int, int, int64, bool), expected: int) -> Result<Unit> {
             let (count, ending, code, acknowledged) = written;
             if (ending != 0) {
                 return Result<Unit>.Err(ended(ending, code));
@@ -133,7 +133,7 @@ export let QuicStream = module (
                     + " of " + expected.to_string() + " bytes", label));
         };
 
-        let ended = func(ending: int, code: int64) -> errors.Error {
+        const ended = func(ending: int, code: int64) -> errors.Error {
             if (ending == 1) {
                 return errors.custom("quic.stream_reset", "the peer reset stream " + id.to_string()
                     + " with application error " + code.to_string());
@@ -144,31 +144,31 @@ export let QuicStream = module (
 
         /// @brief The provider's connection ID, for `Std.Net.Quic.QuicPending`.
         .Hidden
-        export let connection_id = func -> int64 => connection;
+        export const connection_id = func -> int64 => connection;
 
         /// @brief The default timeout in nanoseconds, for `Std.Net.Quic.QuicPending`.
         .Hidden
-        export let default_nanos = func -> int64 => timeout_nanos;
+        export const default_nanos = func -> int64 => timeout_nanos;
 
         /// @brief What a read of at most `maximum` bytes answered, as `read` returns it; for
         /// `Std.Net.Quic.QuicPending`.
         .Hidden
-        export let read_answered = func(answer: (uint8[list], int, int64), maximum: int)
+        export const read_answered = func(answer: (uint8[list], int, int64), maximum: int)
             -> Result<Optional<uint8[list]>> => read_result(answer, maximum);
 
         /// @brief The error of a failed read, as `read` returns it; for `Std.Net.Quic.QuicPending`.
         .Hidden
-        export let read_failed = func(code: uint32) -> Result<Optional<uint8[list]>> =>
+        export const read_failed = func(code: uint32) -> Result<Optional<uint8[list]>> =>
             Result<Optional<uint8[list]>>.Err(host.error_of(code, "QUIC stream read failed", label));
 
         /// @brief What a write of `expected` bytes answered, as `write` returns it; for `Std.Net.Quic.QuicPending`.
         .Hidden
-        export let write_answered = func(answer: (int, int, int64, bool), expected: int) -> Result<Unit> =>
+        export const write_answered = func(answer: (int, int, int64, bool), expected: int) -> Result<Unit> =>
             write_result(answer, expected);
 
         /// @brief The error of a failed write, as `write` returns it; for `Std.Net.Quic.QuicPending`.
         .Hidden
-        export let write_failed = func(code: uint32) -> Result<Unit> =>
+        export const write_failed = func(code: uint32) -> Result<Unit> =>
             Result<Unit>.Err(host.error_of(code, "QUIC stream write failed", label));
     );
 );

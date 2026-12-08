@@ -23,15 +23,14 @@ import Std.Crypto.Internal.Words as words;
 /// @see [Std.Crypto.Enclave.MemoryKeyStore](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-MemoryKeyStore)
 .Since("0.3.0")
 export let MemoryKeyStore = module (
-    .Final
-    let Owner = class (
-        export override let to_string = func -> string => "MemoryKeyStore.Owner";
+    const Owner = class (
+        export override const to_string = func -> string => "MemoryKeyStore.Owner";
     );
 
     /// @brief A versioned key capability scoped to the store that issued it.
     /// @see [Std.Crypto.Enclave.MemoryKeyStore](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-MemoryKeyStore)
-    .[Final, Since("0.3.0")]
-    export let MemoryKeyHandle = class (
+    .[Since("0.3.0")]
+    export const MemoryKeyHandle = class (
         last owner: Owner;
 
         /// @brief The key's textual label.
@@ -50,7 +49,7 @@ export let MemoryKeyStore = module (
         export last algorithm: Algorithm;
 
         .Internal
-        export let init = func(store: Owner, name: string, generation: uint32, use: Algorithm) {
+        export const init = func(store: Owner, name: string, generation: uint32, use: Algorithm) {
             owner = store;
             label = name;
             version = generation;
@@ -60,7 +59,7 @@ export let MemoryKeyStore = module (
         /// @brief Whether the handles identify the same key in the same store.
         /// @see [Std.Crypto.Enclave.MemoryKeyStore](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-MemoryKeyStore)
         .Since("0.3.0")
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is that: MemoryKeyHandle) {
                 return false;
             }
@@ -70,46 +69,44 @@ export let MemoryKeyStore = module (
         /// @brief The hash of the store identity, label and version.
         /// @see [Std.Crypto.Enclave.MemoryKeyStore](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-MemoryKeyStore)
         .Since("0.3.0")
-        export override let hash_code = func -> uint32 =>
+        export override const hash_code = func -> uint32 =>
             hashing.combine(hashing.combine(owner.hash_code(), label.hash_code()), version);
 
         /// @brief A fixed placeholder that hides key handles and labels.
         /// @see [Std.Crypto.Enclave.MemoryKeyStore](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-MemoryKeyStore)
         .Since("0.3.0")
-        export override let to_string = func -> string => "MemoryKeyHandle(<redacted>)";
+        export override const to_string = func -> string => "MemoryKeyHandle(<redacted>)";
     );
 
-    .Final
-    let KeyRecord = class (
+    const KeyRecord = class (
         export last handle: MemoryKeyHandle;
         export last material: secret.SecretBytes;
 
-        export let init = func(reference: MemoryKeyHandle, bytes: uint8[list]) {
+        export const init = func(reference: MemoryKeyHandle, bytes: uint8[list]) {
             handle = reference;
             material = new(bytes);
         };
 
-        export override let to_string = func -> string => "MemoryKeyStore.KeyRecord(<redacted>)";
+        export override const to_string = func -> string => "MemoryKeyStore.KeyRecord(<redacted>)";
     );
 
-    .Final
-    let LabelRecord = class (
+    const LabelRecord = class (
         export last label: string;
         export last algorithm: Algorithm;
         export let latest: uint32 = 0;
 
-        export let init = func(name: string, use: Algorithm) {
+        export const init = func(name: string, use: Algorithm) {
             label = name;
             algorithm = use;
         };
 
-        export override let to_string = func -> string => "MemoryKeyStore.LabelRecord(<redacted>)";
+        export override const to_string = func -> string => "MemoryKeyStore.LabelRecord(<redacted>)";
     );
 
     /// @brief An isolated in-memory store. An instance belongs to one task at a time.
     /// @see [Std.Crypto.Enclave.MemoryKeyStore](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-MemoryKeyStore)
-    .[Final, NotThreadSafe, Since("0.3.0")]
-    export let MemoryKeyStore = class implements VersionedKeyStore<MemoryKeyHandle> (
+    .[NotThreadSafe, Since("0.3.0")]
+    export const MemoryKeyStore = class implements VersionedKeyStore<MemoryKeyHandle> (
         last owner: Owner = new;
         last labels: LabelRecord[list] = new;
         last keys: KeyRecord[list] = new;
@@ -117,12 +114,12 @@ export let MemoryKeyStore = module (
         /// @brief The provider name `memory`.
         /// @see [Std.Crypto.Enclave.MemoryKeyStore](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-MemoryKeyStore)
         .[NoDiscard, Since("0.3.0")]
-        export let provider_name = func -> string => "memory";
+        export const provider_name = func -> string => "memory";
 
         /// @brief Generates a fresh key using the operating system. Returns entropy or unsupported-algorithm errors.
         /// @see [Std.Crypto.Enclave.MemoryKeyStore](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-MemoryKeyStore)
         .[NoDiscard, Since("0.3.0")]
-        export let generate_key = func(algorithm: Algorithm, label: string) -> Result<MemoryKeyHandle> {
+        export const generate_key = func(algorithm: Algorithm, label: string) -> Result<MemoryKeyHandle> {
             last size = validate(algorithm, label)?;
             last material = entropy.os_bytes(size)?;
             return add_generated(algorithm, label, material);
@@ -131,7 +128,7 @@ export let MemoryKeyStore = module (
         /// @brief Generates a fresh key with a caller-supplied generator.
         /// @see [Std.Crypto.Enclave.MemoryKeyStore](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-MemoryKeyStore)
         .[NoDiscard, Since("0.3.0")]
-        export let generate_key_with_drbg = func(algorithm: Algorithm, label: string, generator: drbg.ChaCha20Drbg)
+        export const generate_key_with_drbg = func(algorithm: Algorithm, label: string, generator: drbg.ChaCha20Drbg)
             -> Result<MemoryKeyHandle> {
             last size = validate(algorithm, label)?;
             return add_generated(algorithm, label, generator.fill(size));
@@ -141,7 +138,7 @@ export let MemoryKeyStore = module (
         /// other supported algorithms expect 32 bytes. A wrong length or malformed label traps.
         /// @see [Std.Crypto.Enclave.MemoryKeyStore](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-MemoryKeyStore)
         .[NoDiscard, Since("0.3.0")]
-        export let import_key = func(algorithm: Algorithm, label: string, material: uint8[list])
+        export const import_key = func(algorithm: Algorithm, label: string, material: uint8[list])
             -> Result<MemoryKeyHandle> {
             last size = validate(algorithm, label)?;
             if (material.length != size) {
@@ -150,13 +147,13 @@ export let MemoryKeyStore = module (
             return add_key(algorithm, label, material);
         };
 
-        let add_generated = func(algorithm: Algorithm, label: string, material: uint8[list]) -> Result<MemoryKeyHandle> {
+        const add_generated = func(algorithm: Algorithm, label: string, material: uint8[list]) -> Result<MemoryKeyHandle> {
             last result = add_key(algorithm, label, material);
             words.wipe(material);
             return result;
         };
 
-        let add_key = func(algorithm: Algorithm, label: string, material: uint8[list]) -> Result<MemoryKeyHandle> {
+        const add_key = func(algorithm: Algorithm, label: string, material: uint8[list]) -> Result<MemoryKeyHandle> {
             let index = label_index(label);
             if (index < 0) {
                 labels.append(new LabelRecord(label, algorithm));
@@ -170,7 +167,7 @@ export let MemoryKeyStore = module (
             return Result<MemoryKeyHandle>.Ok(handle);
         };
 
-        let validate = func(algorithm: Algorithm, label: string) -> Result<int> {
+        const validate = func(algorithm: Algorithm, label: string) -> Result<int> {
             if (label.byte_length == 0 || label.byte_length > 255) {
                 trap_with_message("invalid argument: a key label needs 1 to 255 UTF-8 bytes");
             }
@@ -197,7 +194,7 @@ export let MemoryKeyStore = module (
         /// @brief Resolves one live version under an exact label. Deleted or unknown keys return crypto.key; policy denial returns crypto.policy.
         /// @see [Std.Crypto.Enclave.MemoryKeyStore](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-MemoryKeyStore)
         .[NoDiscard, Since("0.3.0")]
-        export let resolve = func(label: string, version: uint32) -> Result<MemoryKeyHandle> {
+        export const resolve = func(label: string, version: uint32) -> Result<MemoryKeyHandle> {
             for (let entry in keys) {
                 if (entry.handle.label == label && entry.handle.version == version) {
                     if (!crypto_policy.allows(entry.handle.algorithm)) {
@@ -212,7 +209,7 @@ export let MemoryKeyStore = module (
         /// @brief Ed25519 signature or HMAC-SHA-256 under a live signing key.
         /// @see [Std.Crypto.Enclave.MemoryKeyStore](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-MemoryKeyStore)
         .[NoDiscard, Since("0.3.0")]
-        export let sign = func(key: MemoryKeyHandle, message: uint8[list]) -> Result<uint8[list]> {
+        export const sign = func(key: MemoryKeyHandle, message: uint8[list]) -> Result<uint8[list]> {
             last key_record = find_key(key)?;
             if (key_record.handle.algorithm == Algorithm.Ed25519) {
                 last private_key = new ed25519.Ed25519PrivateKey(key_record.material.expose());
@@ -229,7 +226,7 @@ export let MemoryKeyStore = module (
         /// @brief AES-SIV wrapping with the supplied associated data under a live wrapping key.
         /// @see [Std.Crypto.Enclave.MemoryKeyStore](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-MemoryKeyStore)
         .[NoDiscard, Since("0.3.0")]
-        export let wrap_key = func(key: MemoryKeyHandle, data_key: uint8[list], associated_data: uint8[list])
+        export const wrap_key = func(key: MemoryKeyHandle, data_key: uint8[list], associated_data: uint8[list])
             -> Result<uint8[list]> {
             last wrapping = wrapping_key(key)?;
             return Result<uint8[list]>.Ok(wrapping.seal(new, data_key, associated_data));
@@ -238,7 +235,7 @@ export let MemoryKeyStore = module (
         /// @brief Authenticates and unwraps a data key under a live wrapping key.
         /// @see [Std.Crypto.Enclave.MemoryKeyStore](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-MemoryKeyStore)
         .[NoDiscard, Since("0.3.0")]
-        export let unwrap_key = func(key: MemoryKeyHandle, wrapped: uint8[list], associated_data: uint8[list])
+        export const unwrap_key = func(key: MemoryKeyHandle, wrapped: uint8[list], associated_data: uint8[list])
             -> Result<uint8[list]> {
             last wrapping = wrapping_key(key)?;
             return wrapping.open(new, wrapped, associated_data);
@@ -247,7 +244,7 @@ export let MemoryKeyStore = module (
         /// @brief Wipes the stored copy, removes the live key and retires that version.
         /// @see [Std.Crypto.Enclave.MemoryKeyStore](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-MemoryKeyStore)
         .[NoDiscard, Since("0.3.0")]
-        export let delete_key = func(key: MemoryKeyHandle) -> Result<Unit> {
+        export const delete_key = func(key: MemoryKeyHandle) -> Result<Unit> {
             for (let i = 0; i < keys.length; i++) {
                 if (keys[i].handle.equals(key)) {
                     keys[i].material.wipe();
@@ -261,9 +258,9 @@ export let MemoryKeyStore = module (
         /// @brief A fixed placeholder for the store contents.
         /// @see [Std.Crypto.Enclave.MemoryKeyStore](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-MemoryKeyStore)
         .Since("0.3.0")
-        export override let to_string = func -> string => "MemoryKeyStore(<redacted>)";
+        export override const to_string = func -> string => "MemoryKeyStore(<redacted>)";
 
-        let label_index = func(label: string) -> int {
+        const label_index = func(label: string) -> int {
             for (let i = 0; i < labels.length; i++) {
                 if (labels[i].label == label) {
                     return i;
@@ -272,7 +269,7 @@ export let MemoryKeyStore = module (
             return -1;
         };
 
-        let find_key = func(key: MemoryKeyHandle) -> Result<KeyRecord> {
+        const find_key = func(key: MemoryKeyHandle) -> Result<KeyRecord> {
             for (let entry in keys) {
                 if (entry.handle.equals(key)) {
                     return Result<KeyRecord>.Ok(entry);
@@ -281,7 +278,7 @@ export let MemoryKeyStore = module (
             return failure<KeyRecord>("crypto.key", "no live key for this handle");
         };
 
-        let wrapping_key = func(key: MemoryKeyHandle) -> Result<aes_siv.AesSiv> {
+        const wrapping_key = func(key: MemoryKeyHandle) -> Result<aes_siv.AesSiv> {
             last key_record = find_key(key)?;
             if (key_record.handle.algorithm != Algorithm.Aes512Siv) {
                 return failure<aes_siv.AesSiv>("crypto.key_usage", "the key is not a wrapping key");

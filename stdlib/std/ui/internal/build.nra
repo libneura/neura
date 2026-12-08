@@ -19,13 +19,9 @@ export let Build = module (
     );
 
     .NotThreadSafe
-    export let Item = class (
-        export last key: string;
-        export last view: ui.View;
+    export let Item = class (export key: string, export view: ui.View) (
         /// The item before this one in iteration order; `add_item` sets it.
         export let next: Item = nil;
-
-        export let init = func(key: string, view: ui.View) => set;
 
         /// @brief Names the item and its key.
         export override let to_string = func -> string => "Item(" + key + ")";

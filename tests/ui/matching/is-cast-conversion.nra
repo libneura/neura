@@ -15,7 +15,7 @@ let Meter = class (
     export let count: int64 = 0;
     export let.as int64 = func -> int64 => count;
 );
-let classify = func(value: Meter) -> int => match.is (value) {
+const classify = func(value: Meter) -> int => match.is (value) {
     int64 => 1,
     _ => 2,
 };

@@ -12,21 +12,16 @@ import Std.Ui as ui;
 .Since("0.3.0")
 export let Commands = module (
     /// @brief What `Command.run` did: started the work, or started nothing.
-    export let RunOutcome = enum (Started, Rejected);
+    export const RunOutcome = enum (Started, Rejected);
 
     /// @brief The state of a command: never run, running, or how its latest run ended.
-    export let CommandState = enum<O> (Idle, Running, Succeeded(O), Failed(error.PortableError), Cancelled);
+    export const CommandState = enum<O> (Idle, Running, Succeeded(O), Failed(error.PortableError), Cancelled);
 
     /// One finished run and the generation it was started in.
-    .[Final, Immutable]
-    let Finished = class<O> (
-        export last generation: uint64;
-        export last state: CommandState<O>;
-
-        export let init = func(generation: uint64, state: CommandState<O>) => set;
-
+    .[Immutable]
+    const Finished = class<O> (export generation: uint64, export state: CommandState<O>) (
         /// @brief `Finished(generation N)`.
-        export override let to_string = func -> string => "Finished(generation " + generation.to_string() + ")";
+        export override const to_string = func -> string => "Finished(generation " + generation.to_string() + ")";
     );
 
     // The task of one command run: it runs `work` in a scope of its own, so that stopping the run
@@ -65,8 +60,8 @@ export let Commands = module (
     /// raise its generation, and a completion of an older generation changes nothing. `work` learns
     /// of a cancellation through `Std.Concurrent.Cancellation.requested()` or a parked operation that
     /// returns `Cancelled`.
-    .[Final, NotThreadSafe]
-    export let Command = class<I, O> (
+    .[NotThreadSafe]
+    export const Command = class<I, O> (
         last work: func(I) -> result.Result<O>;
         /// @brief `Idle` until the first run, `Running` while the latest run works, then how it ended.
         export last state: ui.State<CommandState<O>>;
@@ -76,14 +71,14 @@ export let Commands = module (
         let running_root: ui.Root = nil;
 
         /// @brief A command that runs `work`; `work` is retained. Bind it to a component before running it.
-        export let init = func(work: func(I) -> result.Result<O>) {
+        export const init = func(work: func(I) -> result.Result<O>) {
             instance.work = work;
             state = new ui.State<CommandState<O>>(CommandState<O>.Idle);
         };
 
         /// @brief Makes `component` the command's owner: the command runs on the owner's root, and
         /// unmounting the owner cancels the command and raises its generation. A command is bound once.
-        export let bind = func(component: ui.Component) {
+        export const bind = func(component: ui.Component) {
             if (owner != nil) {
                 trap_with_message("a command is bound to one component");
             }
@@ -98,7 +93,7 @@ export let Commands = module (
         /// with nothing started, when the command is not bound to a mounted component or the root already
         /// has its limit of commands in flight (U-10, 32 by default). The task starts when the root's
         /// `Commands.run` next takes a turn.
-        export let run = func(input: I) -> RunOutcome {
+        export const run = func(input: I) -> RunOutcome {
             last component = owner;
             if (!component) {
                 return RunOutcome.Rejected;
@@ -129,7 +124,7 @@ export let Commands = module (
 
         /// @brief Cancels the runs in flight, raises the generation and sets the state to `Cancelled`.
         /// A command with no run in flight is left as it is.
-        export let cancel = func {
+        export const cancel = func {
             if (in_flight.length == 0) {
                 return;
             }
@@ -139,14 +134,14 @@ export let Commands = module (
         };
 
         /// @brief Raised by each run, each cancel of a running command and each unmount of the owner.
-        export let generation = func -> uint64 => generation_count;
+        export const generation = func -> uint64 => generation_count;
 
         /// @brief The number of this command's runs that have not finished.
-        export let runs_in_flight = func -> int32 => in_flight.length as int32;
+        export const runs_in_flight = func -> int32 => in_flight.length as int32;
 
         /// Unmounting the owner: cancel the runs in flight and raise the generation.
         .Internal
-        export let abandon = func {
+        export const abandon = func {
             last running = in_flight.length > 0;
             stop_all();
             generation_count += 1;
@@ -157,7 +152,7 @@ export let Commands = module (
 
         /// Applies a finished run in the root's turn; false when its generation is old.
         .Internal
-        export let finish = func(ticket: uint64, outcomes: channels.Receiver<Finished<O>>) -> bool {
+        export const finish = func(ticket: uint64, outcomes: channels.Receiver<Finished<O>>) -> bool {
             forget(ticket);
             match (outcomes.try_receive()) {
                 channels.TryReceived.Value(finished) => {
@@ -173,7 +168,7 @@ export let Commands = module (
             }
         };
 
-        let stop_all = func {
+        const stop_all = func {
             let i = 0;
             while (i < in_flight.length) {
                 if (let root = running_root; root == nil || root.stop_ticket(in_flight[i])) {
@@ -184,7 +179,7 @@ export let Commands = module (
             }
         };
 
-        let forget = func(ticket: uint64) {
+        const forget = func(ticket: uint64) {
             for (let i = 0; i < in_flight.length; i++) {
                 if (in_flight[i] == ticket) {
                     in_flight.remove_at(i);
@@ -194,7 +189,7 @@ export let Commands = module (
         };
 
         /// @brief `Command(generation N, M in flight)`.
-        export override let to_string = func -> string =>
+        export override const to_string = func -> string =>
             "Command(generation " + generation_count.to_string() + ", " + in_flight.length.to_string() + " in flight)";
     );
 

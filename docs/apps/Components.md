@@ -11,12 +11,7 @@ import Std.Core.Result as result;
 import Std.Ui as ui;
 
 .Immutable
-let Stock = class (
-    export last name: string;
-    export last count: int32;
-
-    export let init = func(name: string, count: int32) => set;
-);
+let Stock = class (export name: string, export count: int32);
 
 let stock_view = html(name: string, count: int32, on_restock: func(ui.ClickEvent) -> void) {
     <section class="stock">
@@ -26,7 +21,7 @@ let stock_view = html(name: string, count: int32, on_restock: func(ui.ClickEvent
     </section>
 };
 
-let make_stock = func(name: string) -> ui.Component {
+const make_stock = func(name: string) -> ui.Component {
     last state = new ui.State<Stock>(new Stock(name, 0));
     last restock = new func(event: ui.ClickEvent) {
         state.update(func(stock: Stock) -> Stock => new Stock(stock.name, stock.count + 12));
@@ -117,14 +112,14 @@ let status_view = html(text: string, on_load: func(ui.ClickEvent) -> void) {
 };
 
 // Task-safe work with a transferable input and result.
-let count_parts = func(shelf: string) -> result.Result<int32> {
+const count_parts = func(shelf: string) -> result.Result<int32> {
     if (shelf == "") {
         return result.Result<int32>.Err(error.custom("parts.shelf", "no shelf given"));
     }
     return result.Result<int32>.Ok(shelf.byte_length as int32);
 };
 
-let describe = func(state: commands.CommandState<int32>) -> string => match (state) {
+const describe = func(state: commands.CommandState<int32>) -> string => match (state) {
     commands.CommandState.Idle => "Not loaded",
     commands.CommandState.Running => "Loading",
     commands.CommandState.Succeeded(count) => count.to_string() + " parts",
@@ -186,7 +181,7 @@ let page_view = html(title: string) {
     <h1>{title}</h1>
 };
 
-let page = func(title: string) -> ui.Component =>
+const page = func(title: string) -> ui.Component =>
     ui.component<string>(new ui.State<string>(title), new func(text: string) -> ui.View {
         console.print_line("render " + text);
         return page_view(text);

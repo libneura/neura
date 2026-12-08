@@ -185,20 +185,19 @@ export let Deflate = module (
 
     /// @brief A canonical Huffman code for decoding: the number of codes of each length and the symbols in
     /// code order (puff.c).
-    .Final
-    let DecodeTable = class (
+    const DecodeTable = class (
         /// @brief counts[n]: the number of codes of length n, for n from 0 to 15.
         export let counts: int[list] = new;
         /// @brief The symbols ordered by code.
         export let symbols: int[list] = new;
 
         /// @brief An empty table.
-        export let init = func {
+        export const init = func {
         };
 
         /// @brief Builds the code of `n` lengths starting at `from`. Returns 0 for a complete code, a positive
         /// number for an incomplete one and a negative number for an over-subscribed one.
-        export let build = func(lengths: int[list], from: int, n: int) -> int {
+        export const build = func(lengths: int[list], from: int, n: int) -> int {
             counts = filled(MaxBits + 1, 0);
             for (let s = 0; s < n; s++) {
                 counts[lengths[from + s]] = counts[lengths[from + s]] + 1;
@@ -235,8 +234,8 @@ export let Deflate = module (
     /// It keeps the last 2^window_bits bytes and any unread bits between calls, so successive calls decode one
     /// stream, as permessage-deflate's context takeover needs. After a final block the next call starts a new
     /// stream that may still refer to the kept window.
-    .[Final, NotThreadSafe]
-    export let Inflater = class (
+    .[NotThreadSafe]
+    export const Inflater = class (
         /// @brief The window size in bits, from 8 to 15.
         export last window_bits: int;
         /// @brief Whether the last call ended with a final block (BFINAL).
@@ -269,7 +268,7 @@ export let Deflate = module (
 
         /// @brief A decoder with a window of `bits` bits; a value outside 8 to 15 traps with "invalid argument:
         /// window bits".
-        export let init = func(window: int) {
+        export const init = func(window: int) {
             if (window < MinWindowBits || window > MaxWindowBits) {
                 trap_with_message("invalid argument: window bits");
             }
@@ -280,7 +279,7 @@ export let Deflate = module (
         };
 
         /// @brief Forgets the window, the unread bits and any stream in progress.
-        export let reset = func {
+        export const reset = func {
             buffer = new;
             bit_buffer = 0;
             bit_count = 0;
@@ -293,12 +292,12 @@ export let Deflate = module (
         /// output beyond `max_output` fails with the OutputLimitCode error. After an error the decoder must be
         /// reset before it is used again.
         .NoDiscard
-        export let inflate = func(data: uint8[list], max_output: int) -> Result<uint8[list]> =>
+        export const inflate = func(data: uint8[list], max_output: int) -> Result<uint8[list]> =>
             inflate_from(data, 0, max_output);
 
         /// @brief `inflate` of the bytes of `data` from `from` on; offsets in errors are offsets in `data`.
         .NoDiscard
-        export let inflate_from = func(data: uint8[list], from: int, max_output: int) -> Result<uint8[list]> {
+        export const inflate_from = func(data: uint8[list], from: int, max_output: int) -> Result<uint8[list]> {
             input = data;
             position = from;
             limit = if (max_output < 0) 0 else max_output;
@@ -350,7 +349,7 @@ export let Deflate = module (
         };
 
         /// @brief Drops all but the last window_size bytes of the buffer.
-        let keep_window = func {
+        const keep_window = func {
             if (buffer.length <= window_size) {
                 return;
             }
@@ -362,7 +361,7 @@ export let Deflate = module (
         };
 
         /// @brief Records the first problem at the current input offset.
-        let fail = func(text: string) {
+        const fail = func(text: string) {
             if (problem == "") {
                 problem = text;
                 problem_offset = position;
@@ -370,7 +369,7 @@ export let Deflate = module (
         };
 
         /// @brief The next `count` bits (0 to 16), least significant first; 0 after the input ran out.
-        let bits = func(count: int) -> int {
+        const bits = func(count: int) -> int {
             while (bit_count < count) {
                 if (position >= input.length) {
                     fail("unexpected end of data");
@@ -387,7 +386,7 @@ export let Deflate = module (
         };
 
         /// @brief Appends one output byte, unless the limit is reached.
-        let emit = func(value: uint8) {
+        const emit = func(value: uint8) {
             if (buffer.length - output_start >= limit) {
                 exceeded = true;
                 return;
@@ -396,7 +395,7 @@ export let Deflate = module (
         };
 
         /// @brief A stored block (RFC 1951 section 3.2.4).
-        let stored = func {
+        const stored = func {
             // Discard the rest of the current byte.
             bit_buffer = 0;
             bit_count = 0;
@@ -428,7 +427,7 @@ export let Deflate = module (
         };
 
         /// @brief The next symbol of the code, or -1 after a problem.
-        let decode = func(table: DecodeTable) -> int {
+        const decode = func(table: DecodeTable) -> int {
             let code = 0;
             let first = 0;
             let index = 0;
@@ -451,7 +450,7 @@ export let Deflate = module (
         };
 
         /// @brief The symbols of one Huffman-coded block, up to its end-of-block code.
-        let codes = func(literals: DecodeTable, distances: DecodeTable) {
+        const codes = func(literals: DecodeTable, distances: DecodeTable) {
             while (true) {
                 last symbol = decode(literals);
                 if (symbol < 0) {
@@ -499,7 +498,7 @@ export let Deflate = module (
         };
 
         /// @brief A dynamic-Huffman block (RFC 1951 section 3.2.7).
-        let dynamic = func {
+        const dynamic = func {
             last literal_count = bits(5) + 257;
             last distance_count = bits(5) + 1;
             last code_count = bits(4) + 4;
@@ -581,14 +580,14 @@ export let Deflate = module (
         };
 
         /// @brief Names the decoder.
-        export override let to_string = func -> string => "Deflate.Inflater(" + window_bits.to_string() + ")";
+        export override const to_string = func -> string => "Deflate.Inflater(" + window_bits.to_string() + ")";
     );
 
     /// @brief A DEFLATE encoder. With a window of `window_bits` bits it uses no distance beyond 2^window_bits.
     /// It keeps the last 2^window_bits bytes between calls, so a later message can refer to earlier ones
     /// (context takeover); `reset` forgets them.
-    .[Final, NotThreadSafe]
-    export let Deflater = class (
+    .[NotThreadSafe]
+    export const Deflater = class (
         /// @brief The window size in bits, from 8 to 15.
         export last window_bits: int;
 
@@ -614,7 +613,7 @@ export let Deflate = module (
 
         /// @brief An encoder with a window of `bits` bits; a value outside 8 to 15 traps with "invalid argument:
         /// window bits".
-        export let init = func(window: int) {
+        export const init = func(window: int) {
             if (window < MinWindowBits || window > MaxWindowBits) {
                 trap_with_message("invalid argument: window bits");
             }
@@ -624,7 +623,7 @@ export let Deflate = module (
         };
 
         /// @brief Forgets the kept bytes, so the next message refers to nothing before it.
-        export let reset = func {
+        export const reset = func {
             // Positions jump past the window, so every chain entry is too far back to be used.
             start = start + data.length + window_size + 1;
             inserted = start;
@@ -636,7 +635,7 @@ export let Deflate = module (
         /// final block. Otherwise it ends with a sync flush, an empty stored block 00 00 FF FF, as
         /// permessage-deflate needs before it strips those four bytes.
         .NoDiscard
-        export let compress = func(message: uint8[list], final: bool) -> uint8[list] {
+        export const compress = func(message: uint8[list], final: bool) -> uint8[list] {
             out = new;
             bit_buffer = 0;
             bit_count = 0;
@@ -685,7 +684,7 @@ export let Deflate = module (
         };
 
         /// @brief Drops kept bytes that are more than a window behind the end, once there are many.
-        let keep_window = func {
+        const keep_window = func {
             if (data.length <= 2 * window_size) {
                 return;
             }
@@ -701,7 +700,7 @@ export let Deflate = module (
 
         /// @brief Moves absolute positions back by a multiple of the window size before they could overflow.
         /// A multiple keeps every position in its chain slot; positions before the shift become -1.
-        let rebase = func {
+        const rebase = func {
             if (start < RebaseAt) {
                 return;
             }
@@ -717,11 +716,11 @@ export let Deflate = module (
         };
 
         /// @brief The hash of the three bytes at an index of `data`.
-        let hash_at = func(i: int) -> int =>
+        const hash_at = func(i: int) -> int =>
             (((data[i] as int) << 10) ^ ((data[i + 1] as int) << 5) ^ (data[i + 2] as int)) & (HashSize - 1);
 
         /// @brief Adds every position before index `i` that has three bytes to the hash chains.
-        let insert_until = func(i: int) {
+        const insert_until = func(i: int) {
             while (inserted < start + i && inserted - start + 2 < data.length) {
                 last j = inserted - start;
                 last h = hash_at(j);
@@ -733,7 +732,7 @@ export let Deflate = module (
 
         /// @brief The longest earlier match at index `i`: length << 16 | distance, with a length below 3 when
         /// there is none.
-        let longest_match = func(i: int) -> int {
+        const longest_match = func(i: int) -> int {
             if (data.length - i < 3) {
                 return 0;
             }
@@ -772,7 +771,7 @@ export let Deflate = module (
         };
 
         /// @brief Writes the low `count` bits of the value, least significant first.
-        let write_bits = func(value: int, count: int) {
+        const write_bits = func(value: int, count: int) {
             bit_buffer = bit_buffer | ((value as int64) << bit_count);
             bit_count += count;
             while (bit_count >= 8) {
@@ -783,20 +782,20 @@ export let Deflate = module (
         };
 
         /// @brief Pads the output to a byte boundary with zero bits.
-        let align = func {
+        const align = func {
             if (bit_count > 0) {
                 write_bits(0, 8 - bit_count);
             }
         };
 
         /// @brief Writes a Huffman code: `code` holds it already bit-reversed.
-        let write_code = func(codes: int[list], lengths: int[list], symbol: int) {
+        const write_code = func(codes: int[list], lengths: int[list], symbol: int) {
             write_bits(codes[symbol], lengths[symbol]);
         };
 
         /// @brief Codes the collected symbols, which cover data[from] up to data[to], as one or more blocks,
         /// choosing the shortest of stored, fixed and dynamic Huffman.
-        let emit_block = func(from: int, to: int, last_block: bool) {
+        const emit_block = func(from: int, to: int, last_block: bool) {
             let literal_frequencies = filled(LiteralLengthSymbols, 0);
             let distance_frequencies = filled(DistanceSymbols, 0);
             for (let k = 0; k < block_symbols.length; k++) {
@@ -903,7 +902,7 @@ export let Deflate = module (
         };
 
         /// @brief The bits the block's symbols and end-of-block code take with these code lengths.
-        let data_bits = func(literal_lengths: int[list], distance_lengths: int[list]) -> int64 {
+        const data_bits = func(literal_lengths: int[list], distance_lengths: int[list]) -> int64 {
             let total: int64 = literal_lengths[256] as int64;
             for (let k = 0; k < block_symbols.length; k++) {
                 last symbol = block_symbols[k];
@@ -920,7 +919,7 @@ export let Deflate = module (
         };
 
         /// @brief Writes the block's symbols and its end-of-block code with these code lengths.
-        let write_symbols = func(literal_lengths: int[list], distance_lengths: int[list]) {
+        const write_symbols = func(literal_lengths: int[list], distance_lengths: int[list]) {
             last literal_codes = canonical_codes(literal_lengths);
             last distance_codes = canonical_codes(distance_lengths);
             for (let k = 0; k < block_symbols.length; k++) {
@@ -942,7 +941,7 @@ export let Deflate = module (
         };
 
         /// @brief Names the encoder.
-        export override let to_string = func -> string => "Deflate.Deflater(" + window_bits.to_string() + ")";
+        export override const to_string = func -> string => "Deflate.Deflater(" + window_bits.to_string() + ")";
     );
 
     /// @brief The canonical codes of the lengths (RFC 1951 section 3.2.2), each bit-reversed for writing least

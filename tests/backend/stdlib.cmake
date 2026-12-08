@@ -9,7 +9,7 @@ file(MAKE_DIRECTORY "${library}/internal" "${TEST_DIR}/shadow/std")
 
 file(WRITE "${library}/program.nra" [=[
 export let Program = module (
-    export let ExitCode = enum (Ok, Failure, Status(int));
+    export const ExitCode = enum (Ok, Failure, Status(int));
     export let Entry = module (
         export let main = func(args: string[]) -> ExitCode;
     );

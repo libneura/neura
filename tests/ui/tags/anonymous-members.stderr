@@ -1,8 +1,8 @@
 error[E0403]: expected class(x: int32), got class(x: int32)@anonymous-members.nra:11:17
   --> $DIR/anonymous-members.nra:15:17
    |
- 4 | let take = func(point: class (
-   |                 ----- parameter 'point' is declared here
+ 4 | const take = func(point: class (
+   |                   ----- parameter 'point' is declared here
 ...
 15 |     return take(tagged);
    |                 ^^^^^^ expected class(x: int32), found class(x: int32)@anonymous-members.nra:11:17

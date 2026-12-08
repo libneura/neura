@@ -3,7 +3,7 @@
 import Std.Io.Console as console;
 import Std.Program as program;
 
-let fail = func -> int {
+const fail = func -> int {
     trap_with_message("failure during class initialization");
     return 0;
 };

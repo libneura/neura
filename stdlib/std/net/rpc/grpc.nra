@@ -39,10 +39,10 @@ import Std.Net.Rpc.GrpcWeb as web;
 .Since("0.3.0")
 export let Grpc = module (
     /// @brief The HTTP version a host transport would use.
-    export let Protocol = enum (Http2, Http3);
+    export const Protocol = enum (Http2, Http3);
 
     /// @brief Restricts the methods that only the server's own serving loop calls.
-    let Seal = enum (Value);
+    const Seal = enum (Value);
 
     /// @brief The server's side of one call: the request messages to read and the responses to send.
     ///
@@ -52,8 +52,8 @@ export let Grpc = module (
     /// response headers (with `headers`) before the first. A live stream keeps no copy of what it sent. When the
     /// client resets the call, its deadline passes, or a message is malformed or too large, `receive` returns
     /// `None`, `send` does nothing, and the call ends with that status whatever the handler returns.
-    .[Final, NotThreadSafe]
-    export let ServerStream = class (
+    .[NotThreadSafe]
+    export const ServerStream = class (
         /// @brief The request; a live stream's has no messages, which `receive` reads instead.
         export last request: calls.RpcRequest;
         /// @brief The index of the next request message.
@@ -83,7 +83,7 @@ export let Grpc = module (
         let client_gone: bool = false;
 
         /// @brief A buffered stream over `call`.
-        export let init = func(call: calls.RpcRequest) {
+        export const init = func(call: calls.RpcRequest) {
             request = call;
             wire = optional.Optional<h2.H2ServerStream>.None;
             decoder = new framing.MessageDecoder(0, false);
@@ -104,7 +104,7 @@ export let Grpc = module (
 
         /// @brief The next request message, or `None` after the client's last one (or once the call failed).
         .NoDiscard
-        export let receive = func -> optional.Optional<uint8[list]> {
+        export const receive = func -> optional.Optional<uint8[list]> {
             match (wire) {
                 optional.Optional.None => {
                     if (next_index >= request.messages.length) {
@@ -120,7 +120,7 @@ export let Grpc = module (
         };
 
         /// @brief Sends one response message.
-        export let send = func(message: uint8[list]) {
+        export const send = func(message: uint8[list]) {
             match (wire) {
                 optional.Optional.None => {
                     sent.append(message);
@@ -143,11 +143,11 @@ export let Grpc = module (
 
         /// @brief Whether the call already ended for a reason of its own: a reset, the deadline, or a bad message.
         .[NoDiscard, Since("0.3.1")]
-        export let ended_early = func -> bool => optional.is_some<statuses.RpcStatus>(failure);
+        export const ended_early = func -> bool => optional.is_some<statuses.RpcStatus>(failure);
 
         /// @brief Ends a live call with `outcome`, unless it already failed: Trailers-Only when nothing was sent,
         /// otherwise the trailers after the messages. Only the server's serving loop calls it.
-        export let finish = func(seal: Seal, outcome: statuses.RpcStatus) {
+        export const finish = func(seal: Seal, outcome: statuses.RpcStatus) {
             match (wire) {
                 optional.Optional.None => {},
                 optional.Optional.Some(stream) => {
@@ -182,11 +182,11 @@ export let Grpc = module (
         };
 
         /// @brief The method and the counts.
-        export override let to_string = func -> string => "ServerStream(" + request.path.to_string() + ", "
+        export override const to_string = func -> string => "ServerStream(" + request.path.to_string() + ", "
             + (sent.length + sent_count).to_string() + " sent)";
 
         /// @brief The next message from the wire.
-        let receive_live = func(stream: h2.H2ServerStream) -> optional.Optional<uint8[list]> {
+        const receive_live = func(stream: h2.H2ServerStream) -> optional.Optional<uint8[list]> {
             while (!ended_early()) {
                 match (decoder.next()) {
                     Result.Err(problem) => {
@@ -239,7 +239,7 @@ export let Grpc = module (
         };
 
         /// @brief Records a failure of the wire as the call's status.
-        let fail_with = func(problem: errors.Error) {
+        const fail_with = func(problem: errors.Error) {
             if (is_wait(problem, errors.IoErrorKind.TimedOut) && optional.is_some<Duration>(request.timeout)) {
                 failure = optional.Optional<statuses.RpcStatus>.Some(statuses.of(statuses.Code.DeadlineExceeded,
                     "the call's deadline passed while the server waited"));
@@ -252,7 +252,7 @@ export let Grpc = module (
         };
 
         /// @brief Sends the response header fields once; false when that failed.
-        let send_headers = func(stream: h2.H2ServerStream) -> bool {
+        const send_headers = func(stream: h2.H2ServerStream) -> bool {
             return unless (!headers_sent) true;
             headers_sent = true;
             last fields = response_fields();
@@ -272,7 +272,7 @@ export let Grpc = module (
         };
 
         /// @brief `:status 200` and the content type.
-        let response_fields = func -> (string, string)[list] {
+        const response_fields = func -> (string, string)[list] {
             last fields: (string, string)[list] = new;
             fields.append((":status", "200"));
             fields.append(("content-type", calls.GrpcContentType + "+" + subtype));
@@ -288,21 +288,20 @@ export let Grpc = module (
     );
 
     /// @brief A streaming handler that runs a function.
-    .Final
-    export let FunctionStreamHandler = class implements StreamHandler (
+    export const FunctionStreamHandler = class implements StreamHandler (
         /// @brief The function.
         last body: func(ServerStream) -> Result<Unit>;
 
         /// @brief Wraps `run`.
-        export let init = func(run: func(ServerStream) -> Result<Unit>) {
+        export const init = func(run: func(ServerStream) -> Result<Unit>) {
             body = run;
         };
 
         /// @brief Runs the function.
-        export let handle = func(stream: ServerStream) -> Result<Unit> => body(stream);
+        export const handle = func(stream: ServerStream) -> Result<Unit> => body(stream);
 
         /// @brief `FunctionStreamHandler`.
-        export override let to_string = func -> string => "FunctionStreamHandler";
+        export override const to_string = func -> string => "FunctionStreamHandler";
     );
 
     /// @brief Routes calls to handlers by method path.
@@ -311,8 +310,8 @@ export let Grpc = module (
     /// count is UNIMPLEMENTED, statuscodes.md "Request cardinality violation"); a stream handler gets every
     /// message. An unknown method is UNIMPLEMENTED; a non-gRPC content type is HTTP 415 (PROTOCOL-HTTP2.md); a
     /// handler error ends the call with `Status.of_error` of it.
-    .[Final, NotThreadSafe]
-    export let GrpcServer = class (
+    .[NotThreadSafe]
+    export const GrpcServer = class (
         /// @brief Registered paths, parallel to the handlers.
         last paths: string[list] = new;
         /// @brief Unary handlers (`None` for a stream handler).
@@ -323,12 +322,12 @@ export let Grpc = module (
         last max_message_size: int;
 
         /// @brief A server accepting messages up to `max_size` bytes.
-        export let init = func(max_size: int) {
+        export const init = func(max_size: int) {
             max_message_size = max_size;
         };
 
         /// @brief Registers a unary handler for `path`, replacing an earlier one.
-        export let add_unary = func(path: calls.MethodPath, handler: Service<calls.RpcRequest, calls.RpcResponse>) {
+        export const add_unary = func(path: calls.MethodPath, handler: Service<calls.RpcRequest, calls.RpcResponse>) {
             last at = remove(path.to_string());
             paths.append(path.to_string());
             unary.append(optional.Optional<Service<calls.RpcRequest, calls.RpcResponse>>.Some(handler));
@@ -336,7 +335,7 @@ export let Grpc = module (
         };
 
         /// @brief Registers a streaming handler for `path`, replacing an earlier one.
-        export let add_streaming = func(path: calls.MethodPath, handler: StreamHandler) {
+        export const add_streaming = func(path: calls.MethodPath, handler: StreamHandler) {
             last at = remove(path.to_string());
             paths.append(path.to_string());
             unary.append(optional.Optional<Service<calls.RpcRequest, calls.RpcResponse>>.None);
@@ -345,7 +344,7 @@ export let Grpc = module (
 
         /// @brief The registered method paths in registration order.
         .NoDiscard
-        export let methods = func -> string[list] {
+        export const methods = func -> string[list] {
             last out: string[list] = new;
             for (let p in paths) {
                 if (p.byte_length > 0) {
@@ -357,7 +356,7 @@ export let Grpc = module (
 
         /// @brief Answers one native gRPC request.
         .NoDiscard
-        export let handle = func(wire: calls.WireRequest) -> calls.WireResponse {
+        export const handle = func(wire: calls.WireRequest) -> calls.WireResponse {
             last content_type = optional.value_or<string>(wire.header("content-type"), "");
             return unless (calls.is_grpc_content_type(content_type)) new calls.WireResponse(415, new, new, new);
             last subtype = subtype_of(content_type, calls.GrpcContentType);
@@ -367,7 +366,7 @@ export let Grpc = module (
         /// @brief Answers one gRPC-Web request (`application/grpc-web[+fmt]` or `application/grpc-web-text[+fmt]`):
         /// the trailers travel as the body's last frame, and the text variant is base64 both ways.
         .NoDiscard
-        export let handle_web = func(wire: calls.WireRequest) -> calls.WireResponse {
+        export const handle_web = func(wire: calls.WireRequest) -> calls.WireResponse {
             last content_type = strings.to_ascii_lower(optional.value_or<string>(wire.header("content-type"), ""));
             last text = strings.starts_with(content_type, web.TextContentType);
             if (!text && !strings.starts_with(content_type, web.ContentType)) {
@@ -394,7 +393,7 @@ export let Grpc = module (
 
         /// @brief The server as an in-memory transport for a `GrpcChannel`.
         .NoDiscard
-        export let as_transport = func -> Service<calls.WireRequest, calls.WireResponse> =>
+        export const as_transport = func -> Service<calls.WireRequest, calls.WireResponse> =>
             new ServerTransport(new bound(handle));
 
         /// @brief Serves gRPC on one HTTP/2 connection over `transport`, one call at a time in stream order, until
@@ -408,14 +407,14 @@ export let Grpc = module (
         /// send after it (`ServerStream.ended_early` turns true); the call ends with DEADLINE_EXCEEDED. The
         /// handler's own computation is not interrupted.
         .[NoDiscard, Since("0.3.1")]
-        export let serve_connection = func(transport: Transport<uint8[list], uint8[list]>, settings: h2.H2Settings)
+        export const serve_connection = func(transport: Transport<uint8[list], uint8[list]>, settings: h2.H2Settings)
             -> Result<Unit> => h2.serve_streams(transport, new bound(serve_stream), settings);
 
         /// @brief The number of methods.
-        export override let to_string = func -> string => "GrpcServer(" + paths.length.to_string() + " methods)";
+        export override const to_string = func -> string => "GrpcServer(" + paths.length.to_string() + " methods)";
 
         /// @brief Serves one call of `serve_connection`.
-        let serve_stream = func(stream: h2.H2ServerStream) -> Result<Unit> {
+        const serve_stream = func(stream: h2.H2ServerStream) -> Result<Unit> {
             last fields = stream.fields();
             last head = new calls.WireRequest(fields, new);
             last content_type = optional.value_or<string>(head.header("content-type"), "");
@@ -473,7 +472,7 @@ export let Grpc = module (
         };
 
         /// @brief Reads a unary call's one message, runs `service` and sends its answer; returns the status.
-        let run_unary = func(service: Service<calls.RpcRequest, calls.RpcResponse>, call: calls.RpcRequest,
+        const run_unary = func(service: Service<calls.RpcRequest, calls.RpcResponse>, call: calls.RpcRequest,
             live: ServerStream) -> statuses.RpcStatus {
             last first = live.receive();
             if (live.ended_early()) {
@@ -502,7 +501,7 @@ export let Grpc = module (
         };
 
         /// @brief Answers a call Trailers-Only before reading it.
-        let answer_early = func(stream: h2.H2ServerStream, subtype: string, status: statuses.RpcStatus) {
+        const answer_early = func(stream: h2.H2ServerStream, subtype: string, status: statuses.RpcStatus) {
             last fields: (string, string)[list] = new;
             fields.append((":status", "200"));
             fields.append(("content-type", calls.GrpcContentType + "+" + subtype));
@@ -513,7 +512,7 @@ export let Grpc = module (
         };
 
         /// @brief Runs the handler of a request and returns its response.
-        let dispatch = func(wire: calls.WireRequest) -> calls.RpcResponse {
+        const dispatch = func(wire: calls.WireRequest) -> calls.RpcResponse {
             match (calls.decode_request(wire, max_message_size)) {
                 Result.Err(e) => {
                     return calls.status_response(statuses.of_error(e));
@@ -525,7 +524,7 @@ export let Grpc = module (
         };
 
         /// @brief Finds and runs the handler of a decoded request.
-        let route = func(request: calls.RpcRequest) -> calls.RpcResponse {
+        const route = func(request: calls.RpcRequest) -> calls.RpcResponse {
             last key = request.path.to_string();
             for (let i = 0; i < paths.length; i++) {
                 if (paths[i] == key) {
@@ -536,7 +535,7 @@ export let Grpc = module (
         };
 
         /// @brief Runs handler `index`.
-        let run = func(index: int, request: calls.RpcRequest) -> calls.RpcResponse {
+        const run = func(index: int, request: calls.RpcRequest) -> calls.RpcResponse {
             match (unary[index]) {
                 optional.Optional.Some(service) => {
                     if (request.messages.length != 1) {
@@ -561,7 +560,7 @@ export let Grpc = module (
         };
 
         /// @brief Removes the entry for `key`; returns whether one existed.
-        let remove = func(key: string) -> bool {
+        const remove = func(key: string) -> bool {
             for (let i = 0; i < paths.length; i++) {
                 if (paths[i] == key) {
                     paths[i] = "";
@@ -573,22 +572,21 @@ export let Grpc = module (
     );
 
     /// @brief A transport that calls a server's `handle`.
-    .Final
-    export let ServerTransport = class implements Service<calls.WireRequest, calls.WireResponse> (
+    export const ServerTransport = class implements Service<calls.WireRequest, calls.WireResponse> (
         /// @brief The server's handler.
         last handler: func(calls.WireRequest) -> calls.WireResponse;
 
         /// @brief Wraps `handle`.
-        export let init = func(handle: func(calls.WireRequest) -> calls.WireResponse) {
+        export const init = func(handle: func(calls.WireRequest) -> calls.WireResponse) {
             handler = handle;
         };
 
         /// @brief Runs the handler.
-        export let call = func(request: calls.WireRequest) -> Result<calls.WireResponse> =>
+        export const call = func(request: calls.WireRequest) -> Result<calls.WireResponse> =>
             Result<calls.WireResponse>.Ok(handler(request));
 
         /// @brief `ServerTransport`.
-        export override let to_string = func -> string => "ServerTransport";
+        export override const to_string = func -> string => "ServerTransport";
     );
 
     /// @brief A client channel to one authority over a transport.
@@ -596,8 +594,8 @@ export let Grpc = module (
     /// `call` sends one request and returns the response whatever its status; `unary` and the streaming helpers
     /// turn a non-OK status into a `Status` error. A transport failure that is not a status error becomes
     /// UNAVAILABLE (statuscodes.md "Connection failure").
-    .[Final, NotThreadSafe]
-    export let GrpcChannel = class implements Service<calls.RpcRequest, calls.RpcResponse> (
+    .[NotThreadSafe]
+    export const GrpcChannel = class implements Service<calls.RpcRequest, calls.RpcResponse> (
         /// @brief The `:authority`.
         export last authority: string;
         /// @brief The `:scheme`.
@@ -610,7 +608,7 @@ export let Grpc = module (
         last max_message_size: int;
 
         /// @brief A channel with every part given.
-        export let init = func(host: string, uri_scheme: string, content_subtype: string,
+        export const init = func(host: string, uri_scheme: string, content_subtype: string,
             exchange: Service<calls.WireRequest, calls.WireResponse>, max_size: int) {
             authority = host;
             scheme = uri_scheme;
@@ -620,7 +618,7 @@ export let Grpc = module (
         };
 
         /// @brief Sends `request` and returns the response with its status.
-        export let call = func(request: calls.RpcRequest) -> Result<calls.RpcResponse> {
+        export const call = func(request: calls.RpcRequest) -> Result<calls.RpcResponse> {
             last wire = calls.encode_request(request, authority, scheme, subtype);
             last started = started_at(request.timeout);
             return match (transport.call(wire)) {
@@ -643,7 +641,7 @@ export let Grpc = module (
         /// window the connection stays usable. Over another transport the call is whole-body: the messages are sent
         /// when the requests end (`ClientCall.close_send`, or the first `receive`).
         .[NoDiscard, Since("0.3.1")]
-        export let open_call = func(path: calls.MethodPath, call_metadata: meta.Metadata,
+        export const open_call = func(path: calls.MethodPath, call_metadata: meta.Metadata,
             timeout: optional.Optional<Duration>) -> Result<ClientCall> {
             if (transport is that: H2Transport) {
                 last head = calls.encode_request(new calls.RpcRequest(path, call_metadata, new, timeout), authority,
@@ -670,7 +668,7 @@ export let Grpc = module (
         /// `connect_with` or `channel_over`); an injected transport is left to its owner. Closing again does
         /// nothing.
         .[NoDiscard, Since("0.3.1")]
-        export let close = func -> Result<Unit> {
+        export const close = func -> Result<Unit> {
             if (transport is that: H2Transport) {
                 return that.client.close();
             }
@@ -679,7 +677,7 @@ export let Grpc = module (
 
         /// @brief A unary call: exactly one response message on OK, otherwise the status as an error.
         .NoDiscard
-        export let unary = func(path: calls.MethodPath, message: uint8[list], call_metadata: meta.Metadata,
+        export const unary = func(path: calls.MethodPath, message: uint8[list], call_metadata: meta.Metadata,
             budget: optional.Optional<Duration>) -> Result<uint8[list]> {
             last response = ok_response(call(calls.unary_request(path, message, call_metadata, budget))?)?;
             if (response.messages.length != 1) {
@@ -692,7 +690,7 @@ export let Grpc = module (
         /// @brief A streaming call of any kind: sends every message of `messages`, then returns every response
         /// message on OK, otherwise the status as an error.
         .NoDiscard
-        export let stream = func(path: calls.MethodPath, messages: uint8[list][list], call_metadata: meta.Metadata,
+        export const stream = func(path: calls.MethodPath, messages: uint8[list][list], call_metadata: meta.Metadata,
             budget: optional.Optional<Duration>) -> Result<uint8[list][list]> {
             last response = ok_response(call(new calls.RpcRequest(path, call_metadata, messages, budget))?)?;
             return Result<uint8[list][list]>.Ok(response.messages);
@@ -700,17 +698,17 @@ export let Grpc = module (
 
         /// @brief Opens a client stream to `path`; messages are sent when it is closed.
         .NoDiscard
-        export let open = func(path: calls.MethodPath, call_metadata: meta.Metadata) -> ClientStream =>
+        export const open = func(path: calls.MethodPath, call_metadata: meta.Metadata) -> ClientStream =>
             new ClientStream(new bound(call), path, call_metadata);
 
         /// @brief The authority and subtype.
-        export override let to_string = func -> string => "GrpcChannel(" + authority + ", " + subtype + ")";
+        export override const to_string = func -> string => "GrpcChannel(" + authority + ", " + subtype + ")";
     );
 
     /// @brief The client's side of a streaming call over a whole-body exchange: `send` queues requests,
     /// `close_send` performs the call, then `receive` yields the responses and `status` the final status.
-    .[Final, NotThreadSafe]
-    export let ClientStream = class (
+    .[NotThreadSafe]
+    export const ClientStream = class (
         /// @brief The channel's call function.
         last caller: func(calls.RpcRequest) -> Result<calls.RpcResponse>;
         /// @brief The method.
@@ -725,7 +723,7 @@ export let Grpc = module (
         let next_index: int = 0;
 
         /// @brief A stream that calls `run`.
-        export let init = func(run: func(calls.RpcRequest) -> Result<calls.RpcResponse>, method_path: calls.MethodPath,
+        export const init = func(run: func(calls.RpcRequest) -> Result<calls.RpcResponse>, method_path: calls.MethodPath,
             request_metadata: meta.Metadata) {
             caller = run;
             path = method_path;
@@ -733,7 +731,7 @@ export let Grpc = module (
         };
 
         /// @brief Queues a request; after `close_send` it traps with "invalid state: stream closed".
-        export let send = func(message: uint8[list]) {
+        export const send = func(message: uint8[list]) {
             if (optional.is_some<calls.RpcResponse>(response)) {
                 trap_with_message("invalid state: stream closed");
             }
@@ -742,7 +740,7 @@ export let Grpc = module (
 
         /// @brief Ends the requests and performs the call; fails only when the exchange fails.
         .NoDiscard
-        export let close_send = func -> Result<Unit> {
+        export const close_send = func -> Result<Unit> {
             last answer = caller(new calls.RpcRequest(path, call_metadata, outgoing, optional.Optional<Duration>.None))?;
             response = optional.Optional<calls.RpcResponse>.Some(answer);
             return Result<Unit>.Ok(Unit.Value);
@@ -750,7 +748,7 @@ export let Grpc = module (
 
         /// @brief The next response message, or `None` at the end (or before `close_send`).
         .NoDiscard
-        export let receive = func -> optional.Optional<uint8[list]> {
+        export const receive = func -> optional.Optional<uint8[list]> {
             match (response) {
                 optional.Optional.Some(answer) => {
                     if (next_index >= answer.messages.length) {
@@ -767,13 +765,13 @@ export let Grpc = module (
 
         /// @brief The final status, `None` before `close_send`.
         .NoDiscard
-        export let status = func -> optional.Optional<statuses.RpcStatus> => match (response) {
+        export const status = func -> optional.Optional<statuses.RpcStatus> => match (response) {
             optional.Optional.Some(answer) => optional.Optional<statuses.RpcStatus>.Some(answer.status),
             optional.Optional.None => optional.Optional<statuses.RpcStatus>.None,
         };
 
         /// @brief The method and queued count.
-        export override let to_string = func -> string => "ClientStream(" + path.to_string() + ", "
+        export override const to_string = func -> string => "ClientStream(" + path.to_string() + ", "
             + outgoing.length.to_string() + " queued)";
     );
 
@@ -783,8 +781,8 @@ export let Grpc = module (
     /// `receive` returns each response message, then `None` when the call ended with OK, or the status as an error
     /// when it ended otherwise. Response messages are checked one at a time against the channel's message size
     /// limit and decompressed by the response's `grpc-encoding`.
-    .[Final, NotThreadSafe, Since("0.3.1")]
-    export let ClientCall = class (
+    .[NotThreadSafe, Since("0.3.1")]
+    export const ClientCall = class (
         /// @brief The method.
         export last path: calls.MethodPath;
         /// @brief The HTTP/2 stream of a live call.
@@ -816,7 +814,7 @@ export let Grpc = module (
         let next_index: int = 0;
 
         /// @brief A live call on `stream`, whose headers were sent.
-        export let init = func(method_path: calls.MethodPath, stream: h2.H2Stream, budget: optional.Optional<Duration>,
+        export const init = func(method_path: calls.MethodPath, stream: h2.H2Stream, budget: optional.Optional<Duration>,
             max_size: int) {
             path = method_path;
             live = optional.Optional<h2.H2Stream>.Some(stream);
@@ -845,7 +843,7 @@ export let Grpc = module (
         /// server answered the whole call before reading every request (RFC 9113 section 8.1), the message is
         /// dropped and `receive` returns that answer.
         .NoDiscard
-        export let send = func(message: uint8[list]) -> Result<Unit> {
+        export const send = func(message: uint8[list]) -> Result<Unit> {
             if (!sending) {
                 trap_with_message("invalid state: call closed for sending");
             }
@@ -877,7 +875,7 @@ export let Grpc = module (
         /// @brief Ends the requests. Over another transport than HTTP/2 this makes the whole-body call. Closing
         /// again does nothing.
         .NoDiscard
-        export let close_send = func -> Result<Unit> {
+        export const close_send = func -> Result<Unit> {
             return unless (sending) Result<Unit>.Ok(Unit.Value);
             sending = false;
             match (live) {
@@ -916,7 +914,7 @@ export let Grpc = module (
         /// @brief The next response message; `None` once the call ended with OK, and the status as an error when
         /// it ended otherwise. Over another transport than HTTP/2 the first `receive` ends the requests.
         .NoDiscard
-        export let receive = func -> Result<optional.Optional<uint8[list]>> {
+        export const receive = func -> Result<optional.Optional<uint8[list]>> {
             match (live) {
                 optional.Optional.None => {
                     if (sending) {
@@ -938,7 +936,7 @@ export let Grpc = module (
         /// @brief Ends the requests if they are still open, reads the rest of the responses, discarding them,
         /// and returns the final status.
         .NoDiscard
-        export let finish = func -> Result<statuses.RpcStatus> {
+        export const finish = func -> Result<statuses.RpcStatus> {
             let _ = close_send();
             while (true) {
                 match (receive()) {
@@ -957,7 +955,7 @@ export let Grpc = module (
 
         /// @brief Cancels the call: the stream is reset with CANCEL, and the call ends with CANCELLED unless it
         /// had ended already.
-        export let cancel = func {
+        export const cancel = func {
             if (optional.is_some<statuses.RpcStatus>(outcome)) {
                 return;
             }
@@ -974,22 +972,22 @@ export let Grpc = module (
 
         /// @brief The final status, `None` while the call is still going.
         .NoDiscard
-        export let status = func -> optional.Optional<statuses.RpcStatus> => outcome;
+        export const status = func -> optional.Optional<statuses.RpcStatus> => outcome;
 
         /// @brief The response header metadata, once the call ended.
         .NoDiscard
-        export let headers = func -> meta.Metadata => header_metadata;
+        export const headers = func -> meta.Metadata => header_metadata;
 
         /// @brief The custom trailing metadata, once the call ended.
         .NoDiscard
-        export let trailers = func -> meta.Metadata => trailer_metadata;
+        export const trailers = func -> meta.Metadata => trailer_metadata;
 
         /// @brief The method and whether the call ended.
-        export override let to_string = func -> string => "ClientCall(" + path.to_string() + ", "
+        export override const to_string = func -> string => "ClientCall(" + path.to_string() + ", "
             + (if (optional.is_some<statuses.RpcStatus>(outcome)) "ended" else "open") + ")";
 
         /// @brief The next message of a live call.
-        let receive_live = func(stream: h2.H2Stream) -> Result<optional.Optional<uint8[list]>> {
+        const receive_live = func(stream: h2.H2Stream) -> Result<optional.Optional<uint8[list]>> {
             while (true) {
                 if (grpc_body) {
                     match (decoder.next()) {
@@ -1053,7 +1051,7 @@ export let Grpc = module (
         };
 
         /// @brief Reads the response's header fields: the HTTP status, and the encoding of its messages.
-        let on_headers = func(list: (string, string)[list]) {
+        const on_headers = func(list: (string, string)[list]) {
             for (let field in list) {
                 let (name, value) = field;
                 if (name == ":status") {
@@ -1080,7 +1078,7 @@ export let Grpc = module (
         };
 
         /// @brief The status once the response ended, as `Call.decode_response` reads it.
-        let on_end = func {
+        const on_end = func {
             match (calls.decode_response(new calls.WireResponse(http_status, response_headers, new, response_trailers),
                 max_message_size)) {
                 Result.Ok(answer) => {
@@ -1104,14 +1102,14 @@ export let Grpc = module (
         };
 
         /// @brief Ends the call with `status` after an error of this end, and resets its stream.
-        let abandon = func(stream: h2.H2Stream, status: statuses.RpcStatus) -> statuses.RpcStatus {
+        const abandon = func(stream: h2.H2Stream, status: statuses.RpcStatus) -> statuses.RpcStatus {
             outcome = optional.Optional<statuses.RpcStatus>.Some(status);
             stream.abandon();
             return status;
         };
 
         /// @brief Ends the call after a failure of its stream or connection, and resets the stream.
-        let fail = func(problem: errors.Error) -> statuses.RpcStatus {
+        const fail = func(problem: errors.Error) -> statuses.RpcStatus {
             match (live) {
                 optional.Optional.Some(stream) => {
                     return abandon(stream, failure_status(with_reset(problem, stream), timeout, started));
@@ -1125,7 +1123,7 @@ export let Grpc = module (
         };
 
         /// @brief The end of the responses: `None` for OK, otherwise the status as an error.
-        let ended_with = func(status: statuses.RpcStatus) -> Result<optional.Optional<uint8[list]>> =>
+        const ended_with = func(status: statuses.RpcStatus) -> Result<optional.Optional<uint8[list]>> =>
             if (status.is_ok()) Result<optional.Optional<uint8[list]>>.Ok(optional.Optional<uint8[list]>.None)
             else Result<optional.Optional<uint8[list]>>.Err(statuses.to_error(status));
     );
@@ -1204,8 +1202,7 @@ export let Grpc = module (
     };
 
     /// @brief The failure of a stream the peer reset, with RST_STREAM's error code as data.
-    .Final
-    let PeerReset = class:errors.ErrorDetail (
+    const PeerReset = class:errors.ErrorDetail (
         /// @brief The engine's Custom code: `http.h2_reset`, or `http.NotProcessed` for REFUSED_STREAM.
         export last engine_code: string;
         /// @brief The RST_STREAM error code.
@@ -1214,7 +1211,7 @@ export let Grpc = module (
         export last text: string;
 
         /// @brief A reset with the engine's `engine_error` code, the RST_STREAM `code` and `message`.
-        export let init = func(engine_error: string, code: int, message: string) {
+        export const init = func(engine_error: string, code: int, message: string) {
             super.init();
             engine_code = engine_error;
             error_code = code;
@@ -1222,13 +1219,13 @@ export let Grpc = module (
         };
 
         /// @brief The engine's code, unchanged.
-        export override let code = func -> string => engine_code;
+        export override const code = func -> string => engine_code;
 
         /// @brief The engine's message.
-        export override let message = func -> string => text;
+        export override const message = func -> string => text;
 
         /// @brief Equal when the codes and messages are.
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is that: PeerReset) {
                 return false;
             }
@@ -1236,10 +1233,10 @@ export let Grpc = module (
         };
 
         /// @brief The message's hash.
-        export override let hash_code = func -> uint32 => strings.hash(text);
+        export override const hash_code = func -> uint32 => strings.hash(text);
 
         /// @brief `http.h2_reset CODE: message`.
-        export override let to_string = func -> string => engine_code + " " + error_code.to_string() + ": " + text;
+        export override const to_string = func -> string => engine_code + " " + error_code.to_string() + ": " + text;
     );
 
     /// @brief `problem` with the RST_STREAM error code of `stream`, when the peer reset it.
@@ -1273,34 +1270,33 @@ export let Grpc = module (
         -> Service<calls.RpcRequest, calls.RpcResponse> => new BytesHandler(body);
 
     /// @brief A unary handler over the request's one message.
-    .Final
-    export let BytesHandler = class implements Service<calls.RpcRequest, calls.RpcResponse> (
+    export const BytesHandler = class implements Service<calls.RpcRequest, calls.RpcResponse> (
         /// @brief The function.
         last body: func(uint8[list]) -> Result<uint8[list]>;
 
         /// @brief Wraps `run`.
-        export let init = func(run: func(uint8[list]) -> Result<uint8[list]>) {
+        export const init = func(run: func(uint8[list]) -> Result<uint8[list]>) {
             body = run;
         };
 
         /// @brief Runs the function on the first message.
-        export let call = func(request: calls.RpcRequest) -> Result<calls.RpcResponse> =>
+        export const call = func(request: calls.RpcRequest) -> Result<calls.RpcResponse> =>
             Result<calls.RpcResponse>.Ok(calls.unary_response(body(request.messages[0])?));
 
         /// @brief `BytesHandler`.
-        export override let to_string = func -> string => "BytesHandler";
+        export override const to_string = func -> string => "BytesHandler";
     );
 
     /// @brief A gRPC transport over one `H2Client`: each call is one stream.
-    .[Final, NotThreadSafe]
-    export let H2Transport = class implements Service<calls.WireRequest, calls.WireResponse> (
+    .[NotThreadSafe]
+    export const H2Transport = class implements Service<calls.WireRequest, calls.WireResponse> (
         /// @brief The connection.
         export last client: h2.H2Client;
         /// @brief The largest response body accepted, framing included.
         export last max_body: int;
 
         /// @brief A transport over `connection`, accepting response bodies of at most `limit` octets.
-        export let init = func(connection: h2.H2Client, limit: int) {
+        export const init = func(connection: h2.H2Client, limit: int) {
             client = connection;
             max_body = limit;
         };
@@ -1308,7 +1304,7 @@ export let Grpc = module (
         /// @brief Sends the request's headers and body on a new stream and reads the whole response. A response
         /// that ends after its headers is Trailers-Only: its status is in the headers.
         .NoDiscard
-        export let call = func(request: calls.WireRequest) -> Result<calls.WireResponse> {
+        export const call = func(request: calls.WireRequest) -> Result<calls.WireResponse> {
             last budget = match (request.header(timeouts.Header)) {
                 optional.Optional.Some(text) => match (timeouts.parse(text)) {
                     Result.Ok(span) => optional.Optional<Duration>.Some(span),
@@ -1334,7 +1330,7 @@ export let Grpc = module (
 
         /// @brief Sends the body, then reads the response; a complete response that arrived while the body was
         /// still going out is the answer (RFC 9113 section 8.1).
-        let read_response = func(stream: h2.H2Stream, body_out: uint8[list]) -> Result<calls.WireResponse> {
+        const read_response = func(stream: h2.H2Stream, body_out: uint8[list]) -> Result<calls.WireResponse> {
             if (body_out.length > 0) {
                 match (stream.send(body_out, true)) {
                     Result.Ok(_) => {},
@@ -1378,7 +1374,7 @@ export let Grpc = module (
         };
 
         /// @brief "H2Transport(CLIENT)".
-        export override let to_string = func -> string => "H2Transport(" + client.to_string() + ")";
+        export override const to_string = func -> string => "H2Transport(" + client.to_string() + ")";
     );
 
     /// @brief A channel over `client`, for the content subtype `subtype` (such as "proto").

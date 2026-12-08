@@ -11,10 +11,10 @@ let Session = class implements View (
     export let number = func(i: int) -> int => i;
 );
 let Other = class ();
-let Mark = enum (First, Last);
-let Pair = enum (Save(Session, Mark));
-let argument = func() -> int { trace += "a"; return 7; };
-let emit = func(label: string) {
+const Mark = enum (First, Last);
+const Pair = enum (Save(Session, Mark));
+const argument = func() -> int { trace += "a"; return 7; };
+const emit = func(label: string) {
     console.print_line(label + trace);
     trace = "";
 };

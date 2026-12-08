@@ -1,3 +1,3 @@
 let ThroughTuple = module (
-    let Pair = enum (One(int), Two(int, (string, Pair)));
+    const Pair = enum (One(int), Two(int, (string, Pair)));
 );

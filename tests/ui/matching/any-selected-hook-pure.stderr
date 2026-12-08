@@ -6,7 +6,7 @@ error[E0917]: .Pure function 'selected' is not pure: it reaches '$class_get', wh
 ...
 7 | .Pure
   | ^^^^^ the function is marked .Pure here
-8 | let selected = func(x: any) -> bool => match.is (x) {
+8 | const selected = func(x: any) -> bool => match.is (x) {
 9 |     item: Session => true,
   |     ------------- calls '$class_get'
   |

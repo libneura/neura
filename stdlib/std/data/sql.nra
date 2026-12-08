@@ -44,21 +44,21 @@ export let Sql = module (
     // bits, the Text values and the Bytes values.
 
     /// @brief Host success without a value or an unsigned host error code.
-    let DoneOutcome = enum (Ok, Error(uint32));
+    const DoneOutcome = enum (Ok, Error(uint32));
     /// @brief A handle or a count, or an unsigned host error code.
-    let NumberOutcome = enum (Ok(int64), Error(uint32));
+    const NumberOutcome = enum (Ok(int64), Error(uint32));
     /// @brief A page: column names, the four value lists, and whether more rows exist.
-    let PageOutcome = enum (
+    const PageOutcome = enum (
         Ok((string[list], uint8[list], uint64[list], string[list], uint8[list][list], bool)),
         Error(uint32)
     );
 
     /// @brief An open cursor's handle and column names.
-    let CursorOutcome = enum (Ok((int64, string[list])), Error(uint32));
+    const CursorOutcome = enum (Ok((int64, string[list])), Error(uint32));
     /// @brief Fetched rows as the four value lists, and whether more rows exist.
-    let RowsOutcome = enum (Ok((uint8[list], uint64[list], string[list], uint8[list][list], bool)), Error(uint32));
+    const RowsOutcome = enum (Ok((uint8[list], uint64[list], string[list], uint8[list][list], bool)), Error(uint32));
     /// @brief The detail text of the last failed SQL call.
-    let TextOutcome = enum (Ok(string), Error(uint32));
+    const TextOutcome = enum (Ok(string), Error(uint32));
 
     /// @brief Fails with NotFound when the host has no pool of that name.
     let host_pool = func(name: string) -> DoneOutcome host("neura.sql.pool", 1);
@@ -101,7 +101,7 @@ export let Sql = module (
     /// row for `query_one`, no such column) and InvalidInput (a closed connection, transaction or cursor, a
     /// NULL or a value that does not convert).
     .Since("0.3.0")
-    export let ErrorKind = enum (
+    export const ErrorKind = enum (
         NotFound, InvalidInput, PermissionDenied, ConnectionFailed, ConnectionLost, TimedOut, Unsupported,
         CapabilityDenied, Cancelled, TooLarge, Busy, OutcomeUnknown, PoolExhausted, ConstraintViolation,
         Serialization, Other
@@ -109,8 +109,8 @@ export let Sql = module (
 
     /// @brief A failed SQL operation: its kind, what was attempted, and the database's detail (a constraint,
     /// column or type name, or its message; never row data).
-    .[Final, Since("0.3.0")]
-    export let SqlError = class:errors.ErrorDetail (
+    .[Since("0.3.0")]
+    export const SqlError = class:errors.ErrorDetail (
         /// @brief The kind of failure.
         export last kind: ErrorKind;
         /// @brief What the library was doing, such as "execute".
@@ -119,7 +119,7 @@ export let Sql = module (
         export last detail: string;
 
         /// @brief Builds an error; the library makes these.
-        export let init = func(error_kind: ErrorKind, action_text: string, detail_text: string) {
+        export const init = func(error_kind: ErrorKind, action_text: string, detail_text: string) {
             super.init();
             kind = error_kind;
             action = action_text;
@@ -128,12 +128,12 @@ export let Sql = module (
 
         /// @brief "sql." and the kind in lower case with underscores, such as sql.constraint_violation.
         .Pure
-        export override let code = func -> string => "sql." + kind_code(kind);
+        export override const code = func -> string => "sql." + kind_code(kind);
 
         /// @brief The kind, the action and the detail, such as
         /// "ConstraintViolation: execute: UNIQUE constraint failed: parts.code".
         .Pure
-        export override let message = func -> string {
+        export override const message = func -> string {
             if (detail == "") {
                 return kind.to_string() + ": " + action;
             }
@@ -142,7 +142,7 @@ export let Sql = module (
 
         /// @brief Equal when kind, action and detail are.
         .Pure
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is that: SqlError) {
                 return false;
             }
@@ -151,12 +151,12 @@ export let Sql = module (
 
         /// @brief Combines the hashes of the kind, action and detail.
         .Pure
-        export override let hash_code = func -> uint32 => hashing.combine(
+        export override const hash_code = func -> uint32 => hashing.combine(
             hashing.combine(hashing.combine(17, (kind as uint32)), action.hash_code()), detail.hash_code());
 
         /// @brief The message.
         .Pure
-        export override let to_string = func -> string => message();
+        export override const to_string = func -> string => message();
     );
 
     /// @brief The ErrorKind of an SQL error, looking through Context errors; None for any other error.
@@ -261,13 +261,13 @@ export let Sql = module (
 
     /// @brief The SQL types a value can have.
     .Since("0.3.0")
-    export let ValueKind = enum (Null, Bool, Int, Float, Text, Bytes);
+    export const ValueKind = enum (Null, Bool, Int, Float, Text, Bytes);
 
     /// @brief One SQL value: NULL, a Boolean, a 64-bit integer, a 64-bit float, UTF-8 text or bytes. Values
     /// are immutable; build them with `null_value`, `bool_value`, `int_value`, `float_value`, `text_value`
     /// and `bytes_value`.
-    .[Final, Since("0.3.0")]
-    export let Value = class (
+    .[Since("0.3.0")]
+    export const Value = class (
         /// @brief The type of the value.
         export last kind: ValueKind;
         /// @brief The Bool (0 or 1) or Int payload.
@@ -280,7 +280,7 @@ export let Sql = module (
         last octets: uint8[list];
 
         /// @brief Builds a value from its parts; use the constructor functions of Std.Data.Sql.
-        export let init = func(value_kind: ValueKind, integer_value: int64, real_value: float64,
+        export const init = func(value_kind: ValueKind, integer_value: int64, real_value: float64,
             text: string, data: uint8[list]) {
             kind = value_kind;
             integer = integer_value;
@@ -295,31 +295,31 @@ export let Sql = module (
 
         /// @brief Whether the value is NULL.
         .Pure
-        export let is_null = func -> bool => kind == ValueKind.Null;
+        export const is_null = func -> bool => kind == ValueKind.Null;
 
         /// @brief The Bool payload, or None for another kind.
         .NoDiscard
-        export let as_bool = func -> Optional<bool> =>
+        export const as_bool = func -> Optional<bool> =>
             if (kind == ValueKind.Bool) Optional<bool>.Some(integer == 1) else Optional<bool>.None;
 
         /// @brief The Int payload, or None for another kind.
         .NoDiscard
-        export let as_int64 = func -> Optional<int64> =>
+        export const as_int64 = func -> Optional<int64> =>
             if (kind == ValueKind.Int) Optional<int64>.Some(integer) else Optional<int64>.None;
 
         /// @brief The Float payload, or None for another kind.
         .NoDiscard
-        export let as_float64 = func -> Optional<float64> =>
+        export const as_float64 = func -> Optional<float64> =>
             if (kind == ValueKind.Float) Optional<float64>.Some(real) else Optional<float64>.None;
 
         /// @brief The Text payload, or None for another kind.
         .NoDiscard
-        export let as_text = func -> Optional<string> =>
+        export const as_text = func -> Optional<string> =>
             if (kind == ValueKind.Text) Optional<string>.Some(characters) else Optional<string>.None;
 
         /// @brief A copy of the Bytes payload, or None for another kind.
         .NoDiscard
-        export let as_bytes = func -> Optional<uint8[list]> {
+        export const as_bytes = func -> Optional<uint8[list]> {
             if (kind != ValueKind.Bytes) {
                 return Optional<uint8[list]>.None;
             }
@@ -332,25 +332,25 @@ export let Sql = module (
 
         /// @brief The number of payload bytes of Bytes; 0 otherwise.
         .Pure
-        export let byte_count = func -> int => octets.length;
+        export const byte_count = func -> int => octets.length;
 
         /// @brief The raw integer payload: the Int, 1 or 0 for a Bool, 0 otherwise.
         .[Internal, Pure]
-        export let wire_integer = func -> int64 => integer;
+        export const wire_integer = func -> int64 => integer;
         /// @brief The raw Float payload; 0.0 for other kinds.
         .[Internal, Pure]
-        export let wire_real = func -> float64 => real;
+        export const wire_real = func -> float64 => real;
         /// @brief The raw Text payload; empty for other kinds.
         .[Internal, Pure]
-        export let wire_text = func -> string => characters;
+        export const wire_text = func -> string => characters;
         /// @brief The raw Bytes payload, not copied: the library passes it to the host. Use `as_bytes` for a
         /// copy.
         .Internal
-        export let wire_bytes = func -> uint8[list] => octets;
+        export const wire_bytes = func -> uint8[list] => octets;
 
         /// @brief Equal kinds and payloads; Floats compare by their bits, so NaN equals NaN.
         .Pure
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is that: Value) {
                 return false;
             }
@@ -370,7 +370,7 @@ export let Sql = module (
 
         /// @brief Combines the kind and the payload.
         .Pure
-        export override let hash_code = func -> uint32 {
+        export override const hash_code = func -> uint32 {
             let hash = hashing.combine(hashing.combine(17, kind as uint32), hashing.of_int64(integer));
             hash = hashing.combine(hash, hashing.of_uint64(real.to_bits()));
             hash = hashing.combine(hash, characters.hash_code());
@@ -383,7 +383,7 @@ export let Sql = module (
         /// @brief NULL, true or false, the number, the text in single quotes with quotes doubled, or the
         /// bytes as X'..' hexadecimal.
         .Pure
-        export override let to_string = func -> string => match (kind) {
+        export override const to_string = func -> string => match (kind) {
             ValueKind.Null => "NULL",
             ValueKind.Bool => if (integer == 1) "true" else "false",
             ValueKind.Int => integer.to_string(),
@@ -480,8 +480,7 @@ export let Sql = module (
     };
 
     /// @brief The four wire lists of a parameter list.
-    .Final
-    let Wire = class (
+    const Wire = class (
         /// @brief One kind per value.
         export last kinds: uint8[list] = new;
         /// @brief One word per value.
@@ -492,14 +491,14 @@ export let Sql = module (
         export last blobs: uint8[list][list] = new;
 
         /// @brief Encodes `values`.
-        export let init = func(values: Value[list]) {
+        export const init = func(values: Value[list]) {
             for (let value in values) {
                 add(value);
             }
         };
 
         /// @brief Appends one value.
-        let add = func(value: Value) {
+        const add = func(value: Value) {
             match (value.kind) {
                 ValueKind.Null => {
                     kinds.append(0);
@@ -531,7 +530,7 @@ export let Sql = module (
         };
 
         /// @brief A fixed description.
-        export override let to_string = func -> string => "Wire(" + kinds.length.to_string() + " values)";
+        export override const to_string = func -> string => "Wire(" + kinds.length.to_string() + " values)";
     );
 
     /// @brief The values the host sent, in order.
@@ -579,20 +578,20 @@ export let Sql = module (
     // Rows
 
     /// @brief The column names of a result, shared by its rows.
-    .[Final, Since("0.3.0")]
-    export let Columns = class (
+    .[Since("0.3.0")]
+    export const Columns = class (
         /// @brief The names in result order.
         export last names: string[list];
 
         /// @brief Wraps the host's list.
-        export let init = func(list: string[list]) {
+        export const init = func(list: string[list]) {
             names = list;
         };
 
         /// @brief The index of `name`: an exact match first, then one that differs only in ASCII case; -1
         /// when there is none.
         .Pure
-        export let index_of = func(name: string) -> int {
+        export const index_of = func(name: string) -> int {
             for (let i in 0 .. names.length) {
                 if (names[i] == name) {
                     return i;
@@ -609,7 +608,7 @@ export let Sql = module (
 
         /// @brief Equal names in the same order.
         .Pure
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is that: Columns) {
                 return false;
             }
@@ -626,7 +625,7 @@ export let Sql = module (
 
         /// @brief Combines the names' hashes.
         .Pure
-        export override let hash_code = func -> uint32 {
+        export override const hash_code = func -> uint32 {
             let hash: uint32 = 23;
             for (let name in names) {
                 hash = hashing.combine(hash, name.hash_code());
@@ -636,7 +635,7 @@ export let Sql = module (
 
         /// @brief The names separated by commas.
         .Pure
-        export override let to_string = func -> string {
+        export override const to_string = func -> string {
             let out = "";
             for (let i in 0 .. names.length) {
                 out = out + (if (i == 0) "" else ", ") + names[i];
@@ -662,34 +661,34 @@ export let Sql = module (
     /// @brief One immutable result row. The typed accessors return Err for a missing column, a NULL in a
     /// required read, and a value that does not convert exactly; the `optional_` forms answer None for NULL.
     /// No integer is narrowed and no float rounded silently.
-    .[Final, Since("0.3.0")]
-    export let Row = class (
+    .[Since("0.3.0")]
+    export const Row = class (
         /// @brief The column names.
         last header: Columns;
         /// @brief The values in column order.
         last cells: Value[list];
 
         /// @brief Builds a row; results make these.
-        export let init = func(names: Columns, values: Value[list]) {
+        export const init = func(names: Columns, values: Value[list]) {
             header = names;
             cells = values;
         };
 
         /// @brief The number of columns.
         .Pure
-        export let column_count = func -> int => cells.length;
+        export const column_count = func -> int => cells.length;
 
         /// @brief The name of column `index`, from 0.
         .Pure
-        export let column_name = func(index: int) -> string => header.names[index];
+        export const column_name = func(index: int) -> string => header.names[index];
 
         /// @brief The value of column `index`, from 0.
         .Pure
-        export let at = func(index: int) -> Value => cells[index];
+        export const at = func(index: int) -> Value => cells[index];
 
         /// @brief The value of the named column.
         .NoDiscard
-        export let value = func(name: string) -> Result<Value> {
+        export const value = func(name: string) -> Result<Value> {
             last index = header.index_of(name);
             if (index < 0) {
                 return Result<Value>.Err(failure(ErrorKind.NotFound, "row", "no column named " + name));
@@ -699,11 +698,11 @@ export let Sql = module (
 
         /// @brief The named column as an int64: an Int.
         .NoDiscard
-        export let int64 = func(name: string) -> Result<int64> => required<int64>(name, optional_int64(name));
+        export const int64 = func(name: string) -> Result<int64> => required<int64>(name, optional_int64(name));
 
         /// @brief The named column as an int64, None for NULL.
         .NoDiscard
-        export let optional_int64 = func(name: string) -> Result<Optional<int64>> {
+        export const optional_int64 = func(name: string) -> Result<Optional<int64>> {
             return match (value(name)) {
                 Result.Err(problem) => Result<Optional<int64>>.Err(problem),
                 Result.Ok(cell) => match (cell.kind) {
@@ -716,11 +715,11 @@ export let Sql = module (
 
         /// @brief The named column as an int32: an Int within the int32 range.
         .NoDiscard
-        export let int32 = func(name: string) -> Result<int32> => required<int32>(name, optional_int32(name));
+        export const int32 = func(name: string) -> Result<int32> => required<int32>(name, optional_int32(name));
 
         /// @brief The named column as an int32, None for NULL.
         .NoDiscard
-        export let optional_int32 = func(name: string) -> Result<Optional<int32>> {
+        export const optional_int32 = func(name: string) -> Result<Optional<int32>> {
             return match (optional_int64(name)) {
                 Result.Err(problem) => Result<Optional<int32>>.Err(problem),
                 Result.Ok(found) => match (found) {
@@ -735,11 +734,11 @@ export let Sql = module (
 
         /// @brief The named column as a Boolean: a Bool, or an Int 0 or 1 (SQLite stores Booleans so).
         .NoDiscard
-        export let bool = func(name: string) -> Result<bool> => required<bool>(name, optional_bool(name));
+        export const bool = func(name: string) -> Result<bool> => required<bool>(name, optional_bool(name));
 
         /// @brief The named column as a Boolean, None for NULL.
         .NoDiscard
-        export let optional_bool = func(name: string) -> Result<Optional<bool>> {
+        export const optional_bool = func(name: string) -> Result<Optional<bool>> {
             return match (value(name)) {
                 Result.Err(problem) => Result<Optional<bool>>.Err(problem),
                 Result.Ok(cell) => match (cell.kind) {
@@ -755,12 +754,12 @@ export let Sql = module (
 
         /// @brief The named column as a float64: a Float, or an Int that a float64 holds exactly.
         .NoDiscard
-        export let float64 = func(name: string) -> Result<float64> =>
+        export const float64 = func(name: string) -> Result<float64> =>
             required<float64>(name, optional_float64(name));
 
         /// @brief The named column as a float64, None for NULL.
         .NoDiscard
-        export let optional_float64 = func(name: string) -> Result<Optional<float64>> {
+        export const optional_float64 = func(name: string) -> Result<Optional<float64>> {
             return match (value(name)) {
                 Result.Err(problem) => Result<Optional<float64>>.Err(problem),
                 Result.Ok(cell) => match (cell.kind) {
@@ -776,11 +775,11 @@ export let Sql = module (
 
         /// @brief The named column as text: a Text.
         .NoDiscard
-        export let text = func(name: string) -> Result<string> => required<string>(name, optional_text(name));
+        export const text = func(name: string) -> Result<string> => required<string>(name, optional_text(name));
 
         /// @brief The named column as text, None for NULL.
         .NoDiscard
-        export let optional_text = func(name: string) -> Result<Optional<string>> {
+        export const optional_text = func(name: string) -> Result<Optional<string>> {
             return match (value(name)) {
                 Result.Err(problem) => Result<Optional<string>>.Err(problem),
                 Result.Ok(cell) => match (cell.kind) {
@@ -793,12 +792,12 @@ export let Sql = module (
 
         /// @brief The named column as bytes: a Bytes, copied.
         .NoDiscard
-        export let bytes = func(name: string) -> Result<uint8[list]> =>
+        export const bytes = func(name: string) -> Result<uint8[list]> =>
             required<uint8[list]>(name, optional_bytes(name));
 
         /// @brief The named column as bytes, None for NULL.
         .NoDiscard
-        export let optional_bytes = func(name: string) -> Result<Optional<uint8[list]>> {
+        export const optional_bytes = func(name: string) -> Result<Optional<uint8[list]>> {
             return match (value(name)) {
                 Result.Err(problem) => Result<Optional<uint8[list]>>.Err(problem),
                 Result.Ok(cell) => match (cell.kind) {
@@ -811,7 +810,7 @@ export let Sql = module (
 
         /// @brief Equal column names and values.
         .Pure
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is that: Row) {
                 return false;
             }
@@ -828,7 +827,7 @@ export let Sql = module (
 
         /// @brief Combines the names and values.
         .Pure
-        export override let hash_code = func -> uint32 {
+        export override const hash_code = func -> uint32 {
             let hash: uint32 = 19;
             for (let i in 0 .. cells.length) {
                 hash = hashing.combine(hashing.combine(hash, header.names[i].hash_code()), cells[i].hash_code());
@@ -838,7 +837,7 @@ export let Sql = module (
 
         /// @brief The columns and values, such as "Row(id=7, name='bolt')".
         .Pure
-        export override let to_string = func -> string {
+        export override const to_string = func -> string {
             let out = "Row(";
             for (let i in 0 .. cells.length) {
                 out += (if (i == 0) "" else ", ") + header.names[i] + "=" + cells[i].to_string();
@@ -915,20 +914,20 @@ export let Sql = module (
 
     /// @brief A pool the host declares, by name. Pools come from `pool(name)` or `Std.App.Context.sql_pool`;
     /// the connections stay in the host.
-    .[Final, Since("0.3.0")]
-    export let Pool = class (
+    .[Since("0.3.0")]
+    export const Pool = class (
         /// @brief The pool's name in the host's configuration.
         export last name: string;
 
         /// @brief Names a pool; use `pool(name)`, which checks that the host has it.
-        export let init = func(pool_name: string) {
+        export const init = func(pool_name: string) {
             name = pool_name;
         };
 
         /// @brief Leases a connection, waiting at most the pool's S-10 timeout. PoolExhausted when too many
         /// acquires already wait, TimedOut after the wait.
         .NoDiscard
-        export let acquire = func -> Result<Connection> {
+        export const acquire = func -> Result<Connection> {
             return match (host_acquire(name, 0)) {
                 NumberOutcome.Ok(handle) => Result<Connection>.Ok(new Connection(name, handle)),
                 NumberOutcome.Error(code) => Result<Connection>.Err(host_failure(code, "acquire")),
@@ -938,7 +937,7 @@ export let Sql = module (
         /// @brief Leases a connection and begins a transaction on it; closing the transaction also returns
         /// the connection.
         .NoDiscard
-        export let begin = func -> Result<Transaction> {
+        export const begin = func -> Result<Transaction> {
             return match (acquire()) {
                 Result.Err(problem) => Result<Transaction>.Err(problem),
                 Result.Ok(connection) => start_transaction(connection.handle(), name, true),
@@ -947,7 +946,7 @@ export let Sql = module (
 
         /// @brief Runs one statement on a connection of its own and returns the affected row count.
         .NoDiscard
-        export let execute = func(text: string, parameters: ...) -> Result<int64> {
+        export const execute = func(text: string, parameters: ...) -> Result<int64> {
             return match (values_of(parameters)) {
                 Result.Err(problem) => Result<int64>.Err(problem),
                 Result.Ok(values) => match (acquire()) {
@@ -960,7 +959,7 @@ export let Sql = module (
 
         /// @brief The first row of a query on a connection of its own, or NotFound.
         .NoDiscard
-        export let query_one = func(text: string, parameters: ...) -> Result<Row> {
+        export const query_one = func(text: string, parameters: ...) -> Result<Row> {
             return match (values_of(parameters)) {
                 Result.Err(problem) => Result<Row>.Err(problem),
                 Result.Ok(values) => match (acquire()) {
@@ -974,7 +973,7 @@ export let Sql = module (
         /// @brief At most `limit` rows of a query on a connection of its own. A limit above the pool's page
         /// (S-11) is TooLarge.
         .NoDiscard
-        export let query_page = func(text: string, limit: int, parameters: ...)
+        export const query_page = func(text: string, limit: int, parameters: ...)
             -> Result<immutable.ImmutableList<Row>> {
             return match (values_of(parameters)) {
                 Result.Err(problem) => Result<immutable.ImmutableList<Row>>.Err(problem),
@@ -988,11 +987,11 @@ export let Sql = module (
 
         /// @brief The pool's name, such as "Pool(main)"; the host keeps its URL and password.
         .Pure
-        export override let to_string = func -> string => "Pool(" + name + ")";
+        export override const to_string = func -> string => "Pool(" + name + ")";
 
         /// @brief Equal names.
         .Pure
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is that: Pool) {
                 return false;
             }
@@ -1001,7 +1000,7 @@ export let Sql = module (
 
         /// @brief The name's hash.
         .Pure
-        export override let hash_code = func -> uint32 => name.hash_code();
+        export override const hash_code = func -> uint32 => name.hash_code();
     );
 
     /// @brief The pool named `name`, or NotFound when the host has none; CapabilityDenied without a host.
@@ -1048,8 +1047,8 @@ export let Sql = module (
     /// @brief A leased connection. `close` returns it to the pool, rolling back any transaction left open;
     /// after close every operation fails with InvalidInput. Statements run one at a time; while a cursor is open
     /// on the connection, other statements fail with InvalidInput.
-    .[Final, NoDiscard(reason: "a connection must be closed"), NotThreadSafe, Since("0.3.0")]
-    export let Connection = class implements Closeable (
+    .[NoDiscard(reason: "a connection must be closed"), NotThreadSafe, Since("0.3.0")]
+    export const Connection = class implements Closeable (
         /// @brief The pool's name.
         export last pool_name: string;
         /// @brief The host's handle.
@@ -1058,22 +1057,22 @@ export let Sql = module (
         let open_now: bool = true;
 
         /// @brief Wraps a lease; use `Pool.acquire`. The host refuses a number that it did not hand out.
-        export let init = func(pool_value: string, handle_value: int64) {
+        export const init = func(pool_value: string, handle_value: int64) {
             pool_name = pool_value;
             lease = handle_value;
         };
 
         /// @brief The host's lease number, valid in this execution only; the host refuses any other number.
         .[Internal, Pure]
-        export let handle = func -> int64 => lease;
+        export const handle = func -> int64 => lease;
 
         /// @brief Whether `close` has not been called.
         .Pure
-        export let is_open = func -> bool => open_now;
+        export const is_open = func -> bool => open_now;
 
         /// @brief Runs one statement and returns the affected row count (0 for a query).
         .NoDiscard
-        export let execute = func(text: string, parameters: ...) -> Result<int64> {
+        export const execute = func(text: string, parameters: ...) -> Result<int64> {
             return unless (open_now) Result<int64>.Err(closed("connection", "execute"));
             return match (values_of(parameters)) {
                 Result.Err(problem) => Result<int64>.Err(problem),
@@ -1083,14 +1082,14 @@ export let Sql = module (
 
         /// @brief Runs one statement with a list of parameter values.
         .NoDiscard
-        export let execute_values = func(text: string, values: Value[list]) -> Result<int64> {
+        export const execute_values = func(text: string, values: Value[list]) -> Result<int64> {
             return unless (open_now) Result<int64>.Err(closed("connection", "execute"));
             return run_execute(lease, text, values);
         };
 
         /// @brief The first row of a query, or NotFound.
         .NoDiscard
-        export let query_one = func(text: string, parameters: ...) -> Result<Row> {
+        export const query_one = func(text: string, parameters: ...) -> Result<Row> {
             return unless (open_now) Result<Row>.Err(closed("connection", "query_one"));
             return match (values_of(parameters)) {
                 Result.Err(problem) => Result<Row>.Err(problem),
@@ -1101,7 +1100,7 @@ export let Sql = module (
         /// @brief At most `limit` rows of a query. A limit of 0 runs it and returns no row; a limit above the
         /// pool's page (S-11) is TooLarge.
         .NoDiscard
-        export let query_page = func(text: string, limit: int, parameters: ...)
+        export const query_page = func(text: string, limit: int, parameters: ...)
             -> Result<immutable.ImmutableList<Row>> {
             return unless (open_now) Result<immutable.ImmutableList<Row>>.Err(closed("connection", "query_page"));
             return match (values_of(parameters)) {
@@ -1112,7 +1111,7 @@ export let Sql = module (
 
         /// @brief At most `limit` rows of a query with a list of parameter values.
         .NoDiscard
-        export let query_page_values = func(text: string, limit: int, values: Value[list])
+        export const query_page_values = func(text: string, limit: int, values: Value[list])
             -> Result<immutable.ImmutableList<Row>> {
             return unless (open_now) Result<immutable.ImmutableList<Row>>.Err(closed("connection", "query_page"));
             return page_of(run_query(lease, text, values, limit, "query_page"));
@@ -1120,7 +1119,7 @@ export let Sql = module (
 
         /// @brief Runs a query whose rows are fetched in pages through the cursor, which must be closed.
         .NoDiscard
-        export let open_cursor = func(text: string, parameters: ...) -> Result<Cursor> {
+        export const open_cursor = func(text: string, parameters: ...) -> Result<Cursor> {
             return unless (open_now) Result<Cursor>.Err(closed("connection", "open_cursor"));
             return match (values_of(parameters)) {
                 Result.Err(problem) => Result<Cursor>.Err(problem),
@@ -1131,13 +1130,13 @@ export let Sql = module (
         /// @brief Begins a transaction on this connection; closing the transaction leaves the connection
         /// open. A second transaction while one is open is InvalidInput.
         .NoDiscard
-        export let begin = func -> Result<Transaction> {
+        export const begin = func -> Result<Transaction> {
             return unless (open_now) Result<Transaction>.Err(closed("connection", "begin"));
             return start_transaction(lease, pool_name, false);
         };
 
         /// @brief Returns the connection to its pool. Closing again does nothing and returns Ok.
-        export let close = func -> Result<Unit> {
+        export const close = func -> Result<Unit> {
             return unless (open_now) done();
             open_now = false;
             return match (host_release(lease)) {
@@ -1148,7 +1147,7 @@ export let Sql = module (
 
         /// @brief The pool and state, such as "Connection(main, open)"; never the URL or a password.
         .Pure
-        export override let to_string = func -> string =>
+        export override const to_string = func -> string =>
             "Connection(" + pool_name + (if (open_now) ", open)" else ", closed)");
     );
 
@@ -1156,8 +1155,8 @@ export let Sql = module (
     /// commit that returned Ok, `close` only releases. A failed commit has rolled back, except OutcomeUnknown:
     /// the connection failed after COMMIT was sent, nothing is retried, and the connection is discarded.
     /// After the end every statement fails with InvalidInput.
-    .[Final, NoDiscard(reason: "a transaction must be closed"), NotThreadSafe, Since("0.3.0")]
-    export let Transaction = class implements Closeable (
+    .[NoDiscard(reason: "a transaction must be closed"), NotThreadSafe, Since("0.3.0")]
+    export const Transaction = class implements Closeable (
         /// @brief The host's lease of the connection the transaction runs on.
         last lease: int64;
         /// @brief The pool's name.
@@ -1171,7 +1170,7 @@ export let Sql = module (
 
         /// @brief Wraps a begun transaction; use `Pool.begin` or `Connection.begin`.
         .Internal
-        export let init = func(lease_value: int64, pool_value: string, owns: bool) {
+        export const init = func(lease_value: int64, pool_value: string, owns: bool) {
             lease = lease_value;
             pool_name = pool_value;
             owns_connection = owns;
@@ -1179,11 +1178,11 @@ export let Sql = module (
 
         /// @brief Whether neither commit, rollback nor close has ended it.
         .Pure
-        export let is_active = func -> bool => active;
+        export const is_active = func -> bool => active;
 
         /// @brief Runs one statement and returns the affected row count.
         .NoDiscard
-        export let execute = func(text: string, parameters: ...) -> Result<int64> {
+        export const execute = func(text: string, parameters: ...) -> Result<int64> {
             return unless (active) Result<int64>.Err(closed("transaction", "execute"));
             return match (values_of(parameters)) {
                 Result.Err(problem) => Result<int64>.Err(problem),
@@ -1193,7 +1192,7 @@ export let Sql = module (
 
         /// @brief The first row of a query, or NotFound.
         .NoDiscard
-        export let query_one = func(text: string, parameters: ...) -> Result<Row> {
+        export const query_one = func(text: string, parameters: ...) -> Result<Row> {
             return unless (active) Result<Row>.Err(closed("transaction", "query_one"));
             return match (values_of(parameters)) {
                 Result.Err(problem) => Result<Row>.Err(problem),
@@ -1203,7 +1202,7 @@ export let Sql = module (
 
         /// @brief At most `limit` rows of a query.
         .NoDiscard
-        export let query_page = func(text: string, limit: int, parameters: ...)
+        export const query_page = func(text: string, limit: int, parameters: ...)
             -> Result<immutable.ImmutableList<Row>> {
             return unless (active) Result<immutable.ImmutableList<Row>>.Err(closed("transaction", "query_page"));
             return match (values_of(parameters)) {
@@ -1214,7 +1213,7 @@ export let Sql = module (
 
         /// @brief A cursor over a query's rows, within the transaction.
         .NoDiscard
-        export let open_cursor = func(text: string, parameters: ...) -> Result<Cursor> {
+        export const open_cursor = func(text: string, parameters: ...) -> Result<Cursor> {
             return unless (active) Result<Cursor>.Err(closed("transaction", "open_cursor"));
             return match (values_of(parameters)) {
                 Result.Err(problem) => Result<Cursor>.Err(problem),
@@ -1225,7 +1224,7 @@ export let Sql = module (
         /// @brief Commits. Err means the transaction rolled back, or for OutcomeUnknown that its outcome is
         /// unknown; either way it has ended.
         .NoDiscard
-        export let commit = func -> Result<Unit> {
+        export const commit = func -> Result<Unit> {
             return unless (active) Result<Unit>.Err(closed("transaction", "commit"));
             active = false;
             return match (host_commit(lease)) {
@@ -1236,7 +1235,7 @@ export let Sql = module (
 
         /// @brief Rolls back.
         .NoDiscard
-        export let rollback = func -> Result<Unit> {
+        export const rollback = func -> Result<Unit> {
             return unless (active) Result<Unit>.Err(closed("transaction", "rollback"));
             active = false;
             return match (host_rollback(lease)) {
@@ -1247,7 +1246,7 @@ export let Sql = module (
 
         /// @brief Rolls back unless it was committed or rolled back, and returns the connection when the
         /// transaction came from `Pool.begin`. Closing again does nothing and returns Ok.
-        export let close = func -> Result<Unit> {
+        export const close = func -> Result<Unit> {
             if (closed_now) {
                 return done();
             }
@@ -1274,7 +1273,7 @@ export let Sql = module (
 
         /// @brief The pool and state, such as "Transaction(main, active)".
         .Pure
-        export override let to_string = func -> string =>
+        export override const to_string = func -> string =>
             "Transaction(" + pool_name + (if (active) ", active)" else ", ended)");
     );
 
@@ -1320,8 +1319,8 @@ export let Sql = module (
 
     /// @brief The rows of a query read in pages. `close` ends the statement; the connection takes other
     /// statements only after it.
-    .[Final, NoDiscard(reason: "a cursor must be closed"), NotThreadSafe, Since("0.3.0")]
-    export let Cursor = class implements Closeable (
+    .[NoDiscard(reason: "a cursor must be closed"), NotThreadSafe, Since("0.3.0")]
+    export const Cursor = class implements Closeable (
         /// @brief The host's cursor handle.
         last handle: int64;
         /// @brief The column names.
@@ -1333,19 +1332,19 @@ export let Sql = module (
 
         /// @brief Wraps an open cursor; use `open_cursor`.
         .Internal
-        export let init = func(cursor: int64, names: Columns) {
+        export const init = func(cursor: int64, names: Columns) {
             handle = cursor;
             columns = names;
         };
 
         /// @brief Whether rows may remain to fetch.
         .Pure
-        export let has_more = func -> bool => open_now && remaining;
+        export const has_more = func -> bool => open_now && remaining;
 
         /// @brief Up to `max` further rows; an empty list at the end. A `max` above the pool's page (S-11) is
         /// TooLarge.
         .NoDiscard
-        export let fetch = func(max: int) -> Result<immutable.ImmutableList<Row>> {
+        export const fetch = func(max: int) -> Result<immutable.ImmutableList<Row>> {
             return unless (open_now) Result<immutable.ImmutableList<Row>>.Err(closed("cursor", "fetch"));
             if (!remaining) {
                 last none: Row[list] = new;
@@ -1364,7 +1363,7 @@ export let Sql = module (
         };
 
         /// @brief Ends the statement. Closing again does nothing and returns Ok.
-        export let close = func -> Result<Unit> {
+        export const close = func -> Result<Unit> {
             return unless (open_now) done();
             open_now = false;
             return match (host_close_cursor(handle)) {
@@ -1375,7 +1374,7 @@ export let Sql = module (
 
         /// @brief The columns and state, such as "Cursor(id, name; open)".
         .Pure
-        export override let to_string = func -> string =>
+        export override const to_string = func -> string =>
             "Cursor(" + columns.to_string() + (if (open_now) "; open)" else "; closed)");
     );
 );

@@ -6,9 +6,9 @@ let Point = class (
     export let x: int64 = 0;
 );
 
-let take = func(p: UniquePointer<Point>) -> int64 => 1;
+const take = func(p: UniquePointer<Point>) -> int64 => 1;
 
-let make = func -> UniquePointer<Point> {
+const make = func -> UniquePointer<Point> {
     let made: UniquePointer<Point> = new(new Point());
     return made;
 };
@@ -19,7 +19,7 @@ let Tracked = class (
     export let x: int64 = 0;
 );
 
-let run = func(tracked: Tracked, rounds: int) -> int64 {
+const run = func(tracked: Tracked, rounds: int) -> int64 {
     let owner = make();
     let total = tracked.x;
     for (let i: int = 0; i < rounds; i++) {

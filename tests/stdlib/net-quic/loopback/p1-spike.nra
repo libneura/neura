@@ -29,39 +29,39 @@ import Std.Text.Strings as strings;
 import Std.Net.Quic.SessionTicket as tickets;
 import Std.Net.Tls.TlsConfig as tls;
 
-let describe = func(failure: errors.Error) -> string => match (failure) {
+const describe = func(failure: errors.Error) -> string => match (failure) {
     errors.Error.Io { kind, message: _, path: _ } => errors.io_kind_name(kind),
     errors.Error.Custom(detail) => detail.code(),
     _ => errors.message(failure),
 };
 
-let text_of = func(data: uint8[list]) -> string {
+const text_of = func(data: uint8[list]) -> string {
     let (valid, text) = string.from_utf8(data);
     return if (valid) text else "<invalid>";
 };
 
-let read_text = func(stream: streams.QuicStream) -> string => match (stream.read(64)) {
+const read_text = func(stream: streams.QuicStream) -> string => match (stream.read(64)) {
     result.Result.Ok(optional.Optional.Some(data)) => text_of(data),
     result.Result.Ok(optional.Optional.None) => "<fin>",
     result.Result.Err(failure) => "<" + describe(failure) + ">",
 };
 
-let read_detail = func(stream: streams.QuicStream) -> string => match (stream.read(64)) {
+const read_detail = func(stream: streams.QuicStream) -> string => match (stream.read(64)) {
     result.Result.Ok(_) => "<data>",
     result.Result.Err(failure) => describe(failure) + ": " + errors.message(failure),
 };
 
-let send_text = func(stream: streams.QuicStream, text: string) -> string => match (stream.write(strings.to_bytes(text))) {
+const send_text = func(stream: streams.QuicStream, text: string) -> string => match (stream.write(strings.to_bytes(text))) {
     result.Result.Ok(_) => "sent",
     result.Result.Err(failure) => "<" + describe(failure) + ">",
 };
 
-let opened = func(connection: connections.QuicConnection) -> string => match (connection.open(true)) {
+const opened = func(connection: connections.QuicConnection) -> string => match (connection.open(true)) {
     result.Result.Ok(_) => "ok",
     result.Result.Err(failure) => "<" + describe(failure) + ">",
 };
 
-let quic_config = func(settings: tls.TlsConfig) -> config.QuicConfig {
+const quic_config = func(settings: tls.TlsConfig) -> config.QuicConfig {
     match (config.create(settings, connections.StackStreamLimit, connections.StackStreamLimit, 0u64,
         durations.of_seconds(30), 1200, config.CongestionAlgorithm.NewReno, false)) {
         result.Result.Ok(built) => {
@@ -73,7 +73,7 @@ let quic_config = func(settings: tls.TlsConfig) -> config.QuicConfig {
     }
 };
 
-let tls_settings = func(server: bool, certificate: string, key: string) -> tls.TlsConfig {
+const tls_settings = func(server: bool, certificate: string, key: string) -> tls.TlsConfig {
     let builder = tls.builder();
     builder.set_versions(tls.TlsVersion.Tls13, tls.TlsVersion.Tls13);
     builder.set_alpn(new(["spike"]));
@@ -95,20 +95,20 @@ let tls_settings = func(server: bool, certificate: string, key: string) -> tls.T
 };
 
 // Waits on one stream and reports what arrived.
-let reader = func(name: string, stream: streams.QuicStream, out: channels.Sender<string>) {
+const reader = func(name: string, stream: streams.QuicStream, out: channels.Sender<string>) {
     out.send(name + " read " + read_text(stream));
 };
 
 // As reader, after telling `started` that its read is about to be issued. A
 // buffered send does not yield, so the read is pending before the waiting
 // task runs again.
-let announced_reader = func(name: string, stream: streams.QuicStream, started: channels.Sender<int>,
+const announced_reader = func(name: string, stream: streams.QuicStream, started: channels.Sender<int>,
     out: channels.Sender<string>) {
     started.send(1);
     out.send(name + " read " + read_text(stream));
 };
 
-let client = func(port: int, certificate: string, go: channels.Receiver<int>, done: channels.Receiver<int>,
+const client = func(port: int, certificate: string, go: channels.Receiver<int>, done: channels.Receiver<int>,
     closed: channels.Sender<int>, notes: channels.Sender<string>) {
     let target = new socket_addr.SocketAddr(ip.IpAddr.V4(ipv4.localhost()), port);
     let settings = quic_config(tls_settings(false, certificate, ""));
@@ -164,7 +164,7 @@ let client = func(port: int, certificate: string, go: channels.Receiver<int>, do
     }
 };
 
-let forward = func(from: channels.Receiver<string>, out: channels.Sender<string>) {
+const forward = func(from: channels.Receiver<string>, out: channels.Sender<string>) {
     match (from.receive()) {
         channels.Received.Value(line) => {
             out.send(line);
@@ -175,7 +175,7 @@ let forward = func(from: channels.Receiver<string>, out: channels.Sender<string>
     }
 };
 
-let print_queued = func(lines: channels.Receiver<string>) {
+const print_queued = func(lines: channels.Receiver<string>) {
     let more = true;
     while (more) {
         match (lines.try_receive()) {
@@ -189,7 +189,7 @@ let print_queued = func(lines: channels.Receiver<string>) {
     }
 };
 
-let serve = func(endpoint: endpoints.QuicEndpoint, go: channels.Sender<int>, done: channels.Sender<int>,
+const serve = func(endpoint: endpoints.QuicEndpoint, go: channels.Sender<int>, done: channels.Sender<int>,
     closed: channels.Receiver<int>, lines: channels.Sender<string>) {
     match (endpoint.accept()) {
         result.Result.Err(failure) => {

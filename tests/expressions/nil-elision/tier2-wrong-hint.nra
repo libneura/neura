@@ -4,7 +4,7 @@ let Node = class (
     export last value: int = 17;
 );
 
-let accumulate = func(item: Node, fail_at: int) -> int {
+const accumulate = func(item: Node, fail_at: int) -> int {
     let current = item;
     let total = 0;
     for (let i = 0; i < 64; i = i + 1) {

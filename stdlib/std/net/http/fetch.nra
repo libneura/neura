@@ -34,18 +34,18 @@ import * from Std.Time.Duration;
 export let Fetch = module (
     /// @brief Whether the browser sends cookies and HTTP authentication with the request.
     .Since("0.3.0")
-    export let Credentials = enum (Omit, SameOrigin, Include);
+    export const Credentials = enum (Omit, SameOrigin, Include);
 
     /// @brief Why a fetch produced no response. RedirectDenied and NotProcessed are new in 0.3.1.
     .Since("0.3.0")
-    export let FetchFailure = enum (
+    export const FetchFailure = enum (
         InvalidInput, TimedOut, Unsupported, CapabilityDenied, Cancelled, TooLarge, Busy, OutcomeUnknown, Other,
         RedirectDenied, NotProcessed
     );
 
     /// @brief The host's answer: status, headers as alternating names and values, body, and an origin outside the
     /// grant (empty for a response), or a host error code.
-    let FetchOutcome = enum (Ok((uint32, string[list], uint8[list], string)), Error(uint32));
+    const FetchOutcome = enum (Ok((uint32, string[list], uint8[list], string)), Error(uint32));
     /// @brief Sends one request. Arguments: method, URL, headers as alternating names and values, body, timeout
     /// in nanoseconds (0 selects the native 30-second default), credentials mode (0 omit, 1 same-origin, 2 include).
     let fetch = func(method: string, url: string, headers: string[list], body: uint8[list], timeout: int64,
@@ -56,8 +56,8 @@ export let Fetch = module (
 
     /// @brief An HTTP response: the status, the header pairs the host exposes (in a browser, lowercase names,
     /// and for a cross-origin response only those CORS exposes), and the body bytes.
-    .[Final, Since("0.3.0")]
-    export let Response = class (
+    .[Since("0.3.0")]
+    export const Response = class (
         /// @brief The HTTP status code.
         export last status: int;
         /// @brief The response body.
@@ -65,7 +65,7 @@ export let Fetch = module (
         last pairs: (string, string)[list];
 
         /// @brief Creates a response from its parts.
-        export let init = func(code: int, header_pairs: (string, string)[list], bytes: uint8[list]) {
+        export const init = func(code: int, header_pairs: (string, string)[list], bytes: uint8[list]) {
             status = code;
             pairs = header_pairs;
             body = bytes;
@@ -73,11 +73,11 @@ export let Fetch = module (
 
         /// @brief Whether the status is 200 to 299.
         .Pure
-        export let ok = func -> bool => status >= 200 && status <= 299;
+        export const ok = func -> bool => status >= 200 && status <= 299;
 
         /// @brief The header pairs in the host's order.
         .Pure
-        export let headers = func -> (string, string)[list] {
+        export const headers = func -> (string, string)[list] {
             last copy: (string, string)[list] = new;
             for (let pair in pairs) {
                 copy.append(pair);
@@ -87,7 +87,7 @@ export let Fetch = module (
 
         /// @brief The value of the first header with this name, compared without regard to ASCII case.
         .Pure
-        export let header = func(name: string) -> optional.Optional<string> {
+        export const header = func(name: string) -> optional.Optional<string> {
             for (let pair in pairs) {
                 if (strings.equals_ignore_ascii_case(pair[0], name)) {
                     return optional.Optional<string>.Some(pair[1]);
@@ -98,18 +98,18 @@ export let Fetch = module (
 
         /// @brief The body as UTF-8 text, or an Encoding error.
         .NoDiscard
-        export let text = func -> result.Result<string> => strings.from_bytes(body);
+        export const text = func -> result.Result<string> => strings.from_bytes(body);
 
         /// @brief The status and the body's size.
         .Pure
-        export override let to_string = func -> string =>
+        export override const to_string = func -> string =>
             "Response(" + status.to_string() + ", " + body.length.to_string() + " bytes)";
     );
 
     /// @brief A request to send: a method, a URL (absolute, or relative to the page in a browser), headers, a
     /// body, a timeout and a credentials mode. Each `with_` member returns a new request.
-    .[Final, Since("0.3.0")]
-    export let Request = class (
+    .[Since("0.3.0")]
+    export const Request = class (
         /// @brief The method, such as GET or POST.
         export last method: string;
         /// @brief The URL.
@@ -123,7 +123,7 @@ export let Fetch = module (
         last pairs: (string, string)[list];
 
         /// @brief Creates a request from all of its parts.
-        export let init = func(verb: string, target: string, header_pairs: (string, string)[list], bytes: uint8[list],
+        export const init = func(verb: string, target: string, header_pairs: (string, string)[list], bytes: uint8[list],
             limit: Duration, mode: Credentials) {
             method = verb;
             url = target;
@@ -135,11 +135,11 @@ export let Fetch = module (
 
         /// @brief The header pairs in the order they were added.
         .Pure
-        export let headers = func -> (string, string)[list] => copy_pairs(pairs);
+        export const headers = func -> (string, string)[list] => copy_pairs(pairs);
 
         /// @brief The same request with one more header.
         .Pure
-        export let with_header = func(name: string, value: string) -> Request {
+        export const with_header = func(name: string, value: string) -> Request {
             last more = copy_pairs(pairs);
             more.append((name, value));
             return new(method, url, more, body, timeout, credentials);
@@ -147,12 +147,12 @@ export let Fetch = module (
 
         /// @brief The same request with this body.
         .Pure
-        export let with_body = func(bytes: uint8[list]) -> Request =>
+        export const with_body = func(bytes: uint8[list]) -> Request =>
             new(method, url, pairs, bytes, timeout, credentials);
 
         /// @brief The same request with a text body and a Content-Type header.
         .Pure
-        export let with_text = func(content_type: string, text: string) -> Request {
+        export const with_text = func(content_type: string, text: string) -> Request {
             last more = copy_pairs(pairs);
             more.append(("Content-Type", content_type));
             return new(method, url, more, strings.to_bytes(text), timeout, credentials);
@@ -160,16 +160,16 @@ export let Fetch = module (
 
         /// @brief The same request with this timeout.
         .Pure
-        export let with_timeout = func(limit: Duration) -> Request => new(method, url, pairs, body, limit, credentials);
+        export const with_timeout = func(limit: Duration) -> Request => new(method, url, pairs, body, limit, credentials);
 
         /// @brief The same request with this credentials mode.
         .Pure
-        export let with_credentials = func(mode: Credentials) -> Request =>
+        export const with_credentials = func(mode: Credentials) -> Request =>
             new(method, url, pairs, body, timeout, mode);
 
         /// @brief Sends the request and waits for the response.
         .NoDiscard
-        export let send = func -> result.Result<Response> {
+        export const send = func -> result.Result<Response> {
             last nanos = timeout.to_nanos();
             return match (fetch(method, url, flatten(pairs), body, if (nanos < 0) 0 else nanos, mode_code(credentials))) {
                 FetchOutcome.Ok(answer) => if (answer[3] == "")
@@ -182,7 +182,7 @@ export let Fetch = module (
 
         /// @brief The method and URL.
         .Pure
-        export override let to_string = func -> string => method + " " + url;
+        export override const to_string = func -> string => method + " " + url;
     );
 
     /// @brief A request with no headers or body, the default timeout, and same-origin credentials.

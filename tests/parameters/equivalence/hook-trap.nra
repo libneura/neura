@@ -3,7 +3,7 @@ import Std.Core.Failure as failure;
 import Std.Program as program;
 
 let log: string = "";
-let record_ = func(line: string) { log += line + "\n"; };
+const record_ = func(line: string) { log += line + "\n"; };
 
 let Session = class (
     | set: {
@@ -20,7 +20,7 @@ let Session = class (
         fail = should_fail;
     };
 );
-let call = func(first: Session, second: Session, third: Session) {
+const call = func(first: Session, second: Session, third: Session) {
     record_("call");
 };
 export let Main = module:program.Entry (

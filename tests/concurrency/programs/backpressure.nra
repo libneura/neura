@@ -10,7 +10,7 @@ const Capacity = 2;
 const Producers = 3;
 const PerProducer = 6;
 
-let spin = func(rounds: int) -> int {
+const spin = func(rounds: int) -> int {
     let n = 0;
     for (let i: int = 0; i < rounds; i++) {
         n += 1;
@@ -19,7 +19,7 @@ let spin = func(rounds: int) -> int {
 };
 
 // Sends `count` values and returns how many of them found the buffer full and had to wait.
-let produce = func(id: int, out: channels.Sender<int>, count: int) -> int {
+const produce = func(id: int, out: channels.Sender<int>, count: int) -> int {
     let waits = 0;
     for (let k: int = 0; k < count; k++) {
         let value = id * 100 + k;
@@ -35,7 +35,7 @@ let produce = func(id: int, out: channels.Sender<int>, count: int) -> int {
 };
 
 // Receives `total` values, spending `delay` rounds on each, and returns their sum.
-let consume = func(incoming: channels.Receiver<int>, total: int, delay: int) -> int {
+const consume = func(incoming: channels.Receiver<int>, total: int, delay: int) -> int {
     let sum = 0;
     for (let n: int = 0; n < total; n++) {
         match (incoming.receive()) {
@@ -47,7 +47,7 @@ let consume = func(incoming: channels.Receiver<int>, total: int, delay: int) -> 
     return sum;
 };
 
-let run = func(label: string, delay: int) -> void {
+const run = func(label: string, delay: int) -> void {
     let (out, incoming, closer) = channels.open<int>(Capacity);
     let sum = 0;
     let waits: int[list] = new;

@@ -5,7 +5,7 @@
 export let TypeKind = module (
     /// @brief One kind of type. The order is part of the contract: `typeof` passes a kind as its ordinal.
     .Since("0.3.0")
-    export let TypeKind = enum (
+    export const TypeKind = enum (
         Nil, Bool, Integer, Float, String, Class, Interface, Record, Enum, Tuple, Array, List, Function, Any,
         TypeParameter, Other
     );

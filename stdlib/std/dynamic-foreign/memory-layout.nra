@@ -7,7 +7,7 @@
 .Since("0.1.0")
 export let MemoryLayout = module (
     /// @brief The Neura type that carries a scalar value. Address carries a MemorySegment.
-    export let Carrier = enum (
+    export const Carrier = enum (
         Bool,
         Int8,
         UInt8,
@@ -23,11 +23,10 @@ export let MemoryLayout = module (
     );
 
     /// @brief The kind of a layout.
-    export let Shape = enum (Value, Struct, Union, Sequence, Padding);
+    export const Shape = enum (Value, Struct, Union, Sequence, Padding);
 
     /// @brief An immutable description of a region of native memory.
-    .Final
-    export let MemoryLayout = class (
+    export const MemoryLayout = class (
         /// @brief The layout's kind.
         last kind: Shape;
         /// @brief The scalar carrier of a Value layout; Bool otherwise.
@@ -46,7 +45,7 @@ export let MemoryLayout = module (
         last count: int64;
 
         /// @brief Use the module functions; this constructor stores precomputed fields.
-        export let init = func(shape: Shape, carrier: Carrier, byte_size: int64, byte_alignment: int64,
+        export const init = func(shape: Shape, carrier: Carrier, byte_size: int64, byte_alignment: int64,
             members: MemoryLayout[list], member_offsets: int64[list], elements: int64) {
             kind = shape;
             value_carrier = carrier;
@@ -63,23 +62,23 @@ export let MemoryLayout = module (
 
         /// @brief The kind of the layout.
         .Pure
-        export let shape = func -> Shape => kind;
+        export const shape = func -> Shape => kind;
 
         /// @brief The size in bytes.
         .Pure
-        export let byte_size = func -> int64 => size;
+        export const byte_size = func -> int64 => size;
 
         /// @brief The alignment in bytes.
         .Pure
-        export let byte_alignment = func -> int64 => alignment;
+        export const byte_alignment = func -> int64 => alignment;
 
         /// @brief The name, or the empty string when unnamed.
         .Pure
-        export let name = func -> string => label;
+        export const name = func -> string => label;
 
         /// @brief The scalar carrier. Traps with "invalid argument: not a value layout" for other shapes.
         .Pure
-        export let carrier = func -> Carrier {
+        export const carrier = func -> Carrier {
             if (kind != Shape.Value) {
                 trap_with_message("invalid argument: not a value layout");
             }
@@ -87,7 +86,7 @@ export let MemoryLayout = module (
         };
 
         /// @brief A copy of this layout with the name `text`.
-        export let with_name = func(text: string) -> MemoryLayout {
+        export const with_name = func(text: string) -> MemoryLayout {
             last copy = new MemoryLayout(kind, value_carrier, size, alignment, parts, offsets, count);
             copy.label = text;
             return copy;
@@ -95,7 +94,7 @@ export let MemoryLayout = module (
 
         /// @brief A copy of this layout with a larger alignment. Traps unless `bytes` is a power of two no smaller
         /// than the size's natural alignment requirement allows.
-        export let with_byte_alignment = func(bytes: int64) -> MemoryLayout {
+        export const with_byte_alignment = func(bytes: int64) -> MemoryLayout {
             if (bytes < 1 || (bytes & (bytes - 1)) != 0) {
                 trap_with_message("invalid argument: alignment is not a power of two");
             }
@@ -106,7 +105,7 @@ export let MemoryLayout = module (
 
         /// @brief The members of a struct or union in order, or the element of a sequence.
         .Pure
-        export let member_layouts = func -> MemoryLayout[list] {
+        export const member_layouts = func -> MemoryLayout[list] {
             last copy: MemoryLayout[list] = new;
             for (let part in parts) {
                 copy.append(part);
@@ -116,7 +115,7 @@ export let MemoryLayout = module (
 
         /// @brief The offsets of the members of a struct or union, in the order of member_layouts.
         .Pure
-        export let member_offsets = func -> int64[list] {
+        export const member_offsets = func -> int64[list] {
             last copy: int64[list] = new;
             for (let offset in offsets) {
                 copy.append(offset);
@@ -126,15 +125,15 @@ export let MemoryLayout = module (
 
         /// @brief The number of elements of a sequence; 0 for other shapes.
         .Pure
-        export let element_count = func -> int64 => count;
+        export const element_count = func -> int64 => count;
 
         /// @brief The member named `member`. Traps with "invalid argument: no member <name>" when absent.
         .Pure
-        export let member = func(member_name: string) -> MemoryLayout => parts[member_index(member_name)];
+        export const member = func(member_name: string) -> MemoryLayout => parts[member_index(member_name)];
 
         /// @brief The offset of the member reached by following `path` through named struct and union members.
         .Pure
-        export let byte_offset = func(path: ...string) -> int64 {
+        export const byte_offset = func(path: ...string) -> int64 {
             if (path.length == 0) {
                 return 0;
             }
@@ -151,7 +150,7 @@ export let MemoryLayout = module (
 
         /// @brief The offset of element `index` of a sequence. Traps outside 0 through element_count() - 1.
         .Pure
-        export let element_offset = func(index: int64) -> int64 {
+        export const element_offset = func(index: int64) -> int64 {
             if (kind != Shape.Sequence) {
                 trap_with_message("invalid argument: not a sequence layout");
             }
@@ -162,7 +161,7 @@ export let MemoryLayout = module (
         };
 
         /// @brief The position of the member named `member_name`.
-        let member_index = func(member_name: string) -> int {
+        const member_index = func(member_name: string) -> int {
             if (kind != Shape.Struct && kind != Shape.Union) {
                 trap_with_message("invalid argument: not a struct or union layout");
             }
@@ -176,7 +175,7 @@ export let MemoryLayout = module (
 
         /// @brief Layouts compare by shape, carrier, size, alignment, name, and members.
         /// Reading the argument can run its class hook.
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is that: MemoryLayout) {
                 return false;
             }
@@ -185,11 +184,11 @@ export let MemoryLayout = module (
 
         /// @brief Hashes the text form.
         .Pure
-        export override let hash_code = func -> uint32 => to_string().hash_code();
+        export override const hash_code = func -> uint32 => to_string().hash_code();
 
         /// @brief A compact form such as `i32`, `[i32(x)i32(y)](point)`, or `4:i8`.
         .Pure
-        export override let to_string = func -> string {
+        export override const to_string = func -> string {
             last text = match (kind) {
                 Shape.Value => carrier_name(value_carrier),
                 Shape.Padding => "x" + size.to_string(),

@@ -47,12 +47,12 @@ export let TlsStream = module (
     /// @brief The read timeout of an overlapped stream whose read timeout is zero: 30 s, the provider default.
     const DefaultReadNanos: int64 = 30000000000;
 
-    let ChainOutcome = enum (Ok(uint8[list][list]), Error(uint32));
+    const ChainOutcome = enum (Ok(uint8[list][list]), Error(uint32));
     let tls_peer_chain = func(stream: int64) -> ChainOutcome host("neura.net.tls.peer_chain", 1);
 
     /// @brief One TLS stream.
-    .[Final, NoDiscard(reason: "a stream must be closed"), NotThreadSafe]
-    export let TlsStream = class implements StreamSocket<SocketAddr> (
+    .[NoDiscard(reason: "a stream must be closed"), NotThreadSafe]
+    export const TlsStream = class implements StreamSocket<SocketAddr> (
         /// @brief The host's TLS stream ID.
         last id: int64;
         /// @brief The address text used in error messages.
@@ -73,13 +73,13 @@ export let TlsStream = module (
         /// tasks run.
         last overlapped: bool;
 
-        let write_failure = func -> Error => host_error.io(write_error,
+        const write_failure = func -> Error => host_error.io(write_error,
             if (host_error.kind_of(write_error) == IoErrorKind.Unsupported)
             "TLS operation is unavailable in this runtime"
             else "TLS write failed", label);
 
         /// @brief Use `TlsConnector` or `TlsAcceptor`; the handle comes from the library.
-        export let init = func(opened: socket.Handle, dialed: Optional<SocketAddr>, selected: string) {
+        export const init = func(opened: socket.Handle, dialed: Optional<SocketAddr>, selected: string) {
             id = opened.id;
             label = opened.address;
             peer = dialed;
@@ -98,7 +98,7 @@ export let TlsStream = module (
         /// @brief Up to `max` decrypted bytes; an empty list once the peer has closed the stream. A maximum
         /// below 1 traps.
         .NoDiscard
-        export let read = func(max: int) -> Result<uint8[list]> {
+        export const read = func(max: int) -> Result<uint8[list]> {
             bytes.check_maximum(max);
             return unless (open_now) Result<uint8[list]>.Err(bytes.closed("stream", label));
             last outcome = if (overlapped)
@@ -114,7 +114,7 @@ export let TlsStream = module (
 
         /// @brief Encrypts and writes every byte, repeating partial host writes.
         .NoDiscard
-        export let write = func(data: uint8[list]) -> Result<Unit> {
+        export const write = func(data: uint8[list]) -> Result<Unit> {
             return unless (open_now && !write_closed) Result<Unit>.Err(bytes.closed("stream", label));
             return unless (write_error == 0) Result<Unit>.Err(write_failure());
             let remaining = data;
@@ -141,7 +141,7 @@ export let TlsStream = module (
 
         /// @brief The next decrypted bytes (at most `ReceiveChunk`), or `None` at the end of the peer's data.
         .NoDiscard
-        export let receive = func -> Result<Optional<uint8[list]>> {
+        export const receive = func -> Result<Optional<uint8[list]>> {
             last chunk = read(ReceiveChunk)?;
             return if (chunk.length == 0) Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.None)
                 else Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.Some(chunk));
@@ -149,19 +149,19 @@ export let TlsStream = module (
 
         /// @brief Sends every byte; the `Std.Net.Transport` form of `write`.
         .NoDiscard
-        export let send = func(data: uint8[list]) -> Result<Unit> => write(data);
+        export const send = func(data: uint8[list]) -> Result<Unit> => write(data);
 
         /// @brief The longest a read waits; zero uses the thirty-second provider default.
-        export let read_timeout = func -> Duration => of_nanos(timeout_nanos);
+        export const read_timeout = func -> Duration => of_nanos(timeout_nanos);
 
         /// @brief Sets the read timeout. A negative timeout traps with "invalid argument: negative timeout".
-        export let set_read_timeout = func(timeout: Duration) {
+        export const set_read_timeout = func(timeout: Duration) {
             timeout_nanos = support.timeout_nanos(timeout);
         };
 
         /// @brief Sets a positive timeout for each host write or write shutdown; zero or negative traps.
         .Since("0.3.1")
-        export let set_write_timeout = func(timeout: Duration) {
+        export const set_write_timeout = func(timeout: Duration) {
             last nanos = support.timeout_nanos(timeout);
             if (nanos == 0) {
                 trap_with_message("invalid argument: TLS write timeout must be positive");
@@ -171,12 +171,12 @@ export let TlsStream = module (
 
         /// @brief The timeout of each host write or write shutdown (30 seconds unless `set_write_timeout` changed it).
         .[NoDiscard, Since("0.3.1")]
-        export let write_timeout = func -> Duration => of_nanos(write_timeout_nanos);
+        export const write_timeout = func -> Duration => of_nanos(write_timeout_nanos);
 
         /// @brief The verified peer chain as DER certificates, leaf first, including the trust anchor.
         /// A server stream without client certificate verification returns PermissionDenied.
         .[Since("0.3.1"), NoDiscard]
-        export let peer_certificate_chain = func -> Result<uint8[list][list]> {
+        export const peer_certificate_chain = func -> Result<uint8[list][list]> {
             return unless (open_now) Result<uint8[list][list]>.Err(bytes.closed("stream", label));
             return match (tls_peer_chain(id)) {
                 ChainOutcome.Ok(chain) => Result<uint8[list][list]>.Ok(chain),
@@ -187,11 +187,11 @@ export let TlsStream = module (
 
         /// @brief The dialed peer; for a stream adopted from `TlsAcceptor.accept_handle`, the peer its accept
         /// reported; `None` for a stream from `TlsAcceptor.accept`, whose host service reports no peer.
-        export let peer_address = func -> Optional<SocketAddr> => peer;
+        export const peer_address = func -> Optional<SocketAddr> => peer;
 
         /// @brief The underlying socket's local address.
         .NoDiscard
-        export let local_address = func -> Result<SocketAddr> {
+        export const local_address = func -> Result<SocketAddr> {
             return unless (open_now) Result<SocketAddr>.Err(bytes.closed("stream", label));
             return match (tls_local_address(id)) {
                 host.AddressOutcome.Ok(reported) => support.reported_address(reported),
@@ -203,7 +203,7 @@ export let TlsStream = module (
         /// @brief Sends authenticated `close_notify` for Write within the write timeout.
         /// Read and Both return Unsupported without changing state.
         .NoDiscard
-        export let shutdown = func(how: Shutdown) -> Result<Unit> {
+        export const shutdown = func(how: Shutdown) -> Result<Unit> {
             return unless (open_now) Result<Unit>.Err(bytes.closed("stream", label));
             return unless (write_error == 0) Result<Unit>.Err(write_failure());
             if (how != Shutdown.Write) {
@@ -228,7 +228,7 @@ export let TlsStream = module (
         /// @brief Requires kernel record processing in both directions. Set `TlsConfigBuilder.set_kernel_offload`
         /// before the handshake. Returns Unsupported when the build, OS or negotiated cipher cannot offload.
         .NoDiscard
-        export let enable_kernel_offload = func -> Result<Unit> {
+        export const enable_kernel_offload = func -> Result<Unit> {
             return unless (open_now) Result<Unit>.Err(bytes.closed("stream", label));
             return match (host.tls_enable_kernel_offload(id)) {
                 host.DoneOutcome.Ok => bytes.ok(),
@@ -238,7 +238,7 @@ export let TlsStream = module (
 
         /// @brief Releases the stream, sending `close_notify` if the record layer is still usable.
         /// Closing again returns Ok; the stream is closed even when the host reports an error.
-        export let close = func -> Result<Unit> {
+        export const close = func -> Result<Unit> {
             return unless (open_now) bytes.ok();
             open_now = false;
             return match (host.tls_close(id)) {
@@ -250,7 +250,7 @@ export let TlsStream = module (
         };
 
         /// @brief Text such as "TlsStream(to 192.0.2.1:443, alpn h2)".
-        export override let to_string = func -> string {
+        export override const to_string = func -> string {
             last side = match (peer) {
                 Optional.Some(address) => "to " + address.to_string(),
                 Optional.None => "accepted on " + label,

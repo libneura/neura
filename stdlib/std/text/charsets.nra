@@ -10,7 +10,7 @@ import Std.Text.Strings as strings;
 export let Charsets = module (
     /// @brief Selects ASCII, Latin-1, UTF-8, or a UTF-16 or UTF-32 byte-order policy.
     .Since("0.1.0")
-    export let Charset = enum (Ascii, Latin1, Utf8, Utf16, Utf16Be, Utf16Le, Utf32, Utf32Be, Utf32Le);
+    export const Charset = enum (Ascii, Latin1, Utf8, Utf16, Utf16Be, Utf16Le, Utf32, Utf32Be, Utf32Le);
 
     /// @brief The out-of-range scalar used to signal malformed input.
     const InvalidScalar: uint32 = 1114112;

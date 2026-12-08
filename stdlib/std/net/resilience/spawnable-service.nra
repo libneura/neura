@@ -16,24 +16,23 @@ import * from Std.Net.Service;
 .Since("0.3.0")
 export let SpawnableService = module (
     /// @brief A service that runs a spawnable function.
-    .Final
-    export let SpawnableService = class<Req, Resp> implements Service<Req, Resp> (
+    export const SpawnableService = class<Req, Resp> implements Service<Req, Resp> (
         /// @brief The function each call runs.
         last body: func(Req) -> Result<Resp>;
 
         /// @brief Wraps `handler`.
-        export let init = func(handler: func(Req) -> Result<Resp>) {
+        export const init = func(handler: func(Req) -> Result<Resp>) {
             body = handler;
         };
 
         /// @brief Runs the function in the calling task.
-        export let call = func(request: Req) -> Result<Resp> => body(request);
+        export const call = func(request: Req) -> Result<Resp> => body(request);
 
         /// @brief The function, for a filter that runs it in a task.
-        export let function = func -> func(Req) -> Result<Resp> => body;
+        export const function = func -> func(Req) -> Result<Resp> => body;
 
         /// @brief The fixed text "SpawnableService".
-        export override let to_string = func -> string => "SpawnableService";
+        export override const to_string = func -> string => "SpawnableService";
     );
 
     /// @brief A spawnable service running `handler`.

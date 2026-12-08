@@ -18,7 +18,7 @@ export let FloatText = module (
     /// @brief A parse outcome. `Bits` is a final bit pattern of the format. `Near` is a float64 that rounds to
     /// the correct result with one conversion: either the exact value, or a value no midpoint of the format
     /// separates from the exact value.
-    export let Parsed = enum (Failure(Error), Bits(uint64), Near(float64));
+    export const Parsed = enum (Failure(Error), Bits(uint64), Near(float64));
 
     /// @brief Ten to the power `exponent` for 0 through 22, the powers of ten that float64 holds exactly.
     /// Every product is exact because each of those powers is. A function, not a table, so that parsing

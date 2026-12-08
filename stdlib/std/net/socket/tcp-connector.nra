@@ -16,8 +16,7 @@ import * from Std.Net.Socket.TcpSocket;
 .Since("0.3.0")
 export let TcpConnector = module (
     /// @brief Dials `address()` for each `connect`.
-    .Final
-    export let TcpConnector = class implements Connector<SocketAddr, TcpSocket> (
+    export const TcpConnector = class implements Connector<SocketAddr, TcpSocket> (
         /// @brief The address dialed.
         last target: SocketAddr;
         /// @brief The connect timeout; zero waits without limit.
@@ -27,7 +26,7 @@ export let TcpConnector = module (
 
         /// @brief A connector for `address`. A negative timeout traps with "invalid argument: negative timeout";
         /// options built for another kind than `SocketKind.TcpStream` trap with "invalid argument".
-        export let init = func(address: SocketAddr, connect_timeout: Duration, options: SocketOptions) {
+        export const init = func(address: SocketAddr, connect_timeout: Duration, options: SocketOptions) {
             support.timeout_nanos(connect_timeout);
             support.check_kind(options, SocketKind.TcpStream);
             target = address;
@@ -36,14 +35,14 @@ export let TcpConnector = module (
         };
 
         /// @brief The address this connector dials.
-        export let address = func -> SocketAddr => target;
+        export const address = func -> SocketAddr => target;
 
         /// @brief Opens a new connection to `address()`.
         .NoDiscard
-        export let connect = func -> Result<TcpSocket> => connect_with(target, timeout, settings);
+        export const connect = func -> Result<TcpSocket> => connect_with(target, timeout, settings);
 
         /// @brief Text such as "TcpConnector(127.0.0.1:8080)".
-        export override let to_string = func -> string => "TcpConnector(" + target.to_string() + ")";
+        export override const to_string = func -> string => "TcpConnector(" + target.to_string() + ")";
     );
 
     /// @brief A connector for `address` with `timeout` and no options.

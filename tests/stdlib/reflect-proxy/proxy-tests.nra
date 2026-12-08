@@ -7,7 +7,7 @@ import Std.Reflect.Type.TypeDescriptor as types;
 import Std.Reflect.Dynamic.Variant as variants;
 import Std.Test as test;
 
-let Point = record (x: int32, y: int32);
+const Point = record (x: int32, y: int32);
 
 let Greeter = interface (
     export let greet = func(name: string, times: int32) -> string;

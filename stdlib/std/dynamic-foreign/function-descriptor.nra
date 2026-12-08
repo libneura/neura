@@ -7,15 +7,14 @@ import * from Std.Core.Optional;
 .Since("0.1.0")
 export let FunctionDescriptor = module (
     /// @brief A result layout, or none for void, and the argument layouts in order.
-    .Final
-    export let FunctionDescriptor = class (
+    export const FunctionDescriptor = class (
         /// @brief The result layout, or None for a void function.
         last result: Optional<MemoryLayout>;
         /// @brief The argument layouts.
         last arguments: MemoryLayout[list] = new;
 
         /// @brief Use of or of_void.
-        export let init = func(result_layout: Optional<MemoryLayout>, argument_layouts: MemoryLayout[list]) {
+        export const init = func(result_layout: Optional<MemoryLayout>, argument_layouts: MemoryLayout[list]) {
             result = result_layout;
             for (let layout in argument_layouts) {
                 check_argument(layout);
@@ -25,11 +24,11 @@ export let FunctionDescriptor = module (
 
         /// @brief The result layout, or None for void.
         .Pure
-        export let return_layout = func -> Optional<MemoryLayout> => result;
+        export const return_layout = func -> Optional<MemoryLayout> => result;
 
         /// @brief A copy of the argument layouts.
         .Pure
-        export let argument_layouts = func -> MemoryLayout[list] {
+        export const argument_layouts = func -> MemoryLayout[list] {
             last copy: MemoryLayout[list] = new;
             for (let layout in arguments) {
                 copy.append(layout);
@@ -38,7 +37,7 @@ export let FunctionDescriptor = module (
         };
 
         /// @brief A descriptor with `more` appended to the arguments.
-        export let append_argument_layouts = func(more: ...MemoryLayout) -> FunctionDescriptor {
+        export const append_argument_layouts = func(more: ...MemoryLayout) -> FunctionDescriptor {
             last all: MemoryLayout[list] = argument_layouts();
             for (let layout in more) {
                 all.append(layout);
@@ -48,7 +47,7 @@ export let FunctionDescriptor = module (
 
         /// @brief Descriptors with the same layouts are equal.
         /// Reading the argument can run its class hook.
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is that: FunctionDescriptor) {
                 return false;
             }
@@ -57,11 +56,11 @@ export let FunctionDescriptor = module (
 
         /// @brief Hashes the text form.
         .Pure
-        export override let hash_code = func -> uint32 => to_string().hash_code();
+        export override const hash_code = func -> uint32 => to_string().hash_code();
 
         /// @brief A form such as `(i32i32)i32` or `(a)v`.
         .Pure
-        export override let to_string = func -> string {
+        export override const to_string = func -> string {
             let text = "(";
             for (let layout in arguments) {
                 text = text + layout.to_string();

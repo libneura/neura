@@ -13,12 +13,12 @@ let Box = class<T> (
     export let value: T;
 );
 
-let Light = enum (Red, Green);
+const Light = enum (Red, Green);
 
-let overloaded = func(a: int) -> int => a
+const overloaded = func(a: int) -> int => a
     or func(a: string) -> int => 0;
 
-let use = func<T>(invoice: Invoice, item: T) {
+const use = func<T>(invoice: Invoice, item: T) {
     let total = 1;
     let local = nameof(total);
     let field = nameof(Invoice.total);

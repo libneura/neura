@@ -6,7 +6,7 @@ error[E0608]: .ThreadSafe function 'clamp' is not task-safe: it reaches 'current
 ...
  9 | .ThreadSafe
    | ^^^^^^^^^^^ .ThreadSafe promises task safety
-10 | let clamp = func(value: int32) -> int32 {
+10 | const clamp = func(value: int32) -> int32 {
 11 |     let most = current_limit();
    |                --------------- calls 'current_limit'
    |

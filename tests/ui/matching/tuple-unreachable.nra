@@ -1,9 +1,9 @@
 // Edge case 35: an arm after one that covers it.
 import * from Std.Core.Optional;
-let Shape = enum (Dot, Line(int), Box { size: (int, int), label: Optional<string> });
-let Tree = enum (Leaf(int), Node(Tree, Tree));
-let Light = enum (Red, Yellow, Green);
-let pair = func(a: Light, b: Light) -> int => match ((a, b)) {
+const Shape = enum (Dot, Line(int), Box { size: (int, int), label: Optional<string> });
+const Tree = enum (Leaf(int), Node(Tree, Tree));
+const Light = enum (Red, Yellow, Green);
+const pair = func(a: Light, b: Light) -> int => match ((a, b)) {
     (_, _) => 1,
     (Light.Red, _) => 2,
 };

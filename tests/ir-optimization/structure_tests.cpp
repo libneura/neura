@@ -99,8 +99,8 @@ NEURA_TEST(structure, nil_narrowing_tracks_source_binding_uses) {
 NEURA_TEST(structure, nil_warnings_skip_generated_import_sources) {
     const std::string file = "test.h.Test.nra";
     const std::string text = R"nra(let Entry = class ( export let ready = true; );
-let required = func(value: Entry) -> bool => value.ready;
-let check = func(entry: Entry = nil) -> bool {
+const required = func(value: Entry) -> bool => value.ready;
+const check = func(entry: Entry = nil) -> bool {
     let ignored = required(nil);
     return entry.ready;
 };

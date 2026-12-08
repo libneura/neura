@@ -17,7 +17,7 @@ export let Program = module (
     /// ends the run with the status of the variant that names its class. On Windows these statuses are ordinary
     /// exit codes with the same numbers, and a trap ends the run with them too; a process that an unhandled native
     /// exception ends exits with its NTSTATUS (such as 0xC0000005) instead of 139.
-    export let ExitCode = enum (
+    export const ExitCode = enum (
         Ok,
         Failure,
         Status(int),
@@ -73,10 +73,10 @@ export let Program = module (
     /// @brief Looks up process environment variables through the host.
     export let Environment = module (
         /// @brief Distinguishes a present value, a missing name, and a failed lookup.
-        export let Lookup = enum (Found(string), Missing, Failed(Error));
+        export const Lookup = enum (Found(string), Missing, Failed(Error));
 
         /// @brief The environment provider's presence flag and value, or an error code.
-        let GetOutcome = enum (Ok((bool, string)), Error(uint32));
+        const GetOutcome = enum (Ok((bool, string)), Error(uint32));
         /// @brief Requests a named environment variable from the provider.
         let get_variable = func(name: string) -> GetOutcome host("neura.env.get", 1);
 
@@ -96,7 +96,7 @@ export let Program = module (
     /// @brief Provides explicit termination of the current run.
     export let Process = module (
         /// @brief The provider's response if the termination request returns.
-        let ExitOutcome = enum (Ok, Error(uint32));
+        const ExitOutcome = enum (Ok, Error(uint32));
         /// @brief Requests immediate termination with the supplied status.
         let exit_process = func(status: int) -> ExitOutcome host("neura.process.exit", 1);
 

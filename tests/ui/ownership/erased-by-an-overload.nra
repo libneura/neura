@@ -6,11 +6,11 @@ let Point = class (
     export let x: int64 = 0;
 );
 
-let make = func -> UniquePointer<Point> {
+const make = func -> UniquePointer<Point> {
     let made: UniquePointer<Point> = new(new Point());
     return made;
 };
 
-let keep = func(value: class) -> int64 => 1 or func(value: string) -> int64 => 2;
+const keep = func(value: class) -> int64 => 1 or func(value: string) -> int64 => 2;
 
-let run = func -> int64 => keep(make());
+const run = func -> int64 => keep(make());

@@ -34,8 +34,7 @@ export let Reflection = module (
     export const NoDescriptors: string = "file descriptors are not available: Neura has no protobuf schema compiler";
 
     /// @brief One method of a service: its name, message types and streaming kind.
-    .Final
-    export let MethodDescriptor = class (
+    export const MethodDescriptor = class (
         /// @brief The method name, such as `Check`.
         export last name: string;
         /// @brief The fully qualified request message type.
@@ -48,7 +47,7 @@ export let Reflection = module (
         export last server_streaming: bool;
 
         /// @brief A descriptor with every part given.
-        export let init = func(method_name: string, input: string, output: string, client_streams: bool,
+        export const init = func(method_name: string, input: string, output: string, client_streams: bool,
             server_streams: bool) {
             name = method_name;
             input_type = input;
@@ -58,7 +57,7 @@ export let Reflection = module (
         };
 
         /// @brief Equal when every part is.
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is that: MethodDescriptor) {
                 return false;
             }
@@ -67,29 +66,29 @@ export let Reflection = module (
         };
 
         /// @brief Combines the parts.
-        export override let hash_code = func -> uint32 => hashing.combine(hashing.combine(hashing.combine(
+        export override const hash_code = func -> uint32 => hashing.combine(hashing.combine(hashing.combine(
             strings.hash(name), strings.hash(input_type)), strings.hash(output_type)),
             (if (client_streaming) 2 else 0) + (if (server_streaming) 1 else 0));
 
         /// @brief `name(input) returns (output)` with `stream` markers, as in a `.proto` file.
-        export override let to_string = func -> string => name + "(" + (if (client_streaming) "stream " else "")
+        export override const to_string = func -> string => name + "(" + (if (client_streaming) "stream " else "")
             + input_type + ") returns (" + (if (server_streaming) "stream " else "") + output_type + ")";
     );
 
     /// @brief Registered services and their methods.
-    .[Final, NotThreadSafe]
-    export let ReflectionRegistry = class (
+    .[NotThreadSafe]
+    export const ReflectionRegistry = class (
         /// @brief Service names, parallel to `methods`.
         last services: string[list] = new;
         /// @brief The methods of each service.
         last methods: MethodDescriptor[list][list] = new;
 
         /// @brief An empty registry.
-        export let init = func {
+        export const init = func {
         };
 
         /// @brief Registers a service with its methods, replacing an earlier registration of the name.
-        export let add_service = func(name: string, service_methods: MethodDescriptor[list]) {
+        export const add_service = func(name: string, service_methods: MethodDescriptor[list]) {
             for (let i = 0; i < services.length; i++) {
                 if (services[i] == name) {
                     methods[i] = service_methods;
@@ -102,7 +101,7 @@ export let Reflection = module (
 
         /// @brief The registered service names, sorted.
         .NoDiscard
-        export let list_services = func -> string[list] {
+        export const list_services = func -> string[list] {
             last out: string[list] = new;
             for (let s in services) {
                 out.append(s);
@@ -113,7 +112,7 @@ export let Reflection = module (
 
         /// @brief The methods of `service`, empty when unknown.
         .NoDiscard
-        export let methods_of = func(service: string) -> MethodDescriptor[list] {
+        export const methods_of = func(service: string) -> MethodDescriptor[list] {
             for (let i = 0; i < services.length; i++) {
                 if (services[i] == service) {
                     return methods[i];
@@ -124,7 +123,7 @@ export let Reflection = module (
 
         /// @brief The method paths of every registered method.
         .NoDiscard
-        export let method_paths = func -> calls.MethodPath[list] {
+        export const method_paths = func -> calls.MethodPath[list] {
             last out: calls.MethodPath[list] = new;
             for (let i = 0; i < services.length; i++) {
                 for (let m in methods[i]) {
@@ -137,17 +136,17 @@ export let Reflection = module (
         /// @brief The serialized `FileDescriptorProto`s of the file named `filename` and its dependencies; in this
         /// release always the UNIMPLEMENTED status error `NoDescriptors` (it trapped in 0.3.0).
         .NoDiscard
-        export let file_by_filename = func(filename: string) -> Result<uint8[list][list]> =>
+        export const file_by_filename = func(filename: string) -> Result<uint8[list][list]> =>
             Result<uint8[list][list]>.Err(statuses.error(statuses.Code.Unimplemented, NoDescriptors));
 
         /// @brief The serialized `FileDescriptorProto`s of the file defining `symbol` and its dependencies; in this
         /// release always the UNIMPLEMENTED status error `NoDescriptors` (it trapped in 0.3.0).
         .NoDiscard
-        export let file_containing_symbol = func(symbol: string) -> Result<uint8[list][list]> =>
+        export const file_containing_symbol = func(symbol: string) -> Result<uint8[list][list]> =>
             Result<uint8[list][list]>.Err(statuses.error(statuses.Code.Unimplemented, NoDescriptors));
 
         /// @brief The number of services.
-        export override let to_string = func -> string =>
+        export override const to_string = func -> string =>
             "ReflectionRegistry(" + services.length.to_string() + " services)";
     );
 

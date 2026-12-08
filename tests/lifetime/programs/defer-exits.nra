@@ -7,18 +7,18 @@ import Std.Concurrent.Channel as channels;
 import Std.Core.Error as error;
 import * from Std.Core.Result;
 
-let say = func(text: string) -> void {
+const say = func(text: string) -> void {
     console.print_line(text);
 };
 
-let parse = func(text: string) -> Result<int> {
+const parse = func(text: string) -> Result<int> {
     if (text == "bad") {
         return Result<int>.Err(error.Error.Parse { kind: error.ParseErrorKind.Syntax, offset: 0, message: "bad number" });
     }
     return Result<int>.Ok(text.byte_length);
 };
 
-let consume = func(receiver: channels.Receiver<int>) -> void {
+const consume = func(receiver: channels.Receiver<int>) -> void {
     let sum = 0;
     loop {
         match (receiver.receive()) {
@@ -33,7 +33,7 @@ let consume = func(receiver: channels.Receiver<int>) -> void {
     }
 };
 
-let report = func(outcome: Result<int>) -> void {
+const report = func(outcome: Result<int>) -> void {
     match (outcome) {
         Result.Ok(value) => {
             say("ok " + value.to_string());

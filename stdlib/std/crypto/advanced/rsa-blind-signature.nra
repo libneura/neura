@@ -28,7 +28,7 @@ export let RsaBlindSignature = module (
     /// @brief Randomized or identity preparation, each with a 48-byte or zero-byte salt.
     /// @see [Std.Crypto.Advanced.RsaBlindSignature](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-RsaBlindSignature)
     .Since("0.3.0")
-    export let Variant = enum (PssRandomized, PssZeroRandomized, PssDeterministic, PssZeroDeterministic);
+    export const Variant = enum (PssRandomized, PssZeroRandomized, PssDeterministic, PssZeroDeterministic);
 
     let modifies_message = func(variant: Variant) -> bool =>
         variant == Variant.PssRandomized || variant == Variant.PssZeroRandomized;
@@ -38,15 +38,15 @@ export let RsaBlindSignature = module (
 
     /// @brief A blinded request and its private, one-use unblinding state.
     /// @see [Std.Crypto.Advanced.RsaBlindSignature](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-RsaBlindSignature)
-    .[Final, NotThreadSafe, Since("0.3.0")]
-    export let BlindRequest = class (
+    .[NotThreadSafe, Since("0.3.0")]
+    export const BlindRequest = class (
         last blinded: uint8[list];
         last inverse: secret.SecretBytes;
         last key: rsa.RsaPublicKey;
         last suite: Variant;
 
         .Internal
-        export let init = func(message: uint8[list], factor_inverse: uint8[list], issuer: rsa.RsaPublicKey,
+        export const init = func(message: uint8[list], factor_inverse: uint8[list], issuer: rsa.RsaPublicKey,
             variant: Variant) {
             blinded = message;
             inverse = new(factor_inverse);
@@ -57,24 +57,24 @@ export let RsaBlindSignature = module (
         /// @brief A copy of the modulus-width message to send to the signer.
         /// @see [Std.Crypto.Advanced.RsaBlindSignature](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-RsaBlindSignature)
         .[NoDiscard, Since("0.3.0")]
-        export let message = func -> uint8[list] => words.copy(blinded);
+        export const message = func -> uint8[list] => words.copy(blinded);
 
         /// @brief Whether the private inverse has been wiped or consumed.
         /// @see [Std.Crypto.Advanced.RsaBlindSignature](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-RsaBlindSignature)
         .[NoDiscard, Since("0.3.0")]
-        export let is_wiped = func -> bool => inverse.is_wiped();
+        export const is_wiped = func -> bool => inverse.is_wiped();
 
         /// @brief Wipes the storage holding the inverse.
         /// @see [Std.Crypto.Advanced.RsaBlindSignature](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-RsaBlindSignature)
         .Since("0.3.0")
-        export let wipe = func => inverse.wipe();
+        export const wipe = func => inverse.wipe();
 
         .Internal
-        export let matches = func(issuer: rsa.RsaPublicKey, variant: Variant) -> bool =>
+        export const matches = func(issuer: rsa.RsaPublicKey, variant: Variant) -> bool =>
             key.equals(issuer) && suite == variant;
 
         .Internal
-        export let consume = func(limbs: int) -> uint32[list] {
+        export const consume = func(limbs: int) -> uint32[list] {
             last value = mp.from_bytes_be(inverse.expose(), limbs);
             inverse.wipe();
             return value;
@@ -83,13 +83,13 @@ export let RsaBlindSignature = module (
         /// @brief A fixed placeholder for the request and inverse.
         /// @see [Std.Crypto.Advanced.RsaBlindSignature](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-RsaBlindSignature)
         .Since("0.3.0")
-        export override let to_string = func -> string => "BlindRequest(<redacted>)";
+        export override const to_string = func -> string => "BlindRequest(<redacted>)";
     );
 
     /// @brief The client and public verifier for one key and variant.
     /// @see [Std.Crypto.Advanced.RsaBlindSignature](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-RsaBlindSignature)
-    .[Final, NotThreadSafe, Since("0.3.0")]
-    export let Client = class implements Verifier<rsa.RsaPublicKey, uint8[list]> (
+    .[NotThreadSafe, Since("0.3.0")]
+    export const Client = class implements Verifier<rsa.RsaPublicKey, uint8[list]> (
         last key: rsa.RsaPublicKey;
         last verifier: rsa_pss.RsaPssVerifier;
         last suite: Variant;
@@ -97,7 +97,7 @@ export let RsaBlindSignature = module (
         /// @brief Uses the server's public key and the application's configured variant.
         /// @see [Std.Crypto.Advanced.RsaBlindSignature](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-RsaBlindSignature)
         .Since("0.3.0")
-        export let init = func(server_key: rsa.RsaPublicKey, variant: Variant) {
+        export const init = func(server_key: rsa.RsaPublicKey, variant: Variant) {
             crypto_policy.require(Algorithm.RsaBlindSignature);
             key = server_key;
             suite = variant;
@@ -107,18 +107,18 @@ export let RsaBlindSignature = module (
         /// @brief `Algorithm.RsaBlindSignature`.
         /// @see [Std.Crypto.Advanced.RsaBlindSignature](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-RsaBlindSignature)
         .Since("0.3.0")
-        export let algorithm = func -> Algorithm => Algorithm.RsaBlindSignature;
+        export const algorithm = func -> Algorithm => Algorithm.RsaBlindSignature;
 
         /// @brief The configured server public key.
         /// @see [Std.Crypto.Advanced.RsaBlindSignature](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-RsaBlindSignature)
         .Since("0.3.0")
-        export let public_key = func -> rsa.RsaPublicKey => key;
+        export const public_key = func -> rsa.RsaPublicKey => key;
 
         /// @brief Prepares with an OS-generated 32-byte prefix for randomized variants. Identity variants copy
         /// the input and require no entropy.
         /// @see [Std.Crypto.Advanced.RsaBlindSignature](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-RsaBlindSignature)
         .[NoDiscard, Since("0.3.0")]
-        export let prepare = func(message: uint8[list]) -> Result<uint8[list]> {
+        export const prepare = func(message: uint8[list]) -> Result<uint8[list]> {
             if (modifies_message(suite)) {
                 last prefix = entropy.os_bytes(32)?;
                 return Result<uint8[list]>.Ok(prepare_with_prefix(message, prefix));
@@ -129,7 +129,7 @@ export let RsaBlindSignature = module (
         /// @brief Prepares using a caller-supplied generator if this variant needs a prefix.
         /// @see [Std.Crypto.Advanced.RsaBlindSignature](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-RsaBlindSignature)
         .[NoDiscard, Since("0.3.0")]
-        export let prepare_with_drbg = func(message: uint8[list], generator: drbg.ChaCha20Drbg) -> uint8[list] {
+        export const prepare_with_drbg = func(message: uint8[list], generator: drbg.ChaCha20Drbg) -> uint8[list] {
             if (modifies_message(suite)) {
                 return prepare_with_prefix(message, generator.fill(32));
             }
@@ -140,7 +140,7 @@ export let RsaBlindSignature = module (
         /// for identity variants. Another prefix length traps.
         /// @see [Std.Crypto.Advanced.RsaBlindSignature](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-RsaBlindSignature)
         .[NoDiscard, Since("0.3.0")]
-        export let prepare_with_prefix = func(message: uint8[list], prefix: uint8[list]) -> uint8[list] {
+        export const prepare_with_prefix = func(message: uint8[list], prefix: uint8[list]) -> uint8[list] {
             if (prefix.length != (if (modifies_message(suite)) 32 else 0)) {
                 trap_with_message("invalid argument: wrong RSA blind message prefix length");
             }
@@ -150,13 +150,13 @@ export let RsaBlindSignature = module (
         /// @brief Uses OS entropy for the PSS salt (if any) and uniform RSA blinding factor.
         /// @see [Std.Crypto.Advanced.RsaBlindSignature](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-RsaBlindSignature)
         .[NoDiscard, Since("0.3.0")]
-        export let blind = func(prepared: uint8[list]) -> Result<BlindRequest> =>
+        export const blind = func(prepared: uint8[list]) -> Result<BlindRequest> =>
             blind_using(prepared, func(count: int) -> Result<uint8[list]> => entropy.os_bytes(count));
 
         /// @brief Uses a caller-supplied generator for the PSS salt and blinding factor.
         /// @see [Std.Crypto.Advanced.RsaBlindSignature](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-RsaBlindSignature)
         .[NoDiscard, Since("0.3.0")]
-        export let blind_with_drbg = func(prepared: uint8[list], generator: drbg.ChaCha20Drbg)
+        export const blind_with_drbg = func(prepared: uint8[list], generator: drbg.ChaCha20Drbg)
             -> Result<BlindRequest> =>
                 blind_using(prepared, new func(count: int) -> Result<uint8[list]> =>
                     Result<uint8[list]>.Ok(generator.fill(count)));
@@ -165,7 +165,7 @@ export let RsaBlindSignature = module (
         /// have the modulus's byte width. Invalid scalar values return crypto.blinding.
         /// @see [Std.Crypto.Advanced.RsaBlindSignature](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-RsaBlindSignature)
         .[NoDiscard, Since("0.3.0")]
-        export let blind_with_factor = func(prepared: uint8[list], salt: uint8[list], factor: uint8[list])
+        export const blind_with_factor = func(prepared: uint8[list], salt: uint8[list], factor: uint8[list])
             -> Result<BlindRequest> {
             last core = key.core;
             if (salt.length != salt_size(suite) || factor.length != core.k) {
@@ -174,7 +174,7 @@ export let RsaBlindSignature = module (
             return blind_core(prepared, salt, rsa_core.os2ip_below(core, factor));
         };
 
-        let blind_using = func(prepared: uint8[list], random: func(int) -> Result<uint8[list]>)
+        const blind_using = func(prepared: uint8[list], random: func(int) -> Result<uint8[list]>)
             -> Result<BlindRequest> {
             crypto_policy.require(Algorithm.RsaBlindSignature);
             if (!prepared_ok(prepared)) {
@@ -198,7 +198,7 @@ export let RsaBlindSignature = module (
             return failure<BlindRequest>("crypto.blinding", "could not draw a blinding factor");
         };
 
-        let blind_core = func(prepared: uint8[list], salt: uint8[list], factor: uint32[list]) -> Result<BlindRequest> {
+        const blind_core = func(prepared: uint8[list], salt: uint8[list], factor: uint32[list]) -> Result<BlindRequest> {
             crypto_policy.require(Algorithm.RsaBlindSignature);
             if (!prepared_ok(prepared)) {
                 blinding.wipe_limbs(factor);
@@ -241,7 +241,7 @@ export let RsaBlindSignature = module (
         /// traps with invalid state.
         /// @see [Std.Crypto.Advanced.RsaBlindSignature](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-RsaBlindSignature)
         .[NoDiscard, Since("0.3.0")]
-        export let finalize = func(prepared: uint8[list], response: uint8[list], request: BlindRequest)
+        export const finalize = func(prepared: uint8[list], response: uint8[list], request: BlindRequest)
             -> Result<uint8[list]> {
             crypto_policy.require(Algorithm.RsaBlindSignature);
             if (request.is_wiped()) {
@@ -270,21 +270,21 @@ export let RsaBlindSignature = module (
         /// @brief Verifies a finalized signature over the prepared message with this variant's exact salt length.
         /// @see [Std.Crypto.Advanced.RsaBlindSignature](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-RsaBlindSignature)
         .[NoDiscard, Since("0.3.0")]
-        export let verify = func(message: uint8[list], signature: uint8[list]) -> bool =>
+        export const verify = func(message: uint8[list], signature: uint8[list]) -> bool =>
             prepared_ok(message) && verifier.verify(message, signature);
 
-        let prepared_ok = func(message: uint8[list]) -> bool => !modifies_message(suite) || message.length >= 32;
+        const prepared_ok = func(message: uint8[list]) -> bool => !modifies_message(suite) || message.length >= 32;
 
         /// @brief The verifier's type.
         /// @see [Std.Crypto.Advanced.RsaBlindSignature](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-RsaBlindSignature)
         .Since("0.3.0")
-        export override let to_string = func -> string => "RsaBlindSignature.Client";
+        export override const to_string = func -> string => "RsaBlindSignature.Client";
     );
 
     /// @brief The server's signer under a dedicated RSA private key.
     /// @see [Std.Crypto.Advanced.RsaBlindSignature](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-RsaBlindSignature)
-    .[Final, NotThreadSafe, Since("0.3.0")]
-    export let BlindSigner = class implements Signer<rsa.RsaPrivateKey, Result<uint8[list]>> (
+    .[NotThreadSafe, Since("0.3.0")]
+    export const BlindSigner = class implements Signer<rsa.RsaPrivateKey, Result<uint8[list]>> (
         last key: rsa.RsaPrivateKey;
 
         /// @brief The only variant for which the application may use this key.
@@ -295,7 +295,7 @@ export let RsaBlindSignature = module (
         /// @brief Retains a private key dedicated to this variant and protocol.
         /// @see [Std.Crypto.Advanced.RsaBlindSignature](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-RsaBlindSignature)
         .Since("0.3.0")
-        export let init = func(private_key: rsa.RsaPrivateKey, suite: Variant) {
+        export const init = func(private_key: rsa.RsaPrivateKey, suite: Variant) {
             crypto_policy.require(Algorithm.RsaBlindSignature);
             key = private_key;
             variant = suite;
@@ -304,18 +304,18 @@ export let RsaBlindSignature = module (
         /// @brief `Algorithm.RsaBlindSignature`.
         /// @see [Std.Crypto.Advanced.RsaBlindSignature](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-RsaBlindSignature)
         .Since("0.3.0")
-        export let algorithm = func -> Algorithm => Algorithm.RsaBlindSignature;
+        export const algorithm = func -> Algorithm => Algorithm.RsaBlindSignature;
 
         /// @brief Signs a modulus-width blinded request. The server's independent blinding uses OS entropy.
         /// @see [Std.Crypto.Advanced.RsaBlindSignature](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-RsaBlindSignature)
         .[NoDiscard, Since("0.3.0")]
-        export let sign = func(message: uint8[list]) -> Result<uint8[list]> =>
+        export const sign = func(message: uint8[list]) -> Result<uint8[list]> =>
             sign_using(message, func(count: int) -> Result<uint8[list]> => entropy.os_bytes(count));
 
         /// @brief Signs with a caller-supplied generator for the server's independent blinding.
         /// @see [Std.Crypto.Advanced.RsaBlindSignature](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-RsaBlindSignature)
         .[NoDiscard, Since("0.3.0")]
-        export let sign_with_drbg = func(message: uint8[list], generator: drbg.ChaCha20Drbg) -> Result<uint8[list]> =>
+        export const sign_with_drbg = func(message: uint8[list], generator: drbg.ChaCha20Drbg) -> Result<uint8[list]> =>
             sign_using(message, new func(count: int) -> Result<uint8[list]> =>
                 Result<uint8[list]>.Ok(generator.fill(count)));
 
@@ -323,7 +323,7 @@ export let RsaBlindSignature = module (
         /// equal the modulus's or the call traps.
         /// @see [Std.Crypto.Advanced.RsaBlindSignature](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-RsaBlindSignature)
         .[NoDiscard, Since("0.3.0")]
-        export let sign_with_factor = func(message: uint8[list], factor: uint8[list]) -> Result<uint8[list]> {
+        export const sign_with_factor = func(message: uint8[list], factor: uint8[list]) -> Result<uint8[list]> {
             check_key();
             last core = key.core.public_core;
             if (factor.length != core.k) {
@@ -333,14 +333,14 @@ export let RsaBlindSignature = module (
             return blinding.apply(key.core, input, rsa_core.os2ip_below(core, factor));
         };
 
-        let check_key = func {
+        const check_key = func {
             crypto_policy.require(Algorithm.RsaBlindSignature);
             if (key.is_wiped()) {
                 trap_with_message("invalid state: secret wiped");
             }
         };
 
-        let sign_using = func(message: uint8[list], random: func(int) -> Result<uint8[list]>) -> Result<uint8[list]> {
+        const sign_using = func(message: uint8[list], random: func(int) -> Result<uint8[list]>) -> Result<uint8[list]> {
             check_key();
             last core = key.core.public_core;
             last input = input_of(core, message)?;
@@ -350,7 +350,7 @@ export let RsaBlindSignature = module (
         /// @brief A fixed placeholder for the signing key.
         /// @see [Std.Crypto.Advanced.RsaBlindSignature](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-RsaBlindSignature)
         .Since("0.3.0")
-        export override let to_string = func -> string => "RsaBlindSignature.BlindSigner(<redacted>)";
+        export override const to_string = func -> string => "RsaBlindSignature.BlindSigner(<redacted>)";
     );
 
     let failure = func<T>(code: string, message: string) -> Result<T> => Result<T>.Err(error.custom(code, message));

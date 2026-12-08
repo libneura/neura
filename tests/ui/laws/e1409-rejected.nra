@@ -1,5 +1,5 @@
 let Example = module (
-    let State = enum ( Ready );
+    const State = enum ( Ready );
     let Bad = law (
         claim: { State.Ready == true : bool };
     );

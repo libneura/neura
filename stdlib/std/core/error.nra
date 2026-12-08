@@ -10,7 +10,7 @@ export let Error = module (
     /// request (a read, write, accept, connect, or sleep in a task whose scope was cancelled) that was cancelled
     /// before it finished. Cancelled comes last so that the kinds before it keep their order.
     .Since("0.1.0")
-    export let IoErrorKind = enum (
+    export const IoErrorKind = enum (
         NotFound, PermissionDenied, AlreadyExists, InvalidInput, Interrupted, UnexpectedEnd, NotADirectory,
         IsADirectory, DirectoryNotEmpty, ConnectionRefused, ConnectionReset, TimedOut, Unsupported,
         CapabilityDenied, Closed, InvalidData, Other, Cancelled
@@ -18,7 +18,7 @@ export let Error = module (
 
     /// @brief Classifies malformed text, premature endings, and out-of-range values.
     .Since("0.1.0")
-    export let ParseErrorKind = enum (Empty, InvalidCharacter, OutOfRange, UnexpectedEnd, Syntax);
+    export const ParseErrorKind = enum (Empty, InvalidCharacter, OutOfRange, UnexpectedEnd, Syntax);
 
     /// @brief The base of errors defined outside the library. `code` is a stable identifier such as
     /// billing.card_declined.
@@ -34,15 +34,15 @@ export let Error = module (
     );
 
     /// @brief Stores a custom error's code and message as strings.
-    .[Final, Since("0.1.0")]
-    export let SimpleDetail = class:ErrorDetail (
+    .[Since("0.1.0")]
+    export const SimpleDetail = class:ErrorDetail (
         /// @brief The application-defined error code.
         last code_text: string;
         /// @brief The human-readable detail.
         last message_text: string;
 
         /// @brief Initializes both parts of the error detail.
-        export let init = func(code_value: string, message_value: string) {
+        export const init = func(code_value: string, message_value: string) {
             super.init();
             code_text = code_value;
             message_text = message_value;
@@ -50,15 +50,15 @@ export let Error = module (
 
         /// @brief Returns the stored error code.
         .Pure
-        export override let code = func -> string => code_text;
+        export override const code = func -> string => code_text;
 
         /// @brief Returns the stored detail message.
         .Pure
-        export override let message = func -> string => message_text;
+        export override const message = func -> string => message_text;
 
         /// @brief Two simple details are equal when their code and message are.
         /// Reading the argument can run its class hook.
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is detail: SimpleDetail) {
                 return false;
             }
@@ -67,51 +67,51 @@ export let Error = module (
 
         /// @brief Combines the hashes of the code and message.
         .Pure
-        export override let hash_code = func -> uint32 =>
+        export override const hash_code = func -> uint32 =>
             hashing.combine(hashing.combine(17, code_text.hash_code()), message_text.hash_code());
 
         /// @brief Returns the formatted custom error detail.
         .Pure
-        export override let to_string = func -> string => code_text + ": " + message_text;
+        export override const to_string = func -> string => code_text + ": " + message_text;
     );
 
     /// @brief The link from a Context error to the error that caused it. An enum value is stored inline, so
     /// an Error cannot hold another Error directly; the class holds it by reference instead.
-    .[Final, Since("0.3.0")]
-    export let ErrorLink = class (
+    .[Since("0.3.0")]
+    export const ErrorLink = class (
         /// @brief The error that the context describes.
         export last cause: Error;
 
         /// @brief Links to the given cause.
-        export let init = func(value: Error) {
+        export const init = func(value: Error) {
             cause = value;
         };
 
         /// @brief Names the link and shows its cause's message.
-        export override let to_string = func -> string => "ErrorLink(" + message(cause) + ")";
+        export override const to_string = func -> string => "ErrorLink(" + message(cause) + ")";
     );
 
     /// @brief The link from a PortableError context to its cause. It is #Immutable, like PortableError, so
     /// that a portable error stays transferable.
-    .[Final, Immutable, ThreadSafe, Since("0.3.0")]
-    export let PortableErrorLink = class (
+    .[Immutable, ThreadSafe, Since("0.3.0")]
+    export const PortableErrorLink = class (
         /// @brief The portable error that the context describes.
         export last cause: PortableError;
 
         /// @brief Links to the given cause.
-        export let init = func(value: PortableError) {
+        export const init = func(value: PortableError) {
             cause = value;
         };
 
         /// @brief Names the link and shows its cause's message.
-        export override let to_string = func -> string =>
+        export override const to_string = func -> string =>
             "PortableErrorLink(" + message(from_portable(cause)) + ")";
     );
 
     /// @brief Represents an expected failure and its category-specific context. A Context error reaches its
     /// cause through an ErrorLink: match Context { message, cause } and read cause.cause.
     .Since("0.1.0")
-    export let Error = enum (
+    export const Error = enum (
         Io { kind: IoErrorKind, message: string, path: string },
         Parse { kind: ParseErrorKind, offset: int, message: string },
         Encoding { offset: int, message: string },
@@ -124,7 +124,7 @@ export let Error = module (
     /// object, is flattened to the detail's code and message texts. Convert with to_portable before sending and
     /// from_portable after receiving.
     .Since("0.1.0")
-    export let PortableError = enum (
+    export const PortableError = enum (
         Io { kind: IoErrorKind, message: string, path: string },
         Parse { kind: ParseErrorKind, offset: int, message: string },
         Encoding { offset: int, message: string },

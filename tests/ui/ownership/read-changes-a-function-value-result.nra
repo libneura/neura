@@ -9,7 +9,7 @@ let Point = class (
 
 let kept: Point = nil;
 
-let run = func(owner: UniquePointer<Point>) -> int64 {
+const run = func(owner: UniquePointer<Point>) -> int64 {
     return owner.with_read<int64>(func(point: Point) -> int64 {
         let give = func() -> Point => point;
         give().x = 99;

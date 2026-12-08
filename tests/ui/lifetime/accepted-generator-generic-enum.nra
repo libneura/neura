@@ -1,8 +1,8 @@
 // A generic enum instance whose payloads hold no frame storage may be a generator's parameter and live across a
 // `yield`.
-let Gen = enum<T> (A(int), B(T), C(Gen<T>[list]));
+const Gen = enum<T> (A(int), B(T), C(Gen<T>[list]));
 
-let numbers = iterator(chain: Gen<int>) -> int {
+const numbers = iterator(chain: Gen<int>) -> int {
     let copy = chain;
     yield 1;
     yield 2;

@@ -25,14 +25,14 @@ import Std.Net.Core.SocketAddr as socket_addr;
 import Std.Net.Tls.TlsStream as streams;
 import Std.Net.TcpStream as tcp_streams;
 
-let describe = func(failure: errors.Error) -> string => match (failure) {
+const describe = func(failure: errors.Error) -> string => match (failure) {
     errors.Error.Custom(detail) => detail.code(),
     errors.Error.Io { kind, message: _, path: _ } => kind.to_string(),
     _ => "other",
 };
 
 // Adopts the connection, reads "ping" and answers "pong"; reports on `out`.
-let serve = func(name: string, connection: accepted.AcceptedConnection, out: channels.Sender<string>) {
+const serve = func(name: string, connection: accepted.AcceptedConnection, out: channels.Sender<string>) {
     match (streams.adopt(connection)) {
         result.Result.Err(failure) => {
             out.send(name + " handshake: " + describe(failure));
@@ -72,12 +72,12 @@ let serve = func(name: string, connection: accepted.AcceptedConnection, out: cha
     }
 };
 
-let next = func(incoming: channels.Receiver<string>) -> string => match (incoming.receive()) {
+const next = func(incoming: channels.Receiver<string>) -> string => match (incoming.receive()) {
     channels.Received.Value(text) => text,
     _ => "nothing",
 };
 
-let run = func(mode: string, certificate: string, key: string) -> result.Result<string> {
+const run = func(mode: string, certificate: string, key: string) -> result.Result<string> {
     last builder = config.builder();
     builder.set_certificate(certificate, if (mode == "badkey") key + ".missing" else key);
     builder.set_alpn(new(["h2"]));

@@ -32,8 +32,8 @@ export let DynamicCertResolver = module (
     const EndCertificate: string = "-----END CERTIFICATE-----";
 
     /// @brief A certificate chain, its private key and a CA trust bundle, as PEM text.
-    .[Final, Immutable]
-    export let CertificateBundle = class (
+    .[Immutable]
+    export const CertificateBundle = class (
         /// @brief The leaf certificate first, then intermediates (PEM).
         export last chain_pem: string;
         /// @brief The private key of the leaf (PEM). Never shown by `to_string`.
@@ -42,7 +42,7 @@ export let DynamicCertResolver = module (
         export last trust_pem: string;
 
         /// @brief Use `bundle`, which checks the PEM structure.
-        export let init = func(chain: string, key: string, trust: string) {
+        export const init = func(chain: string, key: string, trust: string) {
             chain_pem = chain;
             private_key_pem = key;
             trust_pem = trust;
@@ -50,14 +50,14 @@ export let DynamicCertResolver = module (
 
         /// @brief The number of certificates in the chain.
         .Pure
-        export let chain_length = func -> int => count_certificates(chain_pem);
+        export const chain_length = func -> int => count_certificates(chain_pem);
 
         /// @brief The number of trusted CA certificates.
         .Pure
-        export let trust_anchor_count = func -> int => count_certificates(trust_pem);
+        export const trust_anchor_count = func -> int => count_certificates(trust_pem);
 
         /// @brief Equal when the chain, key and trust bundle are.
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is that: CertificateBundle) {
                 return false;
             }
@@ -66,16 +66,16 @@ export let DynamicCertResolver = module (
         };
 
         /// @brief A hash of the chain and trust bundle (not the key), consistent with equals.
-        export override let hash_code = func -> uint32 => hashing.combine(chain_pem.hash_code(), trust_pem.hash_code());
+        export override const hash_code = func -> uint32 => hashing.combine(chain_pem.hash_code(), trust_pem.hash_code());
 
         /// @brief Text such as "CertificateBundle(2 certificates, key redacted, 1 trust anchors)".
-        export override let to_string = func -> string => "CertificateBundle(" + chain_length().to_string()
+        export override const to_string = func -> string => "CertificateBundle(" + chain_length().to_string()
             + " certificates, key redacted, " + trust_anchor_count().to_string() + " trust anchors)";
     );
 
     /// @brief Rotates a `CertificateBundle` when the injected change detector reports new material.
-    .[Final, NotThreadSafe]
-    export let DynamicCertResolver = class (
+    .[NotThreadSafe]
+    export const DynamicCertResolver = class (
         /// @brief Reads a new bundle.
         last loader: func() -> Result<CertificateBundle>;
         /// @brief Reports whether the material changed since the last call.
@@ -94,7 +94,7 @@ export let DynamicCertResolver = module (
         let watched_files: fs.FileMetadata[list] = new;
 
         /// @brief Use `create`, which loads the first bundle.
-        export let init = func(first: CertificateBundle, load: func() -> Result<CertificateBundle>,
+        export const init = func(first: CertificateBundle, load: func() -> Result<CertificateBundle>,
             detect: func() -> Result<bool>, source: Clock, check_interval: Duration, now: int64) {
             active = first;
             loader = load;
@@ -106,17 +106,17 @@ export let DynamicCertResolver = module (
 
         /// @brief The bundle in use now.
         .NoDiscard
-        export let current = func -> CertificateBundle => active;
+        export const current = func -> CertificateBundle => active;
 
         /// @brief How many times the bundle was replaced since creation.
         .Pure
-        export let generation = func -> int64 => swaps;
+        export const generation = func -> int64 => swaps;
 
         /// @brief When the check interval has passed since the last check, asks the detector and reloads on a
         /// change. Ok(true) when the bundle was replaced; Err when the clock, the detector or the reload failed
         /// (the current bundle stays).
         .NoDiscard
-        export let poll = func -> Result<bool> {
+        export const poll = func -> Result<bool> {
             last now = (clock.monotonic()?).to_nanos();
             if (now - checked_at < interval_nanos) {
                 return Result<bool>.Ok(false);
@@ -134,7 +134,7 @@ export let DynamicCertResolver = module (
 
         /// @brief Loads and checks a bundle now and swaps it in. Ok(false) when it equals the current one.
         .NoDiscard
-        export let reload = func -> Result<bool> {
+        export const reload = func -> Result<bool> {
             last loaded = loader();
             last fresh = match (loaded) {
                 Result.Ok(candidate) => validate(candidate),
@@ -148,12 +148,12 @@ export let DynamicCertResolver = module (
         };
 
         /// @brief Text such as "DynamicCertResolver(generation 2, CertificateBundle(...))".
-        export override let to_string = func -> string =>
+        export override const to_string = func -> string =>
             "DynamicCertResolver(generation " + swaps.to_string() + ", " + active.to_string() + ")";
 
         /// @brief Sets the file paths watched by `poll` and captures their initial metadata.
         .[Internal, Hidden, NoDiscard, Since("0.3.1")]
-        export let set_watched_paths = func(paths: string[list]) -> Result<Unit> {
+        export const set_watched_paths = func(paths: string[list]) -> Result<Unit> {
             if (paths.length == 0) {
                 return Result<Unit>.Err(errors.custom("tls.watch", "at least one certificate path is required"));
             }
@@ -171,7 +171,7 @@ export let DynamicCertResolver = module (
         };
 
         /// @brief Replaces the bundle unless it is unchanged.
-        let swap = func(candidate: CertificateBundle) -> Result<bool> {
+        const swap = func(candidate: CertificateBundle) -> Result<bool> {
             if (candidate.equals(active)) {
                 return Result<bool>.Ok(false);
             }

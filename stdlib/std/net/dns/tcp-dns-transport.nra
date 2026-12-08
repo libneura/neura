@@ -24,24 +24,24 @@ export let TcpDnsTransport = module (
     export const DnsPort: int = 53;
 
     /// @brief A DNS transport over one TCP connection per exchange.
-    .[Final, NotThreadSafe]
-    export let TcpDnsTransport = class implements transports.DnsTransport (
+    .[NotThreadSafe]
+    export const TcpDnsTransport = class implements transports.DnsTransport (
         /// @brief The server.
         export last server: SocketAddr;
         /// @brief The longest the connection and each read may take (zero: no limit).
         export last timeout: durations.Duration;
 
         /// @brief A transport to `address` with a timeout.
-        export let init = func(address: SocketAddr, limit: durations.Duration) {
+        export const init = func(address: SocketAddr, limit: durations.Duration) {
             server = address;
             timeout = limit;
         };
 
         /// @brief A stream transport.
-        export let is_stream = func -> bool => true;
+        export const is_stream = func -> bool => true;
 
         /// @brief Connects, sends the framed query, reads the framed response and closes.
-        export let exchange = func(query: messages.Message) -> Result<messages.Message> {
+        export const exchange = func(query: messages.Message) -> Result<messages.Message> {
             last stream = tcp.connect(server.host_text(), server.port, timeout)?;
             stream.read_timeout = timeout;
             last outcome = exchange_on(stream.read, stream.write, query);
@@ -56,7 +56,7 @@ export let TcpDnsTransport = module (
         };
 
         /// @brief Text such as "TcpDnsTransport(192.0.2.53:53)".
-        export override let to_string = func -> string => "TcpDnsTransport(" + server.to_string() + ")";
+        export override const to_string = func -> string => "TcpDnsTransport(" + server.to_string() + ")";
     );
 
     /// @brief Encodes `query`, writes it framed, and reads and decodes one framed response.

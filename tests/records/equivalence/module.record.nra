@@ -8,7 +8,7 @@ let Describe = interface (
 );
 
 let App = module (
-    export let Label = record implements Describe (text: string);
+    export const Label = record implements Describe (text: string);
 );
 
 export let Main = module : program.Entry (

@@ -112,32 +112,32 @@ export let Mdns = module (
     };
 
     /// @brief Datagrams received, or an unsigned host error code.
-    let DatagramsOutcome = enum (Ok(uint8[list][list]), Error(uint32));
+    const DatagramsOutcome = enum (Ok(uint8[list][list]), Error(uint32));
 
     /// @brief A querier on the local link.
-    .[Final, NotThreadSafe]
-    export let MdnsQuerier = class (
+    .[NotThreadSafe]
+    export const MdnsQuerier = class (
         /// @brief How long to collect responses: positive and at most five seconds.
         export last window: durations.Duration;
 
         /// @brief A querier collecting responses for `wait`.
-        export let init = func(wait: durations.Duration) {
+        export const init = func(wait: durations.Duration) {
             window = wait;
         };
 
         /// @brief Sends a query to the group and returns every response received within the window.
         .NoDiscard
-        export let query_all = func(name: names.DnsName, qtype: int) -> Result<messages.Message[list]> {
+        export const query_all = func(name: names.DnsName, qtype: int) -> Result<messages.Message[list]> {
             return query_on(name, qtype, "");
         };
 
         /// @brief Sends a query through the network interface with the given IPv4 address.
         .Since("0.3.1")
         .NoDiscard
-        export let query_all_on = func(name: names.DnsName, qtype: int, address: Ipv4Addr)
+        export const query_all_on = func(name: names.DnsName, qtype: int, address: Ipv4Addr)
             -> Result<messages.Message[list]> => query_on(name, qtype, address.to_string());
 
-        let query_on = func(name: names.DnsName, qtype: int, address: string) -> Result<messages.Message[list]> {
+        const query_on = func(name: names.DnsName, qtype: int, address: string) -> Result<messages.Message[list]> {
             last encoded = messages.encode(query(name, qtype, false))?;
             return match (multicast_exchange(encoded, window.to_nanos(), address)) {
                 DatagramsOutcome.Ok(datagrams) => Result<messages.Message[list]>.Ok(responses_in(datagrams)),
@@ -147,7 +147,7 @@ export let Mdns = module (
         };
 
         /// @brief Text such as "MdnsQuerier(1s)".
-        export override let to_string = func -> string => "MdnsQuerier(" + window.to_string() + ")";
+        export override const to_string = func -> string => "MdnsQuerier(" + window.to_string() + ")";
     );
 
     /// @brief The decodable responses among datagrams; others are dropped.

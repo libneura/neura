@@ -1,8 +1,8 @@
 error[E0466]: a UniquePointer cannot own an instance of a class with a get or set clause
-  --> $DIR/hooked-target.nra:16:16
+  --> $DIR/hooked-target.nra:16:18
    |
-16 | let run = func(owner: UniquePointer<Point>) -> int64 {
-   |                ^^^^^ 'Point' or a class assignable to it has a class hook
+16 | const run = func(owner: UniquePointer<Point>) -> int64 {
+   |                  ^^^^^ 'Point' or a class assignable to it has a class hook
    |
    = note: a get or set clause runs with the instance whenever it is read or stored, and can keep it, so the owner would not be the only reference to its target
    = help: own an instance of a class without a get or set clause, or share it with a SharedPointer

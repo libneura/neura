@@ -8,7 +8,7 @@ let Session = class (
 
     export let init = func(label: string) { log += label; };
 );
-let accept = func(first: Session = nil, second: Session) -> int => 7;
+const accept = func(first: Session = nil, second: Session) -> int => 7;
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         scope {

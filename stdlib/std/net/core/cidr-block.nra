@@ -21,8 +21,8 @@ export let CidrBlock = module (
     const AllOnes: uint64 = 18446744073709551615;
 
     /// @brief A network address with its host bits cleared and a prefix length.
-    .[Final, NoDiscard, Immutable, ThreadSafe, Since("0.3.0")]
-    export let CidrBlock = class (
+    .[NoDiscard, Immutable, ThreadSafe, Since("0.3.0")]
+    export const CidrBlock = class (
         /// @brief The network address: the host bits are clear and an IPv6 network has no zone.
         export last network: ips.IpAddr;
         /// @brief The prefix length: 0 to 32 for IPv4, 0 to 128 for IPv6.
@@ -30,7 +30,7 @@ export let CidrBlock = module (
 
         /// @brief Constructs the block; traps when the prefix is out of range for the family, when a host bit
         /// is set, or when an IPv6 network has a zone.
-        export let init = func(address: ips.IpAddr, prefix: int) {
+        export const init = func(address: ips.IpAddr, prefix: int) {
             last problem = check(address, prefix);
             if (problem != "") {
                 trap_with_message("CidrBlock: " + problem);
@@ -41,7 +41,7 @@ export let CidrBlock = module (
 
         /// @brief Tests whether the address lies in the block; false for the other family.
         .Pure
-        export let contains = func(ip: ips.IpAddr) -> bool => match (network) {
+        export const contains = func(ip: ips.IpAddr) -> bool => match (network) {
             ips.IpAddr.V4(net_v4) => match (ip) {
                 ips.IpAddr.V4(a) => (a.bits & mask_v4(prefix_length)) == net_v4.bits,
                 ips.IpAddr.V6(_) => false,
@@ -55,10 +55,10 @@ export let CidrBlock = module (
 
         /// @brief The family of the network address.
         .Pure
-        export let family = func -> AddressFamily => ips.family(network);
+        export const family = func -> AddressFamily => ips.family(network);
 
         /// @brief Tests whether another object is a `CidrBlock` with an equal network and prefix length.
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is block: CidrBlock) {
                 return false;
             }
@@ -67,12 +67,12 @@ export let CidrBlock = module (
 
         /// @brief Combines the network hash with the prefix length.
         .Pure
-        export override let hash_code = func -> uint32 =>
+        export override const hash_code = func -> uint32 =>
             hashing.combine(ips.hash(network), prefix_length as uint32);
 
         /// @brief `network/prefix`, for example `10.0.0.0/8` or `2001:db8::/32`.
         .Pure
-        export override let to_string = func -> string =>
+        export override const to_string = func -> string =>
             ips.to_string(network) + "/" + prefix_length.to_string();
     );
 

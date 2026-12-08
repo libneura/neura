@@ -11,7 +11,7 @@ let Resource = class implements closeable.Closeable (
     export let close = func -> Result<Unit> => Result<Unit>.Ok(Unit.Value);
 );
 
-let read = func<T>(make: func() -> T) -> Result<T> {
+const read = func<T>(make: func() -> T) -> Result<T> {
     using (const source = new Resource()) {
         return Result<T>.Ok(make());
     }

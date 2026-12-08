@@ -39,8 +39,8 @@ export let OnlineCipher = module (
     };
 
     /// @brief Seals a stream segment by segment.
-    .[Final, Since("0.3.0")]
-    export let StreamEncryptor = class<K> (
+    .[Since("0.3.0")]
+    export const StreamEncryptor = class<K> (
         last cipher: AeadCipher<K, uint8[list], uint8[list]>;
         last prefix: uint8[list];
         last data: uint8[list];
@@ -49,7 +49,7 @@ export let OnlineCipher = module (
 
         /// @brief A stream under the AEAD with the nonce prefix (the AEAD's nonce length less 5 bytes) and the
         /// associated data that every segment authenticates.
-        export let init = func(aead: AeadCipher<K, uint8[list], uint8[list]>, nonce_prefix: uint8[list],
+        export const init = func(aead: AeadCipher<K, uint8[list], uint8[list]>, nonce_prefix: uint8[list],
             associated_data: uint8[list]) {
             crypto_policy.require(Algorithm.Stream);
             check_prefix(aead.nonce_length(), nonce_prefix);
@@ -61,7 +61,7 @@ export let OnlineCipher = module (
         /// @brief The sealed next segment; `last_segment` marks the final one. A segment after the final one,
         /// or a 2^32nd segment, traps.
         .NoDiscard
-        export let seal_segment = func(plaintext: uint8[list], last_segment: bool) -> uint8[list] {
+        export const seal_segment = func(plaintext: uint8[list], last_segment: bool) -> uint8[list] {
             if (ended) {
                 trap_with_message("invalid state: stream already ended");
             }
@@ -75,14 +75,14 @@ export let OnlineCipher = module (
         };
 
         /// @brief Whether the final segment was sealed.
-        export let is_ended = func -> bool => ended;
+        export const is_ended = func -> bool => ended;
 
-        export override let to_string = func -> string => "StreamEncryptor(<redacted>)";
+        export override const to_string = func -> string => "StreamEncryptor(<redacted>)";
     );
 
     /// @brief Opens a stream segment by segment, in order.
-    .[Final, Since("0.3.0")]
-    export let StreamDecryptor = class<K> (
+    .[Since("0.3.0")]
+    export const StreamDecryptor = class<K> (
         last cipher: AeadCipher<K, uint8[list], uint8[list]>;
         last prefix: uint8[list];
         last data: uint8[list];
@@ -91,7 +91,7 @@ export let OnlineCipher = module (
         let failed: bool = false;
 
         /// @brief The decryptor matching a StreamEncryptor with the same AEAD key, prefix and data.
-        export let init = func(aead: AeadCipher<K, uint8[list], uint8[list]>, nonce_prefix: uint8[list],
+        export const init = func(aead: AeadCipher<K, uint8[list], uint8[list]>, nonce_prefix: uint8[list],
             associated_data: uint8[list]) {
             crypto_policy.require(Algorithm.Stream);
             check_prefix(aead.nonce_length(), nonce_prefix);
@@ -104,7 +104,7 @@ export let OnlineCipher = module (
         /// the final one. A segment that fails, a segment after the final one, and every call after a failure
         /// give the "crypto.authentication" error.
         .NoDiscard
-        export let open_segment = func(sealed_bytes: uint8[list], last_segment: bool) -> Result<uint8[list]> {
+        export const open_segment = func(sealed_bytes: uint8[list], last_segment: bool) -> Result<uint8[list]> {
             if (failed || ended || index > 4294967295) {
                 failed = true;
                 return Result<uint8[list]>.Err(error.custom("crypto.authentication", "authentication failed"));
@@ -125,14 +125,14 @@ export let OnlineCipher = module (
         /// @brief `Ok` once the final segment opened; the "crypto.authentication" error for a stream that was
         /// cut short or failed.
         .NoDiscard
-        export let finish = func -> Result<Unit> {
+        export const finish = func -> Result<Unit> {
             if (ended && !failed) {
                 return Result<Unit>.Ok(Unit.Value);
             }
             return Result<Unit>.Err(error.custom("crypto.authentication", "stream truncated or not authentic"));
         };
 
-        export override let to_string = func -> string => "StreamDecryptor(<redacted>)";
+        export override const to_string = func -> string => "StreamDecryptor(<redacted>)";
     );
 
     /// @brief The plaintext cut into segments of `segment_length` bytes (the last may be shorter; an empty

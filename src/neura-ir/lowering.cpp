@@ -655,6 +655,10 @@ private:
     // declarations, outermost first, for the message.
     std::size_t nesting_ = 0;
     std::vector<SymbolId> resolving_;
+    // The template files whose holes are being lowered, innermost last: each
+    // declaration that reads a file lowers its holes again, so a bracket
+    // literal there may be typed differently by each (note_bracket_literal).
+    std::size_t template_files_ = 0;
     class Nest {
     public:
         Nest(Lowering& lowering, const Span& at) : lowering_(lowering) {
@@ -3579,17 +3583,27 @@ void decline_character_fix(const Expr& expr, const std::string& reason) {
     sink->report(std::move(declined));
 }
 
-// A literal in square brackets that lowering makes a tuple or an array
-// (E0288): a note in the sink, so a path that lowering abandons drops it;
-// lower() gathers the notes into one report per literal that is ever a
-// tuple, with a fix where it is never an array. A literal in parentheses is
-// always a tuple and needs none.
-void note_bracket_literal(const Expr& expr, bool tuple) {
+// A literal in square brackets that lowering makes a tuple (E0288): a note
+// in the sink, so a path that lowering abandons drops it; lower() gathers
+// the notes into one report per literal. A literal in parentheses is always
+// a tuple and needs none. Lowering keeps one typing of most literals: it
+// lowers a generic body once (specialization is a pass over NeuraIR),
+// resolves each declaration once, and abandons every speculative lowering
+// of an operand (overload ranking, lambda bodies, `any` operands) except the
+// value reading of `typeof`, which it then keeps alone. A template file is
+// the exception: each declaration that reads it lowers its holes with its
+// own parameters, so one literal there can be kept as a tuple and as an
+// array. An array typing is therefore noted only inside a template file
+// (`array`), where it takes the fix away; elsewhere a valid program pays
+// nothing for the retired spelling.
+void note_bracket_literal(const Expr& expr, bool array = false) {
     auto* sink = DiagnosticSink::current();
     if (!sink || expr.parenthesized_tuple || expr.operands.empty()) return;
-    auto typing = Diagnostic(expr.span, tuple ? "the bracket literal is a tuple" : "the bracket literal is an array")
+    // Its own brackets, inside any parentheses that group it.
+    auto typing = Diagnostic(expr.brackets.value_or(expr.span),
+                             array ? "the bracket literal is an array" : "the bracket literal is a tuple")
                       .with_code("E0288");
-    typing.arg("tuple", tuple ? "yes" : "no");
+    if (array) typing.arg("array", "yes");
     typing.arg("elements", std::to_string(expr.operands.size()));
     typing.edit().severity = Severity::Note;
     sink->report(std::move(typing));
@@ -4865,8 +4879,11 @@ IrNode Lowering::expression_node(const Expr& expr, Context& context, const IrTyp
         if (expr.parenthesized_tuple)
             return tuple(expr, context, expected && expected->kind == TypeKind::Tuple ? expected : nullptr);
         const bool tuple_expected = expected && expected->kind == TypeKind::Tuple;
-        note_bracket_literal(expr, tuple_expected);
-        if (tuple_expected) return tuple(expr, context, expected);
+        if (tuple_expected) {
+            note_bracket_literal(expr);
+            return tuple(expr, context, expected);
+        }
+        if (template_files_) note_bracket_literal(expr, true);
         require_new_for_list(expr, expected);
         auto result = node(IrOp::Collection, expr.span);
         if (expected && collection(*expected)) {
@@ -7576,7 +7593,7 @@ IrNode Lowering::destructure_source(const Statement& stmt, Context& context) {
     }
     if (stmt.expressions.size() == 1) {
         const auto& initializer = stmt.expressions.front();
-        if (initializer.kind == ExprKind::Collection) note_bracket_literal(initializer, true);
+        if (initializer.kind == ExprKind::Collection) note_bracket_literal(initializer);
         if (!annotation) {
             return initializer.kind == ExprKind::Collection
                 ? tuple(initializer, context, nullptr) : value(initializer, context);
@@ -7822,9 +7839,8 @@ std::vector<Diagnostic> retired_string_chains(DiagnosticSink* sink, std::size_t 
 }
 
 // Every literal in square brackets that lowering made a tuple at or after
-// `mark` (E0288), once per source position. Its fix writes parentheses (a
-// ',' before ')' for one element) where every typing of the position made
-// it a tuple; where one made it an array, it has no fix.
+// `mark` (E0288), once per source position, with the fix that writes
+// parentheses (a ',' before ')' for one element).
 std::vector<Diagnostic> retired_bracket_tuples(DiagnosticSink* sink, std::size_t mark) {
     struct Typings {
         Span span;
@@ -7837,7 +7853,7 @@ std::vector<Diagnostic> retired_bracket_tuples(DiagnosticSink* sink, std::size_t
         for (const auto& note : sink->take_notes(mark, "E0288")) {
             auto& typings = found[{note.span.file, note.span.offset}];
             typings.span = note.span;
-            if (const auto* tuple = note.argument("tuple")) (*tuple == "yes" ? typings.tuple : typings.array) = true;
+            (note.argument("array") ? typings.array : typings.tuple) = true;
             if (const auto* elements = note.argument("elements")) typings.elements = std::stoul(*elements);
         }
     std::vector<Diagnostic> result;
@@ -8030,9 +8046,11 @@ IrProgram lower(const std::vector<ParsedFile>& files, LinkedImports linked, std:
         }
         insert_polls(program);
         return program;
-    } catch (const MissingPrimitiveWrapper&) {
+    } catch (MissingPrimitiveWrapper& error) {
         // The source loader adds the wrapper and lowers again, which reports
-        // the retired forms again.
+        // the retired forms again and drops these; when it cannot, this is
+        // the error, reported with the retired forms found before it.
+        with_retired_forms(error);
         throw;
     } catch (const LoweringNestingExceeded& error) {
         // Not a Diagnostic, so that no speculative lowering takes it; it is
@@ -8043,6 +8061,17 @@ IrProgram lower(const std::vector<ParsedFile>& files, LinkedImports linked, std:
         throw diagnostic;
     } catch (Diagnostic& error) {
         with_retired_forms(error);
+        throw;
+    } catch (...) {
+        // An exception that is not a diagnostic reports none of the retired
+        // forms, and the typings noted for them are internal: none of them
+        // is left in the sink for a caller to print.
+        if (!characters_taken) {
+            try {
+                (void)characters();
+            } catch (...) {
+            }
+        }
         throw;
     }
 }

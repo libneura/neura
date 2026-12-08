@@ -2939,6 +2939,7 @@ private:
             // parentheses makes the subject a tuple (Types.md, Tuples).
             const auto open = cursor_;
             expect("(");
+            if (at(")")) throw empty_parentheses(open, "a value");
             try {
                 auto subject = expression();
                 if (match(",")) {
@@ -3255,6 +3256,10 @@ private:
         expect("(");
         if (at("let") || at("const")) {
             const auto start = cursor_;
+            // A header that is not a for-each is read again from `start`,
+            // so what this reading recorded (a retired tuple type, E0276)
+            // is recorded once, by the reading that is kept.
+            const auto recorded = recorded_mark();
             const bool constant = at("const");
             advance();
             if (current().kind == TokenKind::Identifier) {
@@ -3278,6 +3283,7 @@ private:
                     return result;
                 }
             }
+            take_recorded(recorded);
             cursor_ = start;
         }
         result.kind = Statement::Kind::For;
@@ -4518,6 +4524,10 @@ private:
             auto result = expression();
             if (match(",")) return tuple_expression(start, std::move(result));
             expect(")");
+            // A literal in square brackets keeps its own span, which the
+            // group's replaces (E0288).
+            if (result.kind == Expr::Kind::Collection && !result.parenthesized_tuple && !result.grouped)
+                result.brackets = result.span;
             result.span = span_from(start);
             result.grouped = true;
             return result;
@@ -4678,6 +4688,8 @@ private:
                 take_recorded(recorded);
                 cursor_ = *type_end;
                 for (const auto& error : type_recorded) record(error);
+            } else {
+                result.type_reading_retired = std::move(type_recorded);
             }
         }
         expect(")");

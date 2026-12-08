@@ -1,12 +1,12 @@
 // A use of a deprecated class in an alias that `typeof` first resolves on
-// its value reading (W0001). The value reading of `[Tools.Alias, int32]`
+// its value reading (W0001). The value reading of `(Tools.Alias, int32)`
 // fails and is abandoned for the type reading; the warning, made while the
 // alias was resolved, is kept with it and reported once.
 import Std.Program as program;
 
 let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        let pair = typeof([Tools.Alias, int32]);
+        let pair = typeof((Tools.Alias, int32));
         return program.ExitCode.Ok;
     };
 );

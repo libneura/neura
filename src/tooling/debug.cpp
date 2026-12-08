@@ -646,6 +646,11 @@ void Adapter::launch(const Json& arguments) {
         if (inputs.size() != 1) throw std::runtime_error("an image launch takes exactly one .nvr file");
         image_ = nvr::load(runner::read_file(inputs.front()));
     } else {
+        // Lowering gathers the retired forms it typed, such as a tuple
+        // literal in square brackets (E0288), from a sink at its end; with
+        // none it would take them silently. The warnings are not shown.
+        DiagnosticSink sink;
+        const DiagnosticSinkScope sink_scope(sink);
         auto program = lower_sources(inputs, roots, library);
         if (!program.native_units.empty())
             throw std::runtime_error("source debugging of C imports needs a prebuilt .nvr image");

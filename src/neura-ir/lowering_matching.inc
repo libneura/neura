@@ -565,7 +565,7 @@ IrNode Lowering::general_match(const Statement& stmt, Context& context, bool pro
         std::ranges::any_of(stmt.arms, [](const MatchArm& arm) {
             return arm.pattern && arm.pattern->kind == PatternSyntax::Kind::Tuple;
         });
-    if (tuple_literal && !lowered_subject) note_bracket_literal(written, true);
+    if (tuple_literal && !lowered_subject) note_bracket_literal(written);
     auto subject = lowered_subject ? std::move(*lowered_subject)
                  : tuple_literal ? tuple(written, context, nullptr) : value(written, context);
     const auto subject_type = subject.type;

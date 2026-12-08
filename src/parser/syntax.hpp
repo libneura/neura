@@ -219,6 +219,13 @@ struct Expr {
     bool parenthesized_tuple{};
     // A numeric suffix fixes this literal's primitive type.
     std::string_view literal_type{};
+    // A TypeOf whose operand reads as a type and as a value: the retired
+    // forms the type reading recorded, such as a tuple type in square
+    // brackets (E0276). Lowering reports them if it takes the type.
+    std::vector<Diagnostic> type_reading_retired{};
+    // A Collection written in square brackets and grouped in parentheses:
+    // the span from '[' to ']', which the group's replaces in `span`.
+    std::optional<Span> brackets{};
 };
 
 // The pattern and holes of an interpolated string. The pattern is the

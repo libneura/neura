@@ -1239,6 +1239,21 @@ let App = module:program.Entry (
                                              success=False)
                 self.assertIn(message, failed['message'])
 
+    def test_a_retired_tuple_literal_is_not_launched(self):
+        # A tuple literal in square brackets is E0288, which lowering finds
+        # only through a diagnostic sink; the launch fails with it rather
+        # than run the literal as a tuple.
+        path = self.source('bracket-tuple.nra', """import Std.Program as program;
+let pair: (int32, string) = [1, "a"];
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        return program.ExitCode.Ok;
+    };
+);
+""")
+        failed = self.client.request('launch', {'program': str(path), 'cwd': str(self.root)}, success=False)
+        self.assertIn('a tuple literal in square brackets is retired', failed['message'])
+
     def test_http_client_scope(self):
         path = self.source('http-scope.nra', """import Std.Program as program;
 let App = module:program.Entry (

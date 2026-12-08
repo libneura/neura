@@ -15,7 +15,9 @@ REPOSITORY = pathlib.Path(__file__).resolve().parents[2]
 
 
 class Client:
-    def __init__(self, root):
+    # `stdlib` is the standard library the client names: the repository's,
+    # another directory, or None to name none.
+    def __init__(self, root, stdlib=REPOSITORY / 'stdlib'):
         self.process = subprocess.Popen([str(BINARY), 'lsp', '--stdio'], stdin=subprocess.PIPE,
                                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=root)
         self.messages = queue.Queue()
@@ -23,11 +25,12 @@ class Client:
         self.notifications = []
         self.reader = threading.Thread(target=self.read, daemon=True)
         self.reader.start()
+        options = {'sourceRoots': [str(root)], 'trusted': True}
+        if stdlib is not None:
+            options['stdlibPath'] = str(stdlib)
         result = self.request('initialize', {'rootUri': pathlib.Path(root).as_uri(),
                               'capabilities': {'workspace': {'workspaceEdit': {'changeAnnotationSupport': {}}}},
-                              'initializationOptions': {
-                                  'sourceRoots': [str(root)], 'stdlibPath': str(REPOSITORY / 'stdlib'),
-                                  'trusted': True}})
+                              'initializationOptions': options})
         assert result['capabilities']['positionEncoding'] == 'utf-16'
         self.capabilities = result['capabilities']
         self.notify('initialized', {})
@@ -1366,6 +1369,83 @@ class LanguageServerTests(unittest.TestCase):
         self.assertEqual(fix(1, 16), [({'line': 1, 'character': 25}, '+'), ({'line': 1, 'character': 33}, '+')])
         self.assertEqual(fix(2, 9), [({'line': 2, 'character': 9}, '+=')])
 
+    def published(self, path, client=None):
+        client = client or self.client
+        client.request('textDocument/documentSymbol', params(path))
+        return [n['params']['diagnostics'] for n in client.notifications
+                if n.get('method') == 'textDocument/publishDiagnostics'
+                and n['params']['uri'] == path.as_uri()][-1]
+
+    def quick_fixes(self, path, diagnostic, client=None):
+        client = client or self.client
+        actions = client.request('textDocument/codeAction', {
+            **params(path), 'range': diagnostic['range'], 'context': {'diagnostics': [diagnostic]}})
+        return [[edit['newText'] for change in action['edit']['documentChanges'] for edit in change['edits']]
+                for action in actions if action['kind'] == 'quickfix' and 'edit' in action]
+
+    def test_retired_tuples_are_published_once_with_their_fixes(self):
+        # A tuple type in square brackets is E0276 and a tuple literal in
+        # them E0288, each published once with its quick fix; lowering's
+        # notes of how it typed a bracket literal are never published, on
+        # the valid array literal or with the error that typeof(1) needs.
+        types = self.root / 'types.nra'
+        self.client.open(types, 'let q: [int32, bool] = (2, true);\n')
+        diagnostics = self.published(types)
+        self.assertEqual([(d['code'], d['range']['start']) for d in diagnostics],
+                         [('E0276', {'line': 0, 'character': 7})])
+        self.assertEqual(self.quick_fixes(types, diagnostics[0]), [['(', ')']])
+        for order in ('literal first', 'typeof first'):
+            literals = self.root / ('literals-' + order.split()[0] + '.nra')
+            lines = ['let p: (int32, string) = [1, "a"];', 'let xs: int32[] = [1, 2];', 'let t = typeof(1);']
+            if order == 'typeof first':
+                lines.reverse()
+            self.client.open(literals, '\n'.join(lines) + '\n')
+            diagnostics = self.published(literals)
+            line = lines.index('let p: (int32, string) = [1, "a"];')
+            self.assertEqual([(d['code'], d['range']['start']) for d in diagnostics],
+                             [('E0288', {'line': line, 'character': 25})], order)
+            self.assertEqual(self.quick_fixes(literals, diagnostics[0]), [['(', ')']])
+
+    def test_a_retired_type_in_a_for_head_is_published_once(self):
+        # The parser reads a for head as a for-each first and again as a
+        # three-part loop; its tuple type in square brackets is one E0276
+        # with one quick fix.
+        path = self.root / 'loop.nra'
+        self.client.open(path, 'let f = func() {\n'
+                               '    for (let t: [int32, int32] = (0, 0); t[0] < 3; t = (t[0] + 1, 0)) { }\n};\n')
+        diagnostics = self.published(path)
+        self.assertEqual([(d['code'], d['range']['start']) for d in diagnostics],
+                         [('E0276', {'line': 1, 'character': 16})])
+        self.assertEqual(self.quick_fixes(path, diagnostics[0]), [['(', ')']])
+
+    def test_an_error_that_ends_lowering_publishes_no_note(self):
+        # Without Std.Reflect.Core.TypeInfo, typeof(1) is E0701 and ends
+        # lowering on an exit of its own; the retired literal found before
+        # it is published with its fix, and the valid array has nothing.
+        library = self.root / 'library'
+        (library / 'std').mkdir(parents=True)
+        client = Client(self.root, library)
+        try:
+            path = self.root / 'bare.nra'
+            client.open(path, 'let xs: int32[] = [1, 2];\nlet p: (int32, string) = [1, "a"];\nlet t = typeof(1);\n')
+            diagnostics = self.published(path, client)
+            self.assertEqual(sorted((d['code'], d['range']['start']['line']) for d in diagnostics),
+                             [('E0288', 1), ('E0701', 2)])
+            self.assertEqual(self.quick_fixes(path, next(d for d in diagnostics if d['code'] == 'E0288'), client),
+                             [['(', ')']])
+        finally:
+            client.close()
+
+    def test_the_server_finds_the_standard_library_beside_it(self):
+        # A client that names no standard library, in a workspace without
+        # one, gets the one installed beside the server, as `neura check` does.
+        client = Client(self.root, None)
+        try:
+            path = self.root / 'reflect.nra'
+            client.open(path, 'let t = typeof(1);\n')
+            self.assertEqual(self.published(path, client), [])
+        finally:
+            client.close()
 
     def test_tuples_in_parentheses_in_the_editor(self):
         # docs/lang/Types.md, Tuples: a destructured name has its definition,

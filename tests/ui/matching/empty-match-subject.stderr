@@ -1,0 +1,9 @@
+error[E0204]: '()' is not a value
+ --> $DIR/empty-match-subject.nra:3:42
+  |
+3 | let f = func(a: int32) -> int32 => match () {
+  |                                          ^^ a tuple has at least one element
+  |
+  = help: write a one-element tuple with a comma, as in '(x,)'
+
+For more information about this error, try `neura explain E0204`.

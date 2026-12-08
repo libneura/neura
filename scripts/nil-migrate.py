@@ -1163,8 +1163,14 @@ def write_marks(out, migration, report):
             continue
         node = nodes[key]
         what = disposition.get(key) or ("refused: " + refused[node.label()] if node.label() in refused else "other")
+        steps = migration.chain(key)
         chain = " <- ".join(reason if step == key else f"{step_label(nodes, step)} ({reason})"
-                            for step, reason, site in migration.chain(key))
+                            for step, reason, site in steps)
+        seed_site = steps[-1][2] if steps else None
+        if isinstance(seed_site, tuple) and len(seed_site) == 3 and isinstance(seed_site[1], int):
+            text = migration.sources.text(seed_site[0])
+            line = text.count(b"\n", 0, seed_site[1]) + 1 if text else 0
+            chain += f" at {seed_site[0]}:{line}"
         rows.append((node.file, node.offset, node.kind, node.name, node.elem, node.instance or "",
                      f"{node.label()}{' in ' + short(node.instance) if node.instance else ''} ; {what} ; {chain}\n"))
     for row in sorted(rows):

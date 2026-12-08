@@ -8020,9 +8020,11 @@ IrProgram lower(const std::vector<ParsedFile>& files, LinkedImports linked, std:
         }
         insert_polls(program);
         return program;
-    } catch (const MissingPrimitiveWrapper&) {
+    } catch (MissingPrimitiveWrapper& error) {
         // The source loader adds the wrapper and lowers again, which reports
-        // the retired forms again.
+        // the retired forms again and drops these; when it cannot, this is
+        // the error, reported with the retired forms found before it.
+        with_retired_forms(error);
         throw;
     } catch (const LoweringNestingExceeded& error) {
         // Not a Diagnostic, so that no speculative lowering takes it; it is
@@ -8033,6 +8035,17 @@ IrProgram lower(const std::vector<ParsedFile>& files, LinkedImports linked, std:
         throw diagnostic;
     } catch (Diagnostic& error) {
         with_retired_forms(error);
+        throw;
+    } catch (...) {
+        // An exception that is not a diagnostic reports none of the retired
+        // forms, and the typings noted for them are internal: none of them
+        // is left in the sink for a caller to print.
+        if (!characters_taken) {
+            try {
+                (void)characters();
+            } catch (...) {
+            }
+        }
         throw;
     }
 }

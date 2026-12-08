@@ -510,8 +510,30 @@ int retired_suite(const fs::path& directory, const fs::path& library) {
     CHECK(checked_arrays.status == 0 && checked_arrays.err.empty());
     CHECK(array_literals == 8 && array_notes == 0);
     if (array_literals != 8 || array_notes != 0) std::cout << array_literals << ' ' << array_notes << '\n';
-
     neura::set_lowering_probe_for_testing(nullptr);
+
+    // Lowering's notes of how it typed a retired form never outlive it,
+    // whatever ends it: here a primitive wrapper that the source loader
+    // cannot add without a standard library (E0701). The literal found
+    // before it is reported with that error, with its fix.
+    const auto typed = directory / "typed.nra";
+    write(typed, "let xs: int32[] = [1, 2];\nlet p: (int32, string) = [1, \"a\"];\nlet t = typeof(1);\n");
+    {
+        neura::DiagnosticSink sink;
+        const neura::DiagnosticSinkScope scope(sink);
+        bool reported = false;
+        try {
+            (void)neura::lower_sources({typed}, {}, {});
+        } catch (const neura::Diagnostic& error) {
+            reported = error.code() == "E0701" && error.following().size() == 1 &&
+                       error.following()[0].code() == "E0288" && error.following()[0].data() &&
+                       error.following()[0].data()->suggestions.size() == 1;
+        }
+        CHECK(reported);
+        CHECK(std::ranges::none_of(sink.entries(), [](const neura::Diagnostic& entry) {
+            return entry.severity() == neura::Severity::Note;
+        }));
+    }
     return failures;
 }
 

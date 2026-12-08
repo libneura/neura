@@ -15,7 +15,7 @@ let PrimitiveReferences = module (
         export let total: &int;
 
         export let init = func(value: &int) {
-            instance.total = value;
+            instance.total = &value;
         };
     );
 

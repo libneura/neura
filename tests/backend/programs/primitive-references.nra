@@ -35,9 +35,9 @@ let Counter = class (
 
     export let init = func(value: &int, use_value: bool) {
         if (use_value) {
-            instance.alias = value;
+            instance.alias = &value;
         } else {
-            instance.alias = backing;
+            instance.alias = &backing;
         }
     };
 

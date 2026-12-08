@@ -11,7 +11,7 @@ let Classes = module (
         export static let shared: int = 7;
 
         export let init = func(first: &int) {
-            instance.alias = first;
+            instance.alias = &first;
             instance.items = [1];
         };
     );

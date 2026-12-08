@@ -3,6 +3,7 @@
 #include "tooling/json.hpp"
 
 #include <algorithm>
+#include <iterator>
 #include <map>
 #include <set>
 #include <sstream>
@@ -77,7 +78,34 @@ Choice choose(std::vector<Candidate> candidates) {
     std::map<decltype(spans(candidates.front())), std::set<decltype(key(DiagnosticSuggestion{}))>> texts;
     for (const auto& candidate : candidates) texts[spans(candidate)].insert(key(candidate.suggestion));
     Choice choice;
-    std::vector<DiagnosticEdit> taken;
+    // The edits taken, by file: replacements and insertions apart, each by
+    // offset. Replacements taken do not overlap (but for repeats of one
+    // edit), so the one before an edit and those that start inside it are
+    // all that can conflict with it, and an insertion conflicts only with
+    // one at its offset or inside a replacement; each test looks at a few
+    // neighbours instead of every edit taken.
+    struct Taken {
+        std::multimap<std::size_t, DiagnosticEdit> replaced;
+        std::multimap<std::size_t, DiagnosticEdit> inserted;
+    };
+    std::map<std::string, Taken, std::less<>> taken;
+    const auto clashes = [&](const DiagnosticEdit& edit) {
+        const auto found = taken.find(edit.span.file);
+        if (found == taken.end()) return false;
+        const auto& [replaced, inserted] = found->second;
+        const auto start = edit.span.offset;
+        const auto end = start + edit.span.length;
+        auto next = replaced.lower_bound(start);
+        if (next != replaced.begin() && conflicts(edit, std::prev(next)->second)) return true;
+        for (; next != replaced.end() && next->first < std::max(end, start + 1); ++next)
+            if (conflicts(edit, next->second)) return true;
+        if (edit.span.length == 0) {
+            const auto [from, to] = inserted.equal_range(start);
+            return std::any_of(from, to, [&](const auto& other) { return conflicts(edit, other.second); });
+        }
+        const auto inside = inserted.upper_bound(start);
+        return inside != inserted.end() && inside->first < end;
+    };
     std::set<decltype(key(DiagnosticSuggestion{}))> seen;
     for (auto& candidate : candidates) {
         if (!seen.insert(key(candidate.suggestion)).second) continue;
@@ -85,11 +113,11 @@ Choice choose(std::vector<Candidate> candidates) {
             choice.conflicting.push_back(std::move(candidate));
             continue;
         }
-        const bool free = std::ranges::none_of(candidate.suggestion.edits, [&](const DiagnosticEdit& edit) {
-            return std::ranges::any_of(taken, [&](const DiagnosticEdit& other) { return conflicts(edit, other); });
-        });
-        if (!free) continue;
-        taken.insert(taken.end(), candidate.suggestion.edits.begin(), candidate.suggestion.edits.end());
+        if (std::ranges::any_of(candidate.suggestion.edits, clashes)) continue;
+        for (const auto& edit : candidate.suggestion.edits) {
+            auto& file = taken[edit.span.file];
+            (edit.span.length == 0 ? file.inserted : file.replaced).emplace(edit.span.offset, edit);
+        }
         choice.chosen.push_back(std::move(candidate));
     }
     return choice;

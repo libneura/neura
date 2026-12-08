@@ -309,14 +309,16 @@ CATEGORIES = {
         spelling=r"[^;{}\n]*(?:==|!=|<=|>=|<|>)[^;{}\n]*?\b(?:or|and)\b[^;{}\n]*",
     ),
     # A place bound as a reference without '&' (E0286): an argument for a
-    # '&T' parameter, a '&T' initializer or field, or a value returned from
-    # a '&T' function gets '&' before it: a typed fix. Its own tests keep the
+    # '&T' parameter, a '&T' initializer or field, a value returned from a
+    # '&T' function, or the constructor's assignment that binds a '&T' field
+    # gets '&' before it: a typed fix. Its own tests keep the
     # old text. The fix only inserts '&', where no pattern of the text can
     # tell a reference from a value, so the category has no spelling: it
     # edits no literal and lists each one that holds a site.
     "references": Category(
         codes=("E0286",),
-        skip=HISTORY + ("tests/ui/*/reference-mark-missing*", "docs/diagnostics/E0286.md",
+        skip=HISTORY + ("tests/ui/*/reference-mark-missing*", "tests/ui/*/reference-field-bind-missing*",
+                        "docs/diagnostics/E0286.md",
                         "docs/lang/Neura0.3.1.md"),
         prose=r"`[^`\n]*:\s*&\w+\s*=\s*[A-Za-z_][^`\n]*`",
     ),

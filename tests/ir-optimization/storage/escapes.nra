@@ -16,7 +16,7 @@ let Escapes = module (
 
         export let init = func() {
             let local: int = 1;
-            instance.total = local;
+            instance.total = &local;
         };
     );
 
@@ -107,7 +107,7 @@ let Escapes = module (
         export let total: &int;
 
         export let init = func(value: &int) {
-            instance.total = value;
+            instance.total = &value;
         };
     );
 );

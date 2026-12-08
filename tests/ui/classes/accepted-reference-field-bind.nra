@@ -1,0 +1,14 @@
+// The constructor's first assignment to a '&T' field, written with '&',
+// binds it; the assignments after it write through without one.
+let Holder = class (
+    let backing: int = 5;
+    export let alias: &int;
+    export let init = func(seed: &int, use_seed: bool) {
+        if (use_seed) {
+            alias = &seed;
+        } else {
+            alias = &backing;
+        }
+        alias = 9;
+    };
+);

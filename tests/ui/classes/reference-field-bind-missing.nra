@@ -1,0 +1,13 @@
+// E0286: the constructor's first assignment to a '&T' field binds it, so
+// the place it binds is written with '&', a reference already held too;
+// check --fix writes it. A later assignment writes through and takes none.
+let Holder = class (
+    let backing: int = 5;
+    export let alias: &int;
+    export let other: &int;
+    export let init = func(seed: &int) {
+        alias = backing;
+        other = seed;
+        alias = 9;
+    };
+);

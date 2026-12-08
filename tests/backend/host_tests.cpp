@@ -261,6 +261,7 @@ NEURA_TEST(host, ungranted_groups_return_capability_denied) {
     denied("neura.net.unix.seqpacket.listen", {text("x")});
     denied("neura.net.unix.seqpacket.connect", {text("x")});
     denied("neura.net.unix.seqpacket.receive", {i64(1), i32(8), i64(0)});
+    denied("neura.net.ebpf.map_close", {i64(1)});
     denied("neura.net.read", {i64(1), i32(4), i64(0)});
     denied("neura.net.write", {i64(1), bytes("x")});
     denied("neura.net.close", {i64(1)});
@@ -1245,7 +1246,7 @@ NEURA_TEST(host, ebpf_services_check_their_groups) {
     expect_error(host.call("neura.net.ebpf.close", {loaded.value.elements.at(1)}), host_error::invalid_input,
                  "a closed ID is gone");
     host.services.end_run();
-    expect_error(host.call("neura.net.ebpf.close", {map.value}), host_error::invalid_input,
+    expect_error(host.call("neura.net.ebpf.map_close", {map.value}), host_error::invalid_input,
                  "the run's end closed the map");
 #endif
 }
@@ -1498,11 +1499,13 @@ NEURA_TEST(raw_socket, generic_network_calls_reject_raw_ids) {
 }
 
 // The eBPF services check that a handle is one of this run's and of the
-// stated kind: a program where a program is wanted, a map where a map is,
-// and a connected stream socket for map_update. Std.Net.Mesh.Ebpf builds its
-// LoadedProgram and LoadedMap from any number, so these checks are what keeps
-// a made-up handle from reaching the kernel. A map and a program exist only
-// with CAP_BPF; without it the cases that need one are skipped and said so.
+// stated kind: a program where a program is wanted (prog_attach, close), a
+// map where a map is (map_update, map_close), and for map_update a TCP stream
+// as a TcpSocket holds one. Std.Net.Mesh.Ebpf builds its LoadedProgram and
+// LoadedMap from any number, so these checks are what keeps a made-up handle
+// from reaching the kernel. A map is not closed while a program is attached
+// to it. A map and a program exist only with CAP_BPF; without it the cases
+// that need one are skipped and said so (the tier 2 eBPF job runs them).
 NEURA_TEST(host, ebpf_services_check_the_kind_of_the_handle) {
     auto capabilities = everything();
     capabilities.ebpf = true;
@@ -1520,26 +1523,62 @@ NEURA_TEST(host, ebpf_services_check_the_kind_of_the_handle) {
     const auto map = host.call("neura.net.ebpf.map_create", {i32(0), text("socks"), i32(4), i32(4)});
     if (!map.success) {
         std::cout << "  (no CAP_BPF: the cases over a real map and program are skipped)\n";
+    expect_error(host.call("neura.net.ebpf.map_close", {unknown}), host_error::invalid_input,
+                 "map_close of an unknown handle");
         return;
     }
     const auto key = bytes(std::string(4, '\0'));
     for (const auto& [kind, id] : std::vector<std::pair<std::string, HostValue>>{
-             {"a listener", i64(listener)}, {"a UDP socket", udp.value}, {"an unknown number", unknown}}) {
+             {"a listener", i64(listener)},
+             {"a UDP socket", udp.value},
+             {"a Unix stream", unix_client.value},
+             {"a Unix listener", unix_listener.value},
+             {"a sequenced-packet socket", packet_client.value},
+             {"a pipe end", pipe.value.elements.at(0)},
+             {"a connection handed off and not adopted", i64(server)},
+             {"an unknown number", unknown}}) {
         expect_error(host.call("neura.net.ebpf.map_update", {map.value, key, id}), host_error::invalid_input,
+    expect_ok(host.call("neura.net.ebpf.map_update", {map.value, key, i64(client)}), "map_update with a TCP stream");
+    TemporaryDirectory directory("ebpf-kinds");
+    const auto unix_path = (directory.path() / "s.sock").string();
+    const auto unix_listener = host.call("neura.net.unix.listen", {text(unix_path)});
+    const auto unix_client = host.call("neura.net.unix.connect", {text(unix_path)});
+    const auto packet_path = (directory.path() / "p.sock").string();
+    const auto packet_listener = host.call("neura.net.unix.seqpacket.listen", {text(packet_path)});
+    const auto packet_client = host.call("neura.net.unix.seqpacket.connect", {text(packet_path)});
+    const auto pipe = host.call("neura.net.pipe", {});
+    for (const auto* opened : {&unix_listener, &unix_client, &packet_listener, &packet_client, &pipe}) {
+        expect_ok(*opened, "open a socket of another kind");
+    }
+    // An accepted connection handed off to another task and not adopted yet.
+    expect_ok(host.call("neura.net.handoff.detach", {i32(0), i64(server), i64(listener)}), "detach");
                      "map_update with " + kind);
     }
     expect_error(host.call("neura.net.ebpf.prog_attach", {map.value, i32(1), text(""), map.value}),
                  host_error::invalid_input, "a map's handle as a program");
-    // r0 = 1; exit: a sock_ops program the verifier accepts.
+    expect_error(host.call("neura.net.ebpf.close", {map.value}), host_error::invalid_input,
+                 "close of a map's handle");
+    // r0 = 1; exit: a program the verifier accepts as sock_ops and as sk_msg (SK_PASS).
     const std::string code("\xb7\0\0\0\x01\0\0\0\x95\0\0\0\0\0\0\0", 16);
     const auto loaded = host.call("neura.net.ebpf.prog_load", {i32(0), text("ops"), text("GPL"), bytes(code)});
     expect_ok(loaded, "load a program");
     const auto program = loaded.value.elements.at(1);
-    expect_error(host.call("neura.net.ebpf.map_update", {program, key, i64(server)}), host_error::invalid_input,
+    expect_error(host.call("neura.net.ebpf.map_update", {program, key, i64(client)}), host_error::invalid_input,
                  "a program's handle as a map");
     expect_ok(host.call("neura.net.ebpf.close", {program}), "close the program");
-    expect_ok(host.call("neura.net.ebpf.close", {map.value}), "close the map");
+    // A map with a program attached stays open: the program's detach names it.
+    const auto message = host.call("neura.net.ebpf.prog_load", {i32(1), text("msg"), text("GPL"), bytes(code)});
+    expect_ok(message, "load an SkMsg program");
+    const auto verdict = message.value.elements.at(1);
+    expect_ok(host.call("neura.net.ebpf.prog_attach", {verdict, i32(1), text(""), map.value}), "attach to the map");
+    expect_error(host.call("neura.net.ebpf.map_close", {map.value}), host_error::busy,
+                 "map_close while a program is attached");
+    expect_ok(host.call("neura.net.ebpf.close", {verdict}), "detach and close the SkMsg program");
+    expect_ok(host.call("neura.net.ebpf.map_close", {map.value}), "close the map");
+    expect_error(host.call("neura.net.ebpf.map_close", {map.value}), host_error::invalid_input, "a closed map");
 #else
+    expect_error(host.call("neura.net.ebpf.map_close", {program}), host_error::invalid_input,
+                 "map_close of a program's handle");
     (void)listener;
     expect_error(host.call("neura.net.ebpf.map_update", {unknown, bytes(std::string(4, '\0')), i64(server)}),
                  host_error::unsupported, "eBPF is Linux only");

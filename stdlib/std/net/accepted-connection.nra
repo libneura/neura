@@ -43,6 +43,7 @@ export let AcceptedConnection = module (
     export const KindCode: string = "net.handoff_kind";
 
     /// @brief An accepted connection waiting for the task that will serve it.
+    /// Made by `TcpListener.accept_handle` and `TlsAcceptor.accept_handle`; its constructor is internal.
     .[Final, Immutable]
     export let AcceptedConnection = class (
         /// @brief The kind of stream it becomes.
@@ -113,8 +114,9 @@ export let AcceptedConnection = module (
             };
         };
 
-        /// @brief "AcceptedConnection(Tcp, ID)" or "AcceptedConnection(Tls, ID)".
+        /// @brief "AcceptedConnection(Tcp, from PEER)" or "AcceptedConnection(Tls, from PEER)", or the kind alone when
+        /// the host reported no peer.
         export override let to_string = func -> string =>
-            "AcceptedConnection(" + kind.to_string() + ", " + id.to_string() + ")";
+            "AcceptedConnection(" + kind.to_string() + (if (label.byte_length > 0) ", from " + label else "") + ")";
     );
 );

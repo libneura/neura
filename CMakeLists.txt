@@ -527,6 +527,7 @@ add_library(neura_compiler STATIC
     src/neura-ir/scoped_resources.cpp
     src/neura-ir/event_guard.cpp
     src/neura-ir/specialize.cpp
+    src/neura-ir/optional_layout.cpp
     src/neura-ir/type_of.cpp
     src/neura-ir/reflect.cpp
     src/neura-ir/containment.cpp

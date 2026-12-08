@@ -16,7 +16,8 @@ import tempfile
 import time
 
 from run_shell_test import (PIPED_TEXT, WINDOWS, captured_fixture, electron_command,
-                            fixture_environment, fixture_process, isolated_environment, node_executable)
+                            fixture_environment, fixture_process, isolated_environment, node_executable,
+                            remove_scratch)
 
 CASES = {"app-close": 0, "app-quit": 7, "app-trap": 1, "app-services": 0, "app-denied": 0, "app-windows": 0, "app-dialogs": 0, "app-trap-dialog": 1,
          "app-killed": None}
@@ -226,8 +227,9 @@ if __name__ == "__main__":
     parser.add_argument("--case", action="append", choices=sorted(CASES))
     parser.add_argument("--skip-bridge", action="store_true", help="run only the Electron cases")
     args = parser.parse_args()
-    with tempfile.TemporaryDirectory(prefix="Neura child 資-") as build:
-        child = build_child(args.neura, build)
+    temporary = tempfile.TemporaryDirectory(prefix="Neura child 資-")
+    try:
+        child = build_child(args.neura, temporary.name)
         failed = 0 if args.skip_bridge else run_bridge(child, args.node) | check_rejection(args.neura)
         if WINDOWS:
             from windows_desktop import interactive_desktop_problem, skip_without_desktop
@@ -239,4 +241,6 @@ if __name__ == "__main__":
                 sys.exit(status)
         for case in args.case or sorted(CASES):
             failed |= run_case(args.electron, child, case)
+    finally:
+        remove_scratch(temporary)
     sys.exit(1 if failed else 0)

@@ -654,6 +654,10 @@ private:
     // declarations, outermost first, for the message.
     std::size_t nesting_ = 0;
     std::vector<SymbolId> resolving_;
+    // The template files whose holes are being lowered, innermost last: each
+    // declaration that reads a file lowers its holes again, so a bracket
+    // literal there may be typed differently by each (note_bracket_literal).
+    std::size_t template_files_ = 0;
     class Nest {
     public:
         Nest(Lowering& lowering, const Span& at) : lowering_(lowering) {
@@ -3576,18 +3580,24 @@ void decline_character_fix(const Expr& expr, const std::string& reason) {
 // A literal in square brackets that lowering makes a tuple (E0288): a note
 // in the sink, so a path that lowering abandons drops it; lower() gathers
 // the notes into one report per literal. A literal in parentheses is always
-// a tuple and needs none, and one that lowering makes an array is noted
-// nowhere, so a valid program pays nothing for the retired spelling.
-// Lowering keeps one typing of each literal: it lowers a generic body once
-// (specialization is a pass over NeuraIR), resolves each declaration once,
-// and abandons every speculative lowering of an operand (overload ranking,
-// lambda bodies, `any` operands) except the value reading of `typeof`, which
-// it then keeps alone. So no literal is kept as a tuple and as an array.
-void note_bracket_literal(const Expr& expr) {
+// a tuple and needs none. Lowering keeps one typing of most literals: it
+// lowers a generic body once (specialization is a pass over NeuraIR),
+// resolves each declaration once, and abandons every speculative lowering
+// of an operand (overload ranking, lambda bodies, `any` operands) except the
+// value reading of `typeof`, which it then keeps alone. A template file is
+// the exception: each declaration that reads it lowers its holes with its
+// own parameters, so one literal there can be kept as a tuple and as an
+// array. An array typing is therefore noted only inside a template file
+// (`array`), where it takes the fix away; elsewhere a valid program pays
+// nothing for the retired spelling.
+void note_bracket_literal(const Expr& expr, bool array = false) {
     auto* sink = DiagnosticSink::current();
     if (!sink || expr.parenthesized_tuple || expr.operands.empty()) return;
     // Its own brackets, inside any parentheses that group it.
-    auto typing = Diagnostic(expr.brackets.value_or(expr.span), "the bracket literal is a tuple").with_code("E0288");
+    auto typing = Diagnostic(expr.brackets.value_or(expr.span),
+                             array ? "the bracket literal is an array" : "the bracket literal is a tuple")
+                      .with_code("E0288");
+    if (array) typing.arg("array", "yes");
     typing.arg("elements", std::to_string(expr.operands.size()));
     typing.edit().severity = Severity::Note;
     sink->report(std::move(typing));
@@ -4866,6 +4876,7 @@ IrNode Lowering::expression_node(const Expr& expr, Context& context, const IrTyp
             note_bracket_literal(expr);
             return tuple(expr, context, expected);
         }
+        if (template_files_) note_bracket_literal(expr, true);
         require_new_for_list(expr, expected);
         auto result = node(IrOp::Collection, expr.span);
         if (expected && collection(*expected)) {
@@ -7826,6 +7837,8 @@ std::vector<Diagnostic> retired_string_chains(DiagnosticSink* sink, std::size_t 
 std::vector<Diagnostic> retired_bracket_tuples(DiagnosticSink* sink, std::size_t mark) {
     struct Typings {
         Span span;
+        bool tuple{};
+        bool array{};
         std::size_t elements{};
     };
     std::map<std::pair<std::string, std::size_t>, Typings> found;
@@ -7833,17 +7846,22 @@ std::vector<Diagnostic> retired_bracket_tuples(DiagnosticSink* sink, std::size_t
         for (const auto& note : sink->take_notes(mark, "E0288")) {
             auto& typings = found[{note.span.file, note.span.offset}];
             typings.span = note.span;
+            (note.argument("array") ? typings.array : typings.tuple) = true;
             if (const auto* elements = note.argument("elements")) typings.elements = std::stoul(*elements);
         }
     std::vector<Diagnostic> result;
     for (const auto& [position, typings] : found) {
+        if (!typings.tuple) continue;
         const auto& span = typings.span;
         auto error = Diagnostic(span, "a tuple literal in square brackets is retired; write parentheses")
                          .with_code("E0288").label("this literal is a tuple");
         const auto text = source_text(span);
         const auto open = source_span(span.file, span.offset, 1);
         const auto close = span.length ? source_span(span.file, span.offset + span.length - 1, 1) : std::nullopt;
-        if (text && text->starts_with('[') && text->ends_with(']') && open && close) {
+        if (typings.array) {
+            error.help("write it in parentheses where it is a tuple, as in '(a, b)'")
+                .note("lowering also makes this literal an array, so no one text replaces it");
+        } else if (text && text->starts_with('[') && text->ends_with(']') && open && close) {
             error.suggest("write parentheses", {{*open, "("}, {*close, typings.elements == 1 ? ",)" : ")"}},
                           Applicability::MachineApplicable);
         } else {

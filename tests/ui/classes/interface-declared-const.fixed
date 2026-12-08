@@ -1,0 +1,5 @@
+// An interface is open (E0583): 'const' there is an error, and the fix
+// writes 'let'.
+let Named = interface (
+    let name = func -> string;
+);

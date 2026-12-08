@@ -1928,9 +1928,9 @@ private:
             result.override_place = Span{place.file, place.line, place.column, place.offset, 0};
         }
         for (const auto& modifier : modifiers) {
-            if (modifier.word == "extension" && result.constant)
-                record(Diagnostic(modifier.span, "'extension' does not combine with '" + tokens_[introducer].text + "'")
-                           .with_code("E0274").label("an extension function is declared with 'let'"));
+            if (modifier.word == "extension" && result.last)
+                record(Diagnostic(modifier.span, "'extension' does not combine with 'last'")
+                           .with_code("E0274").label("an extension function is declared with 'const'"));
             else if (modifier.word == "override" && result.last)
                 record(Diagnostic(modifier.span, "'override' does not combine with 'last'").with_code("E0274")
                            .label("an override is declared with 'let' or 'const'"));
@@ -2297,7 +2297,7 @@ private:
         return result;
     }
 
-    // `extension let` declares a function with a receiver parameter
+    // `extension const` declares a function with a receiver parameter
     // (Calls030.md, E0228).
     static void check_extension_form(const Declaration& declaration) {
         const auto& word = *declaration.extension_word;
@@ -2306,7 +2306,7 @@ private:
         };
         if (declaration.extension) {
             if (declaration.kind != Declaration::Kind::Function)
-                throw malformed("'extension let' declares a function, as in 'extension let name = func(receiver: T)'");
+                throw malformed("'extension const' declares a function, as in 'extension const name = func(receiver: T)'");
             const auto no_receiver = [](const Declaration& branch) { return branch.parameters.empty(); };
             if (no_receiver(declaration) || std::ranges::any_of(declaration.overloads, no_receiver))
                 throw malformed("an extension function takes its receiver as its first parameter");

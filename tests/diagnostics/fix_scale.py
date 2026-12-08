@@ -13,7 +13,10 @@ counts. The programs:
   * the same calls without '&' (E0286 at each), which `neura check --fix`
     marks, and the fixed file checks clean;
   * the statement `t ..= a .. a;` (E0287 at each), which `neura check --fix`
-    writes with '+=' and '+', and the fixed file checks clean.
+    writes with '+=' and '+', and the fixed file checks clean;
+  * file-level functions declared 'let' (E0582 at each), at 25,000 and at
+    100,000 sites, which `neura check --fix` declares 'const', and the
+    fixed file checks clean.
 
 Usage: fix_scale.py <neura>
 """
@@ -31,13 +34,17 @@ RATIO = 8.0
 
 
 def calls(n: int, mark: str) -> str:
-    return ("let bump = func(value: &int) {\n    ++value;\n};\nlet run = func {\n    let count = 1;\n" +
+    return ("const bump = func(value: &int) {\n    ++value;\n};\nconst run = func {\n    let count = 1;\n" +
             f"    bump({mark}count);\n" * n + "};\n")
 
 
 def appends(n: int) -> str:
-    return ("let f = func(a: string) -> string {\n    let t = a;\n" + "    t ..= a .. a;\n" * n +
+    return ("const f = func(a: string) -> string {\n    let t = a;\n" + "    t ..= a .. a;\n" * n +
             "    return t;\n};\n")
+
+
+def open_functions(n: int) -> str:
+    return "".join(f"let f{i} = func -> int => {i};\n" for i in range(n))
 
 
 def timed(arguments: list[str]) -> tuple[int, float]:
@@ -62,13 +69,14 @@ def measure(neura: str, directory: Path, name: str, source, fix: bool, problems:
     return best
 
 
-def compare(neura: str, directory: Path, name: str, make, fix: bool, problems: list[str]) -> None:
-    small = measure(neura, directory, f"{name}-{SMALL}", make(SMALL), fix, problems)
-    large = measure(neura, directory, f"{name}-{LARGE}", make(LARGE), fix, problems)
+def compare(neura: str, directory: Path, name: str, make, fix: bool, problems: list[str],
+            small_n: int = SMALL, large_n: int = LARGE) -> None:
+    small = measure(neura, directory, f"{name}-{small_n}", make(small_n), fix, problems)
+    large = measure(neura, directory, f"{name}-{large_n}", make(large_n), fix, problems)
     ratio = large / max(small, 1e-3)
-    print(f"{name}: {SMALL} sites {small:.2f} s, {LARGE} sites {large:.2f} s, ratio {ratio:.1f}")
+    print(f"{name}: {small_n} sites {small:.2f} s, {large_n} sites {large:.2f} s, ratio {ratio:.1f}")
     if ratio >= RATIO:
-        problems.append(f"{name}: {LARGE} sites take {ratio:.1f} times as long as {SMALL}, not about four")
+        problems.append(f"{name}: {large_n} sites take {ratio:.1f} times as long as {small_n}, not about four")
 
 
 def main() -> int:
@@ -88,6 +96,10 @@ def main() -> int:
         fixed = directory / f"append-fix-{SMALL}-0.nra"
         if fixed.read_text(encoding="utf-8").count("t += a + a;") != SMALL:
             problems.append("append-fix: the fix did not rewrite every statement")
+        compare(neura, directory, "closed-fix", open_functions, True, problems, 25_000, 100_000)
+        fixed = directory / "closed-fix-25000-0.nra"
+        if fixed.read_text(encoding="utf-8").count("const f") != 25_000:
+            problems.append("closed-fix: the fix did not declare every function 'const'")
     for problem in problems:
         print(f"FAIL: {problem}")
     return 1 if problems else 0

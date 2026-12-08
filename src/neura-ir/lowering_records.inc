@@ -241,6 +241,61 @@ std::vector<TagSyntax> Lowering::declared_tags(const Declaration& decl, SymbolId
 // `let`: `const` there is E0583, whose fix writes `let`. A `let` function of
 // an open class or module stays open, and nothing here closes it. Both are
 // retired forms: lowering goes on, so one run reports every site.
+void Lowering::check_closed_declaration(const Declaration& decl, SymbolId lexical) {
+    if (decl.generated || decl.introducer.length == 0) return;
+    if (decl.kind == DeclKind::Interface) {
+        if (!decl.constant || decl.last) return;
+        // The fix rewrites the introducer the declaration was lowered with:
+        // one edit at its own position, decided here and nowhere else.
+        report_retired_form(Diagnostic(decl.introducer, "an interface must be declared 'let'").with_code("E0583")
+                                .label("'const' would close the interface")
+                                .note("an interface is open: classes implement it and interfaces extend it")
+                                .suggest("declare the interface 'let'", decl.introducer, "let",
+                                         Applicability::MachineApplicable));
+        return;
+    }
+    if (decl.constant) return;
+    std::string what;
+    std::string reason;
+    const auto& owner = symbol(lexical);
+    if (decl.kind == DeclKind::Enum) {
+        what = "an enum";
+    } else if (decl.kind == DeclKind::Class && decl.record) {
+        what = "a record";
+    } else if (decl.kind == DeclKind::Class && decl.singleton) {
+        what = "a singleton";
+    } else if (decl.kind == DeclKind::Function && !decl.cast_target) {
+        if (decl.extension) {
+            what = "an extension function";
+            reason = "it is called by its receiver's type, never overridden";
+        } else if (decl.static_member) {
+            what = "a static function";
+            reason = "a static function is never overridden";
+        } else if (owner.kind == SymbolKind::File) {
+            what = "a function at file level";
+            reason = "a function at file level is never overridden";
+        } else if (owner.kind == SymbolKind::Module && owner.constant) {
+            what = "a function of a 'const' module";
+            reason = "no module extends a 'const' module";
+        } else if (owner.kind == SymbolKind::Class && has_tag(owner, TagId::Final)) {
+            what = decl.name == "init" || decl.name == "deinit" ? "a constructor or destructor of a 'const' class"
+                                                                : "a method of a 'const' class";
+            reason = "no class extends a 'const' class";
+        }
+    }
+    if (what.empty()) return;
+    auto error = Diagnostic(decl.introducer, what + " must be declared 'const'").with_code("E0582")
+                     .label("'let' would leave it open");
+    error.note(reason.empty() ? what + " is closed: nothing extends or overrides it" : reason);
+    // Only 'let' is rewritten: 'last' on a definition is an error of its own
+    // kind, and the fix would hide which binding was meant.
+    if (!decl.last)
+        error.suggest("declare it 'const'", decl.introducer, "const", Applicability::MachineApplicable);
+    else
+        error.note("no fix: 'last' never introduces a definition; write 'const'");
+    report_retired_form(std::move(error));
+}
+
 // Why a field of type `type` cannot be held by a record, or nothing when it
 // can (Records030.md, the record-eligible types). `inner` names the part of
 // the type that fails, when it is not the type itself.

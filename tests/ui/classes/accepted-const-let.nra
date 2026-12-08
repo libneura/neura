@@ -6,7 +6,7 @@ let Named = interface (
 );
 
 const Fixed = class implements Named (
-    export let name = func -> string => "fixed";
+    export const name = func -> string => "fixed";
 );
 
 let Shape = class (

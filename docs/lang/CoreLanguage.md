@@ -92,7 +92,7 @@ The parser accepts the modifiers in any order. `neura fmt` writes them in the ca
 | --- | --- |
 | `static` | `override`, `extension`, `synchronized` |
 | `override` | `static`, `extension`, `sealed`, `last` |
-| `extension` | `static`, `override`, `const` or `last` |
+| `extension` | `static`, `override`, `last` |
 | `proof` | every modifier but `export`, and `const` or `last` |
 
 `sealed` and `synchronized` stand for the tags `Sealed` and `Synchronized`: the compiler records them as those tags, after the tags written above the declaration, and the tag rules that name them apply, such as `sealed` with a `const` class ([E0907](../diagnostics/E0907.md)). The tags `.Sealed` and `.Synchronized` are retired ([E0294](../diagnostics/E0294.md)).
@@ -127,6 +127,8 @@ On a definition, the introducer also says whether it can be replaced. `const` is
 | class | cannot be extended | can be extended |
 | method of a class or module | cannot be overridden | can be overridden |
 | `override` method | overrides and closes (`override const`) | overrides and stays open (`override let`) |
+
+Some definitions can only be closed, because nothing extends or overrides them, and are written `const`: a function at file level, a static function, an extension function, the function members of a `const` class (its constructor and destructor included) and of a `const` module, an enum, a record and a singleton. `let` there is [E0582](../diagnostics/E0582.md), whose fix writes `const`. An interface is open and is written `let`; `const` on one is [E0583](../diagnostics/E0583.md). A `let` function of a `let` class or module stays open, and nothing reports it.
 
 <!-- example: check -->
 ```neura

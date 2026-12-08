@@ -862,6 +862,7 @@ private:
     void lower_record_members(SymbolId id);
     std::vector<TagSyntax> record_tags(const Declaration& decl) const;
     std::vector<TagSyntax> declared_tags(const Declaration& decl, SymbolId lexical) const;
+    void check_closed_declaration(const Declaration& decl, SymbolId lexical);
     std::optional<std::string> record_ineligible(const IrType& type, IrType& inner, std::vector<IrType> path = {}) const;
     void check_record(SymbolId id);
     void reject_record_destroy(const IrNode& object) const;
@@ -1298,6 +1299,7 @@ SymbolId Lowering::declare(const Declaration& decl, SymbolId owner, SymbolKind k
     if (!decl.hooks.empty() && kind == SymbolKind::Class) declare_hooks(decl, id);
     attach_tags(program_, id, tag_target(program_, id), declared_tags(decl, lexical),
                 decl.name_span.value_or(decl.span), entries_[id].overloads);
+    check_closed_declaration(decl, lexical);
     if (kind == SymbolKind::Law) {
         entries_[id].resolution = Resolution::Resolved;
         law_declarations_.emplace(id, &decl);

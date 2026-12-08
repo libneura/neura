@@ -1,0 +1,26 @@
+// 'let' functions of open classes and modules stay open and are not
+// reported: they keep their meaning, overridable. A closed declaration is
+// written 'const', an extension function 'extension const'.
+let Shape = class (
+    export let name = func -> string => "shape";
+    export let init = func {
+    };
+);
+
+let Tools = module (
+    export let help = func -> string => "help";
+);
+
+let Counter = class (
+    export let step: func(int) -> int = func(x: int) -> int => x + 1;
+);
+
+const local = func {
+    let twice = func(x: int) -> int => x * 2;
+    const half = func(x: int) -> int => x / 2;
+    let n = twice(half(4));
+};
+
+extension const shout = func(text: string) -> string => text + "!";
+
+const Color = enum (Red, Green);

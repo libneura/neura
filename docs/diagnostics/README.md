@@ -291,6 +291,8 @@ Errors about inheritance, interfaces, construction, destruction, field accessors
 | [E0591](E0591.md) | override on a member that replaces nothing |
 | [E0580](E0580.md) | type is not deeply immutable |
 | [E0581](E0581.md) | frozen storage is exposed or changed |
+| [E0582](E0582.md) | let on a declaration that is closed |
+| [E0583](E0583.md) | const on an interface |
 
 ## E06xx: Concurrency
 

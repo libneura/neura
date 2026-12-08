@@ -1,18 +1,8 @@
 error[E0403]: expected string, got int32
- --> $DIR/reference-mark-missing-abandoned.nra:9:21
-  |
-9 |     let r: string = bump(count);
-  |                     ^^^^^^^^^^^ expected string, found int32
-  |            ------ expected because of this type
+  --> $DIR/reference-mark-missing-abandoned.nra:10:21
+   |
+10 |     let r: string = bump(count);
+   |                     ^^^^^^^^^^^ expected string, found int32
+   |            ------ expected because of this type
 
-error[E0286]: a place bound as a reference is written with '&'
- --> $DIR/reference-mark-missing-abandoned.nra:9:26
-  |
-9 |     let r: string = bump(count);
-  |                          ^^^^^ bound as a reference here
-  |
-  = note: no fix: the statement that holds it has another error, so the types that its fix depends on are not final
-  = help: write '&' before it
-
-Some errors have detailed explanations: E0286, E0403.
-For more information about an error, try `neura explain E0286`.
+For more information about this error, try `neura explain E0403`.

@@ -1,3 +1,4 @@
 // A tuple literal in square brackets whose statement lowering leaves at an
-// error has no fix (E0288): the types its fix depends on are not final.
+// error is not E0288: whether it is a tuple is not final there, so the
+// statement's own error stands alone.
 let p: (int32, string) = [1, undefined_name];

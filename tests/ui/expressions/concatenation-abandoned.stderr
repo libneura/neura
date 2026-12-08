@@ -1,18 +1,7 @@
 error[E0403]: expected int32, got string
- --> $DIR/concatenation-abandoned.nra:4:20
+ --> $DIR/concatenation-abandoned.nra:5:20
   |
-4 |     let t: int32 = (a .. a) + 1;
+5 |     let t: int32 = (a .. a) + 1;
   |                    ^^^^^^^^ expected int32, found string
 
-error[E0287]: a string chain is retired; join strings with '+'
- --> $DIR/concatenation-abandoned.nra:4:20
-  |
-4 |     let t: int32 = (a .. a) + 1;
-  |                    ^^^^^^^^ these strings are joined with '..'
-  |
-  = note: '..' and '..=' make ranges only; '+' joins strings and '+=' appends to one
-  = note: no fix: the statement that holds it has another error, so the types that its fix depends on are not final
-  = help: write 'a + b'
-
-Some errors have detailed explanations: E0287, E0403.
-For more information about an error, try `neura explain E0287`.
+For more information about this error, try `neura explain E0403`.

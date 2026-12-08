@@ -7811,8 +7811,9 @@ std::vector<Diagnostic> retired_character_literals(const std::vector<ParsedFile>
 }
 
 // Every place that lowering bound as a reference without '&' at or after
-// `mark` (E0286), once per position, with the fix that writes '&' where
-// the statement that holds it lowered without an error.
+// `mark` (E0286), once per position, with the fix that writes '&'. A place
+// in a statement that lowering left at an error is not reported: how it is
+// bound is not final there.
 std::vector<Diagnostic> missing_reference_marks(DiagnosticSink* sink, std::size_t mark) {
     std::map<std::pair<std::string, std::size_t>, std::pair<Span, bool>> found;
     if (sink)
@@ -7823,11 +7824,10 @@ std::vector<Diagnostic> missing_reference_marks(DiagnosticSink* sink, std::size_
     std::vector<Diagnostic> result;
     for (const auto& [position, place] : found) {
         const auto& [span, left] = place;
+        if (left) continue;
         auto error = Diagnostic(span, "a place bound as a reference is written with '&'").with_code("E0286")
                          .label("bound as a reference here");
-        if (left)
-            error.note("no fix: " + std::string(abandoned_reason)).help("write '&' before it");
-        else if (const auto at = source_span(span.file, span.offset, 0))
+        if (const auto at = source_span(span.file, span.offset, 0))
             error.suggest("write '&' before it", {{*at, "&"}}, Applicability::MachineApplicable);
         else
             error.help("write '&' before it");
@@ -7891,6 +7891,7 @@ std::vector<Diagnostic> retired_string_chains(DiagnosticSink* sink, std::size_t 
     struct Typings {
         Span span;
         bool statement{};
+        bool left{};
         std::set<std::string> fixes;
         std::string declined;
     };
@@ -7904,10 +7905,14 @@ std::vector<Diagnostic> retired_string_chains(DiagnosticSink* sink, std::size_t 
             if (const auto* statement = note.argument("statement")) typings.statement = *statement == "yes";
             if (const auto* fix = note.argument("fix")) typings.fixes.insert(*fix);
             if (const auto* reason = note.argument("declined")) typings.declined = *reason;
-            if (abandoned(note) && typings.declined.empty()) typings.declined = abandoned_reason;
+            if (abandoned(note)) typings.left = true;
         }
     std::vector<Diagnostic> result;
     for (const auto& [position, typings] : found) {
+        // A chain in a statement that lowering left at another error is not
+        // reported: which operands are strings is not final there. Its own
+        // errors (E1100, E0263) leave the statement too, and give a reason.
+        if (typings.left && typings.declined.empty()) continue;
         auto error = typings.statement
             ? Diagnostic(typings.span, "the statement 'place ..= text;' is retired; append with '+='")
                   .with_code("E0287").label("'..=' appends text here")
@@ -7948,8 +7953,8 @@ std::vector<Diagnostic> retired_string_chains(DiagnosticSink* sink, std::size_t 
 // Every literal in square brackets that lowering made a tuple at or after
 // `mark` (E0288), once per source position. Its fix writes parentheses (a
 // ',' before ')' for one element) where every typing of the position made
-// it a tuple; where one made it an array, or the statement that holds it
-// has another error, it has none.
+// it a tuple; where one made it an array it has none. A literal in a
+// statement that lowering left at an error is not reported.
 std::vector<Diagnostic> retired_bracket_tuples(DiagnosticSink* sink, std::size_t mark) {
     struct Typings {
         Span span;
@@ -7969,7 +7974,7 @@ std::vector<Diagnostic> retired_bracket_tuples(DiagnosticSink* sink, std::size_t
         }
     std::vector<Diagnostic> result;
     for (const auto& [position, typings] : found) {
-        if (!typings.tuple) continue;
+        if (!typings.tuple || typings.left) continue;
         const auto& span = typings.span;
         auto error = Diagnostic(span, "a tuple literal in square brackets is retired; write parentheses")
                          .with_code("E0288").label("this literal is a tuple");
@@ -7979,9 +7984,6 @@ std::vector<Diagnostic> retired_bracket_tuples(DiagnosticSink* sink, std::size_t
         if (typings.array) {
             error.help("write it in parentheses where it is a tuple, as in '(a, b)'")
                 .note("lowering also makes this literal an array, so no one text replaces it");
-        } else if (typings.left) {
-            error.note("no fix: " + std::string(abandoned_reason))
-                .help("write it in parentheses, as in '(a, b)', or '(a,)' for one element");
         } else if (text && text->starts_with('[') && text->ends_with(']') && open && close) {
             error.suggest("write parentheses", {{*open, "("}, {*close, typings.elements == 1 ? ",)" : ")"}},
                           Applicability::MachineApplicable);

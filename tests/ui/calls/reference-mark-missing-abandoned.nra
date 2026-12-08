@@ -1,5 +1,6 @@
 // A place bound as a reference in a statement that lowering leaves at an
-// error has no fix (E0286): the binding is not final there.
+// error is not E0286: the binding is not final there, so the statement's
+// own error stands alone.
 let bump = func(value: &int) -> int {
     ++value;
     return value;

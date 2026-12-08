@@ -146,6 +146,10 @@ std::string describe(const IrType& type) {
         return text + (type.arguments.size() == 1 ? ",)" : ")");
     }
     if (type.arguments.empty()) return type.name;
+    // The library optional is written `T?`. A message has no program to tell it
+    // from another enum named Optional, so it goes by name and shape.
+    if (type.kind == TypeKind::Enum && type.name == "Optional" && type.arguments.size() == 1)
+        return describe(type.arguments.front()) + "?";
     std::string name = type.name + "<";
     for (const auto& arg : type.arguments) {
         if (name.back() != '<') name += ", ";
@@ -4876,7 +4880,7 @@ IrNode Lowering::expression_node(const Expr& expr, Context& context, const IrTyp
             result.type = *expected;
         } else {
             if (expr.operands.empty())
-                throw Diagnostic(expr.span, "empty collection literal needs an expected type").with_code("E0425");
+                throw Diagnostic(expr.span, "empty collection literal needs an expected type").with_code("E0586");
             auto first = value(expr.operands.front(), context);
             result.type = collection_type(TypeKind::Array, first.type);
             result.operands.push_back(std::move(first));

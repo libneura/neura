@@ -223,7 +223,7 @@ IrNode Lowering::coalesce(const Expr& expr, Context& context) {
     try {
         right = value(expr.operands[1], context, &type);
     } catch (const Diagnostic& error) {
-        if (error.code() != "E0403" && error.code() != "E0425") throw;
+        if (error.code() != "E0403" && error.code() != "E0425" && error.code() != "E0586") throw;
         throw invalid(expr.operands[1].span, "invalid fallback of '?\?'",
                       "expected " + describe(type) + ", the type of the left operand's value")
             .note("the fallback is not converted; it must be assignable to " + describe(type));

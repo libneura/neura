@@ -2,6 +2,6 @@ error[E1007]: URL not allowed
  --> $DIR/bad-presentation-url.nra:1:80
   |
 1 | ... 10 10"><rect width="10" height="10" fill="url(https://example.com/p.svg#a)"></rect></svg> };
-  |                                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ a presentation attribute takes url() only as url(#name), and no backslash
+  |                                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ a presentation attribute takes url() only as url(#name)
 
 For more information about this error, try `neura explain E1007`.

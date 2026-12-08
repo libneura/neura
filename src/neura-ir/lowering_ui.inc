@@ -290,10 +290,22 @@ private:
         if (html_bindings::contains(html_bindings::url_attributes, attribute.name) && !html_bindings::allowed_url(value))
             throw Diagnostic(span, "URL not allowed").with_code("E1007")
                 .label("use a relative URL or the https, http, mailto or tel scheme");
-        if (element.svg && html_bindings::contains(html_bindings::svg_presentation, attribute.name) &&
-            !html_bindings::allowed_presentation(value))
-            throw Diagnostic(span, "URL not allowed").with_code("E1007")
-                .label("a presentation attribute takes url() only as url(#name), and no backslash");
+        if (element.svg && html_bindings::contains(html_bindings::svg_presentation, attribute.name)) {
+            if (const auto refused = html_bindings::refused_presentation(value)) {
+                auto error = Diagnostic(span, "URL not allowed").with_code("E1007");
+                auto folded = *refused;
+                for (auto& c : folded) {
+                    if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+                }
+                if (refused->empty()) error.label("a presentation attribute takes no quote or backslash");
+                else if (folded == "url")
+                    error.label("a presentation attribute takes url() only as url(#name)");
+                else error.label("a presentation attribute cannot call '" + *refused + "('");
+                if (folded == "var")
+                    error.help("colour an SVG from a stylesheet rule, or with currentColor");
+                throw error;
+            }
+        }
         if (attribute.name == "srcset") {
             for (const auto& [begin, end] : srcset_urls(value)) {
                 const auto candidate = value.substr(begin, end - begin);

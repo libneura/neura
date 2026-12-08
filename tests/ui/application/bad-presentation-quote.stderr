@@ -1,0 +1,7 @@
+error[E1007]: URL not allowed
+ --> $DIR/bad-presentation-quote.nra:1:80
+  |
+1 | ...th="10" height="10" mask="image-set(&#34;https://example.com/x.png&#34; 1x)"></rect></svg> };
+  |                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ a presentation attribute takes no quote or backslash
+
+For more information about this error, try `neura explain E1007`.

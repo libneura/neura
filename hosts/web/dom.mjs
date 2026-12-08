@@ -66,6 +66,11 @@ const ATTRIBUTE_PREFIXES = ["aria-", "data-"];
 // The names with a capital letter, on an SVG element. Every other name is lowercase.
 const SVG_CASED_ATTRIBUTES = words("viewBox pathLength");
 const URL_ATTRIBUTES = words("href src poster cite action formaction");
+// The functions an SVG presentation value may call, in ASCII lowercase; url only as url(#name).
+const PRESENTATION_FUNCTIONS = words(
+    "url rgb rgba hsl hsla hwb lab lch oklab oklch color color-mix matrix translate translatex translatey scale " +
+    "scalex scaley rotate skew skewx skewy blur brightness contrast drop-shadow grayscale hue-rotate invert opacity " +
+    "saturate sepia calc min max clamp");
 const URL_SCHEMES = words("http https mailto tel");
 // Schemes a srcset candidate may not use, of those URL_SCHEMES allows.
 const SRCSET_REFUSED_SCHEMES = words("mailto tel");
@@ -214,12 +219,17 @@ function allowedAttribute(record, name) {
         ((record.svg ? SVG_ATTRIBUTES : HTML_ATTRIBUTES).get(record.tag)?.has(name) ?? false);
 }
 
-// An SVG presentation value with no backslash, whose every url( in any ASCII case is url(#name), the name
-// matching [A-Za-z][A-Za-z0-9_-]*.
+// An SVG presentation value with no quote or backslash, whose every function, named by the run of name characters
+// before its '(', PRESENTATION_FUNCTIONS lists in ASCII lowercase, url only as url(#name) with the name matching
+// [A-Za-z][A-Za-z0-9_-]*.
 function allowedPresentation(value) {
-    if (value.includes("\\")) return false;
-    for (const match of value.matchAll(/[Uu][Rr][Ll]\(/gu)) {
-        if (!/^[Uu][Rr][Ll]\(#[A-Za-z][A-Za-z0-9_-]*\)/u.test(value.slice(match.index))) return false;
+    if (/[\u0022\u0027\\]/u.test(value)) return false;
+    for (const match of value.matchAll(/([A-Za-z0-9_\-\u{80}-\u{10FFFF}]*)\(/gu)) {
+        if (match[1] === "") continue;
+        const name = match[1].replace(/[A-Z]/gu, letter => letter.toLowerCase());
+        if (!PRESENTATION_FUNCTIONS.has(name)) return false;
+        const open = match.index + match[1].length;
+        if (name === "url" && !/^\(#[A-Za-z][A-Za-z0-9_-]*\)/u.test(value.slice(open))) return false;
     }
     return true;
 }

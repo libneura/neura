@@ -134,7 +134,8 @@ def checker_rules(root):
     library = (root / "stdlib/std/ui.nra").read_text(encoding="utf-8")
     view = r"constexpr std::string_view {} ="
     rules = {name: words(bindings, view.format(name), bindings_path)
-             for name in ("html_elements", "svg_elements", "global_attributes", "svg_presentation", "url_attributes")}
+             for name in ("html_elements", "svg_elements", "global_attributes", "svg_presentation", "url_attributes",
+                          "presentation_functions")}
     rules["html_attributes"] = dict(map(split_names, entries(bindings, r"\bhtml\[\] = ", bindings_path)))
     rules["svg_attributes"] = dict(map(split_names, entries(bindings, r"\bsvg_attributes\[\] = ", bindings_path)))
     rules["events"] = {entry[0]: (entry[2], entry[3]) for entry in entries(bindings, r"\bevents\[\] = ", bindings_path)}
@@ -172,7 +173,7 @@ def checker_rules(root):
 CODE = [
     ("src/neura-ir/html_bindings.inc", "bool contains(", None, "faa74a94a99dcc68", "allowedAttribute in dom.mjs"),
     ("src/neura-ir/html_bindings.inc", "bool allowed_url(", None, "85f1fb92f7f7e8b5", "allowedUrl in dom.mjs"),
-    ("src/neura-ir/html_bindings.inc", "bool allowed_presentation(", None, "455ebb07fe108edc", "allowedPresentation in dom.mjs"),
+    ("src/neura-ir/html_bindings.inc", "std::optional<std::string> refused_presentation(", None, "ac97426e973f3332", "allowedPresentation in dom.mjs"),
     ("src/parser/html_template.cpp", "bool lower(char c)", "bool word_char(", "a47c364c367ea599", "allowedAttribute in dom.mjs"),
     ("src/parser/html_template.cpp", "std::string_view name(bool attribute = false)", None, "03c293668ece1f5e",
      "allowedAttribute in dom.mjs"),
@@ -183,12 +184,12 @@ CODE = [
     ("src/parser/html_tables.inc", "bool svg_cased_attribute(", None, "631c16b7129c8f84", "allowedAttribute in dom.mjs"),
     ("src/neura-ir/lowering_ui.inc", "static bool starts_with_name(", None, "2a4246ffebf10b0a", "allowedAttribute in dom.mjs"),
     ("src/neura-ir/lowering_ui.inc", "void require_attribute(", None, "1ec61e3b5e5b5a3a", "allowedAttribute in dom.mjs"),
-    ("src/neura-ir/lowering_ui.inc", "void static_attribute(", None, "07fc4c82bc5cb868", "allowedAttributeValue in dom.mjs"),
+    ("src/neura-ir/lowering_ui.inc", "void static_attribute(", None, "4e2fa06a85435ad1", "allowedAttributeValue in dom.mjs"),
     ("src/neura-ir/lowering_ui.inc", "Json bind_attribute(", None, "0588a121e1b021f1",
      "allowedAttribute and allowedAttributeValue in dom.mjs"),
     ("stdlib/std/ui.nra", "export let url = func(", None, "6e4e5f269630d5c9", "allowedUrl in dom.mjs"),
     ("hosts/web/dom.mjs", "function allowedUrl(", None, "1aceb2cf058c713e", "allowed_url in html_bindings.inc and url in stdlib/std/ui.nra"),
-    ("hosts/web/dom.mjs", "function allowedPresentation(", None, "84f4b03debedeee0", "allowed_presentation in html_bindings.inc"),
+    ("hosts/web/dom.mjs", "function allowedPresentation(", None, "04afb3010ffb41c4", "refused_presentation in html_bindings.inc"),
     ("hosts/web/dom.mjs", "function allowedAttribute(", None, "e470fc7a29ba8f66",
      "require_attribute in lowering_ui.inc and attribute in html_template.cpp"),
     ("hosts/web/dom.mjs", "function allowedAttributeValue(", None, "17191fcb8974004f", "static_attribute in lowering_ui.inc"),
@@ -202,7 +203,7 @@ WRITE_CALLS = ('check(allowedAttribute(record, op.name), ',
 # The tables of html_bindings.inc. The host has no copy of the value types (boolean and numeric attributes): it
 # cannot tell a static attribute from a dynamic one, and a static value is not typed.
 BINDING_TABLES = {"html_elements", "svg_elements", "global_attributes", "svg_presentation", "boolean_attributes",
-                  "numeric_attributes", "url_attributes"}
+                  "numeric_attributes", "url_attributes", "presentation_functions"}
 
 
 def skip_literal(text, at):
@@ -341,7 +342,8 @@ def host_rules(root):
     const = r"\bconst {} = "
     rules = {name.lower(): words(host, const.format(name), path)
              for name in ("HTML_ELEMENTS", "SVG_ELEMENTS", "GLOBAL_ATTRIBUTES", "SVG_PRESENTATION", "URL_ATTRIBUTES",
-                          "URL_SCHEMES", "SRCSET_REFUSED_SCHEMES", "SVG_CASED_ATTRIBUTES", "ATTRIBUTE_PREFIXES")}
+                          "URL_SCHEMES", "SRCSET_REFUSED_SCHEMES", "SVG_CASED_ATTRIBUTES", "ATTRIBUTE_PREFIXES",
+                          "PRESENTATION_FUNCTIONS")}
     rules["html_attributes"] = dict(map(split_names, entries(host, const.format("HTML_ATTRIBUTES"), path)))
     rules["svg_attributes"] = dict(map(split_names, entries(host, const.format("SVG_ATTRIBUTES"), path)))
     rules["events"] = {entry[0]: (entry[1], entry[2]) for entry in entries(host, const.format("EVENTS"), path)}

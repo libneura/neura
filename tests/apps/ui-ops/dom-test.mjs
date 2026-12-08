@@ -216,6 +216,38 @@ async function sharedCases() {
     return cases.length;
 }
 
+// Why a presentation value takes no backslash and no var(): written to the DOM directly, a CSS escape that spells
+// url( or image-set(, and var() of a custom property that holds url(), make the browser fetch. The host refuses them.
+async function presentationFetches() {
+    const NS = "http://www.w3.org/2000/svg";
+    const values = ["\\75 rl(/probe-escape-1.png)", "u\\72 l(/probe-escape-2.png)", "\\55RL(/probe-escape-3.png)",
+                    "\\69mage-set(url(/probe-escape-4.png) 1x)", "var(--probe)"];
+    const expected = ["probe-escape-1.png", "probe-escape-2.png", "probe-escape-3.png", "probe-escape-4.png", "probe-var.png"];
+    const svg = document.createElementNS(NS, "svg");
+    svg.style.setProperty("--probe", "url(/probe-var.png)");
+    document.body.append(svg);
+    for (const value of values) {
+        const rect = document.createElementNS(NS, "rect");
+        rect.setAttribute("width", "10");
+        rect.setAttribute("height", "10");
+        rect.setAttribute("mask", value);
+        svg.append(rect);
+        getComputedStyle(rect).maskImage;
+    }
+    const fetched = () => new Set(performance.getEntriesByType("resource").map(entry => new URL(entry.name).pathname.slice(1)));
+    for (let waited = 0; waited < 5000 && !expected.every(name => fetched().has(name)); waited += 100)
+        await new Promise(resolve => setTimeout(resolve, 100));
+    const seen = fetched();
+    equal(expected.filter(name => !seen.has(name)).join(" "), "", "the browser fetches for each probe value");
+    svg.remove();
+    fixture((root, adapter) => {
+        adapter.apply([{ op: "element", id: 1, name: "svg", svg: true, parent: 0, before: null },
+                       { op: "element", id: 2, name: "rect", svg: true, parent: 1, before: null }]);
+        for (const value of values)
+            throws(() => adapter.apply([attr(2, "mask", value)]), InvalidBatch, "refuse mask " + value);
+    });
+}
+
 // The host refuses the attribute names and URL values the template checker refuses, whatever sent them.
 function attributes() {
     const svg = (id, name, parent) => ({ op: "element", id, name, svg: true, parent, before: null });
@@ -648,7 +680,7 @@ function assets() {
     });
 }
 
-const tests = [batches, validation, snapshots, sharedCases, attributes, namedAccess, namedAccessServices, handlers, controls, hostFailure,
+const tests = [batches, validation, snapshots, sharedCases, presentationFetches, attributes, namedAccess, namedAccessServices, handlers, controls, hostFailure,
                postCommit, assets];
 let report;
 try {

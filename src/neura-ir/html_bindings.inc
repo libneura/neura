@@ -24,6 +24,11 @@ constexpr std::string_view boolean_attributes =
 constexpr std::string_view numeric_attributes =
     "colspan rowspan min max step width height tabindex maxlength minlength size rows cols start span";
 constexpr std::string_view url_attributes = "href src poster cite action formaction";
+// The functions an SVG presentation value may call, in ASCII lowercase; url only as url(#name).
+constexpr std::string_view presentation_functions =
+    "url rgb rgba hsl hsla hwb lab lch oklab oklch color color-mix matrix translate translatex translatey scale "
+    "scalex scaley rotate skew skewx skewy blur brightness contrast drop-shadow grayscale hue-rotate invert opacity "
+    "saturate sepia calc min max clamp";
 
 bool contains(std::string_view words, std::string_view word) {
     for (auto pos = words.find(word); pos != std::string_view::npos; pos = words.find(word, pos + 1)) {
@@ -125,23 +130,32 @@ bool allowed_url(std::string_view value) {
     return contains("http https mailto tel", scheme);
 }
 
-// An SVG presentation value with no backslash, whose every url( in any ASCII case is url(#name), the name
-// matching [A-Za-z][A-Za-z0-9_-]*.
-bool allowed_presentation(std::string_view value) {
-    if (value.find('\\') != std::string_view::npos) return false;
+// What an SVG presentation value may not hold, or nothing: an empty string for a quote or a backslash, or the
+// name of a function, as written, that presentation_functions does not list or that is url( other than url(#name),
+// the name matching [A-Za-z][A-Za-z0-9_-]*. A function's name is the run of name characters, ASCII or not,
+// before its '('.
+std::optional<std::string> refused_presentation(std::string_view value) {
+    if (value.find_first_of("\"'\\") != std::string_view::npos) return std::string{};
     const auto lower = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; };
     const auto letter = [](char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); };
-    const auto name_char = [&](char c) { return letter(c) || (c >= '0' && c <= '9') || c == '_' || c == '-'; };
-    for (std::size_t i = 0; i + 4 <= value.size(); ++i) {
-        if (lower(value[i]) != 'u' || lower(value[i + 1]) != 'r' || lower(value[i + 2]) != 'l' || value[i + 3] != '(')
-            continue;
-        auto end = i + 4;
-        if (end + 1 >= value.size() || value[end] != '#' || !letter(value[end + 1])) return false;
+    const auto word_char = [&](char c) { return letter(c) || (c >= '0' && c <= '9') || c == '_' || c == '-'; };
+    const auto name_char = [&](char c) { return word_char(c) || static_cast<unsigned char>(c) >= 0x80; };
+    for (auto open = value.find('('); open != std::string_view::npos; open = value.find('(', open + 1)) {
+        auto begin = open;
+        while (begin > 0 && name_char(value[begin - 1])) --begin;
+        if (begin == open) continue;
+        const std::string name(value.substr(begin, open - begin));
+        std::string folded = name;
+        for (auto& c : folded) c = lower(c);
+        if (!contains(presentation_functions, folded)) return name;
+        if (folded != "url") continue;
+        auto end = open + 1;
+        if (end + 1 >= value.size() || value[end] != '#' || !letter(value[end + 1])) return name;
         end += 2;
-        while (end < value.size() && name_char(value[end])) ++end;
-        if (end >= value.size() || value[end] != ')') return false;
+        while (end < value.size() && word_char(value[end])) ++end;
+        if (end >= value.size() || value[end] != ')') return name;
     }
-    return true;
+    return std::nullopt;
 }
 
 } // namespace html_bindings

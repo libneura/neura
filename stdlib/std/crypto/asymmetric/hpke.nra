@@ -410,17 +410,17 @@ export let Hpke = module (
     export let DhKem = class implements KeyEncapsulation<HpkePublicKey, HpkePrivateKey, SecretBytes, uint8[list]> (
         /// @brief The KEM.
         export last kem: Kem;
-        let generator: drbg.ChaCha20Drbg;
-        let has_generator: bool = false;
+        /// @brief Makes each ephemeral key; every constructor sets it, so no path leaves it unset.
+        last fresh_key: func() -> Result<HpkePrivateKey>;
 
         /// @brief The KEM with ephemeral keys from `Entropy.os_bytes`, or from the given generator.
         export let init = func(key_kem: Kem) {
             kem = key_kem;
+            fresh_key = new func -> Result<HpkePrivateKey> => generate_key_pair(key_kem);
             check();
         } or func(key_kem: Kem, random: drbg.ChaCha20Drbg) {
             kem = key_kem;
-            generator = random;
-            has_generator = true;
+            fresh_key = new func -> Result<HpkePrivateKey> => generate_key_pair(key_kem, random);
             check();
         };
 
@@ -434,12 +434,7 @@ export let Hpke = module (
 
         /// @brief A fresh ephemeral key pair.
         .NoDiscard
-        export let ephemeral_key = func -> Result<HpkePrivateKey> {
-            if (has_generator) {
-                return generate_key_pair(kem, generator);
-            }
-            return generate_key_pair(kem);
-        };
+        export let ephemeral_key = func -> Result<HpkePrivateKey> => fresh_key();
 
         /// @brief Encap(pkR) with the given ephemeral key. An X25519 or X448 key that gives an all-zero secret
         /// is `Custom` code `crypto.key_agreement`. Keys of another KEM trap.

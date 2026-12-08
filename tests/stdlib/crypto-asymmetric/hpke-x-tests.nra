@@ -185,6 +185,28 @@ let HpkeXTests = module (
         }
     };
 
+    // A KEM or suite made without a generator takes each ephemeral key from the OS; one made with a generator
+    // takes it from the generator.
+    export let test_ephemeral_keys = func {
+        last kem = hpke.Kem.DhKemX25519HkdfSha256;
+        last plain = new hpke.DhKem(kem);
+        last first = test.assert_ok(plain.ephemeral_key());
+        last second = test.assert_ok(plain.ephemeral_key());
+        test.assert(!first.public_key().equals(second.public_key()));
+        let seed: uint8[list] = new;
+        for (let i = 0; i < 32; i++) {
+            seed.append(i as uint8);
+        }
+        last one = new hpke.DhKem(kem, new drbg.ChaCha20Drbg(seed));
+        last two = new hpke.DhKem(kem, new drbg.ChaCha20Drbg(seed));
+        test.assert(test.assert_ok(one.ephemeral_key()).public_key().equals(test.assert_ok(two.ephemeral_key()).public_key()));
+        last recipient = test.assert_ok(hpke.generate_key_pair(kem));
+        last suite = new hpke.Suite(kem, hpke.Kdf.HkdfSha256, hpke.Aead.ChaCha20Poly1305);
+        last message: uint8[list] = new([104, 105]);
+        last sealed_bytes = test.assert_ok(suite.seal(recipient.public_key(), new, new, message));
+        test.assert_equal_string("6869", hex.encode(test.assert_ok(suite.open(sealed_bytes.enc, recipient, new, new, sealed_bytes.ciphertext))));
+    };
+
     // Single-shot seal and open, every mode through the named setups, and fresh keys.
     export let test_round_trips = func {
         let seed: uint8[list] = new;

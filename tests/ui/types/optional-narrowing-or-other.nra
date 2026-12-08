@@ -1,0 +1,5 @@
+// After `x != nil || flag` is true, `x` may still be absent.
+let f = func(x: int?, flag: bool) -> int {
+    if (x != nil || flag) { return x + 1; }
+    return 0;
+};

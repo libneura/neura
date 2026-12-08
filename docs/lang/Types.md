@@ -386,6 +386,29 @@ let items: int?[] = [1, nil, 3];
 let unset = missing == nil;
 ```
 
+#### Narrowing
+
+A read of an optional local or parameter that a test proves present has the payload type, for as long as the binding cannot change. The tests are `x != nil` and `x == nil` negated. A test narrows through `!`, `&&` and `||`: in the first arm of an `if` statement or expression where the condition is true, in the `else` arm where it is false, in the right operand of `&&` or `||`, in a loop whose test is true, and in a `match` arm whose guard is true. It also narrows in the code after an `if` whose other arm cannot complete, as `if (x == nil) { return 0; }` does. A narrowing holds across calls and `yield`, since only the function's own code can assign its bindings.
+
+An assignment to the binding ends its narrowing, and a loop that assigns it anywhere does not keep a narrowing from before the loop. A binding is never narrowed in a lambda or generator that captures it, in a `defer` call, or when the function passes it anywhere as a `&` argument. A field, an element and any other expression that is not a local or a parameter is not narrowed.
+
+<!-- example: check -->
+```neura
+let Node = class (
+    export let value: int = 0;
+    export let next: Node? = nil;
+);
+let sum = func(first: Node?) -> int {
+    let total = 0;
+    let node = first;
+    while (node != nil) {
+        total += node.value;
+        node = node.next;
+    }
+    return total;
+};
+```
+
 ### Object casts
 
 A class can declare a zero-argument conversion method with `let.as Target = func -> Target`. Each target appears at most once per class and must exactly match the method's declared return type. `or as` gives another conversion the same visibility. Separate declarations can choose visibility independently.

@@ -23,6 +23,7 @@
 #include "pointer_safety.hpp"
 #include "frozen.hpp"
 #include "nil_narrowing.hpp"
+#include "presence.hpp"
 #include "nominal.hpp"
 #include "purity.hpp"
 #include "reference_initialization.hpp"
@@ -360,6 +361,10 @@ private:
     std::set<const Statement*> reference_field_bindings_;
     // The single assignments of deferred `last` bindings (definite_assignment.hpp).
     std::set<const Statement*> deferred_assignments_;
+    // The reads of optional locals and parameters that a test proves present
+    // (presence.hpp): each has the payload type.
+    std::set<const Expr*> present_reads_;
+    bool place_root(const Expr& expr) const;
     std::map<std::pair<std::string, std::string>, SymbolId> linked_modules_;
     std::map<const Statement*, GlobalDestructure> destructures_;
     std::set<std::pair<SymbolId, SymbolId>> wrapper_imports_;
@@ -4976,6 +4981,20 @@ IrNode Lowering::expression_node(const Expr& expr, Context& context, const IrTyp
         }
         auto result = reference(id, expr.span, context, promoted_receiver == no_symbol);
         if (symbol(id).kind == SymbolKind::Field) result = route_field(std::move(result), expr, context);
+        // A read that a test proves present has the payload type
+        // (docs/lang/Types.md, Narrowing). The binding a place is reached
+        // through keeps its optional type unless the payload is a reference,
+        // since a projected value would take the store.
+        if (present_reads_.contains(&expr) && place_expr_ != &expr) {
+            if (const auto* payload = optional_payload(result.type);
+                payload && (!place_root(expr) || class_reference(*payload) || payload->kind == TypeKind::List)) {
+                auto project = node(IrOp::EnumProject, expr.span, *payload);
+                project.symbol = library_variant(result.type.symbol, "Some", expr.span);
+                project.text = "0";
+                project.operands.push_back(std::move(result));
+                return project;
+            }
+        }
         if (promoted_receiver != no_symbol &&
             (symbol(id).kind == SymbolKind::Function || symbol(id).kind == SymbolKind::Global)) {
             auto module = node(IrOp::Reference, expr.span, symbol(promoted_receiver).type);
@@ -5372,6 +5391,17 @@ void Lowering::check_definite_assignment(const Declaration& function, SymbolId i
     if (!fields.empty()) options.constructor = &constructor;
     auto accepted = neura::check_definite_assignment(function.parameters, function.body, fields, options);
     deferred_assignments_.insert(accepted.begin(), accepted.end());
+    present_reads_.merge(proved_present_reads(function.parameters, function.body));
+}
+
+// Whether `expr` is the binding that the place being assigned is reached
+// through, as `x` is in `x.field = value` and `x[i] = value`.
+bool Lowering::place_root(const Expr& expr) const {
+    for (const auto* at = place_expr_; at; at = at->operands.empty() ? nullptr : &at->operands.front()) {
+        if (at == &expr) return true;
+        if (at->kind != ExprKind::Member && at->kind != ExprKind::Index) return false;
+    }
+    return false;
 }
 
 IrNode Lowering::discard_binding(const Declaration& decl, Context& context) {
@@ -7187,6 +7217,7 @@ IrProgram Lowering::run(const std::vector<ParsedFile>& files, LinkedImports link
             } else {
                 const auto accepted = neura::check_definite_assignment({}, std::span(&stmt, 1));
                 deferred_assignments_.insert(accepted.begin(), accepted.end());
+                present_reads_.merge(proved_present_reads({}, std::span(&stmt, 1)));
                 instructions.push_back(stmt.startup ? startup_block(stmt, ctx) : statement(stmt, ctx));
             }
         }

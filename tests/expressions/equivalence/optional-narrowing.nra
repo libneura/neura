@@ -1,0 +1,59 @@
+// A read that a test proves present has the payload type, and reads the
+// present value: through a loop over a list of optional links, an early
+// return, a `match` guard, an `if` expression and across `yield`.
+import Std.Io.Console as console;
+import Std.Program as program;
+import * from Std.Core.Optional;
+
+let Node = class (
+    export let value: int = 0;
+    export let next: Node? = nil;
+);
+let sum = func(first: Node?) -> int {
+    let total = 0;
+    let node = first;
+    while (node != nil) {
+        total += node.value;
+        node = node.next;
+    }
+    return total;
+};
+let early = func(x: int?) -> int {
+    if (x == nil) {
+        return -1;
+    }
+    return x * 2;
+};
+let guarded = func(x: int?, k: int?) -> int => match (k) {
+    Optional.Some(v) if (x != nil) => x + v,
+    _ => 0,
+};
+let arms = func(x: int?) -> int => if (x == nil) 0 else x + 1;
+let pair = iterator(x: int?) -> int {
+    if (x == nil) {
+        return;
+    }
+    yield x;
+    yield x + 1;
+};
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let tail = new Node();
+        tail.value = 2;
+        let head = new Node();
+        head.value = 40;
+        head.next = tail;
+        console.print_line("${sum(head)} ${sum(nil)} ${early(5)} ${early(nil)}");
+        console.print_line("${guarded(3, 4)} ${guarded(nil, 4)} ${arms(nil)} ${arms(5)}");
+        let total = 0;
+        for (let v: int in pair(10)) {
+            total += v;
+        }
+        for (let v: int in pair(nil)) {
+            total += 1000;
+        }
+        console.print_line("${total}");
+        return program.ExitCode.Ok;
+    };
+);

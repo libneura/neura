@@ -555,6 +555,7 @@ add_library(neura_compiler STATIC
     src/neura-ir/linker.cpp
     src/neura-ir/reference_initialization.cpp
     src/neura-ir/definite_assignment.cpp
+    src/neura-ir/presence.cpp
     src/neura-ir/nil_narrowing.cpp
     src/neura-ir/nil_table.cpp
     src/neura-ir/reference_storage.cpp

@@ -1,0 +1,9 @@
+// An assignment ends the narrowing of the binding it assigns.
+let f = func(x: int?) -> int {
+    let y = x;
+    if (y != nil) {
+        y = nil;
+        return y + 1;
+    }
+    return 0;
+};

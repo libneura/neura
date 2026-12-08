@@ -74,19 +74,38 @@ for (const [operations, label] of [
 ]) expect(refused(operations), "validated, expected a refusal: " + label);
 expect(!refused([...rect, attribute(2, "fill", "url(#a) " + "x".repeat(100))]), "refused a short url(#a) value");
 
-// Values at the text limit take time in proportion to their length: no check may be quadratic.
-const limit = 1024 * 1024;
-for (const [operations, label] of [
-    [[...rect, attribute(2, "fill", "x".repeat(limit))], "a presentation value of name characters"],
-    [[...rect, attribute(2, "fill", "url(#a)".repeat(limit / 8))], "a presentation value of url(#name)"],
-    [[element(1, "img"), attribute(1, "srcset", "/a.png 1x,".repeat(limit / 16))], "a srcset of many candidates"],
-    [[element(1, "img"), attribute(1, "srcset", "/a.png " + "(".repeat(limit - 8))], "a srcset of open parens"],
-    [[element(1, "a"), attribute(1, "href", "/" + "a".repeat(limit - 1))], "a long URL"],
-]) {
-    const start = performance.now();
-    refused(operations);
-    const elapsed = performance.now() - start;
-    expect(elapsed < 2000, `validating ${label} took ${Math.round(elapsed)} ms`);
+// Validation takes time in proportion to a value's length: no check may be quadratic. Each case is timed at SMALL
+// and at four times SMALL characters, repeated enough times that the smaller takes at least 20 ms, and the larger
+// must take less than RATIO times as long: a linear check takes about four times as long, a quadratic one about
+// sixteen. Each size runs three times and its fastest run counts. A ratio compares two runs on the same machine, so
+// the check holds however fast the machine is.
+const SMALL = 16 * 1024, RATIO = 8;
+const scaling = [
+    [n => [...rect, attribute(2, "fill", "x".repeat(n))], "a presentation value of name characters"],
+    [n => [...rect, attribute(2, "fill", "url(#a)".repeat(n / 8))], "a presentation value of url(#name)"],
+    [n => [element(1, "img"), attribute(1, "srcset", "/a.png 1x,".repeat(n / 16))], "a srcset of many candidates"],
+    [n => [element(1, "img"), attribute(1, "srcset", "/a.png " + "(".repeat(n - 8))], "a srcset of open parens"],
+    [n => [element(1, "a"), attribute(1, "href", "/" + "a".repeat(n - 1))], "a long URL"],
+];
+const timed = (operations, times) => {
+    let best = Infinity;
+    for (let run = 0; run < 3; ++run) {
+        const start = performance.now();
+        for (let time = 0; time < times; ++time) refused(operations);
+        best = Math.min(best, performance.now() - start);
+    }
+    return best;
+};
+for (const [make, label] of scaling) {
+    const small = make(SMALL), large = make(4 * SMALL);
+    let times = 1;
+    while (timed(small, times) < 20) times *= 2;
+    const smallMs = timed(small, times), largeMs = timed(large, times);
+    const ratio = largeMs / smallMs;
+    console.log(`${label}: ${SMALL} characters ${smallMs.toFixed(1)} ms, ${4 * SMALL} characters ` +
+                `${largeMs.toFixed(1)} ms (${times} run${times === 1 ? "" : "s"} each), ratio ${ratio.toFixed(1)}`);
+    expect(ratio < RATIO, `validating ${label}: ${4 * SMALL} characters take ${ratio.toFixed(1)} times as long as ` +
+                          `${SMALL}, not about four`);
 }
 
 // A root with a form ancestor: every batch is refused, the empty one and one of plain text included.

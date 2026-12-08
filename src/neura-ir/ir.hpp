@@ -405,6 +405,20 @@ struct IrWrittenType {
     std::string parameter{};
 };
 
+// A place a derived JSON codec decodes a record from a value that may be
+// `null`, which decodes to nil today: a record field (`slot` is -1), the
+// payload `slot` of an enum variant, or element `slot` of a tuple (`place`
+// is the derivation); one row of kind "codec" marks the derivation's place. `optional` marks an `Optional<R>` field, whose
+// present `null` decodes to `Some(nil)`. Editor information for the
+// nullability migrator; not part of a .nir file.
+struct IrJsonNull {
+    Span place;
+    long slot = -1;
+    bool optional = false;
+    std::string kind;
+    Span derive;
+};
+
 struct IrProgram {
     std::vector<IrSymbol> symbols;
     std::vector<IrBody> bodies;
@@ -463,6 +477,7 @@ struct IrProgram {
     // Editor information for the nullability migrator; not part of a .nir
     // file.
     std::vector<IrWrittenType> written_types{};
+    std::vector<IrJsonNull> json_nulls{};
 };
 
 // The source loader can supply this trusted library file and retry lowering.

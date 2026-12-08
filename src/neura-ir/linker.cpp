@@ -802,6 +802,11 @@ std::vector<SymbolId> link_ir(IrProgram& destination, IrProgram incoming, const 
         remapping.span(written.span);
         destination.written_types.push_back(std::move(written));
     }
+    for (auto& json : incoming.json_nulls) {
+        remapping.span(json.place);
+        remapping.span(json.derive);
+        destination.json_nulls.push_back(std::move(json));
+    }
     std::set<SymbolId> nil_records;
     for (const auto& record : destination.nil_bindings) nil_records.insert(record.binding);
     for (auto& record : incoming.nil_bindings) {

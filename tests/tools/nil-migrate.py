@@ -269,6 +269,108 @@ export let take = func(b: Box?) -> int => 0;
 let f = func() -> int => take(nil);
 """, path="stdlib/std/demo.nra", contains=["author rows (exported from a public library module, not rewritten): 0"])
 
+# A get-only property whose storage no body names is never read as storage:
+# it is not seeded as never stored. A plain field that nothing stores is.
+case("getter-not-stored", """
+let Holder = class (
+    let inner = new Box();
+    export let current: Box;
+        | get: inner;
+    export let spare: Box;
+    export let init = func() { };
+);
+let f = func(h: Holder) -> int => h.current.v;
+""", """
+let Holder = class (
+    let inner = new Box();
+    export let current: Box;
+        | get: inner;
+    export let spare: Box?;
+    export let init = func() { };
+);
+let f = func(h: Holder) -> int => h.current.v;
+""", absent=["Holder.current"])
+
+# A function type's compiler-made parameter (here `$arg0` of `func(T)` in
+# `Each<T>`) is one slot per instance: the nil of `Bag<Box>` does not reach
+# the closure of `Pair<Other>`, so `Other` stays a type argument as written.
+case("compiler-made-by-instance", """
+let Other = class ( export let w = 2; );
+let Each = interface<T> (
+    let each = func(action: func(T) -> void);
+);
+let Bag = class<T> implements Each<T> (
+    export let item: T;
+    export let init = func(x: T) { item = x; };
+    export let each = func(action: func(T) -> void) { action(item); };
+);
+let Pair = class<T> (
+    last inner: Each<T>;
+    export let init = func(source: Each<T>) { inner = source; };
+    export let visit = func() { inner.each(new func(seen: T) { }); };
+);
+let f = func() -> int {
+    new Pair<Box>(new Bag<Box>(nil)).visit();
+    new Pair<Other>(new Bag<Other>(new Other())).visit();
+    return 0;
+};
+""", """
+let Other = class ( export let w = 2; );
+let Each = interface<T> (
+    let each = func(action: func(T) -> void);
+);
+let Bag = class<T> implements Each<T> (
+    export let item: T;
+    export let init = func(x: T) { item = x; };
+    export let each = func(action: func(T) -> void) { action(item); };
+);
+let Pair = class<T> (
+    last inner: Each<T>;
+    export let init = func(source: Each<T>) { inner = source; };
+    export let visit = func() { inner.each(new func(seen: T) { }); };
+);
+let f = func() -> int {
+    new Pair<Box?>(new Bag<Box?>(nil)).visit();
+    new Pair<Other>(new Bag<Other>(new Other())).visit();
+    return 0;
+};
+""", contains=["inside a generic's instance, marked through its type argument: 3"])
+
+# A record field a derived JSON codec decodes holds nil for `null` today: it
+# is seeded and becomes `R?`; an `Optional<R>` field, where a present `null`
+# is `Some(nil)`, becomes `R??`. The variant payload is listed.
+case("json-codec", """
+import Std.Encoding.Json as json;
+let Key = record (id: int);
+let Entry = record (key: Key, note: Optional<Key>, low: int);
+let Event = enum (Idle, Named { key: Key });
+let EntryJson = derive json.Codec<Entry>;
+let EventJson = derive json.Codec<Event>;
+let first = func(entry: Entry) -> int => entry.key.id;
+""", """
+import Std.Encoding.Json as json;
+let Key = record (id: int);
+let Entry = record (key: Key?, note: Key??, low: int);
+let Event = enum (Idle, Named { key: Key });
+let EntryJson = derive json.Codec<Entry>;
+let EventJson = derive json.Codec<Event>;
+let first = func(entry: Entry) -> int => (entry.key as Key).id;
+""", header=OPTIONAL, contains=["Optional<R> fields written R?? 1, payloads and elements listed 1"])
+
+# Single-file mode rewrites the one program it is given and no other file.
+with tempfile.TemporaryDirectory(prefix="nil-migrate-") as temporary:
+    root = Path(temporary)
+    other = root / "other.nra"
+    other.write_text(PRELUDE + "let g = func() -> int { let b: Box = nil; return b.v; };\n", encoding="utf-8")
+    program = root / "main.nra"
+    program.write_text(PRELUDE + "let f = func() -> int { let b: Box = nil; return b.v; };\n", encoding="utf-8")
+    report = root / "report.txt"
+    result = subprocess.run([sys.executable, SCRIPT, "--neura", NEURA, "--root", root, "--write", "--report", report,
+                             "--file", program], capture_output=True, text=True, timeout=300)
+    assert result.returncode == 0, result
+    assert "let b: Box? = nil; return (b as Box).v;" in program.read_text(encoding="utf-8"), program.read_text()
+    assert "let b: Box = nil;" in other.read_text(encoding="utf-8"), other.read_text()
+
 # A program that imports the library: the library's own files lie outside
 # the root and stay as they are, whatever the program's flows say.
 with tempfile.TemporaryDirectory(prefix="nil-migrate-") as temporary:

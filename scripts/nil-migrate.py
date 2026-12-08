@@ -11,6 +11,7 @@ Usage:
                  [--library] [--programs LIST] [--graph FILE]... [PROGRAM.nra...]
                  [--report FILE] [--write | --patch FILE] [--only PREFIX]...
                  [--no-cuts]
+  nil-migrate.py --neura BIN [--root DIR] --file PROGRAM.nra [--report FILE] [--write | --patch FILE]
 
 For each program it runs `neura emit-ir --nil-graph` (one compile per
 program, in parallel) and merges the graphs: a declaration seen by several
@@ -20,13 +21,22 @@ imports every public module of `<root>/stdlib`; `--programs LIST` reads
 program paths, one per line, a line `a.nra+b.nra` compiling several files
 together. `--graph` reads graphs written earlier (tests).
 
+`--file` is the single-file mode, for a program written for the old
+typing after the corpus was rewritten (on another branch, say): run on a
+tree from before the change with that file added, it analyzes the program
+together with the whole library and rewrites only that file.
+
 What it decides
 - Seeds: `nil` stored, passed, returned or used as an initializer; a
   comparison with `nil`; a field no constructor path assigns (reference
   type; a field a helper method assigns is listed and never marked); a
   class static's `nil` default; `null_segment()` and the segment producers
   from an address (`of_address`, `get_address`), whose results become
-  `MemorySegment?`; `s.is_null()`, which becomes `s == nil`.
+  `MemorySegment?`; `s.is_null()`, which becomes `s == nil`; a record
+  field that a derived JSON codec (`derive json.Codec<R>`) decodes, which
+  decodes `null` to nil today. Such a field of type `Optional<R>` holds
+  three states (a present `null` is `Some(nil)`) and is written `R??`;
+  a variant payload or tuple element the codec decodes is listed.
 - Propagation: along every edge of the graph (initializer, assignment,
   argument, return, element, alias, override) from a read that the revised
   narrowing rule does not prove present. Override sets move together.
@@ -83,6 +93,7 @@ Places are `"file":offset:length` in bytes.
   foreign null_segment|is_null at PLACE [receiver=OFFSET:LENGTH]
   generic "NAME" at PLACE:LINE:COL instances=N
   type "T" [parameter="T"] at PLACE
+  json "field|payload|element of T" slot=N optional=0|1 at PLACE derive at PLACE:LINE:COL
 followed by the constructor table of `--nil-table`.
 """
 
@@ -116,6 +127,8 @@ CAST = re.compile(r'^  cast (\d+) type=' + QUOTED + r'( generated)? ' + PLACE + 
 EQUALS = re.compile(r'^  equals (\w+) slots=(\S+) ' + PLACE + '$')
 FOREIGN = re.compile(r'^  foreign (\w+) ' + PLACE + r'(?: receiver=(\d+):(\d+))?$')
 GENERIC = re.compile(r'^  generic ' + QUOTED + r' ' + PLACE + r':(\d+):(\d+) instances=(\d+)$')
+JSON = re.compile(r'^  json ' + QUOTED + r' slot=(-?\d+) optional=([01]) ' + PLACE + r' derive ' + PLACE +
+                  r':(\d+):(\d+)$')
 TYPE = re.compile(r'^  type ' + QUOTED + r'(?: parameter=' + QUOTED + r')? ' + PLACE + '$')
 INIT = re.compile(r'^  init %(\d+) of %(\d+) ' + QUOTED + r' (open|final)(.*?)(?: at ' + QUOTED + r':(\d+):(\d+))?$')
 NOINIT = re.compile(r'^  class %(\d+) ' + QUOTED + r' (open|final) no-init(.*?)(?: at ' + QUOTED + r':(\d+):(\d+))?$')
@@ -150,6 +163,7 @@ class Program:
         self.inits = []
         self.no_inits = []
         self.init_uses = []
+        self.json = []
 
 
 def parse_graph(name, text):
@@ -193,6 +207,11 @@ def parse_graph(name, text):
             elif m := GENERIC.match(line):
                 program.generics.append({"name": unquote(m[1]), "file": unquote(m[2]), "offset": int(m[3]),
                                          "line": int(m[5]), "column": int(m[6]), "instances": int(m[7])})
+            elif m := JSON.match(line):
+                program.json.append({"kind": unquote(m[1]), "slot": int(m[2]), "optional": m[3] == "1",
+                                     "file": unquote(m[4]), "offset": int(m[5]), "length": int(m[6]),
+                                     "derive": (unquote(m[7]), int(m[8]), int(m[9])), "line": int(m[10]),
+                                     "column": int(m[11])})
             elif m := TYPE.match(line):
                 program.types.append({"type": unquote(m[1]), "parameter": unquote(m[2]), "file": unquote(m[3]),
                                       "offset": int(m[4]), "length": int(m[5])})
@@ -400,6 +419,8 @@ class Migration:
         self.unassigned = {}                        # field key -> set of (class, init place, kind, helper)
         self.no_init = {}
         self.init_uses = set()
+        self.json_three_state = set()                # field places: Optional<R> fields a codec decodes
+        self.json_listed = set()                    # (kind, slot, place, derive place) not rewritten
         self.programs = 0
         self.failed = []
 
@@ -410,9 +431,16 @@ class Migration:
     def add(self, program):
         self.programs += 1
         local = {}
+        # The members a JSON derivation generates are declared at its place.
+        derived = {(self.sources.relative(row["file"]), row["offset"]) for row in program.json if row["kind"] == "codec"}
         for ident, row in program.slots.items():
             file = self.sources.relative(row["file"])
-            key = (file, row["offset"], row["kind"], row["name"], row["elem"], canonical_paths(row["instance"], self.sources))
+            instance = canonical_paths(row["instance"], self.sources)
+            # A compiler-made slot (a parameter of a function type's `$invoke`)
+            # carries no instance; its type tells the instances apart, so that a
+            # nil in one instance does not reach the others through it.
+            by_type = canonical_paths(row["type"], self.sources) if row["synthetic"] and not instance else ""
+            key = (file, row["offset"], row["kind"], row["name"], row["elem"], instance, by_type)
             local[ident] = key
             if key in self.nodes:
                 self.nodes[key].programs += 1
@@ -423,6 +451,7 @@ class Migration:
             node.file, node.offset, node.length = file, row["offset"], row["length"]
             node.line, node.column = row["line"], row["column"]
             node.export, node.synthetic, node.path = row["export"], row["synthetic"], row["path"]
+            node.synthetic = node.synthetic or (file, row["offset"]) in derived
             node.template = canonical_paths(row["template"], self.sources) if row["template"] else None
             node.instance = key[5]
             node.tparam = bool(node.template and node.template.startswith("$") and "<" not in node.template)
@@ -444,6 +473,23 @@ class Migration:
             if target is not None:
                 self.seeds[target].add((seed["reason"], seed["edge"],
                                         self.site(seed["file"], seed["offset"], seed["length"])))
+        # A derived JSON codec decodes `null` to nil today: a record field
+        # it decodes is seeded, an `Optional<R>` field holds three states.
+        for row in program.json:
+            if row["kind"] == "codec":
+                continue
+            derive = self.site(*row["derive"])
+            place = (self.sources.relative(row["file"]), row["offset"])
+            if row["kind"] == "field" and row["optional"]:
+                self.json_three_state.add(self.site(row["file"], row["offset"], row["length"]))
+                continue
+            fields = [ident for ident, slot in program.slots.items() if row["kind"] == "field" and not slot["elem"]
+                      and slot["kind"] == "field" and (self.sources.relative(slot["file"]), slot["offset"]) == place]
+            if not fields:
+                self.json_listed.add((row["kind"], row["slot"], self.site(row["file"], row["offset"], row["length"]),
+                                      (derive[0], row["line"], row["column"])))
+            for ident in fields:
+                self.seeds[local[ident]].add(("json-null", "seed", derive))
         for ident, cast in program.casts.items():
             if not cast["generated"] and cast["file"]:
                 self.casts[self.site(cast["file"], cast["offset"], cast["length"])] = canonical_paths(cast["type"], self.sources)
@@ -990,7 +1036,21 @@ def plan(migration):
         edits.add(file, offset + length, 0, b"?", 6, f"cast {expression} -> {expression}?")
         report["casts"].append((site, expression))
 
-    # 5. Optional<X> -> X?.
+    # 5. Optional<X> -> X?, and X?? for a field a derived JSON codec decodes,
+    # where a present `null` is Some(nil) today.
+    three_state = {}
+    for file, offset, length in sorted(migration.json_three_state):
+        if not kept(file):
+            continue
+        field = Node()
+        name = IDENTIFIER.match(sources.text(file), offset)
+        if not name:
+            continue
+        field.file, field.offset, field.length, field.kind = file, offset, len(name[0]), "field"
+        field.name = name[0].decode("utf-8", "replace")
+        place = declared_type_place(sources.text(file), field)
+        if place and place[0] == "written":
+            three_state[(file, place[1])] = field
     for (file, offset, length), (canon, _) in sorted(types_at.items()):
         if not OPTIONAL_DECLARATION.match(canon) or not kept(file):
             continue
@@ -1012,9 +1072,12 @@ def plan(migration):
         argument_text = text[a_offset:a_offset + a_length]
         needs_parentheses = argument_text.lstrip().startswith(b"func") or argument_text.lstrip().startswith(b"&")
         edits.add(file, offset, a_offset - offset, b"(" if needs_parentheses else b"", 1, "Optional<")
+        mark = b"??" if (file, offset) in three_state else b"?"
         edits.add(file, a_offset + a_length, offset + length - a_offset - a_length,
-                  b")?" if needs_parentheses else b"?", 7, "Optional>")
+                  b")" + mark if needs_parentheses else mark, 7, "Optional>")
         report["optional-spelling"].append((file, offset, whole.decode("utf-8", "replace")))
+        if (file, offset) in three_state:
+            report["json-three-state"].append((three_state[(file, offset)], whole.decode("utf-8", "replace")))
 
     # 6. The foreign interface.
     for kind, site, receiver in sorted(migration.foreign, key=lambda f: (f[1], f[0])):
@@ -1223,6 +1286,10 @@ def write_report(out, migration, edits, report, applied):
       f"uses in a generic made optional {len(report['template-use'])}, fields assigned in a helper "
       f"{len(report['helper'])}, value fields unassigned {len(report['value-unassigned'])}, classes without init "
       f"{len(report['no-init'])}, uses of a partial instance {len(report['instance'])}\n")
+    json_fields = sorted(key for key, seeds in migration.seeds.items()
+                         if any(seed[0] == "json-null" for seed in seeds) and migration.kept(migration.nodes[key]))
+    w(f"JSON: record fields a derived codec decodes from null (seeded) {len(json_fields)}, Optional<R> fields "
+      f"written R?? {len(report['json-three-state'])}, payloads and elements listed {len(migration.json_listed)}\n")
     w(f"files changed: {len(applied)}\n")
     unreached = sorted((file, entry[1], entry[2], entry[0]) for (file, offset), entry in migration.generics.items()
                        if entry[3] == 0 and not os.path.isabs(file) and
@@ -1323,6 +1390,15 @@ def write_report(out, migration, edits, report, applied):
         w(f"  type argument {short(argument)} for {short(parameter)}: {why}\n")
     for file, offset, why, reason in sorted(edits.refused):
         w(f"  {place((file, offset, 0))} edit not applied: {why} ({reason})\n")
+    w("\nJSON: record fields a derived codec decodes from null (seeded json-null, rewritten as any mark):\n")
+    for key in json_fields:
+        w(f"  {node_label(key)}\n")
+    w("\nJSON: Optional<R> fields a derived codec decodes, where a present null is Some(nil): written R??\n")
+    for field, written in sorted(report["json-three-state"], key=lambda r: (r[0].file, r[0].offset)):
+        w(f"  {place((field.file, field.offset, 0))} field {field.name}: {written}\n")
+    w("\nJSON: variant payloads and tuple elements a derived codec decodes from null (listed, never rewritten):\n")
+    for kind, slot, site, derive in sorted(migration.json_listed):
+        w(f"  {place(site)} {kind} {slot} ; codec derived at {derive[0]}:{derive[1]}:{derive[2]}\n")
     w("\nSome(e) with a possibly absent e (C? or C?? is the author's):\n")
     for site, node, canon in sorted(report["some"], key=lambda r: r[0]):
         w(f"  {place(site)} ; {node_label(node.key if node else None)}\n")
@@ -1432,6 +1508,9 @@ def main(argv=None):
     parser.add_argument("--graph", action="append", default=[], help="a graph written by emit-ir --nil-graph")
     parser.add_argument("--decisions", help="author decisions: 'FILE PATH KIND[[]] optional|present [LINE]' per line")
     parser.add_argument("--only", action="append", default=[], help="rewrite and report only files under this path")
+    parser.add_argument("--file", action="append", default=[],
+                        help="single-file mode: analyze this program with the whole library and rewrite only it "
+                             "(the same as giving it as a program, with --only for it and --library)")
     parser.add_argument("--no-cuts", action="store_true", help="follow author rows as if decided optional")
     parser.add_argument("--old-valid-only", action="store_true",
                         help="apply only the edits the old typing accepts ('as C' around receivers, added types "
@@ -1446,11 +1525,14 @@ def main(argv=None):
     args = parser.parse_args(argv)
 
     sources = Sources(args.root)
+    for path in args.file:
+        args.only.append(sources.relative(path))
+        args.library = True
     migration = Migration(sources, read_decisions(args.decisions, sources), cuts=not args.no_cuts, only=args.only)
     for path in args.graph:
         with open(path, encoding="utf-8") as handle:
             migration.add(parse_graph(path, handle.read()))
-    programs = list(args.programs_)
+    programs = list(args.programs_) + list(args.file)
     if args.programs:
         with open(args.programs, encoding="utf-8") as handle:
             programs += [line.strip() for line in handle if line.strip() and not line.startswith("#")]

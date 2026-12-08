@@ -366,6 +366,17 @@ public:
             print_extent(output, written.span.file, written.span.offset, written.span.offset + written.span.length);
             output << '\n';
         }
+        // The places a derived JSON codec decodes `null` to nil, in the
+        // order lowering met the codecs.
+        for (const auto& json : program_.json_nulls) {
+            output << "  json ";
+            print_quoted(output, json.kind);
+            output << " slot=" << json.slot << " optional=" << (json.optional ? 1 : 0);
+            print_extent(output, json.place.file, json.place.offset, json.place.offset + json.place.length);
+            output << " derive";
+            print_extent(output, json.derive.file, json.derive.offset, json.derive.offset + json.derive.length);
+            output << ':' << json.derive.line << ':' << json.derive.column << '\n';
+        }
         output << "}\n";
         print_constructors(output);
     }
@@ -1050,14 +1061,32 @@ private:
 
     // A field that nothing stores and that has no initializer starts without
     // a value; under the migration it is a field that may stay absent.
+    //
+    // For the migrator's graph, a get-only property whose storage no body
+    // names is left out: every read calls its getter, so the storage is never
+    // read and the getter's result says whether the property holds a value.
     void seed_unstored_fields() {
+        std::set<SymbolId> named;
+        if (graph_)
+            for (const auto& body : program_.bodies)
+                for (const auto& node : body.instructions) fields_named(node, named);
         for (std::size_t i = 0; i < slots_.size(); ++i) {
             const auto& slot = slots_[i];
             if (slot.element || stored_.contains(i)) continue;
             const auto& item = symbol(slot.symbol);
             if (item.kind != SymbolKind::Field) continue;
+            if (graph_ && find_attribute(item, AttributeId::AccessorGet) &&
+                !find_attribute(item, AttributeId::AccessorSet) && !named.contains(slot.symbol))
+                continue;
             contribute(i, fixed(State::Nil, "never-stored", item.span), "seed");
         }
+    }
+
+    static void fields_named(const IrNode& node, std::set<SymbolId>& named) {
+        if (node.op == IrOp::Field) named.insert(node.symbol);
+        for (const auto& operand : node.operands) fields_named(operand, named);
+        for (const auto& item : node.body) fields_named(item, named);
+        for (const auto& item : node.alternative) fields_named(item, named);
     }
 
     void solve() {

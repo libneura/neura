@@ -4067,8 +4067,20 @@ IrNode Lowering::binary(const Expr& expr, Context& context, const IrType* expect
         // Otherwise `a.equals(b)`, with the lookup, dispatch and argument
         // checks of an explicit call, on the operand already evaluated.
         auto left = value(expr.operands[0], context);
-        if (optional_payload(left.type)) {
-            auto right = value(expr.operands[1], context, &left.type);
+        if (const auto* payload = optional_payload(left.type)) {
+            IrNode right;
+            try {
+                right = value(expr.operands[1], context, &left.type);
+            } catch (Diagnostic& error) {
+                if (error.code() == "E0403") {
+                    auto written = value(expr.operands[1], context);
+                    if (const auto* inner = optional_payload(written.type); inner && *inner == left.type)
+                        return optional_equality(expr, std::move(left), std::move(written), context);
+                }
+                if (error.code() == "E0403" && optional_payload(*payload))
+                    error.help("a lift adds exactly one optional layer: compare with a value of type " + describe(*payload));
+                throw;
+            }
             return optional_equality(expr, std::move(left), std::move(right), context);
         }
         const auto saved = hidden_local("$operand", left.type, expr.operands[0].span, context);
@@ -4107,12 +4119,30 @@ IrNode Lowering::binary(const Expr& expr, Context& context, const IrType* expect
     const auto& rhs = expr.operands[1];
     IrNode left = node(IrOp::Binary, lhs.span);
     IrNode right = node(IrOp::Binary, rhs.span);
+    // An operand of an equality is lifted exactly as an initializer of the
+    // other operand's type would be: one layer, never two.
+    const auto against = [&](const Expr& operand, const IrType& other) {
+        try {
+            return value(operand, context, &other);
+        } catch (Diagnostic& error) {
+            // An operand one layer deeper than the other is compared as
+            // itself, and the other is lifted to it (optional_equality).
+            if (equality && error.code() == "E0403") {
+                auto written = value(operand, context);
+                if (const auto* inner = optional_payload(written.type); inner && *inner == other) return written;
+            }
+            const auto* payload = optional_payload(other);
+            if (equality && error.code() == "E0403" && payload && optional_payload(*payload))
+                error.help("a lift adds exactly one optional layer: compare with a value of type " + describe(*payload));
+            throw;
+        }
+    };
     if (is_shift(op)) {
         left = value(lhs, context, expected);
         right = value(rhs, context);
     } else if (contextual_number(lhs) && !contextual_number(rhs)) {
         right = value(rhs, context, comparison ? nullptr : expected);
-        left = value(lhs, context, &right.type);
+        left = against(lhs, right.type);
     } else if (equality && (lhs.kind == ExprKind::Nil || rhs.kind == ExprKind::Nil)) {
         // `x == nil`: a presence test of an optional, which never calls
         // `equals`; `nil` takes the other operand's type.
@@ -4129,7 +4159,7 @@ IrNode Lowering::binary(const Expr& expr, Context& context, const IrType* expect
     } else {
         left = value(lhs, context, comparison ? nullptr : expected);
         if (equality && optional_payload(left.type)) {
-            right = value(rhs, context, &left.type);
+            right = against(rhs, left.type);
             return optional_equality(expr, std::move(left), std::move(right), context);
         }
         if (equality && class_reference(left.type)) {

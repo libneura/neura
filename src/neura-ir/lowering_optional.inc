@@ -131,9 +131,12 @@ IrNode Lowering::presence_test(IrNode optional, const Span& span, bool absent) {
 IrNode Lowering::optional_equality(const Expr& expr, IrNode left, IrNode right, Context& context) {
     const auto& op = expr.text;
     const bool negated = op == "!=" || op == "!==";
-    // Both operands are optional of one type after fitting the other side.
-    if (!optional_payload(left.type)) left = fit_optional(std::move(left), right.type, expr.operands[0].span, context);
-    if (!optional_payload(right.type)) right = fit_optional(std::move(right), left.type, expr.operands[1].span, context);
+    // Both operands are optional of one type after fitting the other side;
+    // an optional one layer shallower than the other gains that layer.
+    if (!optional_payload(left.type) || (optional_payload(right.type) && *optional_payload(right.type) == left.type))
+        left = fit_optional(std::move(left), right.type, expr.operands[0].span, context);
+    if (!optional_payload(right.type) || (optional_payload(left.type) && *optional_payload(left.type) == right.type))
+        right = fit_optional(std::move(right), left.type, expr.operands[1].span, context);
     const auto* left_payload = optional_payload(left.type);
     const auto* right_payload = optional_payload(right.type);
     if (!left_payload || !right_payload)

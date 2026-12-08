@@ -373,7 +373,7 @@ A `T` is accepted where `T?` is expected, and is wrapped in exactly one layer: i
 
 `nil` has no type of its own. In the same places, where an optional type is expected, it is that type's absent value; anywhere else it is [E0425](../diagnostics/E0425.md).
 
-`x == nil` and `x != nil` test an optional for absence, and `nil` there takes the type of the other operand, which must be optional. An equality operator, `==`, `!=`, `===` or `!==`, with an optional operand tests absence first: two absent operands are equal, one absent and one present are not, and only two present operands are compared, with the operator's meaning for their type. The other operand is lifted to the same optional type. So `x === nil` never calls `equals`, and `a === b` with `a: C?` calls `a.equals(b)` only when both are present.
+`x == nil` and `x != nil` test an optional for absence, and `nil` there takes the type of the other operand, which must be optional. An equality operator, `==`, `!=`, `===` or `!==`, with an optional operand tests absence first: two absent operands are equal, one absent and one present are not, and only two present operands are compared, with the operator's meaning for their type. The other operand is lifted exactly as an initializer of the optional operand's type would be, by one layer: with `n: int??`, `n == five` with `five: int?` compares, and `n == 5` is [E0403](../diagnostics/E0403.md), as `let n: int?? = 5;` is. So `x === nil` never calls `equals`, and `a === b` with `a: C?` calls `a.equals(b)` only when both are present.
 
 <!-- example: check -->
 ```neura

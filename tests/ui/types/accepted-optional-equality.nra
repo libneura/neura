@@ -10,3 +10,8 @@ let identical = func(box: Box?) -> bool => box === nil;
 let same = func(a: Box?, b: Box) -> bool => a == b && b == a;
 let equal = func(a: int?, b: int) -> bool => a == b && a != 3;
 let layered = func(a: int??, b: int?) -> bool => a == b;
+// A value of the one-layer type is lifted once to compare with an `int??`.
+let five_inside = func(n: int??) -> bool {
+    let five: int? = 5;
+    return n == five && five == n;
+};

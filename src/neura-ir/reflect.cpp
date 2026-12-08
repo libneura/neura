@@ -6,6 +6,7 @@
 #include "aggregate.hpp"
 #include "any.hpp"
 #include "attributes.hpp"
+#include "optional_layout.hpp"
 #include "dispatch.hpp"
 #include "host_binding.hpp"
 #include "reference_storage.hpp"
@@ -814,6 +815,12 @@ private:
         }
         case TypeKind::Enum:
             if (!valid(type.symbol)) return {Kind::Enum, type.name, type.name};
+            // The library optional is named as it is written, `T?`, and keeps
+            // the enum kind it has always had.
+            if (const auto payload = library_optional_payload(program_, type.symbol)) {
+                const auto inner = describe(*payload);
+                return {Kind::Enum, inner.name + "?", inner.qualified + "?"};
+            }
             return {Kind::Enum, symbol(type.symbol).name, qualified(type.symbol)};
         case TypeKind::Object: {
             if (!valid(type.symbol)) return {Kind::Other, type.name, type.name};

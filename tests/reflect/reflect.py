@@ -470,6 +470,10 @@ let App = module:program.Entry (
                         continue
                     qualified, path = identity.split(':', 1)[1].rsplit('@std/', 1)
                     parts = qualified.split('<', 1)[0].split('.')
+                    # An optional is named as written, `T?`: its generic
+                    # declaration is the library's Optional.
+                    if qualified.endswith('?'):
+                        parts = ['Optional', 'Optional']
                     module = module_name(path)
                     if internal_path(path):
                         found = aliases.get((module, parts[1])) if len(parts) > 1 else None

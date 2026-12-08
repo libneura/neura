@@ -292,9 +292,12 @@ private:
                 forbidden(name_span, "use 'on:event={handler}' for event handlers");
             if (spelling == "style")
                 forbidden(name_span, "use a stylesheet class or 'var:--name={value}'");
-            if (std::ranges::any_of(spelling, upper) && !(svg && svg_cased_attribute(spelling)))
+            if (std::ranges::any_of(spelling, upper) && !(svg && svg_cased_attribute(spelling))) {
+                const auto cased = svg ? svg_cased_spelling(spelling) : std::string_view{};
                 throw Diagnostic(name_span, "malformed attribute").with_code("E0245")
-                    .label("write attribute names in lowercase");
+                    .label(cased.empty() ? std::string("write attribute names in lowercase")
+                                         : "write this SVG attribute as '" + std::string(cased) + "'");
+            }
         }
         const auto next = offset_;
         whitespace();

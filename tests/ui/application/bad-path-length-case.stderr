@@ -2,6 +2,6 @@ error[E0245]: malformed attribute
  --> $DIR/bad-path-length-case.nra:1:41
   |
 1 | let view = html() { <svg><path d="M0 0" PathLength="3"></path></svg> };
-  |                                         ^^^^^^^^^^ write attribute names in lowercase
+  |                                         ^^^^^^^^^^ write this SVG attribute as 'pathLength'
 
 For more information about this error, try `neura explain E0245`.

@@ -1608,6 +1608,141 @@ class LanguageServerTests(unittest.TestCase):
                              [('E0288', {'line': line, 'character': 25})], order)
             self.assertEqual(self.quick_fixes(literals, diagnostics[0]), [['(', ')']])
 
+    RESOURCE = ('import Std.Io.Closeable as closeable;\n'
+                'import * from Std.Core.Result;\n'
+                'import * from Std.Core.Unit;\n'
+                'let Resource = class implements closeable.Closeable (\n'
+                '    export let close = func -> Result<Unit> => Result<Unit>.Ok(Unit.Value);\n'
+                ');\n')
+    # One small program for each retired form whose diagnostic carries a
+    # machine-applicable fix (docs/lang/Neura0.3.1.md).
+    RETIRED_FORMS = (
+        ('E0220', RESOURCE + 'let work = func() -> Result<Unit> {\n'
+                             '    using (let source = new Resource()) {\n    }\n'
+                             '    return Result<Unit>.Ok(Unit.Value);\n};\n'),
+        ('E0272', '#Note("Initial count")\nlet count = 1;\n'),
+        ('E0273', 'let Shape = class (\n    export let name = func -> string => "shape";\n);\n'
+                  'let Square = class : Shape (\n    export let.override name = func -> string => "square";\n);\n'),
+        ('E0275', 'let console = import:Std.Io.Console;\nlet greet = func {\n    console.print_line("hello");\n};\n'),
+        ('E0276', 'let q: [int32, bool] = (2, true);\n'),
+        ('E0277', 'let ready = func(done: bool) -> bool => not done;\n'),
+        ('E0278', 'let larger = func(a: int32, b: int32) -> int32 => a > b ? a : b;\n'),
+        ('E0279', 'let pick = func(ready: bool) -> string {\n    return if (ready) -> "go"; else -> "wait";\n};\n'),
+        ('E0280', 'let first = func(items: int[]) -> int {\n    return 0 unless items.length > 0;\n'
+                  '    return items[0];\n};\n'),
+        ('E0281', 'let first = func(n: int) -> int {\n    let i = 0;\n    do {\n        i += 1;\n'
+                  '        if (i * i >= n) {\n            return i;\n        }\n    }\n};\n'),
+        ('E0282', RESOURCE + 'let work = func() -> Result<Unit> {\n'
+                             '    using (source = new Resource()) {\n    }\n'
+                             '    return Result<Unit>.Ok(Unit.Value);\n};\n'),
+        ('E0283', 'let User = record (id: int64, name: string);\nlet user = new User(7, "Ada");\n'
+                  'let renamed = new with(user) { name: "Grace" };\n'),
+        ('E0284', 'let total = func(record: int) -> int => record + 1;\n'),
+        ('E0286', 'let increment = func(value: &int) {\n    ++value;\n};\n'
+                  'let run = func {\n    let count = 1;\n    increment(count);\n};\n'),
+        ('E0287', 'let greet = func(name: string) -> string => "Hello, " .. name;\n'),
+        ('E0288', 'let p: (int32, string) = [1, "a"];\n'),
+        ('E0290', "let letter: byte = 'A';\n"),
+        ('E0291', 'let Shape = class (\n    export let sides: int = 0;\n);\n'
+                  'let Circle = class : Shape (\n    export let radius: int = 1;\n);\n'
+                  'let plain = func(shape: Shape) -> bool => shape is not Circle;\n'),
+        ('E0292', 'let small = func(x: int) -> bool => x == 1 or 2;\n'),
+        ('E0293', 'let shown = func(value: int) -> string => value.to_string();\n'
+                  'let run = func {\n    let count = 1;\n    let text = shown(&count);\n};\n'),
+        ('E0294', '.Sealed\nlet Shape = class ();\n'),
+    )
+
+    @staticmethod
+    def applied(source, edits):
+        lines = source.split('\n')
+        starts = [0]
+        for line in lines:
+            starts.append(starts[-1] + len(line) + 1)
+        offset = lambda position: starts[position['line']] + position['character']
+        for edit in sorted(edits, key=lambda e: offset(e['range']['start']), reverse=True):
+            source = (source[:offset(edit['range']['start'])] + edit['newText'] +
+                      source[offset(edit['range']['end']):])
+        return source
+
+    def test_each_retired_form_is_published_once_with_a_preferred_fix(self):
+        # The fix of each retired form is published once, as a preferred
+        # quick fix and in the fix-all action, and the program it writes has
+        # no diagnostic.
+        for code, source in self.RETIRED_FORMS:
+            with self.subTest(code=code):
+                path = self.root / f'retired-{code}.nra'
+                self.client.open(path, source)
+                diagnostics = self.published(path)
+                self.assertEqual([d['code'] for d in diagnostics], [code])
+                actions = self.client.request('textDocument/codeAction', {
+                    **params(path), 'range': diagnostics[0]['range'], 'context': {'diagnostics': diagnostics}})
+                fixes = [action for action in actions if action['kind'] == 'quickfix' and 'edit' in action]
+                self.assertEqual(len(fixes), 1, actions)
+                self.assertTrue(fixes[0]['isPreferred'])
+                edits = [edit for change in fixes[0]['edit']['documentChanges'] for edit in change['edits']]
+                fix_all = [action for action in actions if action['kind'] == 'source.fixAll.neura']
+                place = lambda edit: (edit['range']['start']['line'], edit['range']['start']['character'])
+                self.assertEqual(sorted((edit for action in fix_all for change in action['edit']['documentChanges']
+                                         for edit in change['edits']), key=place), sorted(edits, key=place))
+                self.client.notify('textDocument/didChange', {
+                    'textDocument': {'uri': path.as_uri(), 'version': 2},
+                    'contentChanges': [{'text': self.applied(source, edits)}]})
+                self.assertEqual(self.published(path), [])
+
+    def test_retired_forms_without_a_fix_and_fixes_that_may_be_wrong(self):
+        # A retired form whose fix is not certain has no quick fix edit.
+        cases = (('E0274', 'let Shape = class (\n    export let size = func -> int => 1;\n);\n'
+                           'let Square = class : Shape (\n'
+                           '    export override override let size = func -> int => 2;\n);\n'),
+                 ('E0289', 'let size = func(c: bool) -> int32 => if (c) { 1 } else 2;\n'))
+        for code, source in cases:
+            with self.subTest(code=code):
+                path = self.root / f'unfixed-{code}.nra'
+                self.client.open(path, source)
+                diagnostics = self.published(path)
+                self.assertEqual([d['code'] for d in diagnostics], [code])
+                self.assertEqual(self.quick_fixes(path, diagnostics[0]), [])
+        # A suggestion marked MaybeIncorrect, such as the nearest tag name at
+        # an edit distance over two, is offered as a quick fix that is not
+        # preferred and is left out of the fix-all action; one marked
+        # MachineApplicable is preferred.
+        for name, preferred in (('Deprecatd', True), ('Deprecatedxyz', False)):
+            with self.subTest(tag=name):
+                path = self.root / f'tag-{name}.nra'
+                self.client.open(path, f'.{name}("old")\nlet count = 1;\n')
+                diagnostics = self.published(path)
+                self.assertEqual([d['code'] for d in diagnostics], ['E0900'])
+                actions = self.client.request('textDocument/codeAction', {
+                    **params(path), 'range': diagnostics[0]['range'], 'context': {'diagnostics': diagnostics}})
+                fixes = [action for action in actions if action['kind'] == 'quickfix' and 'edit' in action]
+                self.assertEqual([(action['isPreferred'], [edit['newText'] for change in action['edit']['documentChanges']
+                                                           for edit in change['edits']]) for action in fixes],
+                                 [(preferred, ['Deprecated'])])
+                self.assertEqual(any(action['kind'] == 'source.fixAll.neura' for action in actions), preferred)
+
+    def test_completion_offers_the_words_of_the_revision(self):
+        path = self.root / 'words.nra'
+        source = ('let run = func() -> int {\n'
+                  '    \n'
+                  '    return \n'
+                  '};\n'
+                  '\n')
+        self.client.open(path, source)
+        words = lambda line, column: {item['label'] for item in self.client.request(
+            'textDocument/completion', params(path, line, column))['items'] if item['kind'] == 14}
+        body = words(1, 4)
+        for word in ('loop', 'do', 'with', 'record', 'typeof', 'break', 'continue', 'if', 'using', 'match'):
+            self.assertIn(word, body)
+        # Retired words and words that do not begin a statement there.
+        for word in ('not', 'promote', 'unless', 'mut', 'static', 'sealed', 'law'):
+            self.assertNotIn(word, body)
+        self.assertIn('unless', words(2, 11))
+        top = words(4, 0)
+        for word in ('export', 'static', 'override', 'sealed', 'synchronized', 'extension', 'proof', 'law', 'derive'):
+            self.assertIn(word, top)
+        for word in ('not', 'promote', 'mut', 'unless', 'break', 'continue'):
+            self.assertNotIn(word, top)
+
     def test_a_retired_type_in_a_for_head_is_published_once(self):
         # The parser reads a for head as a for-each first and again as a
         # three-part loop; its tuple type in square brackets is one E0276

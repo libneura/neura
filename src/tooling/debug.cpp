@@ -1184,6 +1184,84 @@ InspectedValue Adapter::expression(std::string_view text, const FrameRef& select
             if (input.substr(position, token.size()) != token) return false;
             position += token.size(); return true;
         }
+        static bool word_char(char c) {
+            return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
+        }
+        // The word `w` as a whole word, not the start of a longer name.
+        bool keyword(std::string_view w) {
+            space();
+            if (input.substr(position, w.size()) != w ||
+                (position + w.size() < input.size() && word_char(input[position + w.size()]))) return false;
+            position += w.size(); return true;
+        }
+        // Whether the next text is `op` and not the start of `longer`.
+        bool at_operator(std::string_view op, std::string_view longer = {}) {
+            space();
+            return input.substr(position, op.size()) == op &&
+                   (longer.empty() || input.substr(position, longer.size()) != longer);
+        }
+        bool is_text(const InspectedValue& value) const {
+            const auto& raw = value.raw;
+            if (raw.type < adapter.image_->types.size()) return adapter.image_->types[raw.type].kind == nvr::TypeKind::Text;
+            return raw.type == nvr::absent && raw.text.starts_with('"');
+        }
+        // A text as the runtime shows it (Execution::State::debug_value):
+        // quoted and escaped, its first 512 bytes, then `…`.
+        static std::string quoted(std::string_view bytes) {
+            std::string text = "\"";
+            auto limit = std::min<std::size_t>(bytes.size(), 512);
+            while (limit != 0 && limit < bytes.size() && (static_cast<unsigned char>(bytes[limit]) & 0xc0U) == 0x80U)
+                --limit;
+            for (std::size_t i = 0; i < limit; ++i) {
+                const auto c = static_cast<unsigned char>(bytes[i]);
+                if (c == '\n') text += "\\n";
+                else if (c == '\r') text += "\\r";
+                else if (c == '\t') text += "\\t";
+                else if (c == '"' || c == '\\') { text += '\\'; text += static_cast<char>(c); }
+                else if (c >= 32) text += static_cast<char>(c);
+                else {
+                    constexpr char digits[] = "0123456789abcdef";
+                    text += "\\u00";
+                    text += digits[c >> 4];
+                    text += digits[c & 15];
+                }
+            }
+            if (limit < bytes.size()) text += "…";
+            return text + '"';
+        }
+        // The bytes of a text that `quoted` shows whole; nothing for one it
+        // shows shortened (or that may be: a text that ends in `…` reads the
+        // same), or with the mark of a storage region.
+        static std::optional<std::string> unquoted(std::string_view text) {
+            if (text.size() < 2 || text.front() != '"' || text.back() != '"') return std::nullopt;
+            text = text.substr(1, text.size() - 2);
+            if (text.ends_with("…")) return std::nullopt;
+            std::string bytes;
+            for (std::size_t i = 0; i < text.size(); ++i) {
+                if (text[i] != '\\') { bytes += text[i]; continue; }
+                if (++i == text.size()) return std::nullopt;
+                switch (text[i]) {
+                case 'n': bytes += '\n'; break;
+                case 'r': bytes += '\r'; break;
+                case 't': bytes += '\t'; break;
+                case '"': case '\\': bytes += text[i]; break;
+                case 'u': {
+                    unsigned value = 0;
+                    if (i + 4 >= text.size() ||
+                        std::from_chars(text.data() + i + 1, text.data() + i + 5, value, 16).ptr != text.data() + i + 5)
+                        return std::nullopt;
+                    bytes += static_cast<char>(value);
+                    i += 4;
+                    break;
+                }
+                default: return std::nullopt;
+                }
+            }
+            return bytes;
+        }
+        InspectedValue text(std::string bytes) const {
+            return {{type(nvr::TypeKind::Text), 0, true, quoted(bytes), 0}};
+        }
         std::string name() {
             space();
             const auto start = position;
@@ -1293,9 +1371,59 @@ InspectedValue Adapter::expression(std::string_view text, const FrameRef& select
         InspectedValue primary() {
             if (++depth > 32) throw std::runtime_error("debug expression nesting limit exceeded");
             InspectedValue result;
+            // A tuple written in parentheses (docs/lang/Types.md, Tuples):
+            // its elements, which an index reads.
+            std::optional<std::vector<InspectedValue>> tuple;
             if (take("(")) {
-                result = logical_or();
+                if (take(")")) throw std::runtime_error("'()' is not a value");
+                result = expression();
+                if (take(",")) {
+                    tuple.emplace(1, result);
+                    while (!take(")")) {
+                        tuple->push_back(expression());
+                        if (!take(",")) {
+                            if (!take(")")) throw std::runtime_error("expected ')'");
+                            break;
+                        }
+                    }
+                    std::string shown = "(";
+                    for (std::size_t i = 0; i < tuple->size(); ++i)
+                        shown += (i ? ", " : "") + (*tuple)[i].raw.text;
+                    shown += tuple->size() == 1 ? ",)" : ")";
+                    result = {{type(nvr::TypeKind::Aggregate), 0, true, std::move(shown), 0}};
+                } else if (!take(")")) throw std::runtime_error("expected ')'");
+            } else if (keyword("if")) {
+                // The value `if (c) a else b` (docs/lang/CoreLanguage.md,
+                // Conditional values): the arm not taken is read for its
+                // syntax only, and each arm extends as far right as it can.
+                if (!take("(")) throw std::runtime_error("expected '(' after 'if'");
+                const auto condition = expression();
                 if (!take(")")) throw std::runtime_error("expected ')'");
+                const bool parent = evaluating;
+                const bool chosen = parent && truth(condition);
+                evaluating = parent && chosen;
+                auto taken = expression();
+                if (!keyword("else")) throw std::runtime_error("an 'if' value needs 'else' and a value");
+                evaluating = parent && !chosen;
+                auto other = expression();
+                evaluating = parent;
+                result = !parent ? boolean(false) : chosen ? std::move(taken) : std::move(other);
+            } else if (space(), position < input.size() && input[position] == '"') {
+                // A string literal; an interpolated one would evaluate its holes.
+                auto close = position + 1;
+                while (close < input.size() && input[close] != '"') close += input[close] == '\\' ? 2 : 1;
+                const auto literal = input.substr(position, std::min(close + 1, input.size()) - position);
+                std::vector<Token> tokens;
+                try {
+                    tokens = lex(literal, "<expression>");
+                } catch (const Diagnostic&) {
+                }
+                if (tokens.size() != 2 || tokens.front().kind != TokenKind::String)
+                    throw std::runtime_error("invalid string literal");
+                if (tokens.front().parts)
+                    throw std::runtime_error("an interpolated string is not evaluated in a debug expression");
+                position += literal.size();
+                result = text(decode_string_literal(literal));
             } else {
                 space();
                 const bool byte = position + 1 < input.size() && input[position] == 'b' && input[position + 1] == '\'';
@@ -1349,7 +1477,20 @@ InspectedValue Adapter::expression(std::string_view text, const FrameRef& select
                 }
             }
             for (;;) {
-                if (take(".")) {
+                if (at_operator("..")) break;
+                if (tuple && take(".")) throw std::runtime_error("a tuple has no fields; index it, as in t[0]");
+                if (tuple && take("[")) {
+                    const auto index_value = expression();
+                    if (!take("]")) throw std::runtime_error("expected ']'");
+                    std::uint64_t index = 0;
+                    const auto& index_text = index_value.raw.text;
+                    const auto [end, error] = std::from_chars(index_text.data(), index_text.data() + index_text.size(), index);
+                    if (evaluating && (error != std::errc{} || end != index_text.data() + index_text.size() ||
+                                       index >= tuple->size()))
+                        throw std::runtime_error("debug index is out of bounds");
+                    result = evaluating ? (*tuple)[static_cast<std::size_t>(index)] : boolean(false);
+                    tuple.reset();
+                } else if (take(".")) {
                     const auto field = name();
                     if (!evaluating) continue;
                     const auto& raw = result.raw;
@@ -1361,7 +1502,7 @@ InspectedValue Adapter::expression(std::string_view text, const FrameRef& select
                     }
                     result = stored_field(result, field);
                 } else if (take("[")) {
-                    const auto index_value = logical_or();
+                    const auto index_value = expression();
                     if (!take("]")) throw std::runtime_error("expected ']'");
                     if (!evaluating) continue;
                     std::uint64_t index = 0;
@@ -1382,15 +1523,57 @@ InspectedValue Adapter::expression(std::string_view text, const FrameRef& select
                 const auto operand = unary();
                 return boolean(evaluating && !truth(operand));
             }
+            // `&` marks a place bound as a reference, only where a reference
+            // is bound (docs/lang/Types.md, Primitive references); a debug
+            // expression binds none.
+            if (at_operator("&", "&&"))
+                throw std::runtime_error("'&' marks a place bound as a reference, which a debug expression never "
+                                         "binds; write the place without it");
             return primary();
         }
+        // `+` joins two strings (docs/lang/CoreLanguage.md, String chains);
+        // arithmetic is not evaluated, and `..` makes ranges only.
+        InspectedValue additive() {
+            auto result = unary();
+            for (;;) {
+                if (at_operator("..")) {
+                    take("..");
+                    if (at_operator("=")) throw std::runtime_error("assignments are disabled in a debug expression");
+                    const auto right = unary();
+                    if (evaluating && (is_text(result) || is_text(right)))
+                        throw std::runtime_error("the string chain '..' is retired; join strings with '+'");
+                    throw std::runtime_error("a range is not evaluated in a debug expression");
+                }
+                if (!at_operator("+", "++") || at_operator("+=")) return result;
+                take("+");
+                const auto right = unary();
+                if (!evaluating) continue;
+                if (!is_text(result) || !is_text(right))
+                    throw std::runtime_error(is_text(result) || is_text(right)
+                        ? "'+' joins a string only with a string"
+                        : "arithmetic is not evaluated in a debug expression");
+                const auto left_bytes = unquoted(result.raw.text), right_bytes = unquoted(right.raw.text);
+                if (!left_bytes || !right_bytes)
+                    throw std::runtime_error("a string shown shortened, or held in a storage region, is not joined "
+                                             "in a debug expression");
+                result = text(*left_bytes + *right_bytes);
+            }
+        }
+        // An expression of the debugger's subset. The conditional operator
+        // `c ? a : b` is retired for `if (c) a else b`.
+        InspectedValue expression() {
+            auto result = logical_or();
+            if (at_operator("?", "?.") && !at_operator("??"))
+                throw std::runtime_error("the conditional operator 'c ? a : b' is retired; write 'if (c) a else b'");
+            return result;
+        }
         InspectedValue comparison() {
-            auto left = unary();
+            auto left = additive();
             std::string_view op;
             for (auto candidate : {std::string_view("=="), std::string_view("!="), std::string_view("<="), std::string_view(">="), std::string_view("<"), std::string_view(">")})
                 if (take(candidate)) { op = candidate; break; }
             if (op.empty()) return left;
-            const auto right = unary();
+            const auto right = additive();
             if (!evaluating) return boolean(false);
             // Exact decimal integer comparison without floating conversion:
             // this remains precise for uint64 even on hosts with 64-bit
@@ -1440,7 +1623,7 @@ InspectedValue Adapter::expression(std::string_view text, const FrameRef& select
         }
     };
     Parser parser{*this, text, selected};
-    auto result = parser.logical_or();
+    auto result = parser.expression();
     parser.space();
     if (parser.position != text.size()) throw std::runtime_error("unsupported debug expression; calls and assignments are disabled");
     return result;

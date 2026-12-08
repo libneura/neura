@@ -2955,11 +2955,26 @@ Json AnalysisSession::completion(const EditorDocument &doc, std::size_t offset, 
             if (candidates.size() != 1 || resolve_name(doc, name, offset)) continue;
             add_declaration(candidates.front(), name);
         }
-        for (const auto &word : {"let", "last", "const", "func", "class", "interface", "module", "enum", "if", "else",
-                                 "while", "loop", "for", "return", "match", "scope", "spawn", "select", "defer", "using", "iterator", "yield", "new", "nil", "true",
-                                 "false", "export", "import"}) add(word, 14);
-        if (!in_function)
-            for (const auto *word : {"static", "override", "sealed", "synchronized", "extension"}) add(word, 14);
+        // The words that begin a statement, a declaration or a value
+        // (docs/lang/CoreLanguage.md). Retired words, such as `not` and
+        // `promote`, are not offered: they are E0277 and E0275.
+        for (const auto &word : {"let", "last", "const", "func", "class", "interface", "module", "enum", "record",
+                                 "singleton", "if", "else", "while", "loop", "do", "for", "return", "match", "scope",
+                                 "spawn", "select", "defer", "using", "iterator", "yield", "new", "with", "nil", "true",
+                                 "false", "typeof", "nameof", "export", "import"}) add(word, 14);
+        if (in_function)
+            for (const auto *word : {"break", "continue"}) add(word, 14);
+        // After `return`, `unless` begins a guard (`return unless (g) v;`);
+        // anywhere else it is a reserved word, not an expression.
+        if (text_before(0) == "return") add("unless", 14);
+        // The modifiers of a declaration in their canonical order
+        // (lexer/modifier_words.hpp); `mut` modifies no declaration yet.
+        // Out of a function, a law or a derived codec may be declared.
+        if (!in_function) {
+            for (const auto word : modifier_words)
+                if (word != "mut") add(std::string(word), 14);
+            for (const auto *word : {"law", "derive"}) add(word, 14);
+        }
     }
     return Json{{"isIncomplete", false}, {"items", items}};
 }

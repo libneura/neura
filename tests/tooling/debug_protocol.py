@@ -1254,6 +1254,59 @@ let App = module:program.Entry (
         failed = self.client.request('launch', {'program': str(path), 'cwd': str(self.root)}, success=False)
         self.assertIn('a tuple literal in square brackets is retired', failed['message'])
 
+    def test_expressions_of_the_revised_forms(self):
+        # The evaluator reads the forms of docs/lang/Neura0.3.1.md as the
+        # compiler does: a value `if`, a tuple in parentheses and `+` on
+        # strings are values; `&`, the conditional operator and `..` on
+        # strings are refused, and arithmetic stays outside the subset.
+        source = '''import Std.Program as program;
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let counter: int32 = 2;
+        let name: string = "Ada";
+        let ready: bool = true;
+        return program.ExitCode.Ok;
+    };
+);
+'''
+        path = self.source('forms.nra', source)
+        self.launch(path)
+        self.client.request('setBreakpoints', {'source': {'path': str(path)}, 'breakpoints': [{'line': 7}]})
+        self.client.request('configurationDone')
+        self.assertEqual(self.client.event('stopped')['reason'], 'breakpoint')
+        frame = self.frame()
+
+        def evaluate(expression):
+            return self.client.request('evaluate', {'frameId': frame['id'], 'expression': expression})
+
+        def refused(expression):
+            return self.client.request('evaluate', {'frameId': frame['id'], 'expression': expression},
+                                       success=False)['message']
+
+        self.assertEqual(evaluate('if (ready) counter else 0')['result'], '2')
+        self.assertEqual(evaluate('if (!ready) 1 else if (counter == 2) 7 else 9')['result'], '7')
+        self.assertEqual(evaluate('if (counter > 1) true else false && missing')['result'], 'true')
+        # The arm not taken is read, never evaluated.
+        self.assertEqual(evaluate('if (ready) 1 else missing.field[9]')['result'], '1')
+        self.assertIn("needs 'else'", refused('if (ready) 1'))
+        # The image holds no tuple type here, so the value's type is not named.
+        self.assertEqual(evaluate('(counter, name)')['result'], '(2, "Ada")')
+        self.assertEqual(evaluate('(counter,)')['result'], '(2,)')
+        self.assertEqual(evaluate('(counter, ready)[1]')['result'], 'true')
+        self.assertEqual(evaluate('(counter) == 2')['result'], 'true')
+        self.assertIn('out of bounds', refused('(counter, ready)[2]'))
+        self.assertIn("'()' is not a value", refused('()'))
+        joined = evaluate('"Hello, " + name + "!\\n"')
+        self.assertEqual((joined['result'], joined['type']), ('"Hello, Ada!\\n"', 'string'))
+        self.assertEqual(evaluate('name + ""')['result'], '"Ada"')
+        self.assertIn("'+' joins a string only with a string", refused('name + counter'))
+        self.assertIn('arithmetic is not evaluated', refused('counter + 1'))
+        self.assertIn("'..' is retired", refused('"Hello, " .. name'))
+        self.assertIn("'&' marks a place bound as a reference", refused('&counter'))
+        self.assertIn("'&' marks a place bound as a reference", refused('ready && &ready'))
+        self.assertEqual(evaluate('ready && ready')['result'], 'true')
+        self.assertIn("'c ? a : b' is retired", refused('ready ? 1 : 2'))
+
     def test_http_client_scope(self):
         path = self.source('http-scope.nra', """import Std.Program as program;
 let App = module:program.Entry (

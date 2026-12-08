@@ -17,7 +17,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Optional** · [`export let Optional = enum<T> (None, Some(T))`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/optional.nra#L12)
+- **Optional** · [`export const Optional = enum<T> (None, Some(T))`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/optional.nra#L12)
   Represents an absent value (None) or a present payload (Some). Since 0.1.0.
 - **Optional** · [`export let is_some = func<T>(o: Optional<T>) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/optional.nra#L15)
   Reports whether the optional contains a payload.

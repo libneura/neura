@@ -17,25 +17,25 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **TcpStream** · [`export let TcpStream = class implements Closeable`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tcp-stream.nra#L60)
-  Owns a connected TCP socket with an independently configured read timeout. Tagged `.Final`, `.NoDiscard(reason: "a stream must be closed")`, `.NotThreadSafe`.
+- **TcpStream** · [`export const TcpStream = class implements Closeable`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tcp-stream.nra#L60)
+  Owns a connected TCP socket with an independently configured read timeout. Tagged `.NoDiscard(reason: "a stream must be closed")`, `.NotThreadSafe`.
 - **TcpStream.TcpStream** · [`export let read_timeout: Duration = of_nanos(0) { get; set }`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tcp-stream.nra#L80)
   The longest a read waits; zero, the initial value, waits without limit. Setting a negative timeout traps with "invalid argument: negative timeout". Since 0.2.0.
-- **TcpStream.TcpStream** · [`export let init = func(opened: socket.Handle)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tcp-stream.nra#L88)
+- **TcpStream.TcpStream** · [`export const init = func(opened: socket.Handle)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tcp-stream.nra#L88)
   Use connect or TcpListener.accept; the handle comes from the library.
-- **TcpStream.TcpStream** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tcp-stream.nra#L94)
+- **TcpStream.TcpStream** · [`export override const to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tcp-stream.nra#L94)
   `TcpStream(<address>, open)` or `TcpStream(<address>, closed)`; the address is the text the socket was opened with, empty for an accepted connection.
-- **TcpStream.TcpStream** · [`export let read = func(max: int) -> Result<uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tcp-stream.nra#L100)
+- **TcpStream.TcpStream** · [`export const read = func(max: int) -> Result<uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tcp-stream.nra#L100)
   Up to `max` bytes; an empty list once the peer has closed its side. Waits at most the read timeout, then fails with TimedOut. A maximum below 1 traps. Tagged `.NoDiscard`.
-- **TcpStream.TcpStream** · [`export let write = func(data: uint8[list]) -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tcp-stream.nra#L121)
+- **TcpStream.TcpStream** · [`export const write = func(data: uint8[list]) -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tcp-stream.nra#L121)
   Writes every byte in one host request, waiting at most the write timeout. When the timeout passes first, it fails with TimedOut and the message "stream write timed out after N bytes", where N is the number of bytes the socket took, which the peer then holds. When the connection fails after the socket took N > 0 bytes (the peer reset it, for one), it fails with that error's kind and the message "stream write failed after N bytes". Either way the stream's writing side has ended: every later write fails at once with that same error and sends nothing, while reads, `shutdown_write` and `close` still work. When the task's scope is cancelled while the write waits, it fails with Cancelled and the message "stream write cancelled after N bytes", where N is the number of bytes already sent; a later write goes on after them. While a write that `Std.Net.TcpPending.start_write` started has not been waited for, it fails at once with an Io error of kind Other and sends nothing; once that write was abandoned, the writing side has ended, and every later write fails at once with an Io error of kind Other that says so. Tagged `.NoDiscard`.
-- **TcpStream.TcpStream** · [`export let set_write_timeout = func(timeout: Duration)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tcp-stream.nra#L135)
+- **TcpStream.TcpStream** · [`export const set_write_timeout = func(timeout: Duration)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tcp-stream.nra#L135)
   Sets the longest a write may wait, the whole write counted; zero, the initial value, waits without limit. A negative timeout traps with "invalid argument: negative timeout". Since 0.3.1.
-- **TcpStream.TcpStream** · [`export let write_timeout = func -> Duration`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tcp-stream.nra#L141)
+- **TcpStream.TcpStream** · [`export const write_timeout = func -> Duration`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tcp-stream.nra#L141)
   The longest a write may wait; zero waits without limit. Tagged `.NoDiscard`. Since 0.3.1.
-- **TcpStream.TcpStream** · [`export let shutdown_write = func -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tcp-stream.nra#L149)
+- **TcpStream.TcpStream** · [`export const shutdown_write = func -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tcp-stream.nra#L149)
   Ends the writing side: the peer reads the end of the stream, and this end can still read. A closed stream fails with Closed. While a write that `Std.Net.TcpPending.start_write` started has not been waited for, it fails at once with the error `write` returns then and sends no end, since the peer would read it after a prefix of unknown length. Once the writing side has ended (a write timed out or failed after some bytes, or a started write was abandoned), it still works. Tagged `.NoDiscard`. Since 0.3.1.
-- **TcpStream.TcpStream** · [`export let close = func -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tcp-stream.nra#L160)
+- **TcpStream.TcpStream** · [`export const close = func -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tcp-stream.nra#L160)
   Releases the connection. Closing again does nothing and returns Ok; the stream is closed even when the host reports an error.
 - **TcpStream** · [`export let connect = func(host: string, port: int, timeout: Duration) -> Result<TcpStream>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tcp-stream.nra#L315)
   Connects to `host` (a name or an address) and `port`, waiting at most `timeout` (zero waits without limit). A port outside 0 through 65,535 traps with "invalid argument: port"; a negative timeout traps with "invalid argument: negative timeout". Tagged `.NoDiscard`.

@@ -22,39 +22,39 @@ The following public declarations are taken from the module source; each links t
   Middleware that handles a `Req` with the help of a `Service<In, Out>`.
 - **Filter** · [`export let SimpleFilter = interface<Req, Resp>:Filter<Req, Resp, Req, Resp>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/filter.nra#L21)
   A filter that passes requests and responses of the same types through.
-- **Filter** · [`export let FilteredService = class<Req, Resp, In, Out> implements Service<Req, Resp>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/filter.nra#L25)
-  A filter bound to the service it calls: a service again. Tagged `.Final`.
-- **Filter.FilteredService** · [`export let init = func(outer: Filter<Req, Resp, In, Out>, inner: Service<In, Out>)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/filter.nra#L32)
+- **Filter** · [`export const FilteredService = class<Req, Resp, In, Out> implements Service<Req, Resp>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/filter.nra#L24)
+  A filter bound to the service it calls: a service again.
+- **Filter.FilteredService** · [`export const init = func(outer: Filter<Req, Resp, In, Out>, inner: Service<In, Out>)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/filter.nra#L31)
   Binds `outer` to `inner`.
-- **Filter.FilteredService** · [`export let call = func(request: Req) -> Result<Resp>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/filter.nra#L38)
+- **Filter.FilteredService** · [`export const call = func(request: Req) -> Result<Resp>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/filter.nra#L37)
   Applies the filter with the bound service.
-- **Filter.FilteredService** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/filter.nra#L41)
+- **Filter.FilteredService** · [`export override const to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/filter.nra#L40)
   The fixed text "FilteredService".
-- **Filter** · [`export let ComposedFilter = class<A, B, C, D, E, F> implements Filter<A, B, E, F>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/filter.nra#L46)
-  Two filters run one inside the other: `outer` sees the request first and `inner` calls the service. Tagged `.Final`.
-- **Filter.ComposedFilter** · [`export let init = func(first: Filter<A, B, C, D>, second: Filter<C, D, E, F>)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/filter.nra#L53)
+- **Filter** · [`export const ComposedFilter = class<A, B, C, D, E, F> implements Filter<A, B, E, F>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/filter.nra#L44)
+  Two filters run one inside the other: `outer` sees the request first and `inner` calls the service.
+- **Filter.ComposedFilter** · [`export const init = func(first: Filter<A, B, C, D>, second: Filter<C, D, E, F>)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/filter.nra#L51)
   Composes `first` around `second`.
-- **Filter.ComposedFilter** · [`export let apply = func(request: A, next: Service<E, F>) -> Result<B>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/filter.nra#L59)
+- **Filter.ComposedFilter** · [`export const apply = func(request: A, next: Service<E, F>) -> Result<B>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/filter.nra#L57)
   Applies `outer` with `inner` bound to `next`.
-- **Filter.ComposedFilter** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/filter.nra#L63)
+- **Filter.ComposedFilter** · [`export override const to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/filter.nra#L61)
   The fixed text "ComposedFilter".
-- **Filter** · [`export let FilterChain = class<Req, Resp>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/filter.nra#L69)
-  Simple filters run in list order around a service: the first filter added sees each request first and each response last. Tagged `.Final`, `.NotThreadSafe`.
-- **Filter.FilterChain** · [`export let init = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/filter.nra#L74)
+- **Filter** · [`export const FilterChain = class<Req, Resp>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/filter.nra#L67)
+  Simple filters run in list order around a service: the first filter added sees each request first and each response last. Tagged `.NotThreadSafe`.
+- **Filter.FilterChain** · [`export const init = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/filter.nra#L72)
   An empty chain.
-- **Filter.FilterChain** · [`export let add = func(filter: SimpleFilter<Req, Resp>)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/filter.nra#L78)
+- **Filter.FilterChain** · [`export const add = func(filter: SimpleFilter<Req, Resp>)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/filter.nra#L76)
   Appends a filter; it runs after the filters added before it.
-- **Filter.FilterChain** · [`export let size = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/filter.nra#L83)
+- **Filter.FilterChain** · [`export const size = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/filter.nra#L81)
   The number of filters.
-- **Filter.FilterChain** · [`export let then = func(service: Service<Req, Resp>) -> Service<Req, Resp>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/filter.nra#L88)
+- **Filter.FilterChain** · [`export const then = func(service: Service<Req, Resp>) -> Service<Req, Resp>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/filter.nra#L86)
   The service that runs every filter, in order, around `service`. Later changes to the chain do not affect a service already built. Tagged `.NoDiscard`.
-- **Filter.FilterChain** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/filter.nra#L97)
+- **Filter.FilterChain** · [`export override const to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/filter.nra#L95)
   The text "FilterChain(N filters)".
-- **Filter** · [`export let bind = func<Req, Resp, In, Out>(filter: Filter<Req, Resp, In, Out>, service: Service<In, Out>) -> Service<Req, Resp>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/filter.nra#L102)
+- **Filter** · [`export let bind = func<Req, Resp, In, Out>(filter: Filter<Req, Resp, In, Out>, service: Service<In, Out>) -> Service<Req, Resp>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/filter.nra#L100)
   `filter` bound to `service`. Tagged `.NoDiscard`.
-- **Filter** · [`export let compose = func<A, B, C, D, E, F>(outer: Filter<A, B, C, D>, inner: Filter<C, D, E, F>) -> Filter<A, B, E, F>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/filter.nra#L107)
+- **Filter** · [`export let compose = func<A, B, C, D, E, F>(outer: Filter<A, B, C, D>, inner: Filter<C, D, E, F>) -> Filter<A, B, E, F>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/filter.nra#L105)
   `outer` around `inner`. Tagged `.NoDiscard`.
-- **Filter** · [`export let chain = func<Req, Resp> -> FilterChain<Req, Resp>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/filter.nra#L112)
+- **Filter** · [`export let chain = func<Req, Resp> -> FilterChain<Req, Resp>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/filter.nra#L110)
   A new empty chain. Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 

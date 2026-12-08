@@ -19,49 +19,49 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Channel** · [`export let SendOutcome = enum (Sent, Closed, Cancelled)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/channel.nra#L7)
+- **Channel** · [`export const SendOutcome = enum (Sent, Closed, Cancelled)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/channel.nra#L7)
   What a send reports. Closure and cancellation are expected events, not errors.
-- **Channel** · [`export let TrySendOutcome = enum (Sent, Full, Closed)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/channel.nra#L10)
+- **Channel** · [`export const TrySendOutcome = enum (Sent, Full, Closed)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/channel.nra#L10)
   What a send that never waits reports.
-- **Channel** · [`export let Received = enum<T> (Value(T), Closed, Cancelled)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/channel.nra#L13)
+- **Channel** · [`export const Received = enum<T> (Value(T), Closed, Cancelled)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/channel.nra#L13)
   What a receive reports: the value, or why there is none.
-- **Channel** · [`export let TryReceived = enum<T> (Value(T), Empty, Closed)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/channel.nra#L16)
+- **Channel** · [`export const TryReceived = enum<T> (Value(T), Empty, Closed)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/channel.nra#L16)
   What a receive that never waits reports.
-- **Channel** · [`export let State = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/channel.nra#L25)
-  The identity the scheduler keeps a channel's buffer and waiters under. The three ends of one channel share one State; the scheduler releases the channel when the State is collected. Tagged `.Final`.
-- **Channel.State** · [`export let init = func(seal: Seal)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/channel.nra#L27)
+- **Channel** · [`export const State = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/channel.nra#L24)
+  The identity the scheduler keeps a channel's buffer and waiters under. The three ends of one channel share one State; the scheduler releases the channel when the State is collected.
+- **Channel.State** · [`export const init = func(seal: Seal)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/channel.nra#L26)
   Creates an identity that open has yet to register. Only open creates one.
-- **Channel.State** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/channel.nra#L30)
+- **Channel.State** · [`export override const to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/channel.nra#L29)
   Names the channel identity.
-- **Channel** · [`export let Sender = class<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/channel.nra#L35)
-  The sending end of a channel of T. Tagged `.Final`, `.ThreadSafe`.
-- **Channel.Sender** · [`export let init = func(seal: Seal, shared: State)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/channel.nra#L39)
+- **Channel** · [`export const Sender = class<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/channel.nra#L34)
+  The sending end of a channel of T. Tagged `.ThreadSafe`.
+- **Channel.Sender** · [`export const init = func(seal: Seal, shared: State)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/channel.nra#L38)
   Wraps a channel's identity. Only open creates an end, with the channel's element type.
-- **Channel.Sender** · [`export let send = func(value: T) -> SendOutcome`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/channel.nra#L44)
+- **Channel.Sender** · [`export const send = func(value: T) -> SendOutcome`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/channel.nra#L43)
   Sends the value. Waits while the buffer is full, or with capacity 0 until a receiver takes it.
-- **Channel.Sender** · [`export let try_send = func(value: T) -> TrySendOutcome`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/channel.nra#L47)
+- **Channel.Sender** · [`export const try_send = func(value: T) -> TrySendOutcome`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/channel.nra#L46)
   Sends the value if that needs no waiting.
-- **Channel.Sender** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/channel.nra#L69)
+- **Channel.Sender** · [`export override const to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/channel.nra#L68)
   Names the sending end.
-- **Channel** · [`export let Receiver = class<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/channel.nra#L74)
-  The receiving end of a channel of T. Tagged `.Final`, `.ThreadSafe`.
-- **Channel.Receiver** · [`export let init = func(seal: Seal, shared: State)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/channel.nra#L78)
+- **Channel** · [`export const Receiver = class<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/channel.nra#L73)
+  The receiving end of a channel of T. Tagged `.ThreadSafe`.
+- **Channel.Receiver** · [`export const init = func(seal: Seal, shared: State)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/channel.nra#L77)
   Wraps a channel's identity. Only open creates an end, with the channel's element type.
-- **Channel.Receiver** · [`export let receive = func -> Received<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/channel.nra#L84)
+- **Channel.Receiver** · [`export const receive = func -> Received<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/channel.nra#L83)
   Receives the next value in the order the sends committed. Waits while the channel is empty and open. Values already buffered are still received after the channel closes.
-- **Channel.Receiver** · [`export let try_receive = func -> TryReceived<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/channel.nra#L87)
+- **Channel.Receiver** · [`export const try_receive = func -> TryReceived<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/channel.nra#L86)
   Receives a value if one is there.
-- **Channel.Receiver** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/channel.nra#L109)
+- **Channel.Receiver** · [`export override const to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/channel.nra#L108)
   Names the receiving end.
-- **Channel** · [`export let Closer = class<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/channel.nra#L114)
-  Closes a channel. A coordinator keeps the closer, so a task that only sends or receives cannot. Tagged `.Final`, `.ThreadSafe`.
-- **Channel.Closer** · [`export let init = func(seal: Seal, shared: State)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/channel.nra#L118)
+- **Channel** · [`export const Closer = class<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/channel.nra#L113)
+  Closes a channel. A coordinator keeps the closer, so a task that only sends or receives cannot. Tagged `.ThreadSafe`.
+- **Channel.Closer** · [`export const init = func(seal: Seal, shared: State)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/channel.nra#L117)
   Wraps a channel's identity. Only open creates an end, with the channel's element type.
-- **Channel.Closer** · [`export let close = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/channel.nra#L125)
+- **Channel.Closer** · [`export const close = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/channel.nra#L124)
   Closes the channel. Closing again does nothing. Afterwards a send reports Closed; parked senders wake with Closed and their values are not delivered; receivers see Closed once the buffer is empty.
-- **Channel.Closer** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/channel.nra#L130)
+- **Channel.Closer** · [`export override const to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/channel.nra#L129)
   Names the closing end.
-- **Channel** · [`export let open = func<T>(capacity: int) -> (Sender<T>, Receiver<T>, Closer<T>)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/channel.nra#L136)
+- **Channel** · [`export let open = func<T>(capacity: int) -> (Sender<T>, Receiver<T>, Closer<T>)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/channel.nra#L135)
   Opens a channel that buffers `capacity` values of the transferable type T. Capacity 0 is a rendezvous: each send waits for its receive. A negative capacity traps. Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 

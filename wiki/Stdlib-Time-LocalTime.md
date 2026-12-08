@@ -17,29 +17,29 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **LocalTime** · [`export let LocalTime = class implements Comparable<LocalTime>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/local-time.nra#L15)
-  An immutable wall-clock time within a 24-hour day. Tagged `.Final`, `.NoDiscard`, `.Immutable`, `.ThreadSafe`.
-- **LocalTime.LocalTime** · [`export let init = func(nanos: int64)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/local-time.nra#L20)
+- **LocalTime** · [`export const LocalTime = class implements Comparable<LocalTime>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/local-time.nra#L15)
+  An immutable wall-clock time within a 24-hour day. Tagged `.NoDiscard`, `.Immutable`, `.ThreadSafe`.
+- **LocalTime.LocalTime** · [`export const init = func(nanos: int64)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/local-time.nra#L20)
   Stores the supplied nanosecond offset from midnight.
-- **LocalTime.LocalTime** · [`export let hour = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/local-time.nra#L26)
+- **LocalTime.LocalTime** · [`export const hour = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/local-time.nra#L26)
   Returns the hour of the day from 0 through 23. Tagged `.Pure`.
-- **LocalTime.LocalTime** · [`export let minute = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/local-time.nra#L30)
+- **LocalTime.LocalTime** · [`export const minute = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/local-time.nra#L30)
   Returns the minute of the hour from 0 through 59. Tagged `.Pure`.
-- **LocalTime.LocalTime** · [`export let second = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/local-time.nra#L34)
+- **LocalTime.LocalTime** · [`export const second = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/local-time.nra#L34)
   Returns the second of the minute from 0 through 59. Tagged `.Pure`.
-- **LocalTime.LocalTime** · [`export let nano = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/local-time.nra#L38)
+- **LocalTime.LocalTime** · [`export const nano = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/local-time.nra#L38)
   0 through 999,999,999. Tagged `.Pure`.
-- **LocalTime.LocalTime** · [`export let to_nano_of_day = func -> int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/local-time.nra#L42)
+- **LocalTime.LocalTime** · [`export const to_nano_of_day = func -> int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/local-time.nra#L42)
   0 through 86,399,999,999,999. Tagged `.Pure`.
-- **LocalTime.LocalTime** · [`export let plus = func(span: duration.Duration) -> LocalTime`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/local-time.nra#L46)
+- **LocalTime.LocalTime** · [`export const plus = func(span: duration.Duration) -> LocalTime`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/local-time.nra#L46)
   Wraps around midnight in either direction. Tagged `.Pure`.
-- **LocalTime.LocalTime** · [`export let compare_to = func(other: LocalTime) -> Ordering`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/local-time.nra#L53)
+- **LocalTime.LocalTime** · [`export const compare_to = func(other: LocalTime) -> Ordering`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/local-time.nra#L53)
   Orders times by their nanosecond offsets from midnight. Tagged `.Pure`.
-- **LocalTime.LocalTime** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/local-time.nra#L62)
+- **LocalTime.LocalTime** · [`export override const equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/local-time.nra#L62)
   Tests equality of nanosecond offsets from midnight. Reading the argument can run its class hook.
-- **LocalTime.LocalTime** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/local-time.nra#L71)
+- **LocalTime.LocalTime** · [`export override const hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/local-time.nra#L71)
   Hashes the nanosecond offset from midnight. Tagged `.Pure`.
-- **LocalTime.LocalTime** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/local-time.nra#L76)
+- **LocalTime.LocalTime** · [`export override const to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/local-time.nra#L76)
   HH:MM:SS, then a fraction of 3, 6, or 9 digits (the shortest that is exact) when the nanoseconds are not zero. Tagged `.Pure`.
 - **LocalTime** · [`export const Midnight: LocalTime = new LocalTime(0)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/local-time.nra#L80)
   The time at the start of the day.
@@ -83,7 +83,7 @@ The value types are `#Immutable` classes with `compare_to`, `equals`, `hash_code
 - `LocalDateTime`: a `LocalDate` and a `LocalTime`, the read-only fields `date` and `time`. `plus(Duration)` carries into the date. `at_offset(offset) → Instant`. Text form: the date, `T`, the time.
 - `ZoneOffset`: total seconds from -64,800 through 64,800, the read-only field `total_seconds`. The constant `Utc`, `of_hours_minutes`, text form `Z` or `±HH:MM`.
 
-A read-only field is an exported `last` field (an `is_running` with a get-only [accessor](Types#accessors)): code outside the class reads it as `date.year` and cannot assign it. The value classes are `#Final`, and `#NoDiscard`, so a call whose result is dropped, such as `instant.plus(span);`, warns ([Tags](Tags)).
+A read-only field is an exported `last` field (an `is_running` with a get-only [accessor](Types#accessors)): code outside the class reads it as `date.year` and cannot assign it. The value classes are `const`, and `#NoDiscard`, so a call whose result is dropped, such as `instant.plus(span);`, warns ([Tags](Tags)).
 
 There is no time zone database, no named zones, and no daylight-saving rules. Conversions between instants and local times take an explicit `ZoneOffset`. The ISO forms above are the only text forms.
 

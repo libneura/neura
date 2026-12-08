@@ -20,13 +20,13 @@ The following public declarations are taken from the module source; each links t
 
 - **CircuitBreakerFilter** · [`export const OpenCode = "resilience.circuit_open"`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/circuit-breaker-filter.nra#L18)
   The error code of a request rejected by an open breaker.
-- **CircuitBreakerFilter** · [`export let CircuitBreakerFilter = class<Req, Resp> implements SimpleFilter<Req, Resp>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/circuit-breaker-filter.nra#L22)
-  Guards the next service with a circuit breaker. Tagged `.Final`, `.NotThreadSafe`.
-- **CircuitBreakerFilter.CircuitBreakerFilter** · [`export let init = func(guard: breakers.CircuitBreaker, classify: func(Result<Resp>) -> bool)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/circuit-breaker-filter.nra#L29)
+- **CircuitBreakerFilter** · [`export const CircuitBreakerFilter = class<Req, Resp> implements SimpleFilter<Req, Resp>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/circuit-breaker-filter.nra#L22)
+  Guards the next service with a circuit breaker. Tagged `.NotThreadSafe`.
+- **CircuitBreakerFilter.CircuitBreakerFilter** · [`export const init = func(guard: breakers.CircuitBreaker, classify: func(Result<Resp>) -> bool)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/circuit-breaker-filter.nra#L29)
   A filter over `guard` that counts the results `classify` returns true for as failures.
-- **CircuitBreakerFilter.CircuitBreakerFilter** · [`export let apply = func(request: Req, next: Service<Req, Resp>) -> Result<Resp>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/circuit-breaker-filter.nra#L36)
+- **CircuitBreakerFilter.CircuitBreakerFilter** · [`export const apply = func(request: Req, next: Service<Req, Resp>) -> Result<Resp>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/circuit-breaker-filter.nra#L36)
   Calls `next` when the breaker admits the request and reports the outcome; otherwise returns the `resilience.circuit_open` error without calling it.
-- **CircuitBreakerFilter.CircuitBreakerFilter** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/circuit-breaker-filter.nra#L49)
+- **CircuitBreakerFilter.CircuitBreakerFilter** · [`export override const to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/circuit-breaker-filter.nra#L49)
   Text such as "CircuitBreakerFilter(CircuitBreaker(Open))".
 - **CircuitBreakerFilter** · [`export let of = func<Req, Resp>(breaker: breakers.CircuitBreaker) -> CircuitBreakerFilter<Req, Resp>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/circuit-breaker-filter.nra#L54)
   A filter over `breaker` that counts every `Err` as a failure. Tagged `.NoDiscard`.

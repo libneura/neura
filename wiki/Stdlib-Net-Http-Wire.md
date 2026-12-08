@@ -18,10 +18,10 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Wire** · [`export let BodyFraming = enum (  None,  Length(int64),  Chunked,  UntilClose )`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/wire.nra#L30)
+- **Wire** · [`export const BodyFraming = enum (  None,  Length(int64),  Chunked,  UntilClose )`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/wire.nra#L30)
   How the length of a message body is found (RFC 9112 section 6.3).
-- **Wire** · [`export let Limits = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/wire.nra#L47)
-  The limits a recipient applies to a message. Read-only once built. The defaults are those of the server host: a 16,384-byte head (Apps030 `S-5`), 100 header fields, a 1,048,576-byte body (`S-6`), a 4,096-byte chunk-size line with its extensions, a 16,384-byte trailer section, bare LF accepted in heads, and the nine standard methods as the known ones. Tagged `.Final`, `.Immutable`, `.ThreadSafe`.
+- **Wire** · [`export const Limits = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/wire.nra#L47)
+  The limits a recipient applies to a message. Read-only once built. The defaults are those of the server host: a 16,384-byte head (Apps030 `S-5`), 100 header fields, a 1,048,576-byte body (`S-6`), a 4,096-byte chunk-size line with its extensions, a 16,384-byte trailer section, bare LF accepted in heads, and the nine standard methods as the known ones. Tagged `.Immutable`, `.ThreadSafe`.
 - **Wire.Limits** · [`export last max_head_bytes: int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/wire.nra#L49)
   The most bytes of a head, empty line and ignored leading empty lines included.
 - **Wire.Limits** · [`export last max_header_fields: int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/wire.nra#L51)
@@ -34,18 +34,18 @@ The following public declarations are taken from the module source; each links t
   The most bytes of a chunked trailer section, its empty line included.
 - **Wire.Limits** · [`export last allow_bare_lf: bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/wire.nra#L59)
   Whether a single LF ends a head line (RFC 9112 section 2.2).
-- **Wire.Limits** · [`export let init = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/wire.nra#L64)
+- **Wire.Limits** · [`export const init = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/wire.nra#L64)
   The default limits.
-- **Wire.Limits** · [`export let knows_method = func(method: string) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/wire.nra#L113)
+- **Wire.Limits** · [`export const knows_method = func(method: string) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/wire.nra#L113)
   Whether `method` (exact case) is one the server implements.
-- **Wire.Limits** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/wire.nra#L117)
+- **Wire.Limits** · [`export override const equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/wire.nra#L117)
   Equal when every limit and the known methods (in order) are equal.
-- **Wire.Limits** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/wire.nra#L128)
+- **Wire.Limits** · [`export override const hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/wire.nra#L128)
   Combines every limit and the known methods.
-- **Wire.Limits** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/wire.nra#L139)
+- **Wire.Limits** · [`export override const to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/wire.nra#L139)
   The limits as text.
-- **Wire** · [`export let RequestHead = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/wire.nra#L152)
-  A request's start-line and header fields (RFC 9112 section 3). Tagged `.Final`, `.NotThreadSafe`.
+- **Wire** · [`export const RequestHead = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/wire.nra#L152)
+  A request's start-line and header fields (RFC 9112 section 3). Tagged `.NotThreadSafe`.
 - **Wire.RequestHead** · [`export last method: string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/wire.nra#L154)
   The method token, exact case.
 - **Wire.RequestHead** · [`export last target: string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/wire.nra#L156)
@@ -54,18 +54,18 @@ The following public declarations are taken from the module source; each links t
   The HTTP-version text, "HTTP/1.1" or "HTTP/1.0".
 - **Wire.RequestHead** · [`export last headers: http_headers.Headers`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/wire.nra#L160)
   The header fields; the map is shared, not copied.
-- **Wire.RequestHead** · [`export let init = func(method_text: string, target_text: string, version_text: string, fields: http_headers.Headers)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/wire.nra#L164)
+- **Wire.RequestHead** · [`export const init = func(method_text: string, target_text: string, version_text: string, fields: http_headers.Headers)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/wire.nra#L164)
   A head of the given parts. Traps with "invalid argument: <name>" when the method is not a token, the target is empty or holds a byte outside visible ASCII, or the version is not "HTTP/" DIGIT "." DIGIT.
-- **Wire.RequestHead** · [`export let minor_version = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/wire.nra#L182)
+- **Wire.RequestHead** · [`export const minor_version = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/wire.nra#L182)
   The minor version digit.
-- **Wire.RequestHead** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/wire.nra#L185)
+- **Wire.RequestHead** · [`export override const equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/wire.nra#L185)
   Equal parts and equal header maps.
-- **Wire.RequestHead** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/wire.nra#L194)
+- **Wire.RequestHead** · [`export override const hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/wire.nra#L194)
   Combines the parts and the header map.
-- **Wire.RequestHead** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/wire.nra#L203)
+- **Wire.RequestHead** · [`export override const to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/wire.nra#L203)
   The request-line and the header map.
-- **Wire** · [`export let ResponseHead = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/wire.nra#L209)
-  A response's status-line and header fields (RFC 9112 section 4). Tagged `.Final`, `.NotThreadSafe`.
+- **Wire** · [`export const ResponseHead = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/wire.nra#L209)
+  A response's status-line and header fields (RFC 9112 section 4). Tagged `.NotThreadSafe`.
 - **Wire.ResponseHead** · [`export last version: string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/wire.nra#L211)
   The HTTP-version text.
 - **Wire.ResponseHead** · [`export last status: int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/wire.nra#L213)
@@ -74,33 +74,33 @@ The following public declarations are taken from the module source; each links t
   The reason phrase, possibly empty.
 - **Wire.ResponseHead** · [`export last headers: http_headers.Headers`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/wire.nra#L217)
   The header fields; the map is shared, not copied.
-- **Wire.ResponseHead** · [`export let init = func(version_text: string, status_code: int, reason_text: string, fields: http_headers.Headers)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/wire.nra#L222)
+- **Wire.ResponseHead** · [`export const init = func(version_text: string, status_code: int, reason_text: string, fields: http_headers.Headers)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/wire.nra#L222)
   A head of the given parts. Traps with "invalid argument: <name>" when the version is not "HTTP/" DIGIT "." DIGIT, the status is outside 100 through 599, or the reason holds a control byte other than tab.
-- **Wire.ResponseHead** · [`export let minor_version = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/wire.nra#L240)
+- **Wire.ResponseHead** · [`export const minor_version = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/wire.nra#L240)
   The minor version digit.
-- **Wire.ResponseHead** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/wire.nra#L243)
+- **Wire.ResponseHead** · [`export override const equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/wire.nra#L243)
   Equal parts and equal header maps.
-- **Wire.ResponseHead** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/wire.nra#L252)
+- **Wire.ResponseHead** · [`export override const hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/wire.nra#L252)
   Combines the parts and the header map.
-- **Wire.ResponseHead** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/wire.nra#L261)
+- **Wire.ResponseHead** · [`export override const to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/wire.nra#L261)
   The status-line and the header map.
-- **Wire** · [`export let HeadReader = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/wire.nra#L272)
-  Collects bytes until a complete head is buffered, enforcing the head limit as they arrive. The head ends at the first empty line after a non-empty line; empty lines before the start-line are part of the head and ignored by the parsers. Bytes after the head are kept as the remainder. A head with no end within `max_head_bytes` fails as soon as the buffer passes that size (431), so an endless head fails at the limit plus one byte. After a failure every `feed` returns the same error. Tagged `.Final`, `.NotThreadSafe`.
-- **Wire.HeadReader** · [`export let init = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/wire.nra#L289)
+- **Wire** · [`export const HeadReader = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/wire.nra#L272)
+  Collects bytes until a complete head is buffered, enforcing the head limit as they arrive. The head ends at the first empty line after a non-empty line; empty lines before the start-line are part of the head and ignored by the parsers. Bytes after the head are kept as the remainder. A head with no end within `max_head_bytes` fails as soon as the buffer passes that size (431), so an endless head fails at the limit plus one byte. After a failure every `feed` returns the same error. Tagged `.NotThreadSafe`.
+- **Wire.HeadReader** · [`export const init = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/wire.nra#L289)
   A reader with the default limits.
-- **Wire.HeadReader** · [`export let feed = func(chunk: uint8[list]) -> Result<bool>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/wire.nra#L300)
+- **Wire.HeadReader** · [`export const feed = func(chunk: uint8[list]) -> Result<bool>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/wire.nra#L300)
   Adds received bytes. Ok(true) once a complete head is buffered (later bytes join the remainder); Ok(false) while more are needed; 431 when the head passes `max_head_bytes`. Tagged `.NoDiscard`.
-- **Wire.HeadReader** · [`export let is_complete = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/wire.nra#L341)
+- **Wire.HeadReader** · [`export const is_complete = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/wire.nra#L341)
   Whether a complete head is buffered.
-- **Wire.HeadReader** · [`export let head_bytes = func -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/wire.nra#L346)
+- **Wire.HeadReader** · [`export const head_bytes = func -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/wire.nra#L346)
   The head's bytes, empty line included, as a new list. Traps with "invalid state: head is not complete" before `feed` returned Ok(true). Tagged `.NoDiscard`.
-- **Wire.HeadReader** · [`export let request_head = func -> Result<RequestHead>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/wire.nra#L353)
+- **Wire.HeadReader** · [`export const request_head = func -> Result<RequestHead>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/wire.nra#L353)
   The buffered head parsed as a request head. Traps as `head_bytes` does when incomplete. Tagged `.NoDiscard`.
-- **Wire.HeadReader** · [`export let response_head = func -> Result<ResponseHead>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/wire.nra#L357)
+- **Wire.HeadReader** · [`export const response_head = func -> Result<ResponseHead>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/wire.nra#L357)
   The buffered head parsed as a response head. Traps as `head_bytes` does when incomplete. Tagged `.NoDiscard`.
-- **Wire.HeadReader** · [`export let remainder = func -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/wire.nra#L361)
+- **Wire.HeadReader** · [`export const remainder = func -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/wire.nra#L361)
   The bytes received after the head, as a new list. Traps as `head_bytes` does when incomplete. Tagged `.NoDiscard`.
-- **Wire.HeadReader** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/wire.nra#L367)
+- **Wire.HeadReader** · [`export override const to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/wire.nra#L367)
   The reader's progress as text.
 - **Wire** · [`export let rejection = func(status: int, message: string) -> errors.Error`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/wire.nra#L380)
   The error a server answers with `status`: a custom error whose code is "http.status.NNN". Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.

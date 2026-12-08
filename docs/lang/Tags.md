@@ -155,11 +155,11 @@ A use of a deprecated declaration of the standard library warns in a user progra
 <!-- example: warning: W0003 -->
 ```neura
 .NoDiscard(reason: "the result says whether the write happened")
-let write = func(text: string) -> bool {
+const write = func(text: string) -> bool {
     return text.byte_length > 0;
 };
 
-let save = func() -> void {
+const save = func() -> void {
     write("data");
 };
 ```

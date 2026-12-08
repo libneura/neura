@@ -18,43 +18,43 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Cubic** · [`export let Cubic = class implements CongestionController`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/cubic.nra#L36)
-  One connection's CUBIC state. Tagged `.Final`, `.NotThreadSafe`.
+- **Cubic** · [`export const Cubic = class implements CongestionController`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/cubic.nra#L36)
+  One connection's CUBIC state. Tagged `.NotThreadSafe`.
 - **Cubic.Cubic** · [`export last max_datagram_size: int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/cubic.nra#L38)
   The maximum datagram size (SMSS) in bytes.
 - **Cubic.Cubic** · [`export last fast_convergence: bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/cubic.nra#L40)
   True when fast convergence (section 4.7) is enabled.
-- **Cubic.Cubic** · [`export let init = func(datagram_size: int64, use_fast_convergence: bool)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/cubic.nra#L64)
+- **Cubic.Cubic** · [`export const init = func(datagram_size: int64, use_fast_convergence: bool)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/cubic.nra#L64)
   A controller for a path with this maximum datagram size (1,200 through 65,527 bytes, else a trap), with or without fast convergence.
-- **Cubic.Cubic** · [`export let window = func -> int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/cubic.nra#L72)
+- **Cubic.Cubic** · [`export const window = func -> int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/cubic.nra#L72)
   The congestion window.
-- **Cubic.Cubic** · [`export let ssthresh = func -> int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/cubic.nra#L76)
+- **Cubic.Cubic** · [`export const ssthresh = func -> int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/cubic.nra#L76)
   The slow-start threshold. Tagged `.Pure`.
-- **Cubic.Cubic** · [`export let max_window = func -> int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/cubic.nra#L80)
+- **Cubic.Cubic** · [`export const max_window = func -> int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/cubic.nra#L80)
   W_max in bytes (0 before the first congestion event or epoch). Tagged `.Pure`.
-- **Cubic.Cubic** · [`export let k_of_epoch = func -> int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/cubic.nra#L84)
+- **Cubic.Cubic** · [`export const k_of_epoch = func -> int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/cubic.nra#L84)
   K of the current epoch in milliseconds. Tagged `.Pure`.
-- **Cubic.Cubic** · [`export let reno_estimate = func -> int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/cubic.nra#L88)
+- **Cubic.Cubic** · [`export const reno_estimate = func -> int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/cubic.nra#L88)
   W_est in bytes. Tagged `.Pure`.
-- **Cubic.Cubic** · [`export let bytes_in_flight = func -> int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/cubic.nra#L91)
+- **Cubic.Cubic** · [`export const bytes_in_flight = func -> int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/cubic.nra#L91)
   The bytes in flight.
-- **Cubic.Cubic** · [`export let can_send = func(bytes: int64) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/cubic.nra#L94)
+- **Cubic.Cubic** · [`export const can_send = func(bytes: int64) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/cubic.nra#L94)
   True when `bytes` more fit in the window.
-- **Cubic.Cubic** · [`export let on_packet_sent = func(bytes: int64, sent_nanos: int64)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/cubic.nra#L97)
+- **Cubic.Cubic** · [`export const on_packet_sent = func(bytes: int64, sent_nanos: int64)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/cubic.nra#L97)
   Adds a sent packet to the bytes in flight.
-- **Cubic.Cubic** · [`export let on_packet_acked = func(bytes: int64, sent_nanos: int64, now_nanos: int64, delay_nanos: int64)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/cubic.nra#L103)
+- **Cubic.Cubic** · [`export const on_packet_acked = func(bytes: int64, sent_nanos: int64, now_nanos: int64, delay_nanos: int64)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/cubic.nra#L103)
   Grows the window for an acknowledgment; `delay_nanos` is the smoothed RTT.
-- **Cubic.Cubic** · [`export let on_packets_lost = func(bytes: int64, latest_sent_nanos: int64, now_nanos: int64)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/cubic.nra#L144)
+- **Cubic.Cubic** · [`export const on_packets_lost = func(bytes: int64, latest_sent_nanos: int64, now_nanos: int64)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/cubic.nra#L144)
   Removes lost bytes and reacts as to a congestion event.
-- **Cubic.Cubic** · [`export let on_congestion_event = func(sent_nanos: int64, now_nanos: int64)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/cubic.nra#L151)
+- **Cubic.Cubic** · [`export const on_congestion_event = func(sent_nanos: int64, now_nanos: int64)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/cubic.nra#L151)
   Multiplicative decrease with fast convergence (sections 4.6 and 4.7).
-- **Cubic.Cubic** · [`export let on_persistent_congestion = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/cubic.nra#L171)
+- **Cubic.Cubic** · [`export const on_persistent_congestion = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/cubic.nra#L171)
   Sets the minimum window, ends recovery and the epoch.
-- **Cubic.Cubic** · [`export let set_app_limited = func(limited: bool)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/cubic.nra#L178)
+- **Cubic.Cubic** · [`export const set_app_limited = func(limited: bool)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/cubic.nra#L178)
   Whether the sender is application- or flow-control-limited.
-- **Cubic.Cubic** · [`export let name = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/cubic.nra#L183)
+- **Cubic.Cubic** · [`export const name = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/cubic.nra#L183)
   "Cubic".
-- **Cubic.Cubic** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/cubic.nra#L186)
+- **Cubic.Cubic** · [`export override const to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/cubic.nra#L186)
   Text such as "Cubic(window 12000, in flight 0)".
 - **Cubic** · [`export let k_millis = func(w_max: int64, cwnd_epoch: int64, max_datagram_size: int64) -> int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/cubic.nra#L193)
   K in whole milliseconds, rounded down: cbrt((w_max - cwnd_epoch) / (C * size)) seconds, with windows in bytes; 0 when `w_max` is not above `cwnd_epoch`. Tagged `.Pure`.

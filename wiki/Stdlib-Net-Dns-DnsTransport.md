@@ -20,8 +20,8 @@ The following public declarations are taken from the module source; each links t
 
 - **DnsTransport** · [`export let DnsTransport = interface`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/dns-transport.nra#L19)
   Sends a query and returns the response.
-- **DnsTransport** · [`export let MemoryTransport = class implements DnsTransport`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/dns-transport.nra#L38)
-  An authoritative in-memory server over a list of records, for tests. For a question it answers the records whose owner and type match; otherwise a CNAME at the owner (without following it, so the resolver's chasing is exercised); otherwise NODATA when the owner has other records and NXDOMAIN when it has none, each with the zone SOA (if set) in the authority section. Every response passes through `Message.encode` and `decode`. As a datagram transport it truncates (TC set, sections emptied) a response longer than 512 bytes, or the query's EDNS payload size. It can be told to fail the next exchanges with TimedOut, to answer with a wrong ID, or to answer with a fixed RCODE. Tagged `.Final`, `.NotThreadSafe`.
+- **DnsTransport** · [`export const MemoryTransport = class implements DnsTransport`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/dns-transport.nra#L38)
+  An authoritative in-memory server over a list of records, for tests. For a question it answers the records whose owner and type match; otherwise a CNAME at the owner (without following it, so the resolver's chasing is exercised); otherwise NODATA when the owner has other records and NXDOMAIN when it has none, each with the zone SOA (if set) in the authority section. Every response passes through `Message.encode` and `decode`. As a datagram transport it truncates (TC set, sections emptied) a response longer than 512 bytes, or the query's EDNS payload size. It can be told to fail the next exchanges with TimedOut, to answer with a wrong ID, or to answer with a fixed RCODE. Tagged `.NotThreadSafe`.
 - **DnsTransport.MemoryTransport** · [`export last label: string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/dns-transport.nra#L44)
   The name used in `to_string`.
 - **DnsTransport.MemoryTransport** · [`export last received: messages.Message[list] = new`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/dns-transport.nra#L48)
@@ -32,19 +32,19 @@ The following public declarations are taken from the module source; each links t
   Exchanges still to answer with the query's ID plus one.
 - **DnsTransport.MemoryTransport** · [`export let forced_rcode: int = -1`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/dns-transport.nra#L54)
   An RCODE to answer every query with instead of the zone data; -1 for none.
-- **DnsTransport.MemoryTransport** · [`export let init = func(name: string, is_stream_transport: bool)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/dns-transport.nra#L57)
+- **DnsTransport.MemoryTransport** · [`export const init = func(name: string, is_stream_transport: bool)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/dns-transport.nra#L57)
   A transport named `name`; a stream when `is_stream_transport` is true.
-- **DnsTransport.MemoryTransport** · [`export let add = func(resource_record: messages.ResourceRecord)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/dns-transport.nra#L63)
+- **DnsTransport.MemoryTransport** · [`export const add = func(resource_record: messages.ResourceRecord)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/dns-transport.nra#L63)
   Adds a record to the zone.
-- **DnsTransport.MemoryTransport** · [`export let set_soa = func(resource_record: messages.ResourceRecord)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/dns-transport.nra#L68)
+- **DnsTransport.MemoryTransport** · [`export const set_soa = func(resource_record: messages.ResourceRecord)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/dns-transport.nra#L68)
   Sets the SOA record for negative answers (it must hold SOA data).
-- **DnsTransport.MemoryTransport** · [`export let query_count = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/dns-transport.nra#L74)
+- **DnsTransport.MemoryTransport** · [`export const query_count = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/dns-transport.nra#L74)
   The number of queries received. Tagged `.NoDiscard`.
-- **DnsTransport.MemoryTransport** · [`export let is_stream = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/dns-transport.nra#L77)
+- **DnsTransport.MemoryTransport** · [`export const is_stream = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/dns-transport.nra#L77)
   Whether this behaves as a stream.
-- **DnsTransport.MemoryTransport** · [`export let exchange = func(query: messages.Message) -> Result<messages.Message>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/dns-transport.nra#L80)
+- **DnsTransport.MemoryTransport** · [`export const exchange = func(query: messages.Message) -> Result<messages.Message>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/dns-transport.nra#L80)
   Answers from the zone.
-- **DnsTransport.MemoryTransport** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/dns-transport.nra#L119)
+- **DnsTransport.MemoryTransport** · [`export override const to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/dns/dns-transport.nra#L119)
   Text such as "MemoryTransport(primary, 3 records)".
 <!-- END SOURCE API -->
 

@@ -18,17 +18,17 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **SpawnableService** · [`export let SpawnableService = class<Req, Resp> implements Service<Req, Resp>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/spawnable-service.nra#L20)
-  A service that runs a spawnable function. Tagged `.Final`.
-- **SpawnableService.SpawnableService** · [`export let init = func(handler: func(Req) -> Result<Resp>)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/spawnable-service.nra#L25)
+- **SpawnableService** · [`export const SpawnableService = class<Req, Resp> implements Service<Req, Resp>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/spawnable-service.nra#L19)
+  A service that runs a spawnable function.
+- **SpawnableService.SpawnableService** · [`export const init = func(handler: func(Req) -> Result<Resp>)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/spawnable-service.nra#L24)
   Wraps `handler`.
-- **SpawnableService.SpawnableService** · [`export let call = func(request: Req) -> Result<Resp>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/spawnable-service.nra#L30)
+- **SpawnableService.SpawnableService** · [`export const call = func(request: Req) -> Result<Resp>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/spawnable-service.nra#L29)
   Runs the function in the calling task.
-- **SpawnableService.SpawnableService** · [`export let function = func -> func(Req) -> Result<Resp>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/spawnable-service.nra#L33)
+- **SpawnableService.SpawnableService** · [`export const function = func -> func(Req) -> Result<Resp>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/spawnable-service.nra#L32)
   The function, for a filter that runs it in a task.
-- **SpawnableService.SpawnableService** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/spawnable-service.nra#L36)
+- **SpawnableService.SpawnableService** · [`export override const to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/spawnable-service.nra#L35)
   The fixed text "SpawnableService".
-- **SpawnableService** · [`export let of = func<Req, Resp>(handler: func(Req) -> Result<Resp>) -> SpawnableService<Req, Resp>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/spawnable-service.nra#L41)
+- **SpawnableService** · [`export let of = func<Req, Resp>(handler: func(Req) -> Result<Resp>) -> SpawnableService<Req, Resp>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/spawnable-service.nra#L40)
   A spawnable service running `handler`. Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 

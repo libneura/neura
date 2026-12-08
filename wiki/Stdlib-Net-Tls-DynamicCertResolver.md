@@ -18,39 +18,39 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **DynamicCertResolver** · [`export let CertificateBundle = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/dynamic-cert-resolver.nra#L36)
-  A certificate chain, its private key and a CA trust bundle, as PEM text. Tagged `.Final`, `.Immutable`.
+- **DynamicCertResolver** · [`export const CertificateBundle = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/dynamic-cert-resolver.nra#L36)
+  A certificate chain, its private key and a CA trust bundle, as PEM text. Tagged `.Immutable`.
 - **DynamicCertResolver.CertificateBundle** · [`export last chain_pem: string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/dynamic-cert-resolver.nra#L38)
   The leaf certificate first, then intermediates (PEM).
 - **DynamicCertResolver.CertificateBundle** · [`export last private_key_pem: string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/dynamic-cert-resolver.nra#L40)
   The private key of the leaf (PEM). Never shown by `to_string`.
 - **DynamicCertResolver.CertificateBundle** · [`export last trust_pem: string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/dynamic-cert-resolver.nra#L42)
   The CA certificates trusted for peers (PEM); empty when none.
-- **DynamicCertResolver.CertificateBundle** · [`export let init = func(chain: string, key: string, trust: string)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/dynamic-cert-resolver.nra#L45)
+- **DynamicCertResolver.CertificateBundle** · [`export const init = func(chain: string, key: string, trust: string)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/dynamic-cert-resolver.nra#L45)
   Use `bundle`, which checks the PEM structure.
-- **DynamicCertResolver.CertificateBundle** · [`export let chain_length = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/dynamic-cert-resolver.nra#L53)
+- **DynamicCertResolver.CertificateBundle** · [`export const chain_length = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/dynamic-cert-resolver.nra#L53)
   The number of certificates in the chain. Tagged `.Pure`.
-- **DynamicCertResolver.CertificateBundle** · [`export let trust_anchor_count = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/dynamic-cert-resolver.nra#L57)
+- **DynamicCertResolver.CertificateBundle** · [`export const trust_anchor_count = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/dynamic-cert-resolver.nra#L57)
   The number of trusted CA certificates. Tagged `.Pure`.
-- **DynamicCertResolver.CertificateBundle** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/dynamic-cert-resolver.nra#L60)
+- **DynamicCertResolver.CertificateBundle** · [`export override const equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/dynamic-cert-resolver.nra#L60)
   Equal when the chain, key and trust bundle are.
-- **DynamicCertResolver.CertificateBundle** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/dynamic-cert-resolver.nra#L69)
+- **DynamicCertResolver.CertificateBundle** · [`export override const hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/dynamic-cert-resolver.nra#L69)
   A hash of the chain and trust bundle (not the key), consistent with equals.
-- **DynamicCertResolver.CertificateBundle** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/dynamic-cert-resolver.nra#L72)
+- **DynamicCertResolver.CertificateBundle** · [`export override const to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/dynamic-cert-resolver.nra#L72)
   Text such as "CertificateBundle(2 certificates, key redacted, 1 trust anchors)".
-- **DynamicCertResolver** · [`export let DynamicCertResolver = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/dynamic-cert-resolver.nra#L78)
-  Rotates a `CertificateBundle` when the injected change detector reports new material. Tagged `.Final`, `.NotThreadSafe`.
-- **DynamicCertResolver.DynamicCertResolver** · [`export let init = func(first: CertificateBundle, load: func() -> Result<CertificateBundle>, detect: func() -> Result<bool>, source: Clock, check_interval: Duration, now: int64)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/dynamic-cert-resolver.nra#L97)
+- **DynamicCertResolver** · [`export const DynamicCertResolver = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/dynamic-cert-resolver.nra#L78)
+  Rotates a `CertificateBundle` when the injected change detector reports new material. Tagged `.NotThreadSafe`.
+- **DynamicCertResolver.DynamicCertResolver** · [`export const init = func(first: CertificateBundle, load: func() -> Result<CertificateBundle>, detect: func() -> Result<bool>, source: Clock, check_interval: Duration, now: int64)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/dynamic-cert-resolver.nra#L97)
   Use `create`, which loads the first bundle.
-- **DynamicCertResolver.DynamicCertResolver** · [`export let current = func -> CertificateBundle`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/dynamic-cert-resolver.nra#L109)
+- **DynamicCertResolver.DynamicCertResolver** · [`export const current = func -> CertificateBundle`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/dynamic-cert-resolver.nra#L109)
   The bundle in use now. Tagged `.NoDiscard`.
-- **DynamicCertResolver.DynamicCertResolver** · [`export let generation = func -> int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/dynamic-cert-resolver.nra#L113)
+- **DynamicCertResolver.DynamicCertResolver** · [`export const generation = func -> int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/dynamic-cert-resolver.nra#L113)
   How many times the bundle was replaced since creation. Tagged `.Pure`.
-- **DynamicCertResolver.DynamicCertResolver** · [`export let poll = func -> Result<bool>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/dynamic-cert-resolver.nra#L119)
+- **DynamicCertResolver.DynamicCertResolver** · [`export const poll = func -> Result<bool>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/dynamic-cert-resolver.nra#L119)
   When the check interval has passed since the last check, asks the detector and reloads on a change. Ok(true) when the bundle was replaced; Err when the clock, the detector or the reload failed (the current bundle stays). Tagged `.NoDiscard`.
-- **DynamicCertResolver.DynamicCertResolver** · [`export let reload = func -> Result<bool>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/dynamic-cert-resolver.nra#L137)
+- **DynamicCertResolver.DynamicCertResolver** · [`export const reload = func -> Result<bool>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/dynamic-cert-resolver.nra#L137)
   Loads and checks a bundle now and swaps it in. Ok(false) when it equals the current one. Tagged `.NoDiscard`.
-- **DynamicCertResolver.DynamicCertResolver** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/dynamic-cert-resolver.nra#L151)
+- **DynamicCertResolver.DynamicCertResolver** · [`export override const to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/dynamic-cert-resolver.nra#L151)
   Text such as "DynamicCertResolver(generation 2, CertificateBundle(...))".
 - **DynamicCertResolver** · [`export let bundle = func(chain: string, key: string, trust: string) -> Result<CertificateBundle>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/dynamic-cert-resolver.nra#L188)
   A bundle from PEM text: the chain must hold at least one complete certificate block, the key a `PRIVATE KEY` block, and a non-empty trust bundle at least one certificate block. Else a Custom error with the code `tls.certificate`. Tagged `.NoDiscard`.

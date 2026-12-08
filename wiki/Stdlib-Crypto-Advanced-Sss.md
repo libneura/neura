@@ -15,35 +15,35 @@ The following public declarations are taken from the module source; each links t
   The byte length of a prime-field share value. Since 0.3.0.
 - **Sss** · [`export const PrimeMaxSecretBytes = 65`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/sss.nra#L43)
   The longest secret the prime field takes. Since 0.3.0.
-- **Sss** · [`export let Gf256Share = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/sss.nra#L49)
-  A GF(2^8) share: the x-coordinate (1 to 255) and one y byte per secret byte, in secret memory. `to_string` never prints the y bytes. Equality is identity, as for `SecretBytes`. Tagged `.Final`. Since 0.3.0.
+- **Sss** · [`export const Gf256Share = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/sss.nra#L49)
+  A GF(2^8) share: the x-coordinate (1 to 255) and one y byte per secret byte, in secret memory. `to_string` never prints the y bytes. Equality is identity, as for `SecretBytes`. Since 0.3.0.
 - **Sss.Gf256Share** · [`export last x: uint8`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/sss.nra#L53)
   The x-coordinate, from 1 to 255. Since 0.3.0.
-- **Sss.Gf256Share** · [`export let init = func(share_x: uint8, y: uint8[list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/sss.nra#L59)
+- **Sss.Gf256Share** · [`export const init = func(share_x: uint8, y: uint8[list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/sss.nra#L59)
   A share from its x-coordinate and y bytes; x = 0 or no y bytes trap. Since 0.3.0.
-- **Sss.Gf256Share** · [`export let length = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/sss.nra#L71)
+- **Sss.Gf256Share** · [`export const length = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/sss.nra#L71)
   The number of y bytes, which is the secret's length. Since 0.3.0.
-- **Sss.Gf256Share** · [`export let expose = func -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/sss.nra#L77)
+- **Sss.Gf256Share** · [`export const expose = func -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/sss.nra#L77)
   The y bytes. Tagged `.NoDiscard`. Since 0.3.0.
-- **Sss.Gf256Share** · [`export let to_bytes = func -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/sss.nra#L83)
+- **Sss.Gf256Share** · [`export const to_bytes = func -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/sss.nra#L83)
   Vault's layout: the y bytes followed by the x byte. Tagged `.NoDiscard`. Since 0.3.0.
-- **Sss.Gf256Share** · [`export let wipe = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/sss.nra#L92)
+- **Sss.Gf256Share** · [`export const wipe = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/sss.nra#L92)
   Overwrites the y bytes. Since 0.3.0.
-- **Sss.Gf256Share** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/sss.nra#L97)
+- **Sss.Gf256Share** · [`export override const to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/sss.nra#L97)
   A fixed display that redacts the share. Since 0.3.0.
-- **Sss** · [`export let PrimeShare = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/sss.nra#L104)
-  A prime-field share: the x-coordinate (at least 1) and the 66-byte big-endian value f(x) below 2^521 - 1, in secret memory. `to_string` never prints the value. Equality is identity. Tagged `.Final`. Since 0.3.0.
+- **Sss** · [`export const PrimeShare = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/sss.nra#L104)
+  A prime-field share: the x-coordinate (at least 1) and the 66-byte big-endian value f(x) below 2^521 - 1, in secret memory. `to_string` never prints the value. Equality is identity. Since 0.3.0.
 - **Sss.PrimeShare** · [`export last x: int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/sss.nra#L108)
   The x-coordinate, at least 1. Since 0.3.0.
-- **Sss.PrimeShare** · [`export let init = func(share_x: int, y: uint8[list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/sss.nra#L115)
+- **Sss.PrimeShare** · [`export const init = func(share_x: int, y: uint8[list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/sss.nra#L115)
   A share from its x-coordinate and 66-byte value; x below 1, another length or a value not below p trap (use `parse_prime_share` for outside input). Since 0.3.0.
-- **Sss.PrimeShare** · [`export let expose = func -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/sss.nra#L128)
+- **Sss.PrimeShare** · [`export const expose = func -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/sss.nra#L128)
   The 66 value bytes. Tagged `.NoDiscard`. Since 0.3.0.
-- **Sss.PrimeShare** · [`export let to_bytes = func -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/sss.nra#L134)
+- **Sss.PrimeShare** · [`export const to_bytes = func -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/sss.nra#L134)
   x as 4 big-endian bytes followed by the 66 value bytes. Tagged `.NoDiscard`. Since 0.3.0.
-- **Sss.PrimeShare** · [`export let wipe = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/sss.nra#L144)
+- **Sss.PrimeShare** · [`export const wipe = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/sss.nra#L144)
   Overwrites the value bytes. Since 0.3.0.
-- **Sss.PrimeShare** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/sss.nra#L149)
+- **Sss.PrimeShare** · [`export override const to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/sss.nra#L149)
   A fixed display that redacts the share. Since 0.3.0.
 - **Sss** · [`export let split_with_coefficients = func(secret: uint8[list], parts: int, threshold: int, coefficients: uint8[list]) -> Gf256Share[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/sss.nra#L220)
   The GF(2^8) shares of the secret for x = 1 to `parts`, with the given coefficients: for each secret byte in order, the coefficients a_1 to a_(threshold-1) (secret length times threshold - 1 bytes, as Vault draws them). A wrong coefficient length, an empty secret, or counts outside 2 <= threshold <= parts <= 255 trap. Tagged `.NoDiscard`. Since 0.3.0.

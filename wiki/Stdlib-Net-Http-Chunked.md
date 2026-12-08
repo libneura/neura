@@ -18,21 +18,21 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Chunked** · [`export let ChunkedDecoder = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/chunked.nra#L26)
-  An incremental decoder of one chunked body. After the last chunk and the trailer section, the decoder is done and further bytes, including those of the feed that finished it, are kept as the remainder (the next message on the connection). After an error every `feed` returns the same error. Tagged `.Final`, `.NotThreadSafe`.
-- **Chunked.ChunkedDecoder** · [`export let init = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/chunked.nra#L53)
+- **Chunked** · [`export const ChunkedDecoder = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/chunked.nra#L26)
+  An incremental decoder of one chunked body. After the last chunk and the trailer section, the decoder is done and further bytes, including those of the feed that finished it, are kept as the remainder (the next message on the connection). After an error every `feed` returns the same error. Tagged `.NotThreadSafe`.
+- **Chunked.ChunkedDecoder** · [`export const init = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/chunked.nra#L53)
   A decoder with the default limits.
-- **Chunked.ChunkedDecoder** · [`export let feed = func(bytes: uint8[list]) -> Result<uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/chunked.nra#L63)
+- **Chunked.ChunkedDecoder** · [`export const feed = func(bytes: uint8[list]) -> Result<uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/chunked.nra#L63)
   Decodes the next bytes of the body; Ok holds the data they completed, possibly empty. Tagged `.NoDiscard`.
-- **Chunked.ChunkedDecoder** · [`export let is_done = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/chunked.nra#L152)
+- **Chunked.ChunkedDecoder** · [`export const is_done = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/chunked.nra#L152)
   Whether the last chunk and the trailer section have been read.
-- **Chunked.ChunkedDecoder** · [`export let trailers = func -> http_headers.Headers`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/chunked.nra#L155)
+- **Chunked.ChunkedDecoder** · [`export const trailers = func -> http_headers.Headers`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/chunked.nra#L155)
   The trailer fields; empty until done.
-- **Chunked.ChunkedDecoder** · [`export let data_length = func -> int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/chunked.nra#L158)
+- **Chunked.ChunkedDecoder** · [`export const data_length = func -> int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/chunked.nra#L158)
   The data bytes decoded so far.
-- **Chunked.ChunkedDecoder** · [`export let remainder = func -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/chunked.nra#L162)
+- **Chunked.ChunkedDecoder** · [`export const remainder = func -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/chunked.nra#L162)
   The bytes received after the body, as a new list. Tagged `.NoDiscard`.
-- **Chunked.ChunkedDecoder** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/chunked.nra#L171)
+- **Chunked.ChunkedDecoder** · [`export override const to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/chunked.nra#L171)
   The decoder's progress as text.
 - **Chunked** · [`export let encode_chunk = func(data: uint8[list]) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/chunked.nra#L248)
   One chunk holding `data`: its size in lowercase hex, CRLF, the data, CRLF. Empty data gives an empty list, since a zero-size chunk would end the body. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.

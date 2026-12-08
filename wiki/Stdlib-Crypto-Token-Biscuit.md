@@ -9,7 +9,7 @@ Import `Std.Crypto.Token.Biscuit` to use this module. The [package specification
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Biscuit** · [`export let KeyAlgorithm = enum (Ed25519, P256)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/token/biscuit.nra#L18)
+- **Biscuit** · [`export const KeyAlgorithm = enum (Ed25519, P256)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/token/biscuit.nra#L18)
   Algorithm to use for a new Biscuit next key. Since 0.3.0.
 - **Biscuit** · [`export let ExternalValue = externals.ExternalValue`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/token/biscuit.nra#L23)
   An exact Datalog value delivered to an explicitly registered application function. Since 0.3.0.

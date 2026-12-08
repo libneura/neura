@@ -18,21 +18,21 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **InMemoryRateStore** · [`export let InMemoryRateStore = class implements stores.RateStore`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/in-memory-rate-store.nra#L14)
-  A rate store over a hash map. Tagged `.Final`, `.NotThreadSafe`.
-- **InMemoryRateStore.InMemoryRateStore** · [`export let init = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/in-memory-rate-store.nra#L19)
+- **InMemoryRateStore** · [`export const InMemoryRateStore = class implements stores.RateStore`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/in-memory-rate-store.nra#L14)
+  A rate store over a hash map. Tagged `.NotThreadSafe`.
+- **InMemoryRateStore.InMemoryRateStore** · [`export const init = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/in-memory-rate-store.nra#L19)
   An empty store.
-- **InMemoryRateStore.InMemoryRateStore** · [`export let get = func(key: string) -> Result<optional.Optional<int64>>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/in-memory-rate-store.nra#L23)
+- **InMemoryRateStore.InMemoryRateStore** · [`export const get = func(key: string) -> Result<optional.Optional<int64>>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/in-memory-rate-store.nra#L23)
   The value of `key`, or None.
-- **InMemoryRateStore.InMemoryRateStore** · [`export let compare_and_set = func(key: string, expected: optional.Optional<int64>, value: int64, ttl: durations.Duration) -> Result<bool>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/in-memory-rate-store.nra#L27)
+- **InMemoryRateStore.InMemoryRateStore** · [`export const compare_and_set = func(key: string, expected: optional.Optional<int64>, value: int64, ttl: durations.Duration) -> Result<bool>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/in-memory-rate-store.nra#L27)
   Stores `value` when the key holds `expected`.
-- **InMemoryRateStore.InMemoryRateStore** · [`export let remove_expired = func(epoch_nanos: int64) -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/in-memory-rate-store.nra#L48)
+- **InMemoryRateStore.InMemoryRateStore** · [`export const remove_expired = func(epoch_nanos: int64) -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/in-memory-rate-store.nra#L48)
   Removes every key whose arrival time is at or before `epoch_nanos` (such a key behaves like an absent one) and returns how many it removed.
-- **InMemoryRateStore.InMemoryRateStore** · [`export let size = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/in-memory-rate-store.nra#L52)
+- **InMemoryRateStore.InMemoryRateStore** · [`export const size = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/in-memory-rate-store.nra#L52)
   The number of keys.
-- **InMemoryRateStore.InMemoryRateStore** · [`export let clear = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/in-memory-rate-store.nra#L55)
+- **InMemoryRateStore.InMemoryRateStore** · [`export const clear = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/in-memory-rate-store.nra#L55)
   Removes every key.
-- **InMemoryRateStore.InMemoryRateStore** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/in-memory-rate-store.nra#L60)
+- **InMemoryRateStore.InMemoryRateStore** · [`export override const to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/in-memory-rate-store.nra#L60)
   Text such as "InMemoryRateStore(3 keys)".
 - **InMemoryRateStore** · [`export let create = func -> InMemoryRateStore`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/resilience/in-memory-rate-store.nra#L65)
   An empty store. Tagged `.NoDiscard`.

@@ -11,7 +11,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **TypeKind** · [`export let TypeKind = enum ( Nil, Bool, Integer, Float, String, Class, Interface, Record, Enum, Tuple, Array, List, Function, Any, TypeParameter, Other )`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/reflect/type/type-kind.nra#L8)
+- **TypeKind** · [`export const TypeKind = enum ( Nil, Bool, Integer, Float, String, Class, Interface, Record, Enum, Tuple, Array, List, Function, Any, TypeParameter, Other )`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/reflect/type/type-kind.nra#L8)
   One kind of type. The order is part of the contract: `typeof` passes a kind as its ordinal. Since 0.3.0.
 - **TypeKind** · [`export let of_ordinal = func(ordinal: int) -> TypeKind`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/reflect/type/type-kind.nra#L16)
   The kind whose ordinal is `ordinal`, or Other for an ordinal outside the enum. Tagged `.Pure`, `.ThreadSafe`. Since 0.3.0.

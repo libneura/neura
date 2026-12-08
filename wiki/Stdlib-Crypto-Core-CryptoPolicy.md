@@ -17,7 +17,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **CryptoPolicy** · [`export let Policy = enum (Modern, Fips140_3, Cnsa2_0)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/core/crypto-policy.nra#L18)
+- **CryptoPolicy** · [`export const Policy = enum (Modern, Fips140_3, Cnsa2_0)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/core/crypto-policy.nra#L18)
   The policies. `Modern` (the default) allows everything Std.Crypto implements and denies MD5, SHA-1 and RSA-1024. `Fips140_3` allows only FIPS-approved algorithms. `Cnsa2_0` allows only the CNSA 2.0 suite (AES-256, SHA-384 and SHA-512, ML-KEM-1024 and ML-DSA-87) and the constructions over it. Since 0.3.0.
 - **CryptoPolicy** · [`export let set_policy = func(policy: Policy)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/core/crypto-policy.nra#L25)
   Replaces the process-wide policy. Since 0.3.0.

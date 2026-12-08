@@ -18,7 +18,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **NetAddress** · [`export let AddressFamily = enum (Ipv4, Ipv6, Unix)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/net-address.nra#L12)
+- **NetAddress** · [`export const AddressFamily = enum (Ipv4, Ipv6, Unix)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/net-address.nra#L12)
   The family of a network address. Since 0.3.0.
 - **NetAddress** · [`export let NetAddress = interface`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/net-address.nra#L16)
   Any network address: it names its family, and `to_string` gives its text. Since 0.3.0.

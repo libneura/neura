@@ -18,7 +18,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **IpAddr** · [`export let IpAddr = enum (V4(v4.Ipv4Addr), V6(v6.Ipv6Addr))`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/ip-addr.nra#L18)
+- **IpAddr** · [`export const IpAddr = enum (V4(v4.Ipv4Addr), V6(v6.Ipv6Addr))`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/ip-addr.nra#L18)
   An IPv4 or an IPv6 address. Since 0.3.0.
 - **IpAddr** · [`export let parse = func(text: string) -> Result<IpAddr>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/ip-addr.nra#L23)
   Parses an IPv6 address (with optional zone) when the text contains `:`, otherwise a strict dotted-decimal IPv4 address; the error is that of the parser chosen. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.

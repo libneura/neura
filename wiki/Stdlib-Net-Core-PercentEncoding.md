@@ -18,7 +18,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **PercentEncoding** · [`export let EncodeSet = enum ( Unreserved, UserInfo, RegName, PathSegment, Path, Query, QueryComponent, Fragment, Form )`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/percent-encoding.nra#L22)
+- **PercentEncoding** · [`export const EncodeSet = enum ( Unreserved, UserInfo, RegName, PathSegment, Path, Query, QueryComponent, Fragment, Form )`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/percent-encoding.nra#L22)
   The bytes a component keeps unencoded, from the RFC 3986 appendix A grammar. Unreserved: ALPHA, DIGIT, `-`, `.`, `_`, `~`. UserInfo: unreserved, sub-delims, `:`. RegName: unreserved and sub-delims. PathSegment: pchar (unreserved, sub-delims, `:`, `@`). Path: pchar and `/`. Query and Fragment: pchar, `/`, `?`. QueryComponent: the Query set without `&`, `=`, `+`, for one key or value of a query string. Form: ALPHA, DIGIT, `*`, `-`, `.`, `_`, with space written as `+` (the WHATWG URL application/x-www-form-urlencoded serializer). `%` is never kept. Since 0.3.0.
 - **PercentEncoding** · [`export let is_unreserved = func(b: uint8) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/core/percent-encoding.nra#L31)
   Tests whether a byte is ALPHA, DIGIT, `-`, `.`, `_`, or `~` (RFC 3986 section 2.3). Tagged `.Pure`, `.ThreadSafe`.

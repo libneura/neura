@@ -15,9 +15,9 @@ import Std.Reflect.Codec.JsonBridge as bridge;
 import Std.Reflect.Type.TypeDescriptor as types;
 import Std.Reflect.Dynamic.Variant as variants;
 
-let Point = record (x: int32, y: int32);
+const Point = record (x: int32, y: int32);
 
-let show = func(p: Point) -> Point {
+const show = func(p: Point) -> Point {
     for (let field in types.of_value(p).fields) {
         console.print_line(field.name + ": " + field.type_name());
     }

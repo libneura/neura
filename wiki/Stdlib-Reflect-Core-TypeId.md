@@ -11,7 +11,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **TypeId** · [`export let TypeId = record (high: uint64, low: uint64)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/reflect/core/type-id.nra#L13)
+- **TypeId** · [`export const TypeId = record (high: uint64, low: uint64)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/reflect/core/type-id.nra#L13)
   The fingerprint as two 64-bit halves, most significant first. As a record it compares, hashes and prints by value. Since 0.3.0.
 - **TypeId** · [`export let of_identity = func(identity: string) -> TypeId`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/reflect/core/type-id.nra#L17)
   The fingerprint of an identity string. Since 0.3.0.

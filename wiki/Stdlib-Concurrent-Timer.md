@@ -19,15 +19,15 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Timer** · [`export let TimerOutcome = enum (Fired, Cancelled)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/timer.nra#L12)
+- **Timer** · [`export const TimerOutcome = enum (Fired, Cancelled)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/timer.nra#L12)
   What a wait reports.
-- **Timer** · [`export let Timer = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/timer.nra#L16)
-  A timer that fires once, at a reading of the monotonic clock. Tagged `.Final`, `.ThreadSafe`.
-- **Timer.Timer** · [`export let init = func(at: int64)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/timer.nra#L18)
+- **Timer** · [`export const Timer = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/timer.nra#L16)
+  A timer that fires once, at a reading of the monotonic clock. Tagged `.ThreadSafe`.
+- **Timer.Timer** · [`export const init = func(at: int64)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/timer.nra#L18)
   A timer that fires when the monotonic clock reads `at` nanoseconds. Use after or at.
-- **Timer.Timer** · [`export let wait = func -> TimerOutcome`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/timer.nra#L23)
+- **Timer.Timer** · [`export const wait = func -> TimerOutcome`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/timer.nra#L23)
   Waits until the timer has fired. Returns at once when it already has.
-- **Timer.Timer** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/timer.nra#L36)
+- **Timer.Timer** · [`export override const to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/timer.nra#L36)
   Names the timer.
 - **Timer** · [`export let after = func(span: duration.Duration) -> result.Result<Timer>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/timer.nra#L41)
   A timer that fires once the duration has passed. Needs the clock capability. Tagged `.NoDiscard`.

@@ -28,23 +28,18 @@ let message = new Message("Hello");
 
 Field initializers run before the body of their declaring class's `init`. A field without an initializer starts uninitialized. Except for a [`last` field](#last-fields), the compiler does not check that a constructor stores to such a field, and reading it before a store traps at run time (reason: `read of an uninitialized field`). A class without a declared `init` has an implicit zero-argument constructor when its base can be initialized with no arguments; otherwise `new` is rejected with `class 'C' needs a constructor to initialize its base`. Code that assigns fields after `new` is accepted for the same reason.
 
-For a derived class, `super.init(...)` must be the first statement of each declared constructor. It initializes the direct base before derived field initializers and the rest of the derived constructor execute. A class without a declared constructor implicitly invokes the base's zero-argument constructor. `new Derived(...)` selects from the constructors declared by `Derived`, and `super.init(...)` selects from the direct base. A derived class uses its direct base's constructor as `new` does, so a class outside the base needs that constructor exported ([E0507](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0507.md)), whether it calls `super.init(...)`, declares an `=> set` constructor, or has no constructor. Both use [function overload resolution](CoreLanguage#function-overloads). Failure during construction and the state of a partially constructed object are not specified.
+For a derived class, `super.init(...)` must be the first statement of each declared constructor. It initializes the direct base before derived field initializers and the rest of the derived constructor execute. A class without a declared constructor implicitly invokes the base's zero-argument constructor. `new Derived(...)` selects from the constructors declared by `Derived`, and `super.init(...)` selects from the direct base. A derived class uses its direct base's constructor as `new` does, so a class outside the base needs that constructor exported ([E0507](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0507.md)), whether it calls `super.init(...)` or has no constructor. Both use [function overload resolution](CoreLanguage#function-overloads). Failure during construction and the state of a partially constructed object are not specified.
 
-### Constructor shorthand
+### Class headers
 
-`init = func(x, y: int) => set;` is a constructor that stores each parameter in the instance field of the same name. It is the constructor written with those assignments, in parameter order and after the class's field initializers have run. It adds no constructor and changes no visibility.
+A class written with a [header](Types#class-headers), `class (x: int, y: int)`, has one constructor, which stores each parameter in the field of the same component, in order, before the field initializers of the body run. It is the constructor written with those assignments, so a `last` component is assigned by it and a [reference](Types#primitive-references) component is bound as by the written assignment.
 
 <!-- example: run -->
 ```neura
 import Std.Io.Console as console;
 import Std.Program as program;
 
-let Point = class (
-    export last x: int;
-    export last y: int;
-
-    export let init = func(x, y: int) => set;
-);
+let Point = class (export x: int, export y: int);
 
 let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
@@ -59,16 +54,7 @@ let Main = module:program.Entry (
 7
 ```
 
-| Rule | Detail |
-| --- | --- |
-| Only an instance `init` has it. | `set` is contextual. Elsewhere it is an ordinary name, and a constructor whose expression body is the name `set` is written as a block. |
-| Each parameter names a field. | The field is an instance field the class declares itself, and the parameter's type is assignable to the field's. An inherited field, a static member, a method, or a missing name is `E0537` at the parameter; an incompatible type is `E0403` there. |
-| The stores bind the class's own fields. | A parameter or local named like the receiver, `instance`, cannot redirect them, and a field accessor is bypassed as a store inside the class is. |
-| It expands before binding and definite assignment. | A `last` field that has a value cannot be set again (`E0401`), and every `last` field without a value is still assigned by the shorthand or an initializer (`E0446`). A [reference field](Types#primitive-references) is bound as by the written assignment. |
-| A derived class calls `super.init()` first. | The direct base needs a constructor that takes no arguments; without one the shorthand is `E0506`, and the constructor is written as a block that calls `super.init(...)`. |
-| Each store has the span of its parameter. | A diagnostic or a debugger stop points at the parameter. |
-
-In the editor, renaming a field renames the shorthand parameter with it, and renaming the parameter alone is refused, because that would change which field it sets. The [coding style](CodingStyle) advice to name constructor parameters differently from fields applies to constructors written with assignments, not to the shorthand.
+The constructor shorthand `init = func(x, y: int) => set;`, which stored each parameter in the instance field of the same name, is retired ([E0296](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0296.md)). `neura check --fix` writes the header in its place, or, where a header would change the class, the explicit constructor with one assignment per parameter, which calls `super.init()` first in a derived class.
 
 ### `last` fields
 
@@ -144,13 +130,13 @@ let Box = class<T> (
     };
 );
 
-let distance = func(from: Point, to: Point) -> int => (to.x - from.x) + (to.y - from.y);
+const distance = func(from: Point, to: Point) -> int => (to.x - from.x) + (to.y - from.y);
 
 let origin: Point = new;
 let corner: Point = new(3, 4);
 let label: Box<string> = new("corner");
 let far = distance(new, new(10, 10));
-let make = func() -> Point {
+const make = func() -> Point {
     return new(1, 1);
 };
 ```

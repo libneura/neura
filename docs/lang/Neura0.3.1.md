@@ -74,7 +74,7 @@ let Entry = class (
     export last message = "ready";
 );
 
-let message_or_empty = func(val: Entry) -> string {
+const message_or_empty = func(val: Entry) -> string {
     if (!val) {
         return "";
     }
@@ -196,7 +196,7 @@ import { Duration, of_seconds as seconds } from Std.Time.Duration;
 
 let wait: Duration = seconds(2);
 let kind: errors.ParseErrorKind = ParseErrorKind.Empty;
-let greet = func {
+const greet = func {
     Console.print_line("hello");
 };
 ```
@@ -508,7 +508,7 @@ No `write()`, `handle()`, mutable indexing, or mutable-borrow method is availabl
 import Std.Core.Cell as cell;
 import * from Std.Core.Pointer;
 
-let sum = func(data: ConstPointer<int64>) -> int64 {
+const sum = func(data: ConstPointer<int64>) -> int64 {
     return data.read();
 };
 
@@ -568,7 +568,7 @@ Unlike an unchecked array pointer, it never permits access outside the valid col
 ```neura
 import * from Std.Core.Pointer;
 
-let new_view = func -> ListPointer<int64> {
+const new_view = func -> ListPointer<int64> {
     let data: int64[] = [10, 20, 30, 40, 50];
     return new(data, 0, data.length);
 };
@@ -1276,9 +1276,9 @@ let Config = class (
 
 // ---------- Functions ----------
 
-let double = func(value: int64) -> int64 => value * 2;
+const double = func(value: int64) -> int64 => value * 2;
 
-let sum = func(data: ConstPointer<int64>) -> int64 {
+const sum = func(data: ConstPointer<int64>) -> int64 {
     return data.read();
 };
 

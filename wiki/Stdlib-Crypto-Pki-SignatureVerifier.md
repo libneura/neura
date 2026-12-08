@@ -9,7 +9,7 @@ Import `Std.Crypto.Pki.SignatureVerifier` to use this module. The [package speci
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **SignatureVerifier** · [`export let SignatureCheck = enum (Valid, Invalid, UnsupportedAlgorithm)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/signature-verifier.nra#L16)
+- **SignatureVerifier** · [`export const SignatureCheck = enum (Valid, Invalid, UnsupportedAlgorithm)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/signature-verifier.nra#L16)
   The outcome of one signature check. Since 0.3.0.
 - **SignatureVerifier** · [`export let SignatureVerifier = interface`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/signature-verifier.nra#L20)
   Checks one signature. Since 0.3.0.

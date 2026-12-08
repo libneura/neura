@@ -18,7 +18,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Status** · [`export let Code = enum ( Ok, Cancelled, Unknown, InvalidArgument, DeadlineExceeded, NotFound, AlreadyExists, PermissionDenied, ResourceExhausted, FailedPrecondition, Aborted, OutOfRange, Unimplemented, Internal, Unavailable, DataLoss, Unauthenticated )`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/status.nra#L21)
+- **Status** · [`export const Code = enum ( Ok, Cancelled, Unknown, InvalidArgument, DeadlineExceeded, NotFound, AlreadyExists, PermissionDenied, ResourceExhausted, FailedPrecondition, Aborted, OutOfRange, Unimplemented, Internal, Unavailable, DataLoss, Unauthenticated )`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/status.nra#L21)
   The canonical status codes, numbered 0 to 16 in declaration order.
 - **Status** · [`export const ErrorCode: string = "grpc.status"`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/status.nra#L42)
   The error code text of a status failure.
@@ -46,55 +46,55 @@ The following public declarations are taken from the module source; each links t
   Percent-encodes a status message (PROTOCOL-HTTP2.md "Percent-Encoded"): its UTF-8 bytes in 0x20 to 0x7E except `%` stay, every other byte becomes `%XX` with upper-case hex. Tagged `.NoDiscard`.
 - **Status** · [`export let decode_message = func(text: string) -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/status.nra#L169)
   Decodes a percent-encoded status message; never fails. A `%` not followed by two hex digits is kept as is; when the decoded bytes are not UTF-8 the raw text is returned unchanged (both allowed by PROTOCOL-HTTP2.md). Tagged `.NoDiscard`.
-- **Status** · [`export let RpcStatus = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/status.nra#L189)
-  A call's final status: a code, a message, and optional serialized `google.rpc.Status` details. Tagged `.Final`.
-- **Status.RpcStatus** · [`export last code: Code`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/status.nra#L191)
+- **Status** · [`export const RpcStatus = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/status.nra#L188)
+  A call's final status: a code, a message, and optional serialized `google.rpc.Status` details.
+- **Status.RpcStatus** · [`export last code: Code`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/status.nra#L190)
   The code.
-- **Status.RpcStatus** · [`export last message: string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/status.nra#L193)
+- **Status.RpcStatus** · [`export last message: string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/status.nra#L192)
   The message, possibly empty.
-- **Status.RpcStatus** · [`export last details: uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/status.nra#L195)
+- **Status.RpcStatus** · [`export last details: uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/status.nra#L194)
   The serialized `google.rpc.Status`, empty when there are no details.
-- **Status.RpcStatus** · [`export let init = func(status_code: Code, text: string, detail_bytes: uint8[list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/status.nra#L198)
+- **Status.RpcStatus** · [`export const init = func(status_code: Code, text: string, detail_bytes: uint8[list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/status.nra#L197)
   A status with every part given.
-- **Status.RpcStatus** · [`export let is_ok = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/status.nra#L206)
+- **Status.RpcStatus** · [`export const is_ok = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/status.nra#L205)
   Whether the code is OK. Tagged `.NoDiscard`.
-- **Status.RpcStatus** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/status.nra#L209)
+- **Status.RpcStatus** · [`export override const equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/status.nra#L208)
   Equal when the code, message and details are.
-- **Status.RpcStatus** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/status.nra#L225)
+- **Status.RpcStatus** · [`export override const hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/status.nra#L224)
   Combines the code, message and details.
-- **Status.RpcStatus** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/status.nra#L234)
+- **Status.RpcStatus** · [`export override const to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/status.nra#L233)
   `NAME: message`.
-- **Status** · [`export let of = func(code: Code, message: string) -> RpcStatus`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/status.nra#L240)
+- **Status** · [`export let of = func(code: Code, message: string) -> RpcStatus`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/status.nra#L239)
   A status without details. Tagged `.NoDiscard`.
-- **Status** · [`export let ok = func -> RpcStatus`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/status.nra#L244)
+- **Status** · [`export let ok = func -> RpcStatus`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/status.nra#L243)
   The OK status. Tagged `.NoDiscard`.
-- **Status** · [`export let to_trailers = func(status: RpcStatus) -> metadata.Metadata`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/status.nra#L249)
+- **Status** · [`export let to_trailers = func(status: RpcStatus) -> metadata.Metadata`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/status.nra#L248)
   The trailers of a status: `grpc-status`, then `grpc-message` when the message is not empty, then `grpc-status-details-bin` when the code is not OK and details are present. Tagged `.NoDiscard`.
-- **Status** · [`export let from_trailers = func(trailers: metadata.Metadata, http_status: int) -> RpcStatus`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/status.nra#L269)
+- **Status** · [`export let from_trailers = func(trailers: metadata.Metadata, http_status: int) -> RpcStatus`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/status.nra#L268)
   The status a client reads from trailers (or a Trailers-Only header block) of a response with HTTP status `http_status`. Without `grpc-status`, the code comes from `from_http` and the message names the HTTP status. A value that is not a decimal code 0 to 16 gives UNKNOWN. Details are kept only for a non-OK code, when they decode as base64 and as a `google.rpc.Status` whose code field (if present) equals `grpc-status`; otherwise they are dropped. Tagged `.NoDiscard`.
-- **Status** · [`export let encode_rpc_status = func(status: RpcStatus) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/status.nra#L298)
+- **Status** · [`export let encode_rpc_status = func(status: RpcStatus) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/status.nra#L297)
   The `google.rpc.Status` message of a status: code (field 1), message (field 2); its `details` (field 3, `google.protobuf.Any`) are not modelled. Tagged `.NoDiscard`.
-- **Status** · [`export let RpcFailure = class:errors.ErrorDetail`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/status.nra#L311)
-  The error detail of a gRPC failure: the status a call ends with. Tagged `.Final`.
-- **Status.RpcFailure** · [`export last status: RpcStatus`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/status.nra#L313)
+- **Status** · [`export const RpcFailure = class:errors.ErrorDetail`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/status.nra#L309)
+  The error detail of a gRPC failure: the status a call ends with.
+- **Status.RpcFailure** · [`export last status: RpcStatus`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/status.nra#L311)
   The status.
-- **Status.RpcFailure** · [`export let init = func(value: RpcStatus)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/status.nra#L316)
+- **Status.RpcFailure** · [`export const init = func(value: RpcStatus)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/status.nra#L314)
   Wraps `value`.
-- **Status.RpcFailure** · [`export override let code = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/status.nra#L322)
+- **Status.RpcFailure** · [`export override const code = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/status.nra#L320)
   Always `grpc.status`.
-- **Status.RpcFailure** · [`export override let message = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/status.nra#L325)
+- **Status.RpcFailure** · [`export override const message = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/status.nra#L323)
   `NAME: message`.
-- **Status.RpcFailure** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/status.nra#L328)
+- **Status.RpcFailure** · [`export override const equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/status.nra#L326)
   Equal when the statuses are.
-- **Status.RpcFailure** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/status.nra#L336)
+- **Status.RpcFailure** · [`export override const hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/status.nra#L334)
   The status's hash.
-- **Status.RpcFailure** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/status.nra#L339)
+- **Status.RpcFailure** · [`export override const to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/status.nra#L337)
   `grpc.status NAME: message`.
-- **Status** · [`export let to_error = func(status: RpcStatus) -> errors.Error`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/status.nra#L344)
+- **Status** · [`export let to_error = func(status: RpcStatus) -> errors.Error`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/status.nra#L342)
   A Custom error carrying `status`. Tagged `.NoDiscard`.
-- **Status** · [`export let error = func(code: Code, message: string) -> errors.Error`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/status.nra#L348)
+- **Status** · [`export let error = func(code: Code, message: string) -> errors.Error`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/status.nra#L346)
   A Custom error carrying a status with `code` and `message`. Tagged `.NoDiscard`.
-- **Status** · [`export let of_error = func(problem: errors.Error) -> RpcStatus`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/status.nra#L353)
+- **Status** · [`export let of_error = func(problem: errors.Error) -> RpcStatus`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/status.nra#L351)
   The status an error maps to: an `RpcFailure`'s status, the status inside a Context error's cause, otherwise UNKNOWN with the error's message (statuscodes.md: an application failure without a status). Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 

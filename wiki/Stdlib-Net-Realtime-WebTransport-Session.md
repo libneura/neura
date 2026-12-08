@@ -34,35 +34,35 @@ The following public declarations are taken from the module source; each links t
   The HTTP/3 error WT_SESSION_GONE (0x170d7b68).
 - **Session** · [`export const FlowControlError: uint64 = 73221255`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L39)
   The HTTP/3 error WT_FLOW_CONTROL_ERROR (0x045d4487).
-- **Session** · [`export let Field = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L43)
-  One header field of an HTTP/3 request or response. Tagged `.Final`, `.Immutable`.
+- **Session** · [`export const Field = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L43)
+  One header field of an HTTP/3 request or response. Tagged `.Immutable`.
 - **Session.Field** · [`export last name: string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L45)
   The lowercase field name.
 - **Session.Field** · [`export last value: string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L47)
   The value.
-- **Session.Field** · [`export let init = func(field_name: string, text: string)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L50)
+- **Session.Field** · [`export const init = func(field_name: string, text: string)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L50)
   Stores the name and value.
-- **Session.Field** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L56)
+- **Session.Field** · [`export override const equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L56)
   Equal when the name and value are.
-- **Session.Field** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L64)
+- **Session.Field** · [`export override const hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L64)
   Combines the name and value.
-- **Session.Field** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L67)
+- **Session.Field** · [`export override const to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L67)
   `name: value`.
-- **Session** · [`export let SessionRequest = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L72)
-  What a server learned from a valid session request. Tagged `.Final`, `.Immutable`.
+- **Session** · [`export const SessionRequest = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L72)
+  What a server learned from a valid session request. Tagged `.Immutable`.
 - **Session.SessionRequest** · [`export last authority: string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L74)
   The `:authority` value.
 - **Session.SessionRequest** · [`export last path: string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L76)
   The `:path` value.
 - **Session.SessionRequest** · [`export last origin: string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L78)
   The `origin` value, or the empty string.
-- **Session.SessionRequest** · [`export let init = func(host: string, target: string, origin_value: string)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L81)
+- **Session.SessionRequest** · [`export const init = func(host: string, target: string, origin_value: string)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L81)
   Stores the fields.
-- **Session.SessionRequest** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L88)
+- **Session.SessionRequest** · [`export override const equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L88)
   Equal when the authority, path and origin are.
-- **Session.SessionRequest** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L96)
+- **Session.SessionRequest** · [`export override const hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L96)
   Combines the authority, path and origin, consistent with equals.
-- **Session.SessionRequest** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L100)
+- **Session.SessionRequest** · [`export override const to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L100)
   The authority, path and origin.
 - **Session** · [`export let connect_request = func(authority: string, path: string, origin: string) -> Field[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L106)
   The request fields that open a session (draft section 3.2). An empty origin is left out. Tagged `.NoDiscard`.
@@ -70,33 +70,33 @@ The following public declarations are taken from the module source; each links t
   Checks a session request as a server must: `:method CONNECT`, `:protocol webtransport`, `:scheme https`, and non-empty `:authority` and `:path`. The caller then checks the origin and answers 404 for an unknown resource or 403 for a refused origin (draft section 3.2). Tagged `.NoDiscard`.
 - **Session** · [`export let accepts = func(status: int) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L142)
   Whether a response status accepts the session (2xx). Tagged `.NoDiscard`.
-- **Session** · [`export let WebTransportSession = class implements MultiplexedTransport<int64, uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L153)
-  One WebTransport session: streams identified by QUIC stream IDs carrying byte chunks, and datagrams through `send` and `receive`. The session logic is real and runs over the private QUIC host-call wrappers of this module, which trap until the runtime provides QUIC: `open_stream` writes the stream header (`Wire.uni_stream_header` or `Wire.bidi_stream_header`), `accept_stream` reads and checks it, `send` and `receive` frame datagrams with the quarter stream ID (datagrams of other sessions are skipped), and `close_with` sends the WT_CLOSE_SESSION capsule on the request stream and finishes it. Tagged `.Final`, `.NotThreadSafe`.
+- **Session** · [`export const WebTransportSession = class implements MultiplexedTransport<int64, uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L153)
+  One WebTransport session: streams identified by QUIC stream IDs carrying byte chunks, and datagrams through `send` and `receive`. The session logic is real and runs over the private QUIC host-call wrappers of this module, which trap until the runtime provides QUIC: `open_stream` writes the stream header (`Wire.uni_stream_header` or `Wire.bidi_stream_header`), `accept_stream` reads and checks it, `send` and `receive` frame datagrams with the quarter stream ID (datagrams of other sessions are skipped), and `close_with` sends the WT_CLOSE_SESSION capsule on the request stream and finishes it. Tagged `.NotThreadSafe`.
 - **Session.WebTransportSession** · [`export last session_id: int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L157)
   The session ID: the ID of the CONNECT request stream.
 - **Session.WebTransportSession** · [`export last is_client: bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L159)
   Whether this end is the client.
-- **Session.WebTransportSession** · [`export let init = func(handle: int64, id: int64, client: bool)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L163)
+- **Session.WebTransportSession** · [`export const init = func(handle: int64, id: int64, client: bool)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L163)
   A session with the given ID on a QUIC connection handle. An ID that is not a client-initiated bidirectional stream ID traps with "invalid argument: session id".
-- **Session.WebTransportSession** · [`export let receive = func -> Result<Optional<uint8[list]>>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L174)
+- **Session.WebTransportSession** · [`export const receive = func -> Result<Optional<uint8[list]>>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L174)
   The next datagram of the session, or `None` once the connection is closed. Tagged `.NoDiscard`.
-- **Session.WebTransportSession** · [`export let send = func(data: uint8[list]) -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L194)
+- **Session.WebTransportSession** · [`export const send = func(data: uint8[list]) -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L194)
   Sends one datagram (unreliable, unordered). Tagged `.NoDiscard`.
-- **Session.WebTransportSession** · [`export let open_stream = func(bidirectional: bool) -> Result<int64>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L199)
+- **Session.WebTransportSession** · [`export const open_stream = func(bidirectional: bool) -> Result<int64>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L199)
   Opens a stream and writes the WebTransport header of this session on it. Tagged `.NoDiscard`.
-- **Session.WebTransportSession** · [`export let accept_stream = func -> Result<int64>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L209)
+- **Session.WebTransportSession** · [`export const accept_stream = func -> Result<int64>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L209)
   Waits for the next stream the peer opens and reads its WebTransport header. A stream for another session, or without a WebTransport header, fails. Tagged `.NoDiscard`.
-- **Session.WebTransportSession** · [`export let send_on = func(stream: int64, frame: uint8[list]) -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L242)
+- **Session.WebTransportSession** · [`export const send_on = func(stream: int64, frame: uint8[list]) -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L242)
   Writes bytes on a stream of this session. Tagged `.NoDiscard`.
-- **Session.WebTransportSession** · [`export let receive_on = func(stream: int64) -> Result<Optional<uint8[list]>>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L247)
+- **Session.WebTransportSession** · [`export const receive_on = func(stream: int64) -> Result<Optional<uint8[list]>>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L247)
   The next bytes of a stream (at most 64 KiB), or `None` once the peer finished it. Tagged `.NoDiscard`.
-- **Session.WebTransportSession** · [`export let finish_stream = func(stream: int64) -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L255)
+- **Session.WebTransportSession** · [`export const finish_stream = func(stream: int64) -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L255)
   Finishes the local side of a stream (QUIC FIN). Tagged `.NoDiscard`.
-- **Session.WebTransportSession** · [`export let close_with = func(reason: wire.SessionClose) -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L259)
+- **Session.WebTransportSession** · [`export const close_with = func(reason: wire.SessionClose) -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L259)
   Ends the session: the WT_CLOSE_SESSION capsule (`Wire.encode_close_capsule`) in an HTTP/3 DATA frame on the request stream, which is then finished.
-- **Session.WebTransportSession** · [`export let close = func -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L263)
+- **Session.WebTransportSession** · [`export const close = func -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L263)
   Ends the session with code 0 and no message.
-- **Session.WebTransportSession** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L266)
+- **Session.WebTransportSession** · [`export override const to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L266)
   The session ID and role.
 - **Session** · [`export let connect = func(authority: string, path: string, origin: string) -> Result<WebTransportSession>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L274)
   Opens a QUIC connection to `authority`, waits for the server's settings to allow WebTransport, and sends the session request. Tagged `.NoDiscard`.

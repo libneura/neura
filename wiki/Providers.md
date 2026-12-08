@@ -211,7 +211,7 @@ The browser enforces CORS: a cross-origin backend must answer the request (and i
 import Std.Net.Http.Fetch as http;
 import Std.Core.Result as result;
 
-let load_projects = func -> string {
+const load_projects = func -> string {
     return match (http.request("GET", "https://api.example.com/projects")
             .with_header("Accept", "application/json").send()) {
         result.Result.Ok(response) => if (response.ok()) result.value_or<string>(response.text(), "") else "",

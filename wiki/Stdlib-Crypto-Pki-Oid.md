@@ -11,19 +11,19 @@ The following public declarations are taken from the module source; each links t
 
 - **Oid** · [`export const MaxContentLength: int = 1024`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/oid.nra#L14)
   The longest OID content this library accepts, in bytes. Since 0.3.0.
-- **Oid** · [`export let Oid = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/oid.nra#L18)
-  An object identifier: an immutable value compared by its DER content octets. Tagged `.Final`. Since 0.3.0.
+- **Oid** · [`export const Oid = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/oid.nra#L18)
+  An object identifier: an immutable value compared by its DER content octets. Since 0.3.0.
 - **Oid.Oid** · [`export last content: uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/oid.nra#L20)
   The DER content octets (no tag or length). Do not change the list.
 - **Oid.Oid** · [`export last dotted: string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/oid.nra#L22)
   The dotted-decimal form, such as "1.2.840.10045.2.1".
-- **Oid.Oid** · [`export let init = func(content_bytes: uint8[list], text: string)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/oid.nra#L25)
+- **Oid.Oid** · [`export const init = func(content_bytes: uint8[list], text: string)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/oid.nra#L25)
   Stores already-validated content and its dotted text; use `of`, `parse` or `from_content`.
-- **Oid.Oid** · [`export let matches = func(text: string) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/oid.nra#L31)
+- **Oid.Oid** · [`export const matches = func(text: string) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/oid.nra#L31)
   Whether the dotted form equals the text.
-- **Oid.Oid** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/oid.nra#L33)
-- **Oid.Oid** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/oid.nra#L40)
-- **Oid.Oid** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/oid.nra#L43)
+- **Oid.Oid** · [`export override const equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/oid.nra#L33)
+- **Oid.Oid** · [`export override const hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/oid.nra#L40)
+- **Oid.Oid** · [`export override const to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/oid.nra#L43)
   The dotted-decimal form.
 - **Oid** · [`export let from_content = func(bytes: uint8[list], offset: int) -> Result<Oid>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/oid.nra#L53)
   Validates DER content octets and builds the OID. `offset` is the position of the content in the enclosing input, used in error offsets. Empty content, a subidentifier with a leading 0x80 byte (not minimal), a truncated last subidentifier, or content over `MaxContentLength` bytes is a `Parse` error. Tagged `.NoDiscard`. Since 0.3.0.

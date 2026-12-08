@@ -45,7 +45,7 @@ The standard library is Neura source installed with the tool and compiled with e
 
 Everything else stays a method, notably `size()` and `is_empty()` of every collection (an accessor cannot implement an interface member) and `LocalTime.hour()`, `minute()`, `second()`, `nano()`, which are computed.
 
-**Results you must use.** I/O results, resource handles (`File`, `TcpStream`, `TcpListener`), `Result`- and `Optional`-returning queries, value classes such as `Duration` and `BigInteger`, and most value-returning functions are `#NoDiscard`: a statement that drops one warns `W0003`. Use the value, or write `let _ = file.write(bytes);`. [stdlib-api.md](stdlib-api.md) shows the tag before each signature. The value and resource classes are `#Final`: extend them by composition, not inheritance.
+**Results you must use.** I/O results, resource handles (`File`, `TcpStream`, `TcpListener`), `Result`- and `Optional`-returning queries, value classes such as `Duration` and `BigInteger`, and most value-returning functions are `#NoDiscard`: a statement that drops one warns `W0003`. Use the value, or write `let _ = file.write(bytes);`. [stdlib-api.md](stdlib-api.md) shows the tag before each signature. The value and resource classes are `const`: extend them by composition, not inheritance.
 
 **Kernels.** `Std.Digest`, `Std.Math.Math`, the searches, splits, trims, replacements, and case maps of `Std.Text.Strings` (and the `string` members built on them), integer radix text, `Std.Encoding.Utf8.validate`, `Base64`, `Hex`, and `Sorting.sort_ascending` run on built-in C kernels: the same results and traps as the Neura code they replaced, far fewer steps, no capability needed, and callable from tasks. For a list of `int32`, `uint32`, `int64`, `uint64`, or `float64`, prefer `sorting.sort_ascending(values)` to `sorting.sort<T>(values, comparator)`.
 
@@ -423,7 +423,7 @@ const wait_a_bit = func {
 };
 ```
 
-`Duration` (nanosecond precision) and `Instant` are `#Final`, `#NoDiscard` value classes with arithmetic methods; their stored components are fields (`instant.epoch_seconds`, `date.year`, `offset.total_seconds`); `LocalDate`, `LocalTime`, `LocalDateTime`, `ZoneOffset` (fixed offsets only, no time zones), and `DayOfWeek` cover calendars. `Clock` is an interface implemented by `SystemClock` and `FixedClock`; take a `Clock` parameter to make code testable. Reading the clock needs the clock capability.
+`Duration` (nanosecond precision) and `Instant` are `const`, `#NoDiscard` value classes with arithmetic methods; their stored components are fields (`instant.epoch_seconds`, `date.year`, `offset.total_seconds`); `LocalDate`, `LocalTime`, `LocalDateTime`, `ZoneOffset` (fixed offsets only, no time zones), and `DayOfWeek` cover calendars. `Clock` is an interface implemented by `SystemClock` and `FixedClock`; take a `Clock` parameter to make code testable. Reading the clock needs the clock capability.
 
 ## Randomness
 

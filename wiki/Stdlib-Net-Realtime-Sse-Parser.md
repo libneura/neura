@@ -26,8 +26,8 @@ The following public declarations are taken from the module source; each links t
   The largest reconnection time a `retry` field can set, in milliseconds (10^12, about 31.7 years); longer digit strings saturate here instead of overflowing.
 - **Parser** · [`export const LimitErrorCode: string = "sse.limit"`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/sse/parser.nra#L34)
   The error code of a limit failure.
-- **Parser** · [`export let EventStreamParser = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/sse/parser.nra#L38)
-  An incremental event-stream parser holding the WHATWG data, event type and last event ID buffers. Tagged `.Final`, `.NotThreadSafe`.
+- **Parser** · [`export const EventStreamParser = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/sse/parser.nra#L38)
+  An incremental event-stream parser holding the WHATWG data, event type and last event ID buffers. Tagged `.NotThreadSafe`.
 - **Parser.EventStreamParser** · [`export last max_line_bytes: int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/sse/parser.nra#L40)
   The longest line accepted, in bytes.
 - **Parser.EventStreamParser** · [`export last max_event_bytes: int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/sse/parser.nra#L42)
@@ -36,13 +36,13 @@ The following public declarations are taken from the module source; each links t
   The last event ID string: the ID buffer as of the most recent dispatch.
 - **Parser.EventStreamParser** · [`export let reconnection_time: Optional<int64> = Optional<int64>.None { get }`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/sse/parser.nra#L48)
   The reconnection time in milliseconds that the latest valid `retry` field set, if any.
-- **Parser.EventStreamParser** · [`export let init = func(initial_id: string, line_limit: int, event_limit: int)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/sse/parser.nra#L76)
+- **Parser.EventStreamParser** · [`export const init = func(initial_id: string, line_limit: int, event_limit: int)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/sse/parser.nra#L76)
   A parser with the limits whose ID buffer starts as `initial_id` (empty for a new source). A limit below 1 traps with "invalid argument: limit below 1".
-- **Parser.EventStreamParser** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/sse/parser.nra#L87)
+- **Parser.EventStreamParser** · [`export override const to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/sse/parser.nra#L87)
   `EventStreamParser(max line N bytes, max event M bytes)`; the buffered text is not shown.
-- **Parser.EventStreamParser** · [`export let feed = func(chunk: uint8[list]) -> Result<SseEvent[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/sse/parser.nra#L93)
+- **Parser.EventStreamParser** · [`export const feed = func(chunk: uint8[list]) -> Result<SseEvent[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/sse/parser.nra#L93)
   Parses the chunk and returns the events it completes, in order, or a `sse.limit` error. Tagged `.NoDiscard`.
-- **Parser.EventStreamParser** · [`export let finish = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/sse/parser.nra#L115)
+- **Parser.EventStreamParser** · [`export const finish = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/sse/parser.nra#L115)
   Ends the stream: the unfinished line and the undispatched block are discarded, and the parser is ready for a new stream with the same last event ID.
 - **Parser** · [`export let create = func -> EventStreamParser`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/realtime/sse/parser.nra#L253)
   A parser for a new stream with the default limits and no last event ID. Tagged `.NoDiscard`.

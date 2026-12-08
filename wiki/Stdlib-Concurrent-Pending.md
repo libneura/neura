@@ -19,17 +19,17 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Pending** · [`export let Pending = class<T> implements closeable.Closeable, reflect_policy.Strip`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/pending.nra#L20)
-  A started host request and, once waited for, its result. It belongs to the task that started the request and is not transferable. Only the library makes one: its constructor takes a seal no program can import, and reflection keeps only its name (`ReflectPolicy.Strip`), so no program can build one around a handle it chose. Tagged `.Final`, `.NotThreadSafe`.
-- **Pending.Pending** · [`export let wait = func -> T`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/pending.nra#L40)
+- **Pending** · [`export const Pending = class<T> implements closeable.Closeable, reflect_policy.Strip`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/pending.nra#L20)
+  A started host request and, once waited for, its result. It belongs to the task that started the request and is not transferable. Only the library makes one: its constructor takes a seal no program can import, and reflection keeps only its name (`ReflectPolicy.Strip`), so no program can build one around a handle it chose. Tagged `.NotThreadSafe`.
+- **Pending.Pending** · [`export const wait = func -> T`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/pending.nra#L40)
   Parks until the request has completed, then returns its result. Later calls return the same result. Not cancellable itself: cancelling the task cancels the request, whose result is then its completion or the operation's Cancelled error. Fails after `abandon` or `close`.
-- **Pending.Pending** · [`export let cancel = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/pending.nra#L55)
+- **Pending.Pending** · [`export const cancel = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/pending.nra#L55)
   Asks the host to cancel the request if it has not completed, and returns at once. A later `wait` returns the completion, if the operation finished first, or its Cancelled error.
-- **Pending.Pending** · [`export let abandon = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/pending.nra#L64)
+- **Pending.Pending** · [`export const abandon = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/pending.nra#L64)
   Gives the request up when no result is kept: it is cancelled if its service can be, and its answer is dropped. A later `wait` fails. Nothing happens once a result is kept. The request keeps its `--max-pending-requests` slot until the answer to the cancel is delivered at a later scheduling point.
-- **Pending.Pending** · [`export let close = func -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/pending.nra#L83)
+- **Pending.Pending** · [`export const close = func -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/pending.nra#L83)
   `abandon`, for `using`. Always Ok.
-- **Pending.Pending** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/pending.nra#L98)
+- **Pending.Pending** · [`export override const to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/pending.nra#L98)
   Names the pending request.
 - **Pending** · [`export let start_sleep = func(span: Duration) -> Pending<Result<Unit>>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/pending.nra#L112)
   Starts a sleep of the duration and returns at once: the started form of `SystemClock.sleep`. Its `wait()` returns Ok once the span has passed on the run's monotonic clock, or an Io error of kind Cancelled when the request was cancelled first. Under `--virtual-time` it ends at the virtual deadline, so a select over it, a channel and a timer has an exact order. Needs the clock capability. Tagged `.NoDiscard`.

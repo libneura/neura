@@ -47,6 +47,9 @@ jobs:
       - name: Check the diagnostic codes, their pages, and their tests
         run: python3 scripts/check-diagnostics.py
 
+      - name: Check the generated collection sources
+        run: python3 -I tests/stdlib/hash-map/generators/gen_maps.py --check
+
       - name: Check the standard library reference pages
         run: python3 scripts/update-stdlib-wiki-api.py --check
 

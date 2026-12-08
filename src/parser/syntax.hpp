@@ -624,6 +624,12 @@ struct Declaration {
     // A member that lowering generated and no source spells, such as a
     // record's value members. Tools skip it where they show written source.
     bool generated{};
+    // The constructor that a class header declares (Types.md, Class
+    // headers); it is also `generated`.
+    bool header{};
+    // A class's header: its '(' and ')' (Types.md, Class headers).
+    std::optional<Span> header_open{};
+    std::optional<Span> header_close{};
     // A generator, `iterator(parameters) -> T { body }`
     // (docs/design/Lifetime030.md): `type` is `[generator]` with the element
     // type as its argument, which lowering reads as Sequence<T>.

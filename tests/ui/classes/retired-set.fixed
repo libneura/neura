@@ -1,0 +1,16 @@
+// The constructor shorthand '=> set' is retired (E0296). Where the class
+// keeps its meaning, the fix writes a header: the stored fields and the
+// constructor go, and a body left empty goes too.
+let Point = class (export x: int, export y: int);
+
+let Named = interface (
+    let name = func -> string;
+);
+
+export let Tally = class (
+    /// The key counted.
+    export key: string,
+    export let total: int = 0,
+) implements Named (
+    export let name = func -> string => key;
+);

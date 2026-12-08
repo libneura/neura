@@ -96,6 +96,11 @@ class ParameterEditorTests(unittest.TestCase):
             'let C = class (\n export let init = func(x, y',
             'let C = class : (\n export let init = func(x, y: int) => set;\n);',
             'let C = class (\n export let init = func(x, y: int) => set;\n',
+            'let C = class (x: int, y',
+            'let C = class (x: int = ',
+            'let C = class (export let x: int) implements',
+            'let C = class (x: int) (\n export let f = func -> int => x;',
+            'let C = class<T> (.SerialName("a") x: T,',
         ]
         for source in cases:
             path = self.open(source)

@@ -1,0 +1,48 @@
+// Where a header would change the class, the fix for '=> set' (E0296)
+// writes the explicit constructor instead, and says why.
+
+// A base: a header has no place for the base constructor's arguments.
+let Base = class ();
+let Derived = class : Base (
+    export last x: int;
+
+    export let init = func(x: int) => set;
+);
+
+// A tag on the constructor: a header has no place for it.
+export let Sealed = class (
+    export last x: int;
+
+    .Experimental
+    export let init = func(x: int) => set;
+);
+
+// A constructor that is not exported.
+export let Hidden = class (
+    export last x: int;
+
+    let init = func(x: int) => set;
+);
+
+// A field with an initializer of its own.
+let Counted = class (
+    export let count: int = 1;
+
+    export let init = func(count: int) => set;
+);
+
+// Fields in another order than the parameters.
+let Swapped = class (
+    export last y: int;
+    export last x: int;
+
+    export let init = func(x, y: int) => set;
+);
+
+// A member before the constructor.
+let Early = class (
+    export last x: int;
+    export let twice = func -> int => x * 2;
+
+    export let init = func(x: int) => set;
+);

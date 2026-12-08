@@ -709,6 +709,7 @@ private:
             }
         }
         expect(")");
+        retired_set_shorthands(*body, ShorthandPlace{start, std::nullopt, std::nullopt, std::nullopt});
         expand_constructor_shorthands(*body);
         body->span = span_from(start);
         body->name_span = tokens_[start].span;
@@ -2133,12 +2134,27 @@ private:
                 expect(")");
             } else if (at("module") || at("class") || at("interface") || at("singleton")) {
                 definition_has_no_annotation(result);
+                const auto class_token = cursor_;
                 const auto kind = advance().text;
                 result.singleton = kind == "singleton";
                 result.kind = kind == "class" || result.singleton ? Declaration::Kind::Class
                             : kind == "interface" ? Declaration::Kind::Interface : Declaration::Kind::Module;
                 if (result.kind != Declaration::Kind::Module && !result.singleton) {
                     result.generics = generic_parameters();
+                }
+                const auto header_place = cursor_;
+                // A class header (Types.md, Class headers): the first group
+                // after `class` and its generics, when it is not empty and
+                // has no ';' at its top level.
+                const bool header = result.kind == Declaration::Kind::Class && !result.singleton && at("(") &&
+                                    header_group();
+                if (header) {
+                    class_header(result);
+                    if (at(":"))
+                        throw Diagnostic(current().span, "a class with a header has no base").with_code("E0202")
+                            .label("a base after the header")
+                            .help("declare the fields in the body and write an explicit 'init' that calls "
+                                  "'super.init(...)' first");
                 }
                 if (result.kind == Declaration::Kind::Interface) {
                     if (match(":")) {
@@ -2158,6 +2174,16 @@ private:
                         result.interfaces.push_back(type());
                     } while (match(","));
                 }
+                if (!header && result.base && at("(") && header_group())
+                    throw Diagnostic(current().span, "a class with a base has no header").with_code("E0202")
+                        .label("a header after the base: a body's members each end with ';'")
+                        .help("declare the fields in the body and write an explicit 'init' that calls "
+                              "'super.init(...)' first");
+                // The body is optional after a header.
+                if (header && !at("(")) {
+                    check_header_constructor(result);
+                } else {
+                const auto body_open = cursor_;
                 expect("(");
                 hook_clauses(result, result.kind == Declaration::Kind::Class ? nullptr
                                      : result.kind == Declaration::Kind::Interface ? "an interface" : "a module");
@@ -2192,6 +2218,10 @@ private:
                     unfinished_at_end_ = true;
                 else
                     expect(")");
+                if (header) check_header_constructor(result);
+                else if (result.kind == Declaration::Kind::Class && !unfinished_at_end_)
+                    retired_set_shorthands(result, ShorthandPlace{class_token, header_place, body_open, cursor_ - 1});
+                }
                 expand_constructor_shorthands(result);
             } else if (next_is_word(0, "derive") && cursor_ + 1 < tokens_.size() &&
                        tokens_[cursor_ + 1].kind == TokenKind::Identifier) {

@@ -1,0 +1,9 @@
+error[E0485]: a default is a literal, nil, or a variant without payload
+ --> $DIR/header-default-later.nra:3:30
+  |
+3 | let Span = class (end: int = start + 1, start: int = 0);
+  |                              ^^^^^^^^^ not a constant
+  |
+  = help: use an overload, or test for a marker value in the body
+
+For more information about this error, try `neura explain E0485`.

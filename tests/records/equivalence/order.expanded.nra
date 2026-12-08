@@ -1,0 +1,25 @@
+// The class of order.header.nra with its 'init' after the other fields.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Tally = class (
+    export last key: string;
+    export let count: int = 0;
+    export let total: int = 0;
+    export let init = func(key: string) {
+        instance.key = key;
+    };
+    export let add = func(amount: int) {
+        total += amount;
+        count += 1;
+    };
+);
+
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let t = new Tally("pears");
+        t.add(2);
+        console.print_line($"{t.key} {t.count} {t.total}");
+        return program.ExitCode.Ok;
+    };
+);

@@ -1,0 +1,49 @@
+// Class headers (Types.md, Class headers): each component declares a field
+// and a parameter of the one constructor; the body is optional; 'implements'
+// follows the header; a component is 'last' unless written 'let'.
+let Named = interface (
+    let name = func -> string;
+);
+
+let Point = class (export x: int, export y: int);
+
+export let Session = class (export id: int64, let user: string = "guest") implements Named (
+    export let name = func -> string => user;
+    export let rename = func(to: string) {
+        user = to;
+    };
+);
+
+let Box = class<T> (export value: T);
+
+/// A header over several lines, with documentation and tags.
+let Account = class (
+    /// The account's number.
+    .SerialName("number") export number: int64,
+    export let balance: int64 = 0,
+) (
+    export let deposit = func(amount: int64) {
+        balance += amount;
+    };
+);
+
+// A group with ';' at its top level is a body, and so is an empty one.
+let Empty = class ();
+let Body = class (
+    let x: int = 1;
+);
+
+// A default that holds a string with ';' keeps the group a header.
+let Page = class (note: string = "a; b");
+
+let use = func {
+    let p = new Point(1, 2);
+    let s = new Session(7);
+    s.rename("ada");
+    let b = new Box<int>(3);
+    let a = new Account(12);
+    a.deposit(5);
+    let n = p.x + p.y + b.value;
+    let m = a.balance + s.id;
+    let page = new Page();
+};

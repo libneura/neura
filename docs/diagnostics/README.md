@@ -116,6 +116,7 @@ Errors about declarations, scopes, and name resolution.
 | [E0292](E0292.md) | retired comparison chain |
 | [E0293](E0293.md) | '&' not bound as a reference |
 | [E0294](E0294.md) | retired modifier tag |
+| [E0296](E0296.md) | retired constructor shorthand |
 | [E0301](E0301.md) | duplicate local binding |
 | [E0302](E0302.md) | duplicate declaration |
 | [E0303](E0303.md) | duplicate parameter or field name |

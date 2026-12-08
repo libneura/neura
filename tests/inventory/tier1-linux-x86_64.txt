@@ -64,6 +64,7 @@ backend-x64
 benchmarks
 c-import
 calls-format-corpus
+class-headers
 client-resolver
 concurrency-frontend
 concurrency-io

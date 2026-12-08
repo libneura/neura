@@ -657,7 +657,7 @@ class LanguageServerTests(unittest.TestCase):
                                'let copy = func(u: User) -> User => with(u) { id: 2, };\n')
         hover = self.client.request('textDocument/hover', params(path, 0, 5))['contents']['value']
         self.assertIn('record User (id: int, name: string)', hover)
-        self.assertIn('export let init = func(id: int, name: string) => set;', hover)
+        self.assertIn('export let init = func(id: int, name: string);', hover)
         self.assertIn('export let hash_code = func() -> uint32;', hover)
         items = self.client.request('textDocument/completion', params(path, 1, 53))['items']
         self.assertEqual([item['label'] for item in items], ['name:'])
@@ -689,7 +689,7 @@ class LanguageServerTests(unittest.TestCase):
         self.assertEqual([symbol['name'] for symbol in response], ['other', 'P'])
         hover = self.client.request('textDocument/hover', params(path, 1, 4))['contents']['value']
         self.assertIn('record P (id: int64)', hover)
-        self.assertIn('export let init = func(id: int64) => set;', hover)
+        self.assertIn('export let init = func(id: int64);', hover)
         reports = [n['params']['diagnostics'] for n in self.client.notifications
                    if n['method'] == 'textDocument/publishDiagnostics' and n['params']['uri'] == path.as_uri()]
         self.assertEqual([item['code'] for item in reports[-1]], ['E0203'])

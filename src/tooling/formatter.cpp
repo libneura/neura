@@ -456,12 +456,23 @@ private:
         const Token* previous_token = nullptr;
         const bool single_line = source_.substr(value.span.offset, value.span.length).find_first_of("\r\n") ==
                                  std::string_view::npos;
+        const bool header_single_line =
+            !value.header_open || source_.substr(value.header_open->offset,
+                                                 value.header_close->offset - value.header_open->offset)
+                                          .find_first_of("\r\n") == std::string_view::npos;
         if (!value.law) in_span(value.span, [&](const Token& token) {
             if (!head && (token.text == "class" || token.text == "module" || token.text == "interface" ||
                           token.text == "enum" || token.text == "singleton" || token.text == "func" ||
                           (value.record && token.span.offset == value.record->keyword.offset) ||
                           (value.generator && token.text == "iterator"))) head = true;
-            else if (head && !found_body) {
+            else if (head && !found_body && value.header_open && token.span.offset >= value.header_open->offset &&
+                     token.span.offset < value.header_close->offset) {
+                // A class header is spaced as a record's components are.
+                if (token.span.offset == value.header_open->offset) {
+                    hints_.record_bodies.insert(token.span.offset);
+                    if (!header_single_line) hints_.comma_lists.insert(token.span.offset);
+                }
+            } else if (head && !found_body) {
                 if (token.text == "<" || token.text == ">") hints_.angles.insert(token.span.offset);
                 if (token.text == "<") ++angle_depth;
                 if (token.text == ">" && angle_depth > 0) --angle_depth;
@@ -500,6 +511,18 @@ private:
             if (last && last->text != "," && last->text != "(") hints_.trailing_commas.insert(close);
         }
 
+        // A class header written over several lines has one component per
+        // line and a trailing comma, as a record has.
+        if (value.header_open && !header_single_line) {
+            const auto close = value.header_close->offset;
+            const Token* last = nullptr;
+            for (const auto& token : tokens_) {
+                if (token.span.offset >= close) break;
+                last = &token;
+            }
+            if (last && last->text != "," && last->text != "(") hints_.trailing_commas.insert(close);
+        }
+
         // Class hook clauses: each on its own line at the members' depth,
         // with one blank line before the first member.
         for (const auto& hook : value.hooks) {
@@ -524,7 +547,9 @@ private:
                     source_.substr(previous.span.offset, previous.span.length).find_first_of("\r\n") != std::string_view::npos;
                 if (multiline) hints_.blank_before.insert(first_offset(member));
             }
-            declaration(member, value.kind == Declaration::Kind::Enum || value.record != nullptr);
+            const bool component = value.header_open && member.span.offset > value.header_open->offset &&
+                                   member.span.offset < value.header_close->offset;
+            declaration(member, value.kind == Declaration::Kind::Enum || value.record != nullptr || component);
         }
         if (value.law) law(*value.law, value.kind, value.span);
         for (const auto& body : value.body) statement(body);

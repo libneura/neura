@@ -103,6 +103,17 @@ def group_payload_pattern(n):
                  ") => 1, _ => 0, }; console.print_line(r.to_string());", "let Ints = enum (Nil, Cons(int, Ints));\n")
 
 
+def header_default(n):
+    # A class header's default in n parentheses: the header-or-body decision
+    # scans the group once, and the default is then parsed as any expression.
+    return "let C = class (x: int = " + "(" * n + "1" + ")" * n + ");\n"
+
+
+def header_classes(n):
+    # Classes with a header, each declared in the body of the one before.
+    return "".join(f"let C{i} = class (x{i}: int) (\n" for i in range(n)) + "    export let y = 1;\n" + ");\n" * n
+
+
 def modules(n):
     return HEAD + "".join(f"let M{i} = module (\n" for i in range(n)) + "    export let x = 1;\n" + ");\n" * n
 
@@ -218,6 +229,8 @@ SHAPES = {
     "group-payload-pattern": (group_payload_pattern, "E0809", None, 5000),
     "group-payload-pattern-far": (group_payload_pattern, "E0809", None, 200000),
     "modules": (modules, "E0809", None, 40960),
+    "header-default": (header_default, "E0809", None, 40960),
+    "header-classes": (header_classes, "E0809", None, 40960),
     "interpolation": (interpolation, "E0809", None, 40960),
     "test-module": (deep_tests, "E0809", None, 40960),
     "deep-types": (deep_types, "E0810", None, 40),

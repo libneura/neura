@@ -413,7 +413,7 @@ private:
                     parameters += (i == 0 ? "" : ", ") + member.parameters[i].name + ": " +
                                   type_text(member.parameters[i].type);
             }
-            symbol("init", "function", "init = func(" + parameters + ") => set", declaration.span, selection, none);
+            symbol("init", "function", "init = func(" + parameters + ")", declaration.span, selection, none);
         }
         if (declaration.derive && declaration.derive->arguments.size() == 1) {
             const auto root = type_text(declaration.derive->arguments.front());

@@ -1,0 +1,9 @@
+error[E0202]: a header component takes no 'const'
+ --> $DIR/header-component-word.nra:2:20
+  |
+2 | let Point = class (const x: int);
+  |                    ^^^^^ not a component's word
+  |
+  = help: a component is 'name: Type', 'let name: Type' for one that can be assigned, and 'export' before either to export its field
+
+For more information about this error, try `neura explain E0202`.

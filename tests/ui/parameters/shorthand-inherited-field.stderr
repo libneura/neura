@@ -1,10 +1,10 @@
-error[E0537]: 'label' is not an instance field of class 'Child'
- --> $DIR/shorthand-inherited-field.nra:7:39
+error[E0296]: the constructor shorthand '=> set' is retired
+ --> $DIR/shorthand-inherited-field.nra:7:57
   |
 7 |     export let init = func(size: int, label: string) => set;
-  |                                       ^^^^^ 'label' is inherited, and the shorthand sets only the class's own fields
-  |                                                         --- '=> set' stores each parameter in the field of the same name
+  |                                                         ^^^ retired shorthand
   |
-  = help: name the parameter after an instance field of this class, or write the constructor with a block
+  = note: a class header declares the fields and the constructor that stores them: 'let Point = class (x: int, y: int) ( ... );'
+  = note: no fix: 'label' is not an instance field that the class declares
 
-For more information about this error, try `neura explain E0537`.
+For more information about this error, try `neura explain E0296`.

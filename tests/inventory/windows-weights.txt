@@ -136,6 +136,7 @@ lifetime-programs-events-order 51  # measured: Tier 1 Windows shards, run 462165
 lifetime-programs-defer-statements 50  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 nesting-limits 120  # estimate: Linux x86-64 Release took 56.6 s with the .nir boundary and the image tools on 2026-12-02; not yet measured on Windows
 diagnostics-fix-scale 20  # estimate: four checks and fixes of 16,000 and 64,000 sites, about 9 s on Linux x86-64 Release on 2026-12-07
+class-headers 30  # estimate: not yet measured on Windows
 stdlib-tree-map 50  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 lifetime-programs-using-nil 49  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 stdlib-net-ws 49  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)

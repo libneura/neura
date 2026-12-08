@@ -1,0 +1,10 @@
+// A header's constructor is usable wherever its class can be named: a class
+// that its module does not export is constructed inside the module only:
+// outside it cannot be named for 'new' (E0304), nor as a type argument
+// (header-unexported-type-argument.nra).
+// Std.Reflect reaches it as before (records/equivalence/unexported-reflect.nra). The library is acme/shapes.nra (in
+// header-unexported-class.files).
+import Acme.Shapes as shapes;
+
+let made = shapes.make(3);
+let hidden = new shapes.Hidden(4);

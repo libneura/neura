@@ -179,6 +179,10 @@ const Square = class : Shape (
 );
 ```
 
+## Class headers
+
+A class may declare its fields and its one constructor in a header, the grammar of a record's: `class (export x: int, let label: string = "")` ([Class headers](Types.md#class-headers)). The body follows and is optional, and `implements` stands between them. A class with a base has no header. The constructor shorthand `init = func(...) => set;` is retired, as [E0296](../diagnostics/E0296.md); `neura check --fix` writes the header, or the explicit `init` with one assignment per parameter where a header would change the class, and never changes who can construct it.
+
 ## Import statements
 
 An import is a statement at the top of a file or directly in a module body ([Imports](Modules.md#imports)). It binds the last segment of its path, or the name after `as`; `import * from` and `import { ... } from` promote a module's exports, all of them or the listed ones; and `import extensions from` enables a module's extension functions.

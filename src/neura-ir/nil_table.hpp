@@ -3,6 +3,8 @@
 #include "ir.hpp"
 
 #include <iosfwd>
+#include <map>
+#include <string>
 
 namespace neura {
 
@@ -34,5 +36,34 @@ namespace neura {
 // generic body no instance uses is not seen. In the constructor table, no
 // callee is proved init-safe: an r3 use is an upper bound.
 void print_nil_table(std::ostream& output, const IrProgram& program);
+
+// The same analysis as a graph, for `neura emit-ir --nil-graph`, which the
+// nullability migrator (scripts/nil-migrate.py) reads instead of the solved
+// table: every slot with its written place, every edge a value can take
+// between two slots with the span of the read it starts at, the seeds, and
+// every other use of a slot's value (a receiver, a cast, a host argument, a
+// pack into `any`, ...) with the extent of the expression that holds it.
+// The migrator merges the graphs of many programs, solves them, and writes
+// source text, so every row carries byte offsets as well as lines. The
+// written-type rows come from lowering (IrProgram::written_types); the rest
+// is read after specialization. The format is documented in
+// scripts/nil-migrate.py, its only reader.
+void print_nil_graph(std::ostream& output, const IrProgram& program);
+
+// Whether lowering records IrProgram::written_types. Off by default, so an
+// ordinary compile spends nothing on it; emit-ir --nil-graph turns it on for
+// the process before it loads the program.
+void record_written_types(bool wanted);
+bool written_types_recorded();
+
+// A spelling of `type` that is the same in every program that names the
+// same declarations: each nominal type as its name and the place it is
+// declared, `Name@file#offset`, with its type arguments; a specialized
+// instance as its generic declaration with the instance's arguments, so a
+// type written in a template and the instance specialization makes of it
+// compare equal. `instances` maps an instance to its record, or is null
+// before specialization.
+std::string canonical_type(const IrProgram& program, const IrType& type,
+                           const std::map<SymbolId, const IrInstance*>* instances = nullptr);
 
 } // namespace neura

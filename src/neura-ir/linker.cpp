@@ -798,6 +798,10 @@ std::vector<SymbolId> link_ir(IrProgram& destination, IrProgram incoming, const 
             if (seen.insert(key(use)).second) destination.non_nil_uses.push_back(std::move(use));
         }
     }
+    for (auto& written : incoming.written_types) {
+        remapping.span(written.span);
+        destination.written_types.push_back(std::move(written));
+    }
     std::set<SymbolId> nil_records;
     for (const auto& record : destination.nil_bindings) nil_records.insert(record.binding);
     for (auto& record : incoming.nil_bindings) {

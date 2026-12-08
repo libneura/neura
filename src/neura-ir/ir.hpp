@@ -399,6 +399,12 @@ struct IrInstance {
     std::vector<IrType> arguments;
 };
 
+struct IrWrittenType {
+    Span span;
+    std::string type;
+    std::string parameter{};
+};
+
 struct IrProgram {
     std::vector<IrSymbol> symbols;
     std::vector<IrBody> bodies;
@@ -447,6 +453,16 @@ struct IrProgram {
     // a library-internal argument out of its universe. Not part of a .nir
     // file.
     std::vector<IrInstance> instances{};
+    // Each specialized instance of a generic function, with the generic
+    // function and its type arguments. Set by specialization for the
+    // nil graph (nil_table.hpp); not part of a .nir file.
+    std::vector<IrInstance> function_instances{};
+    // Each type written in source that lowering resolved: its span, its
+    // canonical spelling (canonical_type in nil_table.hpp), and, for a type
+    // argument, the canonical spelling of the type parameter it binds.
+    // Editor information for the nullability migrator; not part of a .nir
+    // file.
+    std::vector<IrWrittenType> written_types{};
 };
 
 // The source loader can supply this trusted library file and retry lowering.

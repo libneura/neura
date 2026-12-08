@@ -793,6 +793,7 @@ private:
         inner.instance = instance_of_.contains(owner) ? owner : no_symbol;
         const auto function = clone_function(generic, owner, substitution, display_name, inner);
         record_instantiation(function, generic, context);
+        program_.function_instances.push_back({function, generic, arguments});
         instances_.emplace(name, function);
         return function;
     }

@@ -246,8 +246,20 @@ neura::IrProgram load_program(const Options& options) {
 }
 
 int emit_ir(const Options& options) {
+    if (options.nil_graph) neura::record_written_types(true);
     auto program = load_program(options);
     if (options.nil_table && options.output) throw std::runtime_error("--nil-table prints with the listing, not with -o");
+    if (options.nil_graph) {
+        // The graph replaces the listing; it reads the program as the table does.
+        if (options.output || options.nil_table)
+            throw std::runtime_error("--nil-graph prints alone, without -o or --nil-table");
+        if (options.optimize) {
+            neura::require_valid_lowered_ir(program, "before specialization");
+            neura::specialize(program);
+        }
+        neura::print_nil_graph(std::cout, program);
+        return 0;
+    }
     // The nil-state table reads the program as specialization leaves it,
     // before storage rewriting and optimization move or inline declarations.
     std::ostringstream nil_table;

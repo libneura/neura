@@ -23,6 +23,7 @@
 #include "pointer_safety.hpp"
 #include "frozen.hpp"
 #include "nil_narrowing.hpp"
+#include "nil_table.hpp"
 #include "nominal.hpp"
 #include "purity.hpp"
 #include "reference_initialization.hpp"
@@ -460,6 +461,7 @@ private:
     SymbolId qualified(const std::string& name, const Span& span, const Context& context, bool nominal_type = false);
     bool inside(SymbolId scope, SymbolId owner) const;
     IrType type(const TypeSyntax& syntax, const Context& context);
+    IrType written_type(const TypeSyntax& syntax, const Context& context);
     IrType primitive_reference(const IrType& referent, const Span& span);
     SymbolId reference_field(const IrType& type) const;
     IrNode read_reference(IrNode handle);
@@ -1654,6 +1656,9 @@ Substitution Lowering::type_arguments(const std::vector<SymbolId>& params,
             throw Diagnostic(args[i].span, "a value of type " + describe(actual) +
                                            " cannot leave its scope: it cannot be a type argument").with_code("E0605");
         written_type_arguments_.push_back({params[i], actual, args[i].span});
+        if (!program_.written_types.empty() && program_.written_types.back().span.offset == args[i].span.offset &&
+            program_.written_types.back().span.file == args[i].span.file)
+            program_.written_types.back().parameter = neura::canonical_type(program_, symbol(params[i]).type);
         result.emplace(params[i], std::move(actual));
     }
     for (std::size_t i = 0; i < args.size(); ++i) {
@@ -1678,6 +1683,14 @@ Substitution Lowering::type_arguments(const std::vector<SymbolId>& params,
 }
 
 IrType Lowering::type(const TypeSyntax& syntax, const Context& context) {
+    auto result = written_type(syntax, context);
+    // The nullability migrator's table of written types (ir.hpp).
+    if (neura::written_types_recorded() && !syntax.span.file.empty() && syntax.span.length != 0)
+        program_.written_types.push_back({syntax.span, neura::canonical_type(program_, result)});
+    return result;
+}
+
+IrType Lowering::written_type(const TypeSyntax& syntax, const Context& context) {
     const Nest nest(*this, syntax.span);
     if (syntax.name == "[html View]") return html_view_type(syntax.span, context);
     IrType result;

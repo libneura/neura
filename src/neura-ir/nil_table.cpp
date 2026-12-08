@@ -4,6 +4,7 @@
 #include "reference_storage.hpp"
 #include "tags.hpp"
 
+#include <atomic>
 #include <map>
 #include <optional>
 #include <ostream>
@@ -105,11 +106,19 @@ using SpanKey = std::tuple<std::string, std::size_t, std::size_t>;
 SpanKey key_of(const Span& span) { return {span.file, span.offset, span.length}; }
 
 // A source of values for a slot: a fixed state, or the state of another slot.
+// An atom read from a slot keeps the read (`read`, the node) and whether the
+// nil analysis proves the read present (`narrowed`): the table counts such a
+// read as present; the graph prints it with the slot, for the migrator to
+// judge against the revised narrowing rule. `cast` numbers the class cast
+// the value went through, if any.
 struct Atom {
     State state = State::Present;
     std::string reason;
     Span span;
     std::optional<std::size_t> slot;
+    bool narrowed = false;
+    const IrNode* read = nullptr;
+    std::optional<std::size_t> cast{};
 };
 
 struct Value {
@@ -137,8 +146,10 @@ struct Slot {
 
 class Table {
 public:
-    explicit Table(const IrProgram& program) : program_(program) {
+    explicit Table(const IrProgram& program, bool graph = false) : program_(program), graph_(graph) {
         for (const auto& [span, binding] : program.non_nil_uses) narrowed_.insert(key_of(span));
+        for (const auto& instance : program.instances) instances_.emplace(instance.instance, &instance);
+        for (const auto& instance : program.function_instances) function_instances_.emplace(instance.instance, &instance);
         for (const auto& item : program.symbols) {
             if (item.kind == SymbolKind::Module || item.kind == SymbolKind::File) module_spans_.insert(key_of(item.span));
             if (item.kind == SymbolKind::Function && find_attribute(item, AttributeId::Generated))
@@ -149,6 +160,7 @@ public:
         }
         for (SymbolId id = 0; id < program.symbols.size(); ++id) add_slots(id);
         link_overrides();
+        if (graph_) seed_foreign_producers();
         for (const auto& body : program.bodies) {
             if (body.owner >= program.symbols.size() || in_template(body.owner)) continue;
             function_ = body.owner;
@@ -208,7 +220,7 @@ public:
             auto state = State::Present;
             const Slot* from = nullptr;
             for (const auto& atom : call.argument.atoms) {
-                const auto atom_state = atom.slot ? slots_[*atom.slot].state : atom.state;
+                const auto atom_state = atom.slot && !atom.narrowed ? slots_[*atom.slot].state : atom.state;
                 const Slot* through = atom.slot ? &slots_[*atom.slot] : nullptr;
                 if (atom_state > state) {
                     state = atom_state;
@@ -226,8 +238,148 @@ public:
         print_constructors(output);
     }
 
+    // The graph for the migrator (nil_table.hpp, print_nil_graph).
+    void print_graph(std::ostream& output) const {
+        output << "nil_graph {\n";
+        // A template's declarations by place, to tell a slot whose written
+        // type is a type parameter.
+        std::map<std::tuple<std::string, std::size_t, SymbolKind, std::string>, SymbolId> templates;
+        for (SymbolId id = 0; id < program_.symbols.size(); ++id) {
+            const auto& item = symbol(id);
+            if (!in_template(id) || item.span.file.empty()) continue;
+            templates.emplace(std::tuple{item.span.file, item.span.offset, item.kind, item.name}, id);
+        }
+        for (std::size_t i = 0; i < slots_.size(); ++i) {
+            const auto& slot = slots_[i];
+            const auto& item = symbol(slot.symbol);
+            const auto* element = reference_element(item.type);
+            output << "  slot " << i << ' ' << kind_name(item.kind) << ' ';
+            print_quoted(output, item.name);
+            output << " sym=" << slot.symbol << " elem=" << (slot.element ? 1 : 0) << " type=";
+            print_quoted(output, canonical(slot.element && element ? *element : item.type));
+            print_extent(output, item.span.file, item.span.offset, item.span.offset + item.span.length);
+            output << ':' << item.span.line << ':' << item.span.column;
+            // A parameter is part of its function's exported signature.
+            const auto& owner = item.kind == SymbolKind::Parameter && valid(item.owner) ? symbol(item.owner) : item;
+            output << " export=" << (item.exported || owner.exported ? 1 : 0) << " synthetic=" << (synthetic(slot.symbol) ? 1 : 0)
+                   << " path=";
+            print_quoted(output, owner_path(slot.symbol));
+            if (const auto found = templates.find(std::tuple{item.span.file, item.span.offset, item.kind, item.name});
+                found != templates.end()) {
+                const auto& written = symbol(found->second).type;
+                const auto* written_element = reference_element(written);
+                const auto* template_element =
+                    (written.kind == TypeKind::Array || written.kind == TypeKind::List) && written.arguments.size() == 1
+                        ? &written.arguments.front() : nullptr;
+                (void)written_element;
+                output << " template=";
+                print_quoted(output, canonical(slot.element && template_element ? *template_element : written));
+            }
+            const auto instance = instance_of(slot.symbol);
+            if (!instance.empty()) {
+                output << " instance=";
+                print_quoted(output, instance);
+            }
+            output << '\n';
+        }
+        for (const auto& contribution : contributions_) {
+            const auto& atom = contribution.atom;
+            if (atom.slot) {
+                output << "  edge " << *atom.slot << ' ' << contribution.destination << ' ' << contribution.edge;
+                print_read(output, atom);
+                print_extent(output, atom.span.file, atom.span.offset, atom.span.offset + atom.span.length);
+                output << '\n';
+            } else if (atom.state == State::Nil) {
+                output << "  seed " << contribution.destination << ' ' << atom.reason << ' ' << contribution.edge;
+                print_extent(output, atom.span.file, atom.span.offset, atom.span.offset + atom.span.length);
+                output << '\n';
+            }
+        }
+        for (const auto& use : uses_) {
+            output << "  use " << *use.atom.slot << ' ' << use.kind << " type=";
+            print_quoted(output, use.type);
+            print_read(output, use.atom);
+            if (use.generated) output << " generated";
+            print_extent(output, use.file, use.begin, use.end);
+            output << '\n';
+        }
+        for (std::size_t i = 0; i < casts_.size(); ++i) {
+            const auto& cast = casts_[i];
+            output << "  cast " << i << " type=";
+            print_quoted(output, cast.type);
+            if (cast.generated) output << " generated";
+            print_extent(output, cast.file, cast.begin, cast.end);
+            output << '\n';
+        }
+        for (const auto& call : equals_calls_) {
+            output << "  equals " << call.kind << " slots=";
+            bool first = true;
+            for (const auto& atom : call.argument.atoms) {
+                if (!atom.slot) continue;
+                if (!first) output << ',';
+                first = false;
+                output << *atom.slot << ':' << narrowing(atom);
+            }
+            if (first) output << '-';
+            print_extent(output, call.span.file, call.span.offset, call.span.offset + call.span.length);
+            output << '\n';
+        }
+        for (const auto& foreign : foreign_) {
+            output << "  foreign " << foreign.kind;
+            print_extent(output, foreign.file, foreign.begin, foreign.end);
+            if (foreign.receiver_end > foreign.receiver_begin)
+                output << " receiver=" << foreign.receiver_begin << ':' << foreign.receiver_end - foreign.receiver_begin;
+            output << '\n';
+        }
+        // Each written type once, in the order lowering met them.
+        std::set<std::tuple<std::string, std::size_t, std::size_t>> seen;
+        for (const auto& written : program_.written_types) {
+            if (!seen.insert({written.span.file, written.span.offset, written.span.length}).second) continue;
+            output << "  type ";
+            print_quoted(output, written.type);
+            if (!written.parameter.empty()) {
+                output << " parameter=";
+                print_quoted(output, written.parameter);
+            }
+            print_extent(output, written.span.file, written.span.offset, written.span.offset + written.span.length);
+            output << '\n';
+        }
+        output << "}\n";
+        print_constructors(output);
+    }
+
 private:
     const IrProgram& program_;
+    const bool graph_;
+    std::map<SymbolId, const IrInstance*> instances_;
+    std::map<SymbolId, const IrInstance*> function_instances_;
+    struct Use {
+        Atom atom;
+        std::string kind;
+        std::string file;
+        std::size_t begin;
+        std::size_t end;
+        std::string type;
+        bool generated;
+    };
+    std::vector<Use> uses_;
+    struct Cast {
+        std::string file;
+        std::size_t begin;
+        std::size_t end;
+        std::string type;
+        bool generated;
+    };
+    std::vector<Cast> casts_;
+    struct Foreign {
+        const char* kind;
+        std::string file;
+        std::size_t begin;
+        std::size_t end;
+        std::size_t receiver_begin;
+        std::size_t receiver_end;
+    };
+    std::vector<Foreign> foreign_;
     std::vector<Slot> slots_;
     std::map<std::pair<SymbolId, bool>, std::size_t> index_;
     std::vector<std::pair<SymbolId, std::string>> optionals_;
@@ -263,6 +415,87 @@ private:
         return false;
     }
 
+    static void print_extent(std::ostream& output, const std::string& file, std::size_t begin, std::size_t end) {
+        output << " at ";
+        print_quoted(output, file);
+        output << ':' << begin << ':' << (end > begin ? end - begin : 0);
+    }
+
+    // Whether the revised narrowing rule keeps a read that today's nil
+    // analysis proves present: a local or a parameter, or a `last` or
+    // `const` field or global; a `let` field or global is never narrowed.
+    const char* narrowing(const Atom& atom) const {
+        if (!atom.narrowed) return "plain";
+        if (!atom.read) return "lost";
+        const auto& read = *atom.read;
+        if ((read.op == IrOp::Load || read.op == IrOp::Reference) && valid(read.symbol)) {
+            const auto kind = symbol(read.symbol).kind;
+            if (kind == SymbolKind::Local || kind == SymbolKind::Parameter) return "kept";
+            if (kind == SymbolKind::Global && symbol(read.symbol).constant) return "kept";
+        }
+        if (read.op == IrOp::Field && valid(read.symbol) && symbol(read.symbol).constant) return "kept";
+        return "lost";
+    }
+
+    void print_read(std::ostream& output, const Atom& atom) const {
+        output << " narrowed=" << narrowing(atom);
+        if (atom.cast) output << " cast=" << *atom.cast;
+        if (atom.read) output << " read=" << ir_op_spelling(atom.read->op);
+    }
+
+    // A declaration the compiler made: a name beginning with `$`, a field
+    // of a closure's environment or a parameter of its constructor.
+    bool synthetic(SymbolId id) const {
+        const auto& item = symbol(id);
+        if (item.name.starts_with('$')) return true;
+        auto owner = item.owner;
+        if (item.kind == SymbolKind::Parameter && valid(owner) && symbol(owner).name == "init") owner = symbol(owner).owner;
+        else if (item.kind != SymbolKind::Field) return false;
+        return valid(owner) && symbol(owner).kind == SymbolKind::Class && symbol(owner).name.starts_with('$');
+    }
+
+    // The names of the declarations that hold `id`, outermost first, ending
+    // with its own: a key that does not change when lines move.
+    std::string owner_path(SymbolId id) const {
+        std::vector<std::string> names;
+        for (auto scope = id; valid(scope); scope = symbol(scope).owner) {
+            const auto& item = symbol(scope);
+            if (item.kind == SymbolKind::File) break;
+            names.push_back(item.name);
+        }
+        std::string path;
+        for (auto it = names.rbegin(); it != names.rend(); ++it) {
+            if (!path.empty()) path += '.';
+            path += *it;
+        }
+        return path;
+    }
+
+    // The specialized instance a declaration belongs to, as its generic
+    // declaration and type arguments; empty outside every instance.
+    std::string instance_of(SymbolId id) const {
+        std::string text;
+        for (auto scope = symbol(id).owner; valid(scope); scope = symbol(scope).owner) {
+            std::string part;
+            if (const auto found = instances_.find(scope); found != instances_.end() && valid(found->second->generic)) {
+                part = canonical(symbol(found->second->generic).type);
+                const auto bracket = part.find('<');
+                if (bracket != std::string::npos) part.resize(bracket);
+                IrType arguments{TypeKind::Callable, "", no_symbol, found->second->arguments};
+                part += canonical(arguments).substr(std::string("[func]").size());
+            } else if (const auto function = function_instances_.find(scope); function != function_instances_.end()) {
+                const auto& generic = symbol(function->second->generic);
+                part = generic.name + "@" + generic.span.file + "#" + std::to_string(generic.span.offset);
+                IrType arguments{TypeKind::Callable, "", no_symbol, function->second->arguments};
+                part += canonical(arguments).substr(std::string("[func]").size());
+            } else {
+                continue;
+            }
+            text = text.empty() ? part : part + "::" + text;
+        }
+        return text;
+    }
+
     void add_slots(SymbolId id) {
         const auto& item = symbol(id);
         switch (item.kind) {
@@ -285,6 +518,18 @@ private:
         if (reference_element(item.type)) {
             index_.emplace(std::pair{id, true}, slots_.size());
             slots_.push_back(Slot{id, true, State::Present, {}, {}, std::nullopt});
+        }
+    }
+
+    std::string canonical(const IrType& type) const { return canonical_type(program_, type, &instances_); }
+
+    // Under the revised foreign interface a segment made from an address is
+    // absent for the address 0 (the null pointer), so these producers'
+    // results start the flow of a value that can be absent.
+    void seed_foreign_producers() {
+        for (SymbolId id = 0; id < program_.symbols.size(); ++id) {
+            if (!memory_segment_function(id, "of_address") && !memory_segment_function(id, "get_address")) continue;
+            if (const auto slot = slot_of(id)) contribute(*slot, fixed(State::Nil, "foreign-null", symbol(id).span), "seed");
         }
     }
 
@@ -341,13 +586,40 @@ private:
         Value value;
         if (!slot) {
             value.atoms.push_back(fixed(State::Present, {}, node.span));
-        } else if (narrowed_.contains(key_of(node.span))) {
-            value.atoms.push_back(fixed(State::Present, {}, node.span));
         } else {
-            value.atoms.push_back(Atom{State::Present, {}, node.span, slot});
+            Atom atom{State::Present, {}, node.span, slot};
+            atom.narrowed = narrowed_.contains(key_of(node.span));
+            atom.read = &node;
+            value.atoms.push_back(std::move(atom));
         }
         value.element_slot = slot_of(id, true);
         return value;
+    }
+
+    // The source extent of an expression: its span and, in the same file,
+    // those of its operands (a field read's span begins at its receiver; a
+    // call's may not).
+    static std::pair<std::size_t, std::size_t> extent(const IrNode& node) {
+        auto begin = node.span.offset, end = node.span.offset + node.span.length;
+        for (const auto& operand : node.operands) {
+            if (operand.span.file != node.span.file || operand.span.file.empty()) continue;
+            const auto [b, e] = extent(operand);
+            begin = std::min(begin, b);
+            end = std::max(end, e);
+        }
+        return {begin, end};
+    }
+
+    // A use of the value `operand` evaluated to that is not a flow into
+    // another slot: listed in the graph for each slot the value can come from.
+    void consume(const Value& value, const IrNode& operand, const char* kind, IrOp by = IrOp::Discard) {
+        if (!graph_) return;
+        for (const auto& atom : value.atoms) {
+            if (!atom.slot) continue;
+            const auto [begin, end] = extent(operand);
+            uses_.push_back({atom, kind ? std::string(kind) : std::string(ir_op_spelling(by)), operand.span.file, begin,
+                             end, canonical(operand.type), generated_ || module_spans_.contains(key_of(operand.span))});
+        }
     }
 
     // A read used as a receiver: listed for the count of reads that need an unwrap.
@@ -369,10 +641,52 @@ private:
             symbol(item.parameters.front()).type.name == "class";
     }
 
+    // A function of Std.DynamicForeign's MemorySegment, by name: the
+    // producers of a segment from an address, `null_segment` and `is_null`.
+    bool memory_segment_function(SymbolId callee, std::string_view name) const {
+        if (!valid(callee) || symbol(callee).name != name) return false;
+        for (auto owner = symbol(callee).owner; valid(owner); owner = symbol(owner).owner) {
+            if (symbol(owner).kind == SymbolKind::File)
+                return symbol(owner).library_path.find("dynamic-foreign/memory-segment") != std::string::npos ||
+                       symbol(owner).name.find("dynamic-foreign/memory-segment") != std::string::npos;
+        }
+        return false;
+    }
+
+    void note_foreign(const char* kind, const IrNode& node, const IrNode* receiver_node) {
+        if (!graph_) return;
+        const auto [begin, end] = extent(node);
+        std::size_t receiver_begin = 0, receiver_end = 0;
+        if (receiver_node) std::tie(receiver_begin, receiver_end) = extent(*receiver_node);
+        foreign_.push_back({kind, node.span.file, begin, end, receiver_begin, receiver_end});
+    }
+
+    // The arguments of a call: each flows into its parameter. `receiver`
+    // is the number of leading operands that are not arguments (a virtual
+    // call's receiver, an allocation's none); a direct call of a method has
+    // one operand more than its parameters, its receiver.
     void arguments(const IrNode& node, SymbolId callee, std::size_t first) {
         std::vector<Value> values;
         for (const auto& operand : node.operands) values.push_back(visit(operand));
-        if (!valid(callee)) return;
+        if (!valid(callee)) {
+            for (std::size_t i = 0; i < values.size(); ++i) consume(values[i], node.operands[i], "unfollowed-argument");
+            return;
+        }
+        const auto& parameters = symbol(callee).parameters;
+        auto skip = first;
+        if (values.size() == parameters.size() + 1 && skip == 0) skip = 1;
+        if (skip == 1 && node.op != IrOp::Allocate && node.op != IrOp::MakeClosure && !values.empty()) {
+            if (node.op == IrOp::BaseInitialize) {
+                // the receiver is `instance`
+            } else if (graph_ && memory_segment_function(callee, "is_null")) {
+                // `s.is_null()` is retired for `s == nil`: a comparison with nil.
+                for (const auto& atom : values.front().atoms)
+                    if (atom.slot) contribute(*atom.slot, fixed(State::Nil, "is-null", node.span), "seed");
+                note_foreign("is_null", node, &node.operands.front());
+            } else {
+                consume(values.front(), node.operands.front(), "receiver");
+            }
+        }
         if (equals_method(callee) && values.size() >= 2) {
             // `a === b` lowers to the call `a.equals(b)` at the operator's span,
             // which ends where `b` ends; a written call ends at its `)`.
@@ -383,11 +697,15 @@ private:
                                      values.back()});
             return;
         }
-        const auto& parameters = symbol(callee).parameters;
-        auto skip = first;
-        if (values.size() == parameters.size() + 1 && skip == 0) skip = 1;
-        for (std::size_t i = skip, p = 0; i < values.size() && p < parameters.size(); ++i, ++p)
-            flow(parameters[p], values[i], "argument");
+        const bool host = symbol(callee).external || symbol(callee).host_binding;
+        for (std::size_t i = skip, p = 0; i < values.size(); ++i, ++p) {
+            if (p < parameters.size() && (slot_of(parameters[p]) || slot_of(parameters[p], true) ||
+                                           !reference_type(symbol(parameters[p]).type))) {
+                flow(parameters[p], values[i], "argument");
+            } else {
+                consume(values[i], node.operands[i], host ? "host-argument" : "unslotted-argument");
+            }
+        }
     }
 
     Value result_of(const IrNode& node, SymbolId callee) {
@@ -396,12 +714,20 @@ private:
             value.atoms.push_back(fixed(State::Present, {}, node.span));
             return value;
         }
+        if (graph_ && memory_segment_function(callee, "null_segment")) {
+            // Retired for `nil`, which is the null pointer.
+            note_foreign("null_segment", node, nullptr);
+            value.atoms.push_back(fixed(State::Nil, "null-segment", node.span));
+            return value;
+        }
         if (valid(callee) && (symbol(callee).external || symbol(callee).host_binding)) {
             value.atoms.push_back(fixed(State::Unknown, "host-result", node.span));
             return value;
         }
         if (const auto slot = valid(callee) ? slot_of(callee) : std::nullopt) {
-            value.atoms.push_back(Atom{State::Present, {}, node.span, slot});
+            Atom atom{State::Present, {}, node.span, slot};
+            atom.read = &node;
+            value.atoms.push_back(std::move(atom));
         } else {
             value.atoms.push_back(fixed(State::Unknown, "unfollowed-result", node.span));
         }
@@ -464,7 +790,10 @@ private:
         case IrOp::Load:
         case IrOp::Reference: flow(destination.symbol, value, "assignment"); return;
         case IrOp::Field:
-            for (const auto& operand : destination.operands) visit(operand);
+            for (std::size_t i = 0; i < destination.operands.size(); ++i) {
+                const auto place = visit(destination.operands[i]);
+                if (i == 0) consume(place, destination.operands[i], "receiver");
+            }
             flow(destination.symbol, value, "assignment");
             return;
         case IrOp::Index: {
@@ -493,8 +822,9 @@ private:
         case IrOp::Reference: return read(node, slot_of(node.symbol), node.symbol);
         case IrOp::Field: {
             if (!node.operands.empty()) {
-                visit(node.operands.front());
+                const auto object = visit(node.operands.front());
                 receiver(node.operands.front());
+                consume(object, node.operands.front(), "receiver");
             }
             return read(node, slot_of(node.symbol), node.symbol);
         }
@@ -504,8 +834,13 @@ private:
             for (std::size_t i = 1; i < node.operands.size(); ++i) visit(node.operands[i]);
             if (!reference_type(node.type)) return present(node);
             Value value;
-            if (collection.element_slot) value.atoms.push_back(Atom{State::Present, {}, node.span, collection.element_slot});
-            else value.atoms.push_back(fixed(State::Unknown, "unfollowed-element", node.span));
+            if (collection.element_slot) {
+                Atom atom{State::Present, {}, node.span, collection.element_slot};
+                atom.read = &node;
+                value.atoms.push_back(std::move(atom));
+            } else {
+                value.atoms.push_back(fixed(State::Unknown, "unfollowed-element", node.span));
+            }
             return value;
         }
         case IrOp::Collection:
@@ -570,10 +905,11 @@ private:
             arguments(node, node.symbol, 1);
             return present(node);
         case IrOp::ExternalCall:
-            for (const auto& operand : node.operands) visit(operand);
+            for (const auto& operand : node.operands) consume(visit(operand), operand, "host-argument");
             return opaque(node, "host-result");
         case IrOp::CallClosure:
-            for (const auto& operand : node.operands) visit(operand);
+            for (std::size_t i = 0; i < node.operands.size(); ++i)
+                consume(visit(node.operands[i]), node.operands[i], i == 0 ? "closure" : "closure-argument");
             return opaque(node, "function-value-result");
         case IrOp::AnyUnpack:
             for (const auto& operand : node.operands) visit(operand);
@@ -591,6 +927,21 @@ private:
                 tested_.contains(node.operands.front().symbol)) {
                 visit(node.operands.front());
                 return present(node);
+            }
+            if (!node.operands.empty()) {
+                // The value passes through the cast, which is numbered so that
+                // the migrator can find what consumes it.
+                auto value = visit(node.operands.front());
+                for (std::size_t i = 1; i < node.operands.size(); ++i) visit(node.operands[i]);
+                if (graph_) {
+                    const auto [begin, end] = extent(node);
+                    const auto number = casts_.size();
+                    casts_.push_back({node.span.file, begin, end, canonical(node.type),
+                                      generated_ || module_spans_.contains(key_of(node.span))});
+                    for (auto& atom : value.atoms)
+                        if (atom.slot && !atom.cast) atom.cast = number;
+                }
+                return value;
             }
             [[fallthrough]];
         case IrOp::Convert:
@@ -627,8 +978,21 @@ private:
             for (const auto& item : node.alternative) visit(item);
             return present(node);
         }
-        case IrOp::Receiver:
+        case IrOp::EnumConstruct: {
+            // `Some(e)` of an optional, whose payload is listed apart: an
+            // absent `e` there is today's `Some(nil)`.
+            const bool optional = node.type.kind == TypeKind::Enum &&
+                (node.type.name == "Optional" || node.type.name.starts_with("Optional<"));
+            for (const auto& operand : node.operands)
+                consume(visit(operand), operand, optional ? "some" : "enum-payload");
+            return opaque(node, "unfollowed-expression");
+        }
         case IrOp::MakeClosure:
+            // The captured values are the arguments of the closure's
+            // constructor, which stores them in its fields.
+            arguments(node, node.symbol, 0);
+            return present(node);
+        case IrOp::Receiver:
         case IrOp::String:
         case IrOp::Integer:
         case IrOp::Float:
@@ -636,7 +1000,7 @@ private:
             for (const auto& operand : node.operands) visit(operand);
             return present(node);
         default:
-            for (const auto& operand : node.operands) visit(operand);
+            for (const auto& operand : node.operands) consume(visit(operand), operand, nullptr, node.op);
             for (const auto& item : node.body) visit(item);
             for (const auto& item : node.alternative) visit(item);
             return opaque(node, "unfollowed-expression");
@@ -662,7 +1026,7 @@ private:
             for (const auto& contribution : contributions_) {
                 auto& destination = slots_[contribution.destination];
                 const auto& atom = contribution.atom;
-                const auto state = atom.slot ? slots_[*atom.slot].state : atom.state;
+                const auto state = atom.slot && !atom.narrowed ? slots_[*atom.slot].state : atom.state;
                 if (state <= destination.state) continue;
                 destination.state = state;
                 destination.at = atom.span;
@@ -926,6 +1290,54 @@ private:
 
 void print_nil_table(std::ostream& output, const IrProgram& program) {
     Table(program).print(output);
+}
+
+namespace {
+std::atomic<bool> written_types_wanted{false};
+}
+
+void record_written_types(bool wanted) { written_types_wanted.store(wanted, std::memory_order_relaxed); }
+
+bool written_types_recorded() { return written_types_wanted.load(std::memory_order_relaxed); }
+
+void print_nil_graph(std::ostream& output, const IrProgram& program) {
+    Table(program, true).print_graph(output);
+}
+
+std::string canonical_type(const IrProgram& program, const IrType& type,
+                           const std::map<SymbolId, const IrInstance*>* instances) {
+    const auto nominal = [&](SymbolId id) {
+        const auto& item = program.symbols[id];
+        if (item.span.file.empty() || item.span.file.front() == '<') return item.name;
+        return item.name + "@" + item.span.file + "#" + std::to_string(item.span.offset);
+    };
+    const auto with_arguments = [&](std::string text, const std::vector<IrType>& arguments) {
+        if (arguments.empty()) return text;
+        text += '<';
+        for (std::size_t i = 0; i < arguments.size(); ++i) {
+            if (i) text += ',';
+            text += canonical_type(program, arguments[i], instances);
+        }
+        return text + '>';
+    };
+    const bool known = type.symbol != no_symbol && type.symbol < program.symbols.size();
+    switch (type.kind) {
+    case TypeKind::Array: return with_arguments("[array]", type.arguments);
+    case TypeKind::List: return with_arguments("[list]", type.arguments);
+    case TypeKind::Tuple: return with_arguments("[tuple]", type.arguments);
+    case TypeKind::Callable: return with_arguments("[func]", type.arguments);
+    case TypeKind::TypeParameter: return "$" + (known ? nominal(type.symbol) : type.name);
+    case TypeKind::Object:
+    case TypeKind::Enum:
+        if (!known) return with_arguments(type.name, type.arguments);
+        if (instances) {
+            if (const auto found = instances->find(type.symbol);
+                found != instances->end() && found->second->generic != no_symbol)
+                return with_arguments(nominal(found->second->generic), found->second->arguments);
+        }
+        return with_arguments(nominal(type.symbol), type.arguments);
+    default: return with_arguments(type.name, type.arguments);
+    }
 }
 
 } // namespace neura

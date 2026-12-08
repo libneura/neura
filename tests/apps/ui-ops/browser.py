@@ -56,7 +56,7 @@ def main():
         (directory / "index.html").write_text(PAGE, encoding="utf-8")
         for name in ("dom.mjs", "ui.mjs", "ui-wire.mjs"):
             shutil.copy(ROOT / "hosts/web" / name, directory / name)
-        for name in ("dom-test.mjs", "batches.json"):
+        for name in ("dom-test.mjs", "batches.json", "attribute-cases.json"):
             shutil.copy(HERE / name, directory / name)
         # /dev/shm is small in containers, and a browser running as root needs the sandbox off.
         flags = ["--disable-dev-shm-usage"]

@@ -455,32 +455,47 @@ function bundledValue(record, name, value, base) {
     return result + value.slice(copied);
 }
 
-// The URLs of a srcset value, as the compiler finds them (src/parser/html_template.cpp, srcset_urls).
+// The URL of each candidate of a srcset value, found as HTML's "parse a srcset attribute" finds them and as the
+// compiler does (src/parser/html_template.cpp, srcset_urls). A candidate whose descriptors a browser would refuse
+// is listed too, so that every URL a browser might load is checked.
 function srcsetUrls(value) {
-    const blank = c => c === " " || c === "\t" || c === "\n" || c === "\f" || c === "\r";
+    const whitespace = c => c === " " || c === "\t" || c === "\n" || c === "\f" || c === "\r";
     const urls = [];
-    let at = 0;
-    while (at < value.length) {
-        while (at < value.length && (blank(value[at]) || value[at] === ",")) at += 1;
-        if (at === value.length) break;
-        const begin = at;
-        while (at < value.length && !blank(value[at])) at += 1;
-        let end = at;
-        let separated = false;
-        while (end > begin && value[end - 1] === ",") {
-            end -= 1;
-            separated = true;
-        }
+    let position = 0;
+    for (;;) {
+        // Splitting loop: skip whitespace and commas; the end of the value ends the list.
+        while (position < value.length && (whitespace(value[position]) || value[position] === ",")) position += 1;
+        if (position === value.length) return urls;
+        // The URL is the run of characters up to whitespace, without the commas it ends with. A URL that ended
+        // with a comma has no descriptors.
+        const begin = position;
+        while (position < value.length && !whitespace(value[position])) position += 1;
+        let end = position;
+        const separated = value[end - 1] === ",";
+        while (end > begin && value[end - 1] === ",") end -= 1;
         urls.push([begin, end]);
         if (separated) continue;
-        let depth = 0;
-        while (at < value.length && (value[at] !== "," || depth > 0)) {
-            if (value[at] === "(") depth += 1;
-            else if (value[at] === ")" && depth > 0) depth -= 1;
-            at += 1;
+        // Descriptor tokenizer: it ends the candidate at a comma outside parentheses or at the end of the value.
+        while (position < value.length && whitespace(value[position])) position += 1;
+        let state = "in descriptor";
+        let ended = false;
+        while (!ended && position < value.length) {
+            const c = value[position];
+            if (state === "in descriptor") {
+                if (whitespace(c)) state = "after descriptor";
+                else if (c === ",") ended = true;
+                else if (c === "(") state = "in parens";
+            } else if (state === "in parens") {
+                // One level only: the first ")" ends it, however many "(" came before.
+                if (c === ")") state = "in descriptor";
+            } else if (!whitespace(c)) {
+                // After a descriptor: reconsume the character in the descriptor state.
+                state = "in descriptor";
+                continue;
+            }
+            position += 1;
         }
     }
-    return urls;
 }
 
 function writeProperty(record, name, value) {

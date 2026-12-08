@@ -577,32 +577,52 @@ TemplateSyntax parse_template(std::string_view body, Span origin, std::vector<st
     }
 }
 
+// The URL of each candidate of a srcset value, found as HTML's "parse a srcset attribute" finds them. A candidate
+// whose descriptors a browser would refuse is listed too, so that every URL a browser might load is checked.
 std::vector<std::pair<std::size_t, std::size_t>> srcset_urls(std::string_view value) {
     std::vector<std::pair<std::size_t, std::size_t>> urls;
-    const auto blank = [](char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\f' || c == '\r'; };
-    std::size_t at = 0;
-    while (at < value.size()) {
-        while (at < value.size() && (blank(value[at]) || value[at] == ',')) ++at;
-        if (at == value.size()) break;
-        const auto begin = at;
-        while (at < value.size() && !blank(value[at])) ++at;
-        auto end = at;
-        bool separated = false;
-        while (end > begin && value[end - 1] == ',') {
-            --end;
-            separated = true;
-        }
+    const auto whitespace = [](char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\f' || c == '\r'; };
+    std::size_t position = 0;
+    while (true) {
+        // Splitting loop: skip whitespace and commas; the end of the value ends the list.
+        while (position < value.size() && (whitespace(value[position]) || value[position] == ',')) ++position;
+        if (position == value.size()) return urls;
+        // The URL is the run of characters up to whitespace, without the commas it ends with. A URL that ended
+        // with a comma has no descriptors.
+        const auto begin = position;
+        while (position < value.size() && !whitespace(value[position])) ++position;
+        auto end = position;
+        const bool separated = value[end - 1] == ',';
+        while (end > begin && value[end - 1] == ',') --end;
         urls.emplace_back(begin, end);
         if (separated) continue;
-        // Descriptors run to the next comma outside parentheses.
-        int depth = 0;
-        while (at < value.size() && (value[at] != ',' || depth > 0)) {
-            if (value[at] == '(') ++depth;
-            else if (value[at] == ')' && depth > 0) --depth;
-            ++at;
+        // Descriptor tokenizer: it ends the candidate at a comma outside parentheses or at the end of the value.
+        while (position < value.size() && whitespace(value[position])) ++position;
+        enum class State { InDescriptor, InParens, AfterDescriptor } state = State::InDescriptor;
+        bool ended = false;
+        while (!ended && position < value.size()) {
+            const char c = value[position];
+            switch (state) {
+            case State::InDescriptor:
+                if (whitespace(c)) state = State::AfterDescriptor;
+                else if (c == ',') ended = true;
+                else if (c == '(') state = State::InParens;
+                break;
+            case State::InParens:
+                // One level only: the first ')' ends it, however many '(' came before.
+                if (c == ')') state = State::InDescriptor;
+                break;
+            case State::AfterDescriptor:
+                if (!whitespace(c)) {
+                    // Reconsume the character in the descriptor state.
+                    state = State::InDescriptor;
+                    continue;
+                }
+                break;
+            }
+            ++position;
         }
     }
-    return urls;
 }
 
 } // namespace neura

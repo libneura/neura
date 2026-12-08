@@ -1,0 +1,115 @@
+{
+ "about": [
+  "Attribute writes the template checker and the browser DOM host must decide alike.",
+  "srcset: each value marks with [[ and ]] the candidate URLs that HTML's 'parse a srcset attribute' collects,",
+  "written by hand from that algorithm. Without the markers the value is accepted unless 'accept' is false;",
+  "with any one marked URL replaced by data:x it is refused. The value is set on an img."
+ ],
+ "srcset": [
+  {
+   "value": "[[/a.png]] ((),[[/b.png]]",
+   "note": "'((' is one 'in parens' state; the first ')' ends it, the comma ends the candidate"
+  },
+  {
+   "value": "[[/a.png]] (((x)),[[/b.png]]",
+   "note": "nested '(' do not count; the first ')' ends the parens"
+  },
+  {
+   "value": "[[/a.png]] (,data:x",
+   "note": "a comma inside parens does not end the candidate; the rest is descriptor text"
+  },
+  {
+   "value": "[[/a.png]] )(,data:x",
+   "note": "')' outside parens is descriptor text; the '(' then holds the rest"
+  },
+  {
+   "value": "[[/a.png]] ( data:x",
+   "note": "unbalanced '(' holds the rest of the value"
+  },
+  {
+   "value": "[[/a.png]] ) data:x",
+   "note": "after ')' and whitespace the next text is another descriptor"
+  },
+  {
+   "value": "[[/a.png]] 1x(, data:x",
+   "note": "'(' inside a descriptor opens parens"
+  },
+  {
+   "value": "[[/a.png]] 1x), [[/b.png]]",
+   "note": "')' inside a descriptor is text"
+  },
+  {
+   "value": "[[/a.png]] (1x, 2x) data:x",
+   "note": "a parenthesised comma, then a further descriptor"
+  },
+  {
+   "value": "[[/a.png]] (1x, 2x), [[/b.png]]",
+   "note": "a comma after the parens ends the candidate"
+  },
+  {
+   "value": "[[/a.png]] 100w (max-width: 10px), [[/b.png]] 200w",
+   "note": "a media-query-like descriptor"
+  },
+  {
+   "value": ",,,[[/a.png]]",
+   "note": "leading commas"
+  },
+  {
+   "value": " , ,[[/a.png]] , ,",
+   "note": "leading and trailing commas and spaces"
+  },
+  {
+   "value": "[[/a.png,/b.png]]",
+   "note": "a comma inside a run of non-whitespace is part of the URL"
+  },
+  {
+   "value": "[[/a.png]], [[/b.png]]",
+   "note": "a URL ending with a comma has no descriptors"
+  },
+  {
+   "value": "[[/a.png]],,, [[/b.png]]",
+   "note": "all trailing commas are removed"
+  },
+  {
+   "value": "[[/a.png]] 1x,,,[[/b.png]]",
+   "note": "commas after a candidate are skipped"
+  },
+  {
+   "value": "[[/a.png]] 1x ,[[/b.png]]",
+   "note": "a comma after whitespace after a descriptor ends the candidate"
+  },
+  {
+   "value": "[[/a(b).png]] 1x, [[/c.png]]",
+   "note": "parentheses inside a URL are part of it"
+  },
+  {
+   "value": "[[/a(.png]] 1x, [[/c.png]]",
+   "note": "an unbalanced '(' inside a URL is part of it"
+  },
+  {
+   "value": "[[/a.png]]\t1x,\n[[/b.png]]\f2x",
+   "note": "tab, newline and form feed separate"
+  },
+  {
+   "value": "[[/a.png]]\r\n,[[/b.png]]",
+   "note": "a carriage return separates"
+  },
+  {
+   "value": "[[/a.png]] 1x junk data:x, [[/b.png]] 2x",
+   "note": "trailing junk descriptors"
+  },
+  {
+   "value": "  [[/a.png]]  ",
+   "note": "surrounding whitespace"
+  },
+  {
+   "value": "[[/a.png]] (),[[(,data:x]]",
+   "accept": false,
+   "note": "after '()' a comma ends the candidate; the next URL starts at '('"
+  },
+  {
+   "value": "[[https://e.org/a.png]] 1x, [[/b.png]] 2x, [[/c.png]] 3x",
+   "note": "three candidates"
+  }
+ ]
+}

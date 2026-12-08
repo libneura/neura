@@ -8034,6 +8034,114 @@
    "value": "case-form",
    "accept": false,
    "note": "refused name: form on textarea"
+  },
+  {
+   "element": "use",
+   "svg": true,
+   "name": "href",
+   "value": "/sprite.svg#icon",
+   "accept": true,
+   "note": "svg use href, the URL rule: a path with a fragment",
+   "group": "svg-href"
+  },
+  {
+   "element": "use",
+   "svg": true,
+   "name": "href",
+   "value": "https://cdn.example/sprite.svg#icon",
+   "accept": true,
+   "note": "svg use href, the URL rule: https with a fragment",
+   "group": "svg-href"
+  },
+  {
+   "element": "use",
+   "svg": true,
+   "name": "href",
+   "value": "http://cdn.example/sprite.svg#icon",
+   "accept": true,
+   "note": "svg use href, the URL rule: http with a fragment",
+   "group": "svg-href"
+  },
+  {
+   "element": "use",
+   "svg": true,
+   "name": "href",
+   "value": "#icon",
+   "accept": true,
+   "note": "svg use href, the URL rule: a fragment",
+   "group": "svg-href"
+  },
+  {
+   "element": "use",
+   "svg": true,
+   "name": "href",
+   "value": "data:image/svg+xml,%3Csvg%3E%3C/svg%3E#icon",
+   "accept": false,
+   "note": "svg use href, the URL rule: data",
+   "group": "svg-href"
+  },
+  {
+   "element": "use",
+   "svg": true,
+   "name": "href",
+   "value": "javascript:alert(1)",
+   "accept": false,
+   "note": "svg use href, the URL rule: javascript",
+   "group": "svg-href"
+  },
+  {
+   "element": "linearGradient",
+   "svg": true,
+   "name": "href",
+   "value": "/sprite.svg#icon",
+   "accept": true,
+   "note": "svg linearGradient href, the URL rule: a path with a fragment",
+   "group": "svg-href"
+  },
+  {
+   "element": "linearGradient",
+   "svg": true,
+   "name": "href",
+   "value": "https://cdn.example/sprite.svg#icon",
+   "accept": true,
+   "note": "svg linearGradient href, the URL rule: https with a fragment",
+   "group": "svg-href"
+  },
+  {
+   "element": "linearGradient",
+   "svg": true,
+   "name": "href",
+   "value": "http://cdn.example/sprite.svg#icon",
+   "accept": true,
+   "note": "svg linearGradient href, the URL rule: http with a fragment",
+   "group": "svg-href"
+  },
+  {
+   "element": "linearGradient",
+   "svg": true,
+   "name": "href",
+   "value": "#icon",
+   "accept": true,
+   "note": "svg linearGradient href, the URL rule: a fragment",
+   "group": "svg-href"
+  },
+  {
+   "element": "linearGradient",
+   "svg": true,
+   "name": "href",
+   "value": "data:image/svg+xml,%3Csvg%3E%3C/svg%3E#icon",
+   "accept": false,
+   "note": "svg linearGradient href, the URL rule: data",
+   "group": "svg-href"
+  },
+  {
+   "element": "linearGradient",
+   "svg": true,
+   "name": "href",
+   "value": "javascript:alert(1)",
+   "accept": false,
+   "note": "svg linearGradient href, the URL rule: javascript",
+   "group": "svg-href"
   }
  ]
 }

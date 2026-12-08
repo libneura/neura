@@ -13,7 +13,12 @@ counts. The programs:
   * the same calls without '&' (E0286 at each), which `neura check --fix`
     marks, and the fixed file checks clean;
   * the statement `t ..= a .. a;` (E0287 at each), which `neura check --fix`
-    writes with '+=' and '+', and the fixed file checks clean.
+    writes with '+=' and '+', and the fixed file checks clean;
+  * array literals in square brackets, one per statement and all in one
+    global: a valid program, whose literals lowering types without a note
+    for the retired tuple spelling (E0288);
+  * tuple literals in square brackets (E0288 at each), which `neura check
+    --fix` writes in parentheses, and the fixed file checks clean.
 
 Usage: fix_scale.py <neura>
 """
@@ -38,6 +43,20 @@ def calls(n: int, mark: str) -> str:
 def appends(n: int) -> str:
     return ("let f = func(a: string) -> string {\n    let t = a;\n" + "    t ..= a .. a;\n" * n +
             "    return t;\n};\n")
+
+
+def arrays(n: int) -> str:
+    return ("let run = func() -> int32 {\n" + "".join(f"    let a{i}: int32[] = [{i}, 1];\n" for i in range(n)) +
+            "    return 0;\n};\n")
+
+
+def nested_arrays(n: int) -> str:
+    return "let xs: int32[][] = [" + ", ".join(f"[{i}]" for i in range(n)) + "];\n"
+
+
+def bracket_tuples(n: int) -> str:
+    return ("let run = func() -> int32 {\n" +
+            "".join(f"    let a{i}: (int32, int32) = [{i}, 1];\n" for i in range(n)) + "    return 0;\n};\n")
 
 
 def timed(arguments: list[str]) -> tuple[int, float]:
@@ -88,6 +107,12 @@ def main() -> int:
         fixed = directory / f"append-fix-{SMALL}-0.nra"
         if fixed.read_text(encoding="utf-8").count("t += a + a;") != SMALL:
             problems.append("append-fix: the fix did not rewrite every statement")
+        compare(neura, directory, "arrays", arrays, False, problems)
+        compare(neura, directory, "nested-arrays", nested_arrays, False, problems)
+        compare(neura, directory, "bracket-tuples-fix", bracket_tuples, True, problems)
+        fixed = directory / f"bracket-tuples-fix-{SMALL}-0.nra"
+        if fixed.read_text(encoding="utf-8").count(", 1);") != SMALL:
+            problems.append("bracket-tuples-fix: the fix did not rewrite every literal")
     for problem in problems:
         print(f"FAIL: {problem}")
     return 1 if problems else 0

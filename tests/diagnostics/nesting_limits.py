@@ -462,13 +462,37 @@ def check_chain_fix_boundary(neura, directory, problems):
 def check_character_fix_boundary(neura, directory, problems):
     """Near the syntax limit, a character literal (E0290) whose fix 'check --fix' writes as '(b'A' as int64)' checks
     clean afterwards, under prefix operators and inside nested calls. A literal past the margin keeps E0290 without a
-    fix, and a fix that adds no 'as' is written at any depth that parses."""
+    fix, and a fix that adds no 'as' is written at any depth that parses. The same holds at lowering's limit (E0810),
+    in nested blocks and in the last arm of the widest match."""
     shapes = {
         "prefix": lambda count: f"let a: int64 = {'~' * count}'A';\n",
         "calls": lambda count: ("let f = func(x: int64) -> int64 => x;\n"
                                 f"let a = {'f(' * count}'A'{')' * count};\n"),
         "byte": lambda count: f"let a = {'(' * count}'A'{')' * count};\n",
     }
+    # Shapes that reach lowering's limit (E0810) first: nested blocks, and a match whose arms lower one inside the
+    # next. A fix at the deepest accepted size is declined; one a margin below it is written.
+    lowered = {
+        "blocks": (lambda count: blocks(count).replace("v = 1; ", "v = 'A'; ", 1), 3070),
+        "wide-match": (lambda count: wide_match(count).replace(f"E.V{count - 1} => {count - 1}, ",
+                                                                 f"E.V{count - 1} => 'A', "), 6141),
+    }
+    for label, (shape, deepest) in lowered.items():
+        for count, expected in ((deepest, False), (deepest - 20, True)):
+            path = directory / f"character-fix-{label}.nra"
+            path.write_text(shape(count))
+            status, stdout, stderr, _ = run([neura, "check", "--fix", "--color=never", path.name], directory)
+            written = b"applied 0 edits" not in stdout + stderr
+            status, _, stderr, _ = run([neura, "check", "--color=never", path.name], directory)
+            codes = sorted(set(re.findall(r"error\[(E\d{4})\]", stderr.decode("utf-8", "replace"))))
+            print(f"character fix {label} at {count}: written {written}, then {codes or 'clean'}")
+            if written != expected:
+                problems.append(f"character fix {label} at {count}: written {written}, expected {expected}")
+            if written and status != 0:
+                problems.append(f"character fix {label} at {count}: the fixed text reports {codes}")
+            if not written and codes != ["E0290"]:
+                problems.append(f"character fix {label} at {count}: declined, expected E0290 alone, got {codes}")
+            path.unlink()
     for label, shape in shapes.items():
         fixed = 0
         for count in range(4076, 4094):

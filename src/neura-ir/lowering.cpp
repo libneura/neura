@@ -3656,6 +3656,10 @@ void note_bracket_literal(const Expr& expr, bool tuple) {
     report_typing(*sink, std::move(typing));
 }
 
+// The levels that a character literal's fix may lower deeper than the
+// literal, kept free below lowering's nesting limit (E0290, E0810).
+constexpr std::size_t character_fix_margin = 8;
+
 IrNode Lowering::number(const Expr& expr, const IrType* expected, const Span* signed_span) {
     const bool floating = expr.kind == ExprKind::Float;
     auto kind = floating ? TypeKind::Float : TypeKind::Integer;
@@ -3717,6 +3721,12 @@ IrNode Lowering::number(const Expr& expr, const IrType* expected, const Span* si
         decline_character_fix(expr, "with the '-' before it this literal is -" + expr.text + ", the least " + name +
                                         ", and " + byte_literal_spelling(text.value_or("'?'")) + " as " + name +
                                         " cannot hold " + expr.text + "; write the integer -" + expr.text);
+    } else if (expr.character && result.type.name != uint8_type.name &&
+               nesting_ + character_fix_margin > limits::lowering_nesting) {
+        // `b'A' as T` lowers a level deeper than the literal; the margin
+        // keeps the fixed file under lowering's limit (E0810).
+        decline_character_fix(expr, "written with 'as " + name + "', it would lower deeper than the compiler allows "
+                                    "(E0810); give part of the code a name with 'let' or move it into a function first");
     } else if (expr.character) {
         note_character_typing(expr, result.type);
     }
@@ -7056,6 +7066,37 @@ IrProgram Lowering::run(const std::vector<ParsedFile>& files, LinkedImports link
         if (const auto* deep = deeper_than(program_.bodies[i].instructions, limits::lowering_nesting)) {
             deep_stack::prepare_unwind();
             lowered_code_too_deep(*deep, program_.bodies[i].owner);
+        }
+    }
+    // A character literal's fix `b'A' as T` lowers a level deeper than the
+    // literal (E0290): within the margin of the limit, which a match's arms
+    // or a chain's comparisons reach without deep source, it is declined,
+    // so that the fixed file is not E0810.
+    if (auto* sink = DiagnosticSink::current()) {
+        std::map<std::pair<std::string, std::size_t>, std::size_t> deep;
+        for (std::size_t i = linked_bodies; i < program_.bodies.size(); ++i) {
+            const auto& code = program_.bodies[i].instructions;
+            if (!deeper_than(code, limits::lowering_nesting - character_fix_margin)) continue;
+            for (const auto* node : all_deeper_than(code, limits::lowering_nesting - character_fix_margin))
+                if (node->op == IrOp::Integer)
+                    deep.emplace(std::pair{node->span.file, node->span.offset}, node->span.offset + node->span.length);
+        }
+        std::vector<Span> declined;
+        if (!deep.empty())
+            for (const auto& note : sink->entries()) {
+                if (note.severity() != Severity::Note || note.code() != "E0290" || !note.argument("fix")) continue;
+                auto holder = deep.upper_bound({note.span.file, note.span.offset});
+                if (holder == deep.begin()) continue;
+                --holder;
+                if (holder->first.first == note.span.file && note.span.offset < holder->second)
+                    declined.push_back(note.span);
+            }
+        for (const auto& span : declined) {
+            auto note = Diagnostic(span, "the character literal has no fix here").with_code("E0290");
+            note.arg("declined", "written with 'as', it would lower deeper than the compiler allows (E0810); split "
+                                 "the match or the chain, for example into functions that each handle part of it");
+            note.edit().severity = Severity::Note;
+            sink->report(std::move(note));
         }
     }
     finish_tags(program_, linked_symbols, warning_mark, [&](SymbolId id) -> std::optional<TagDeclarationSpans> {

@@ -1497,6 +1497,86 @@ NEURA_TEST(raw_socket, generic_network_calls_reject_raw_ids) {
     expect_ok(host.call("neura.net.close", {raw.value}), "close with the raw capability");
 }
 
+// The TCP services check the kind of the socket they are given: a stream
+// service takes a TCP, Unix stream or sequenced-packet stream, accept a
+// listener. Any other ID is invalid_input, in the immediate and the pending
+// forms. close is shared by every kind.
+NEURA_TEST(host, tcp_services_check_the_kind_of_the_socket) {
+    Host host(everything());
+    const auto [listener, client, server] = connected(host);
+    const auto udp = host.call("neura.net.udp.bind", {text("127.0.0.1"), i32(0)});
+    expect_ok(udp, "udp bind");
+    TemporaryDirectory directory("kinds");
+    const auto datagram = host.call("neura.net.unix.datagram", {text((directory.path() / "d.sock").string())});
+    expect_ok(datagram, "unix datagram");
+    const auto unix_path = (directory.path() / "s.sock").string();
+    const auto unix_listener = host.call("neura.net.unix.listen", {text(unix_path)});
+    const auto unix_client = host.call("neura.net.unix.connect", {text(unix_path)});
+    expect_ok(unix_client, "unix connect");
+    const auto closed = host.call("neura.net.connect", {text("127.0.0.1"),
+                                                        host.call("neura.net.local_port", {i64(listener)}).value,
+                                                        i64(2'000'000'000)});
+    expect_ok(closed, "a connection to close");
+    expect_ok(host.call("neura.net.close", {closed.value}), "close it");
+
+    std::vector<std::pair<std::string, HostValue>> not_streams = {
+        {"a UDP socket", udp.value},     {"a Unix datagram socket", datagram.value},
+        {"a TCP listener", i64(listener)}, {"a Unix listener", unix_listener.value},
+        {"a closed ID", closed.value},   {"an unknown ID", i64(999'999)},
+    };
+#ifdef __linux__
+    const auto pipe = host.call("neura.net.pipe", {});
+    expect_ok(pipe, "pipe");
+    not_streams.emplace_back("a pipe's read end", pipe.value.elements.at(0));
+    not_streams.emplace_back("a pipe's write end", pipe.value.elements.at(1));
+#endif
+    auto* pending_read = host.registry.find("neura.net.read", 2);
+    auto* pending_write = host.registry.find("neura.net.write", 3);
+    auto* pending_accept = host.registry.find("neura.net.accept", 3);
+    check(pending_read && pending_read->overlapping() && pending_write && pending_write->overlapping() &&
+              pending_accept && pending_accept->overlapping(),
+          "read 2, write 3 and accept 3 have pending forms");
+    const auto refused_at_start = [&](auto* service, const std::vector<HostValue>& arguments,
+                                      const std::string& what) {
+        auto started = service->begin(nvm::HostRequest{0, 0, arguments});
+        const auto* done = std::get_if<HostCompletion>(&started);
+        check(done != nullptr, what + " answers at once");
+        if (done) expect_error(*done, host_error::invalid_input, what);
+    };
+    for (const auto& [kind, id] : not_streams) {
+        expect_error(host.call("neura.net.read", {id, i32(8), i64(1'000'000)}), host_error::invalid_input,
+                     "read of " + kind);
+        expect_error(host.call("neura.net.write", {id, bytes("x")}), host_error::invalid_input, "write to " + kind);
+        refused_at_start(pending_read, {id, i32(8), i64(0)}, "pending read of " + kind);
+        refused_at_start(pending_write, {id, bytes("x")}, "pending write to " + kind);
+    }
+    for (const auto& [kind, id] : std::vector<std::pair<std::string, HostValue>>{
+             {"a TCP stream", i64(server)}, {"a UDP socket", udp.value}, {"a Unix datagram socket", datagram.value},
+             {"a Unix stream", unix_client.value}, {"a closed ID", closed.value}, {"an unknown ID", i64(999'999)}}) {
+        expect_error(host.call("neura.net.accept", {id}), host_error::invalid_input, "accept on " + kind);
+        refused_at_start(pending_accept, {id}, "pending accept on " + kind);
+    }
+#ifdef __linux__
+    expect_error(host.call("neura.net.local_port", {pipe.value.elements.at(0)}), host_error::invalid_input,
+                 "the port of a pipe end");
+#endif
+    // The kinds the library drives through them still work: a Unix stream
+    // reads and writes, and close takes every kind.
+    const auto unix_server = host.call("neura.net.accept", {unix_listener.value});
+    expect_ok(unix_server, "unix accept");
+    check_equal(as_i32(host.call("neura.net.write", {unix_client.value, bytes("unix")}).value), 4, "unix write");
+    check_equal(host.call("neura.net.read", {unix_server.value, i32(8), i64(2'000'000'000)}).value.bytes,
+                std::string("unix"), "unix read");
+    expect_ok(host.call("neura.net.local_port", {udp.value}), "the port of a UDP socket");
+    expect_ok(host.call("neura.net.close", {udp.value}), "close a UDP socket");
+    expect_ok(host.call("neura.net.close", {datagram.value}), "close a Unix datagram socket");
+#ifdef __linux__
+    expect_ok(host.call("neura.net.close", {pipe.value.elements.at(0)}), "close a pipe end");
+#endif
+    expect_error(host.call("neura.net.close", {closed.value}), host_error::invalid_input, "close a closed ID");
+    expect_error(host.call("neura.net.close", {i64(999'999)}), host_error::invalid_input, "close an unknown ID");
+}
+
 NEURA_TEST(host, socket_extensions_reject_bad_requests) {
     Host host(everything());
     Host denied({});

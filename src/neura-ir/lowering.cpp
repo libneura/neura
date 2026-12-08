@@ -45,6 +45,7 @@
 #include <charconv>
 #include <cctype>
 #include <cmath>
+#include <unordered_set>
 #include <functional>
 #include <cstdint>
 #include <deque>
@@ -700,6 +701,11 @@ private:
     // The `$resume` methods of generators, whose bodies hold no `using`.
     std::set<SymbolId> generator_bodies_;
     IrNode any_guard(const Expr& expr, Context& context, const std::function<IrNode()>& lower);
+    // The expressions whose guarded lowering failed on the way out of the
+    // error now propagating: an enclosing guard does not lower them again
+    // to ask whether they are an `any`, which made a long chain over an
+    // error exponential. Cleared when a guarded lowering succeeds.
+    std::unordered_set<const Expr*> failed_guards_;
     IrNode general_match(const Statement& stmt, Context& context, bool produces_value, const IrType* expected,
                          bool call_argument, ValueUse use, std::optional<IrNode> lowered_subject = std::nullopt);
     IrNode lower_if(const Statement& stmt, Context& context, std::vector<IrNode>* hoisted = nullptr,

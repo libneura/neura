@@ -13,7 +13,12 @@ counts. The programs:
   * the same calls without '&' (E0286 at each), which `neura check --fix`
     marks, and the fixed file checks clean;
   * the statement `t ..= a .. a;` (E0287 at each), which `neura check --fix`
-    writes with '+=' and '+', and the fixed file checks clean.
+    writes with '+=' and '+', and the fixed file checks clean;
+  * a '+' chain of 1,000 and of 4,000 operands (the syntax allows 4,096
+    levels) whose first operand is an error, an unknown name or an optional
+    access whose receiver's wrapper the loader adds on demand: each level
+    of the chain once asked whether its failed operand was an `any` by
+    lowering it again, which took time exponential in the operands.
 
 Usage: fix_scale.py <neura>
 """
@@ -40,17 +45,30 @@ def appends(n: int) -> str:
             "    return t;\n};\n")
 
 
+def error_chain(n: int, first: str) -> str:
+    return "let f = func(n: int64) -> string => " + " + ".join([first] + ['"a"'] * n) + ";\n"
+
+
 def timed(arguments: list[str]) -> tuple[int, float]:
     start = time.monotonic()
     result = subprocess.run(arguments, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=600)
     return result.returncode, time.monotonic() - start
 
 
-def measure(neura: str, directory: Path, name: str, source, fix: bool, problems: list[str]) -> float:
+def measure(neura: str, directory: Path, name: str, source, fix: bool, problems: list[str],
+            error: str = "") -> float:
     best = None
     for attempt in range(2):
         path = directory / f"{name}-{attempt}.nra"
         path.write_text(source, encoding="utf-8")
+        if error:
+            start = time.monotonic()
+            result = subprocess.run([neura, "check", str(path)], capture_output=True, text=True, timeout=600)
+            seconds = time.monotonic() - start
+            if f"error[{error}]" not in result.stderr:
+                problems.append(f"{name}: expected {error}: {result.stderr[:400]}")
+            best = seconds if best is None else min(best, seconds)
+            continue
         status, seconds = timed([neura, "check", "--fix", str(path)] if fix else [neura, "check", str(path)])
         if status != 0:
             problems.append(f"{name}: check{' --fix' if fix else ''} exited {status}")
@@ -62,13 +80,15 @@ def measure(neura: str, directory: Path, name: str, source, fix: bool, problems:
     return best
 
 
-def compare(neura: str, directory: Path, name: str, make, fix: bool, problems: list[str]) -> None:
-    small = measure(neura, directory, f"{name}-{SMALL}", make(SMALL), fix, problems)
-    large = measure(neura, directory, f"{name}-{LARGE}", make(LARGE), fix, problems)
+def compare(neura: str, directory: Path, name: str, make, fix: bool, problems: list[str],
+            sizes: tuple[int, int] = (SMALL, LARGE), error: str = "") -> None:
+    low, high = sizes
+    small = measure(neura, directory, f"{name}-{low}", make(low), fix, problems, error)
+    large = measure(neura, directory, f"{name}-{high}", make(high), fix, problems, error)
     ratio = large / max(small, 1e-3)
-    print(f"{name}: {SMALL} sites {small:.2f} s, {LARGE} sites {large:.2f} s, ratio {ratio:.1f}")
+    print(f"{name}: {low} sites {small:.2f} s, {high} sites {large:.2f} s, ratio {ratio:.1f}")
     if ratio >= RATIO:
-        problems.append(f"{name}: {LARGE} sites take {ratio:.1f} times as long as {SMALL}, not about four")
+        problems.append(f"{name}: {high} sites take {ratio:.1f} times as long as {low}, not about four")
 
 
 def main() -> int:
@@ -85,6 +105,11 @@ def main() -> int:
         if fixed.read_text(encoding="utf-8").count("bump(&count);") != SMALL:
             problems.append("unmarked-calls-fix: the fix did not mark every call")
         compare(neura, directory, "append-fix", appends, True, problems)
+        compare(neura, directory, "error-chain", lambda n: error_chain(n, "missing"), False, problems,
+                (1_000, 4_000), "E0304")
+        compare(neura, directory, "restart-chain",
+                lambda n: error_chain(n, '(n.checked_add(1)?.to_string() ?? "x")'), False, problems,
+                (1_000, 4_000), "E0494")
         fixed = directory / f"append-fix-{SMALL}-0.nra"
         if fixed.read_text(encoding="utf-8").count("t += a + a;") != SMALL:
             problems.append("append-fix: the fix did not rewrite every statement")

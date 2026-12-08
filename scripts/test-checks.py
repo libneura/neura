@@ -1129,6 +1129,13 @@ def migration_images() -> None:
 def migrate_reading() -> None:
     """migrate.py finds embedded Neura source and reads check --fix reports."""
     module = load_script("migrate")
+    same("migrate: one category runs as itself", str(module.combined(["final"]) is module.CATEGORIES["final"]),
+         "True")
+    both = module.combined(["final", "headers"])
+    same("migrate: categories run together fix both codes and skip both own tests",
+         str((both.codes, "tests/ui/tags/retired-final*" in both.skip, "tests/ui/classes/retired-set*" in both.skip,
+              bool(re.search(both.spelling, ".Final\nlet A") and re.search(both.spelling, "x) => set;")))),
+         "(('E0234', 'E0296'), True, True, True)")
     cmake = 'file(WRITE x.nra [=[\nlet a = 1;\n]=])\nset(X [[not neura]])\n'
     blocks = list(module.embedded_blocks("tests/a.cmake", cmake))
     same("migrate: a CMake bracket argument", str([(b[2], b[3]) for b in blocks]), "[('let a = 1;\\n', True)]")

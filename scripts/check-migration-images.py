@@ -79,6 +79,10 @@ line that converts a byte literal, `b'A' as T` for an integer type T, the
 listing holds a `convert` of the `uint8` literal where the old one had an
 integer of type T (the image is the same), and the script takes those added
 lines from the diff.
+--expected-images accepts, besides, an image that differs in a program
+whose listing differs only at --expected sites: a category whose rewrite
+drops what the image records of a declaration, such as an attribute, names
+those declarations' sites. Every other image must still be the same.
 
 Sites. A site is a line of a `.nra` file that the commit changed, from `git
 diff BASE TIP`. A site is in an image when the declaration around it (the
@@ -110,7 +114,7 @@ Usage:
   check-migration-images.py BASE TIP --neura BIN [--neura-base BIN]
       [--jobs N] [--shard K/N] [--exact-source-map] [--ignore-section TAG]
       [--include-stdlib] [--scratch DIR] [--paths PREFIX...]
-      [--expected FILE] [--expect-split-imports] [--expect-byte-casts]
+      [--expected FILE] [--expected-images] [--expect-split-imports] [--expect-byte-casts]
       [--library-modules PREFIX...]
       [--no-library-program]
 
@@ -933,8 +937,9 @@ def build_revision(revision: str, neura: Path, scratch: Path, programs: list[str
     return builds, listings
 
 
-def compare(base: dict[str, tuple], tip: dict[str, tuple]) -> tuple[list[str], dict[str, int]]:
-    """The problems and the counts of a comparison of two runs."""
+def compare(base: dict[str, tuple], tip: dict[str, tuple]) -> tuple[list, dict[str, int]]:
+    """The problems and the counts of a comparison of two runs. A problem is
+    its text, or for an image that differs, the program's name and the text."""
     problems = []
     counts = {"both": 0, "neither": 0, "one": 0, "plain": 0, "mapped": 0}
     for name in sorted(set(base) | set(tip)):
@@ -956,11 +961,11 @@ def compare(base: dict[str, tuple], tip: dict[str, tuple]) -> tuple[list[str], d
         counts["both"] += 1
         if old[1] != new[1]:
             counts["plain"] += 1
-            problems.append(f"{name}: images without a source map differ")
+            problems.append((name, f"{name}: images without a source map differ"))
         differing = compare_digests(old[2], new[2])
         if differing:
             counts["mapped"] += 1
-            problems.append(f"{name}: images with a source map differ in {', '.join(differing)}")
+            problems.append((name, f"{name}: images with a source map differ in {', '.join(differing)}"))
     return problems, counts
 
 
@@ -1097,6 +1102,8 @@ def main() -> int:
     parser.add_argument("--expected", type=Path, help="TIP sites where a listing may differ, `path:line` per line")
     parser.add_argument("--expect-split-imports", action="store_true",
                         help="expect a difference at the second statement of each import the commit wrote as two")
+    parser.add_argument("--expected-images", action="store_true",
+                        help="accept an image that differs where its listing differs only at --expected sites")
     parser.add_argument("--expect-byte-casts", action="store_true",
                         help="expect a difference where the commit wrote a character literal as b'A' as T")
     parser.add_argument("--library-modules", nargs="*", default=[],
@@ -1150,7 +1157,10 @@ def main() -> int:
         tip, tip_listings = build_revision(
             revisions["TIP"], tip_neura, scratch, [name for name in programs["TIP"] if name in selected],
             options.jobs, options.exact_source_map, ignored, root, library, site_files, base_digests)
-        problems, counts = compare(base, tip)
+        image_problems, counts = compare(base, tip)
+        problems = [problem for problem in image_problems if isinstance(problem, str)]
+        images_differing = [problem for problem in image_problems if not isinstance(problem, str)]
+        accepted_images = set()
         differing, listing_problems, listing_counts = compare_listings(base_listings, tip_listings, base, tip)
         problems += listing_problems
         explained = 0
@@ -1180,12 +1190,18 @@ def main() -> int:
                     problems.append(f"{name}: listings differ, but no symbol, body or table differs by name")
                 else:
                     explained += 1
+                    if options.expected_images:
+                        accepted_images.add(name)
             shutil.rmtree(tree)
     finally:
         if options.scratch is None:
             shutil.rmtree(scratch, ignore_errors=True)
         else:
             shutil.rmtree(scratch / "listings", ignore_errors=True)
+    problems += [text for name, text in images_differing if name not in accepted_images]
+    accepted = sorted({name for name, _text in images_differing if name in accepted_images})
+    for name in accepted:
+        print(f"{name}: image differs, and its listing only at expected sites")
     for problem in problems:
         print(problem)
     # Where the sites are.
@@ -1222,7 +1238,8 @@ def main() -> int:
           f"with a source map{' (exact)' if options.exact_source_map else ' (positions aside)'}: {counts['mapped']}.")
     print(f"Listed {listing_counts['both']} programs at both revisions; {listing_counts['neither']} at neither; "
           f"{listing_counts['one']} at only one. Listings differ (positions aside): {listing_counts['differ']}, "
-          f"{explained} of them only at expected sites.")
+          f"{explained} of them only at expected sites"
+          + (f"; images accepted for differing only there: {len(accepted)}." if options.expected_images else "."))
     if shards > 1:
         print(f"Sites are placed by the programs of shard {shard}/{shards} only.")
     print(f"Sites: {len(sites)}; in an image {len(in_image)}; in a listing only {len(listing_only)}; "

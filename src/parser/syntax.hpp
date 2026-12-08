@@ -199,9 +199,9 @@ struct Expr {
     // literal_type is `byte`, whatever the context.
     bool byte_literal{};
     // A character literal that a prefix operator applies to, or that a
-    // member access, index, call, `?` or postfix update follows: its typed
-    // fix `b'A' as T` is written in parentheses (E0290), unless the literal
-    // is already in a group of its own.
+    // member access, index, call, `?`, `<` or postfix update follows: its
+    // typed fix `b'A' as T` is written in parentheses (E0290), unless the
+    // literal is already in a group of its own.
     bool character_wrapped{};
     // Whether that fix, a few levels deeper than the literal, stays within
     // the syntax's nesting limit (E0809); past it the fix is declined.

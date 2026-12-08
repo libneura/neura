@@ -4230,8 +4230,10 @@ private:
         // literal; the margin keeps its text under the limit (E0809).
         constexpr std::size_t fix_margin = 8;
         if (operand.character) operand.character_fits = nesting::height() + fix_margin <= limits::syntax_nesting;
-        // `b'A' as T` binds looser than what follows the literal here.
-        if (operand.character && (at(".") || at("?.") || at("[") || at("(") || at("?") || at("++") || at("--")))
+        // `b'A' as T` binds looser than what follows the literal here, and
+        // a `<` after it would open the type's arguments: `b'A' as T < x`.
+        if (operand.character &&
+            (at(".") || at("?.") || at("[") || at("(") || at("?") || at("++") || at("--") || at("<")))
             operand.character_wrapped = true;
         return propagation(start, postfix_tail(start, std::move(operand)));
     }

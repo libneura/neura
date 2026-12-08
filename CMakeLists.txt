@@ -2342,6 +2342,10 @@ if(BUILD_TESTING AND NEURA_SDK)
         tests/ir-optimization/support.cpp
     )
     target_link_libraries(neura_backend_tests PRIVATE neura_compiler neura_nvm neura_decompiler neura_runner)
+    if(TARGET neura_sql)
+        # The SQL engine's lease checks (host.sql_*); NEURA_HAS_SQL comes with it.
+        target_link_libraries(neura_backend_tests PRIVATE neura_sql)
+    endif()
     target_include_directories(neura_backend_tests PRIVATE tests)
     neura_target_defaults(neura_backend_tests)
     if(NEURA_ENABLE_SERVER_TLS)

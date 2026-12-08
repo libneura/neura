@@ -379,6 +379,7 @@ diagnostics-unit-width 1  # measured: Tier 1 Windows shards, run 46216583896 (a6
 expressions-nil-loop-scaling 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 expressions-nil-summary-kinds 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 expressions-nil-table 1  # estimated: one emit-ir per program, like expressions-nil-summary-kinds
+tools-nil-migrate 2  # estimated: about twenty small emit-ir runs
 hpack-codec 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 ir-optimization-hooks 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 kernels-abi 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)

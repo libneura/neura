@@ -1,0 +1,1378 @@
+#!/usr/bin/env python3
+"""Rewrite Neura source for non-null class types: the one-shot migration to `T?`.
+
+Under the revised typing a class, interface, record or `any` type is
+non-null and an absent value is written `T?`. That changes the meaning of
+existing text, so this tool runs on the *old* typing, with a compiler built
+before the change, and writes the new text once.
+
+Usage:
+  nil-migrate.py --neura BIN [--root DIR] [--jobs N] [--decisions FILE]
+                 [--library] [--programs LIST] [--graph FILE]... [PROGRAM.nra...]
+                 [--report FILE] [--write | --patch FILE] [--only PREFIX]...
+                 [--no-cuts]
+
+For each program it runs `neura emit-ir --nil-graph` (one compile per
+program, in parallel) and merges the graphs: a declaration seen by several
+programs is one node, keyed by its file, its place and, inside a
+specialized generic, the instance. `--library` adds one program that
+imports every public module of `<root>/stdlib`; `--programs LIST` reads
+program paths, one per line, a line `a.nra+b.nra` compiling several files
+together. `--graph` reads graphs written earlier (tests).
+
+What it decides
+- Seeds: `nil` stored, passed, returned or used as an initializer; a
+  comparison with `nil`; a field no constructor path assigns (reference
+  type; a field a helper method assigns is listed and never marked); a
+  class static's `nil` default; `null_segment()` and the segment producers
+  from an address (`of_address`, `get_address`), whose results become
+  `MemorySegment?`; `s.is_null()`, which becomes `s == nil`.
+- Propagation: along every edge of the graph (initializer, assignment,
+  argument, return, element, alias, override) from a read that the revised
+  narrowing rule does not prove present. Override sets move together.
+- A declaration whose written type is a type parameter `T` of the generic
+  it is in, and which a value from outside the generic marks, is not
+  rewritten: the type argument of that instance is (`Cell<Builder>` becomes
+  `Cell<Builder?>` at every place the instance is written), and every
+  declaration of type `T` in that instance follows. One that the generic's
+  own code makes absent (a `nil` in its body) is rewritten `T?`.
+- Author rows: an exported declaration of a public library module (not
+  under `internal/`) is never rewritten unless the decisions file says so;
+  it stops the propagation, and the report lists the flows into it and the
+  marks that depend on it. `--no-cuts` follows them as if decided optional,
+  for comparison with the plain inference.
+
+What it writes (every edit is listed in the report with its reason)
+- `T` to `T?` on each marked declaration with a written type, element types
+  (`Entry?[list]`), the marked type arguments, and `: T?` added to a marked
+  local without a written type whose mark does not come from its
+  initializer;
+- `(e as C)` around each receiver whose value can now be absent (a member
+  read or call, a member store), which keeps today's trap; never `?.`;
+- `as D?` for a cast of such a value that is not itself a receiver, which
+  keeps today's pass-through of nil; a cast used as a receiver keeps `as D`;
+- `Optional<X>` to `X?` wherever a type is written (`Optional<Optional<X>>`
+  to `X??`; no layer is collapsed);
+- `null_segment()` to `nil` and `s.is_null()` to `s == nil`.
+
+What it never writes but lists: a possibly-absent value passed to a host
+function, a closure, an `any`, a tuple, an enum payload or a parameter the
+graph does not follow; `Some(e)` with a possibly-absent `e` (`C?` or `C??`
+is the author's); a written `a.equals(b)` with a possibly-absent `b`;
+value-typed fields a constructor path leaves unassigned; fields assigned in
+a helper; uses of `instance` before it is complete; uses in the body of a
+generic whose type argument became optional; and any edit whose text it
+cannot place exactly.
+
+The report (`--report`, default standard output) lists every rewrite with
+its reason and the chain of flows from its seed, every author row, every
+refused site and why, and the counts. It is the same for the same inputs
+on any machine: paths are relative to --root and every list is sorted.
+
+Graph format (`neura emit-ir --nil-graph`; this script is its only reader).
+Places are `"file":offset:length` in bytes.
+  slot ID KIND "NAME" sym=N elem=0|1 type="T" at PLACE:LINE:COL export=0|1
+       synthetic=0|1 path="A.B.name" [template="T"] [instance="G<..>"]
+  edge FROM TO KIND narrowed=plain|kept|lost [cast=C] [read=OP] at PLACE
+  seed TO REASON at PLACE
+  use SLOT KIND type="T" narrowed=... [cast=C] [read=OP] [generated] at PLACE
+  cast C type="T" [generated] at PLACE
+  equals operator|written|generated slots=ID:narrowed,... at PLACE
+  foreign null_segment|is_null at PLACE [receiver=OFFSET:LENGTH]
+  type "T" [parameter="T"] at PLACE
+followed by the constructor table of `--nil-table`.
+"""
+
+from __future__ import annotations
+
+import argparse
+import collections
+import concurrent.futures
+import difflib
+import os
+import re
+import subprocess
+import sys
+import tempfile
+
+# ---------------------------------------------------------------------------
+# Reading the graph
+
+QUOTED = r'"((?:[^"\\]|\\.)*)"'
+PLACE = r'at ' + QUOTED + r':(\d+):(\d+)'
+
+SLOT = re.compile(r'^  slot (\d+) (\w+) ' + QUOTED + r' sym=(\d+) elem=([01]) type=' + QUOTED + r' ' + PLACE +
+                  r':(\d+):(\d+) export=([01]) synthetic=([01]) path=' + QUOTED +
+                  r'(?: template=' + QUOTED + r')?(?: instance=' + QUOTED + r')?$')
+EDGE = re.compile(r'^  edge (\d+) (\d+) (\w+) narrowed=(\w+)(?: cast=(\d+))?(?: read=(\w+))? ' + PLACE + '$')
+SEED = re.compile(r'^  seed (\d+) (\S+) (\S+) ' + PLACE + '$')
+USE = re.compile(r'^  use (\d+) (\S+) type=' + QUOTED + r' narrowed=(\w+)(?: cast=(\d+))?(?: read=(\w+))?( generated)? '
+                 + PLACE + '$')
+CAST = re.compile(r'^  cast (\d+) type=' + QUOTED + r'( generated)? ' + PLACE + '$')
+EQUALS = re.compile(r'^  equals (\w+) slots=(\S+) ' + PLACE + '$')
+FOREIGN = re.compile(r'^  foreign (\w+) ' + PLACE + r'(?: receiver=(\d+):(\d+))?$')
+TYPE = re.compile(r'^  type ' + QUOTED + r'(?: parameter=' + QUOTED + r')? ' + PLACE + '$')
+INIT = re.compile(r'^  init %(\d+) of %(\d+) ' + QUOTED + r' (open|final)(.*?)(?: at ' + QUOTED + r':(\d+):(\d+))?$')
+NOINIT = re.compile(r'^  class %(\d+) ' + QUOTED + r' (open|final) no-init(.*?)(?: at ' + QUOTED + r':(\d+):(\d+))?$')
+INIT_USE = re.compile(r'^  init %(\d+) (r2|r3) (\S+)(?: at ' + QUOTED + r':(\d+):(\d+))?$')
+UNASSIGNED = re.compile(r' unassigned=%(\d+):' + QUOTED + r':(reference|value)(:helper)?')
+
+SEED_REASONS = {"nil", "compared-with-nil", "never-stored", "default-nil", "null-segment", "foreign-null", "is-null",
+                "unassigned"}
+# Uses that an absent value does not change: it is discarded, tested, or
+# compared, which every equality operator allows with an optional operand.
+SAFE_USES = {"discard", "class_is", "binary", "short_circuit", "comparison_chain"}
+
+
+def unquote(text):
+    return re.sub(r'\\(.)', r'\1', text) if text is not None else None
+
+
+class Program:
+    """One program's graph, as read."""
+
+    def __init__(self, name):
+        self.name = name
+        self.slots = {}
+        self.edges = []
+        self.seeds = []
+        self.uses = []
+        self.casts = {}
+        self.equals = []
+        self.foreign = []
+        self.types = []
+        self.inits = []
+        self.no_inits = []
+        self.init_uses = []
+
+
+def parse_graph(name, text):
+    program = Program(name)
+    section = None
+    for line in text.splitlines():
+        if line in ("nil_graph {", "constructor_table {"):
+            section = line[:-2]
+            continue
+        if line == "}":
+            section = None
+            continue
+        if section == "nil_graph":
+            if m := SLOT.match(line):
+                program.slots[int(m[1])] = {
+                    "kind": m[2], "name": unquote(m[3]), "sym": int(m[4]), "elem": m[5] == "1", "type": unquote(m[6]),
+                    "file": unquote(m[7]), "offset": int(m[8]), "length": int(m[9]), "line": int(m[10]),
+                    "column": int(m[11]), "export": m[12] == "1", "synthetic": m[13] == "1", "path": unquote(m[14]),
+                    "template": unquote(m[15]), "instance": unquote(m[16]) or ""}
+            elif m := EDGE.match(line):
+                program.edges.append({"from": int(m[1]), "to": int(m[2]), "kind": m[3], "narrowed": m[4],
+                                      "cast": int(m[5]) if m[5] else None, "read": m[6], "file": unquote(m[7]),
+                                      "offset": int(m[8]), "length": int(m[9])})
+            elif m := SEED.match(line):
+                program.seeds.append({"to": int(m[1]), "reason": m[2], "edge": m[3], "file": unquote(m[4]),
+                                      "offset": int(m[5]), "length": int(m[6])})
+            elif m := USE.match(line):
+                program.uses.append({"slot": int(m[1]), "kind": m[2], "type": unquote(m[3]), "narrowed": m[4],
+                                     "cast": int(m[5]) if m[5] else None, "read": m[6], "generated": bool(m[7]),
+                                     "file": unquote(m[8]), "offset": int(m[9]), "length": int(m[10])})
+            elif m := CAST.match(line):
+                program.casts[int(m[1])] = {"type": unquote(m[2]), "generated": bool(m[3]), "file": unquote(m[4]),
+                                            "offset": int(m[5]), "length": int(m[6])}
+            elif m := EQUALS.match(line):
+                slots = [] if m[2] == "-" else [(int(a), b) for a, b in (x.split(":") for x in m[2].split(","))]
+                program.equals.append({"kind": m[1], "slots": slots, "file": unquote(m[3]), "offset": int(m[4]),
+                                       "length": int(m[5])})
+            elif m := FOREIGN.match(line):
+                program.foreign.append({"kind": m[1], "file": unquote(m[2]), "offset": int(m[3]), "length": int(m[4]),
+                                        "receiver": (int(m[5]), int(m[6])) if m[5] else None})
+            elif m := TYPE.match(line):
+                program.types.append({"type": unquote(m[1]), "parameter": unquote(m[2]), "file": unquote(m[3]),
+                                      "offset": int(m[4]), "length": int(m[5])})
+            else:
+                raise SystemExit(f"nil-migrate: unreadable graph row in {name}: {line}")
+        elif section == "constructor_table":
+            if m := INIT_USE.match(line):
+                program.init_uses.append({"init": int(m[1]), "rule": m[2], "what": m[3], "file": unquote(m[4]),
+                                          "line": int(m[5]) if m[5] else 0, "column": int(m[6]) if m[6] else 0})
+            elif m := INIT.match(line):
+                program.inits.append({"init": int(m[1]), "class": unquote(m[3]), "open": m[4] == "open",
+                                      "unassigned": [(int(a), unquote(b), c, bool(d)) for a, b, c, d in
+                                                     UNASSIGNED.findall(m[5])],
+                                      "file": unquote(m[6]), "line": int(m[7]) if m[7] else 0,
+                                      "column": int(m[8]) if m[8] else 0})
+            elif m := NOINIT.match(line):
+                program.no_inits.append({"class": unquote(m[2]), "open": m[3] == "open",
+                                         "unassigned": [(int(a), unquote(b), c, bool(d)) for a, b, c, d in
+                                                        UNASSIGNED.findall(m[4])],
+                                         "file": unquote(m[5]), "line": int(m[6]) if m[6] else 0,
+                                         "column": int(m[7]) if m[7] else 0})
+    return program
+
+
+# ---------------------------------------------------------------------------
+# Paths and source text
+
+class Sources:
+    """Source files by repository-relative path, read once, as bytes."""
+
+    def __init__(self, root):
+        self.root = os.path.realpath(root)
+        self.cache = {}
+
+    def relative(self, path):
+        if not path:
+            return path
+        real = os.path.realpath(path)
+        if real == self.root or real.startswith(self.root + os.sep):
+            return os.path.relpath(real, self.root).replace(os.sep, "/")
+        return path
+
+    def text(self, relative):
+        if relative not in self.cache:
+            path = os.path.join(self.root, relative)
+            try:
+                with open(path, "rb") as handle:
+                    self.cache[relative] = handle.read()
+            except OSError:
+                self.cache[relative] = None
+        return self.cache[relative]
+
+
+def canonical_paths(text, sources):
+    """A canonical type with each `@file#offset` made relative to the root."""
+    return re.sub(r'@([^#<>,]*)#', lambda m: "@" + sources.relative(m[1]) + "#", text)
+
+
+IDENTIFIER = re.compile(rb'[A-Za-z_][A-Za-z0-9_]*')
+
+
+def tokens(text, start):
+    """Tokens of Neura source from byte `start`: (kind, bytes, begin, end).
+    Strings, characters and comments are skipped as single tokens or not at
+    all; that is all the declaration scanner needs."""
+    i, n = start, len(text)
+    while i < n:
+        c = text[i:i + 1]
+        if c in b" \t\r\n":
+            i += 1
+            continue
+        if text.startswith(b"//", i):
+            j = text.find(b"\n", i)
+            i = n if j < 0 else j + 1
+            continue
+        if text.startswith(b"/*", i):
+            depth, j = 1, i + 2
+            while j < n and depth:
+                if text.startswith(b"/*", j):
+                    depth, j = depth + 1, j + 2
+                elif text.startswith(b"*/", j):
+                    depth, j = depth - 1, j + 2
+                else:
+                    j += 1
+            i = j
+            continue
+        if c in (b'"', b"'"):
+            j = i + 1
+            while j < n and text[j:j + 1] != c:
+                j += 2 if text[j:j + 1] == b"\\" else 1
+            yield ("string", text[i:j + 1], i, j + 1)
+            i = j + 1
+            continue
+        if m := IDENTIFIER.match(text, i):
+            yield ("name", m[0], i, m.end())
+            i = m.end()
+            continue
+        for punct in (b"->", b"=>", b"::", b"?.", b"??"):
+            if text.startswith(punct, i):
+                yield ("punct", punct, i, i + len(punct))
+                i += len(punct)
+                break
+        else:
+            yield ("punct", c, i, i + 1)
+            i += 1
+
+
+MODIFIERS = {b"export", b"override", b"static", b"let", b"const", b"last", b"virtual", b"sealed", b"synchronized",
+             b"public", b"private", b"mut", b"or"}
+
+
+def declared_type_place(text, slot):
+    """Where the declaration's written type begins, or ('inferred', place
+    after the name) when it has none, or None when the text is not a
+    declaration of that name (the caller refuses). For a result, the type
+    after `->`."""
+    name = slot.name.encode()
+    want_result = slot.kind == "result"
+    stream = tokens(text, slot.offset)
+    previous = None
+    limit = slot.offset + max(slot.length, 1) + 4096
+    for kind, value, begin, end in stream:
+        if begin > limit:
+            return None
+        if want_result and kind == "name" and value == b"func":
+            return result_type_place(text, stream)
+        if kind == "name" and value == name and (previous is None or previous[1] != b"."):
+            following = next(stream, None)
+            if following is None:
+                return None
+            if want_result:
+                if following[1] == b"=":
+                    after = next(stream, None)
+                    if after and after[1] == b"func":
+                        return result_type_place(text, stream)
+                return None
+            if following[1] == b":":
+                start = next(stream, None)
+                return ("written", start[2]) if start else None
+            if following[1] in (b"=", b";", b")", b",", b"in"):
+                return ("inferred", end)
+            return None
+        if kind == "punct" and value in (b"{", b"}", b";"):
+            return None
+        previous = (kind, value)
+    return None
+
+
+def result_type_place(text, stream):
+    """After `func`: skip `<...>` and `(...)`, then the type after `->`."""
+    depth = 0
+    seen_parameters = False
+    for kind, value, begin, end in stream:
+        if value in (b"(", b"<", b"["):
+            depth += 1
+            if value == b"(":
+                seen_parameters = True
+            continue
+        if value in (b")", b">", b"]"):
+            depth -= 1
+            continue
+        if depth:
+            continue
+        if value == b"->":
+            start = next(stream, None)
+            return ("written", start[2]) if start else None
+        if value in (b"=>", b"{", b";"):
+            return ("inferred", begin)
+        if seen_parameters and kind == "name" and value not in (b"throws",):
+            return None
+    return None
+
+
+# ---------------------------------------------------------------------------
+# The merged graph and its solution
+
+class Node:
+    __slots__ = ("key", "kind", "name", "elem", "type", "file", "offset", "length", "line", "column", "export",
+                 "synthetic", "path", "template", "instance", "public", "tparam", "programs")
+
+    def label(self):
+        return f"{self.file}:{self.line}:{self.column} {self.kind} {self.name}{'[]' if self.elem else ''}"
+
+
+class Migration:
+    def __init__(self, sources, decisions, cuts=True, only=()):
+        self.sources = sources
+        self.decisions = decisions
+        self.cuts = cuts
+        self.only = [p.rstrip("/") for p in only]
+        self.nodes = {}
+        self.edges = collections.defaultdict(set)   # key -> {(to, kind, site, narrowed, cast)}
+        self.seeds = collections.defaultdict(set)   # key -> {(reason, site)}
+        self.uses = set()
+        self.casts = {}                             # site -> type
+        self.cast_consumers = collections.defaultdict(set)
+        self.equals = set()
+        self.foreign = set()
+        self.types = {}                             # (file, offset, length) -> (type, parameter)
+        self.unassigned = {}                        # field key -> set of (class, init place, kind, helper)
+        self.no_init = {}
+        self.init_uses = set()
+        self.programs = 0
+        self.failed = []
+
+    # -- merging ----------------------------------------------------------
+    def site(self, file, offset, length):
+        return (self.sources.relative(file), offset, length)
+
+    def add(self, program):
+        self.programs += 1
+        local = {}
+        for ident, row in program.slots.items():
+            file = self.sources.relative(row["file"])
+            key = (file, row["offset"], row["kind"], row["name"], row["elem"], canonical_paths(row["instance"], self.sources))
+            local[ident] = key
+            if key in self.nodes:
+                self.nodes[key].programs += 1
+                continue
+            node = Node()
+            node.key, node.kind, node.name, node.elem = key, row["kind"], row["name"], row["elem"]
+            node.type = canonical_paths(row["type"], self.sources)
+            node.file, node.offset, node.length = file, row["offset"], row["length"]
+            node.line, node.column = row["line"], row["column"]
+            node.export, node.synthetic, node.path = row["export"], row["synthetic"], row["path"]
+            node.template = canonical_paths(row["template"], self.sources) if row["template"] else None
+            node.instance = key[5]
+            node.tparam = bool(node.template and node.template.startswith("$") and "<" not in node.template)
+            node.public = (node.export and file.startswith("stdlib/") and "/internal/" not in file)
+            node.programs = 1
+            self.nodes[key] = node
+        for edge in program.edges:
+            source, target = local.get(edge["from"]), local.get(edge["to"])
+            if source is None or target is None:
+                continue
+            place = self.site(edge["file"], edge["offset"], edge["length"])
+            cast = None
+            if edge["cast"] is not None and edge["cast"] in program.casts:
+                c = program.casts[edge["cast"]]
+                cast = self.site(c["file"], c["offset"], c["length"])
+            self.edges[source].add((target, edge["kind"], place, edge["narrowed"], cast))
+        for seed in program.seeds:
+            target = local.get(seed["to"])
+            if target is not None:
+                self.seeds[target].add((seed["reason"], seed["edge"],
+                                        self.site(seed["file"], seed["offset"], seed["length"])))
+        for ident, cast in program.casts.items():
+            if not cast["generated"] and cast["file"]:
+                self.casts[self.site(cast["file"], cast["offset"], cast["length"])] = canonical_paths(cast["type"], self.sources)
+        for use in program.uses:
+            slot = local.get(use["slot"])
+            if slot is None or use["generated"] or not use["file"]:
+                continue
+            cast = None
+            if use["cast"] is not None and use["cast"] in program.casts:
+                c = program.casts[use["cast"]]
+                cast = self.site(c["file"], c["offset"], c["length"])
+            self.uses.add((slot, use["kind"], canonical_paths(use["type"], self.sources), use["narrowed"], cast,
+                           use["read"] or "", self.site(use["file"], use["offset"], use["length"])))
+        for edge in program.edges:
+            if edge["cast"] is not None and edge["cast"] in program.casts and edge["from"] in local:
+                c = program.casts[edge["cast"]]
+                self.cast_consumers[self.site(c["file"], c["offset"], c["length"])].add(
+                    ("flow", local[edge["from"]], edge["narrowed"]))
+        for use in program.uses:
+            if use["cast"] is not None and use["cast"] in program.casts and use["slot"] in local:
+                c = program.casts[use["cast"]]
+                self.cast_consumers[self.site(c["file"], c["offset"], c["length"])].add(
+                    (use["kind"], local[use["slot"]], use["narrowed"]))
+        for call in program.equals:
+            if call["kind"] != "written":
+                continue
+            slots = tuple(sorted((local[s], n) for s, n in call["slots"] if s in local))
+            self.equals.add((self.site(call["file"], call["offset"], call["length"]), slots))
+        for row in program.foreign:
+            self.foreign.add((row["kind"], self.site(row["file"], row["offset"], row["length"]), row["receiver"]))
+        for row in program.types:
+            if not row["file"]:
+                continue
+            place = self.site(row["file"], row["offset"], row["length"])
+            self.types.setdefault(place, (canonical_paths(row["type"], self.sources),
+                                          canonical_paths(row["parameter"], self.sources) if row["parameter"] else None))
+        by_symbol = {row["sym"]: local[ident] for ident, row in program.slots.items() if not row["elem"]}
+        for init in program.inits:
+            place = (self.sources.relative(init["file"]), init["line"], init["column"])
+            for field, name, kind, helper in init["unassigned"]:
+                self.unassigned.setdefault((self.sources.relative(init["file"]), init["class"], name, kind), set()).add(
+                    (place, helper, by_symbol.get(field)))
+        for record in program.no_inits:
+            for field, name, kind, helper in record["unassigned"]:
+                self.no_init.setdefault((self.sources.relative(record["file"]), record["class"], name, kind), set()).add(
+                    by_symbol.get(field))
+        init_places = {init["init"]: (self.sources.relative(init["file"]), init["line"], init["column"], init["class"],
+                                      init["open"]) for init in program.inits}
+        for use in program.init_uses:
+            if use["init"] in init_places:
+                self.init_uses.add((init_places[use["init"]], use["rule"], use["what"],
+                                    (self.sources.relative(use["file"]), use["line"], use["column"])))
+
+    # -- solving ----------------------------------------------------------
+    def kept(self, node):
+        """Whether the node's file is one to rewrite: under the root (a path
+        outside it stays absolute and is never written) and, with --only,
+        under one of the given paths."""
+        if os.path.isabs(node.file):
+            return False
+        return not self.only or any(node.file == p or node.file.startswith(p + "/") for p in self.only)
+
+    def decision(self, node):
+        for key in ((node.file, node.path, node.kind, node.elem, node.line), (node.file, node.path, node.kind, node.elem, None)):
+            if key in self.decisions:
+                return self.decisions[key]
+        # The design makes these producers' results optional (the foreign
+        # interface's one representation of the null pointer).
+        if node.kind == "result" and node.name in ("of_address", "get_address") and \
+                node.file.endswith("dynamic-foreign/memory-segment.nra"):
+            return "optional"
+        return None
+
+    def solve(self):
+        nodes = self.nodes
+        # Override sets: an author row anywhere in the set cuts the set.
+        parent = {}
+
+        def find(k):
+            while parent.get(k, k) != k:
+                parent[k] = parent.get(parent[k], parent[k])
+                k = parent[k]
+            return k
+        for source, targets in self.edges.items():
+            for target, kind, *_ in targets:
+                if kind == "override":
+                    a, b = find(source), find(target)
+                    if a != b:
+                        parent[max(a, b)] = min(a, b)
+        groups = collections.defaultdict(list)
+        for key in nodes:
+            groups[find(key)].append(key)
+        self.cut = set()
+        self.decided = {}
+        for members in groups.values():
+            decisions = {self.decision(nodes[k]) for k in members} - {None}
+            authored = any(nodes[k].public for k in members)
+            if "present" in decisions:
+                self.cut.update(members)
+                for k in members:
+                    self.decided[k] = "present"
+            elif "optional" in decisions:
+                for k in members:
+                    self.decided[k] = "optional"
+            elif authored and self.cuts:
+                self.cut.update(members)
+
+        # Type-argument nodes: ("targ", parameter, argument).
+        self.targ_members = collections.defaultdict(list)
+        for key, node in nodes.items():
+            if node.tparam:
+                self.targ_members[("targ", node.template, node.type)].append(key)
+
+        # Breadth-first, seeds in sorted order, so each mark has one
+        # deterministic chain back to its seed.
+        self.marked = {}        # key -> (reason, from key or None, site)
+        self.template_marked = set()
+        self.would_mark = collections.defaultdict(set)   # cut key -> marks it would carry
+        self.blocked = collections.defaultdict(set)      # cut key -> incoming sites
+        queue = collections.deque()
+
+        def mark(key, reason, origin, site):
+            if key in self.marked:
+                return
+            if key in self.cut:
+                self.blocked[key].add((origin, reason, site))
+                return
+            self.marked[key] = (reason, origin, site)
+            queue.append(key)
+
+        seeds = []
+        for key, reasons in self.seeds.items():
+            for reason, edge, site in reasons:
+                seeds.append((key, reason, edge, site))
+        for key, unassigned in self.unassigned_seeds():
+            seeds.append((key, "unassigned", "seed", unassigned))
+        for key, reason, edge, site in sorted(seeds, key=lambda s: (s[0], s[1], s[2], str(s[3]))):
+            node = nodes.get(key)
+            if node is None:
+                continue
+            if node.tparam:
+                if edge != "argument" and isinstance(site, tuple) and site[0] == node.file:
+                    # A nil the generic's own code writes: the template says T?.
+                    self.template_marked.add(key)
+                elif key not in self.marked:
+                    # A nil a caller passes: the instance's type argument.
+                    targ = ("targ", node.template, node.type)
+                    if targ not in self.marked:
+                        self.marked[targ] = (reason, None, site)
+                        for member in sorted(self.targ_members[targ]):
+                            mark(member, "type-argument", targ, None)
+                    continue
+            mark(key, reason, None, site)
+        while queue:
+            key = queue.popleft()
+            node = nodes.get(key)
+            neighbours = []
+            if node is not None and node.tparam and key not in self.template_marked:
+                targ = ("targ", node.template, node.type)
+                if targ not in self.marked:
+                    self.marked[targ] = ("type-argument", key, None)
+                    for member in sorted(self.targ_members[targ]):
+                        mark(member, "type-argument", targ, None)
+            for target, kind, site, narrowed, cast in sorted(self.edges.get(key, ()), key=lambda e: (e[0], e[1], e[2], e[3], e[4] or ())):
+                if narrowed == "kept":
+                    continue
+                neighbours.append((target, kind, site))
+            for target, kind, site in neighbours:
+                target_node = nodes.get(target)
+                if target_node is not None and target_node.tparam and node is not None and \
+                        key in self.template_marked and node.instance == target_node.instance:
+                    self.template_marked.add(target)
+                mark(target, kind, key, site)
+        if not self.cuts:
+            return
+        # What each author row would carry if decided optional.
+        for cut in self.blocked:
+            seen = {cut}
+            frontier = [cut]
+            while frontier:
+                key = frontier.pop()
+                for target, kind, site, narrowed, cast in self.edges.get(key, ()):
+                    if narrowed == "kept" or target in seen or target in self.marked:
+                        continue
+                    seen.add(target)
+                    frontier.append(target)
+            self.would_mark[cut] = seen - {cut}
+
+    def unassigned_seeds(self):
+        for (file, cls, name, kind), places in sorted(self.unassigned.items()):
+            if kind != "reference" or any(helper for _, helper, _ in places):
+                continue
+            for place, helper, key in sorted(places, key=lambda p: (p[0], p[1], p[2] or ())):
+                if key is not None:
+                    yield key, ("unassigned", place)
+                    break
+        for (file, cls, name, kind), keys in sorted(self.no_init.items()):
+            if kind == "reference":
+                for key in sorted(k for k in keys if k is not None)[:1]:
+                    yield key, ("no-init", file)
+
+    def is_marked(self, key):
+        return key in self.marked
+
+    def chain(self, key, limit=64):
+        steps = []
+        seen = set()
+        while key is not None and key not in seen and len(steps) < limit:
+            seen.add(key)
+            reason, origin, site = self.marked.get(key, ("?", None, None))
+            steps.append((key, reason, site))
+            key = origin
+        return steps
+
+
+# ---------------------------------------------------------------------------
+# Edits
+
+class Edits:
+    """Edits by file: (offset, removed length, inserted bytes, order, reason)."""
+
+    def __init__(self):
+        self.by_file = collections.defaultdict(list)
+        self.refused = []
+
+    def add(self, file, offset, removed, text, order, reason):
+        self.by_file[file].append((offset, removed, text, order, reason))
+
+    def apply(self, sources):
+        results = {}
+        for file in sorted(self.by_file):
+            if os.path.isabs(file):
+                for edit in self.by_file[file]:
+                    self.refused.append((file, edit[0], "outside the root", edit[4]))
+                continue
+            original = sources.text(file)
+            if original is None:
+                for edit in self.by_file[file]:
+                    self.refused.append((file, edit[0], "file not readable", edit[4]))
+                continue
+            edits = sorted(set(self.by_file[file]), key=lambda e: (e[0], e[3], e[1], e[2]))
+            accepted = []
+            end = -1
+            for edit in edits:
+                offset, removed, text, order, reason = edit
+                if offset < end or (removed and offset < end):
+                    self.refused.append((file, offset, "overlaps another edit", reason))
+                    continue
+                accepted.append(edit)
+                end = max(end, offset + removed)
+            out = bytearray()
+            position = 0
+            for offset, removed, text, order, reason in accepted:
+                out += original[position:offset]
+                out += text
+                position = offset + removed
+            out += original[position:]
+            results[file] = bytes(out)
+        return results
+
+
+def spelling_table(migration):
+    """For each canonical type, the texts it is written as, by file."""
+    table = collections.defaultdict(lambda: collections.defaultdict(collections.Counter))
+    for (file, offset, length), (canon, parameter) in migration.types.items():
+        text = migration.sources.text(file)
+        if text is None:
+            continue
+        table[canon][file][text[offset:offset + length].decode("utf-8", "replace")] += 1
+    return table
+
+
+IMPORT = re.compile(r'^[ \t]*import[ \t]+(?:(\*)[ \t]+from[ \t]+|\{([^}]*)\}[ \t]+from[ \t]+)?'
+                    r'((?:[A-Za-z_][A-Za-z0-9_]*\.)*[A-Za-z_][A-Za-z0-9_]*)(?:[ \t]+as[ \t]+([A-Za-z_][A-Za-z0-9_]*))?[ \t]*;',
+                    re.M)
+
+
+def module_file(path):
+    """The library file of a module path: `Std.Time.LocalDate` is
+    stdlib/std/time/local-date.nra."""
+    return "stdlib/" + "/".join(re.sub(r'(?<=[a-z0-9])(?=[A-Z])', '-', part).lower()
+                                for part in path.split(".")) + ".nra"
+
+
+def import_spelling(sources, file, module, name):
+    """How `file` names declaration `name` of the module in `module`
+    through its imports: `alias.Name`, `Last.Name`, the name itself after
+    `import *`, or its binding in `import { ... }`. None when no import
+    reaches it."""
+    text = sources.text(file) if sources else None
+    if text is None:
+        return None
+    found = []
+    for m in IMPORT.finditer(text.decode("utf-8", "replace")):
+        if module_file(m[3]) != module:
+            continue
+        if m[1]:
+            found.append(name)
+        elif m[2] is not None:
+            for item in m[2].split(","):
+                parts = item.split()
+                if parts and parts[0] == name:
+                    found.append(parts[2] if len(parts) == 3 and parts[1] == "as" else name)
+        elif m[4] != "_":
+            found.append((m[4] or m[3].split(".")[-1]) + "." + name)
+    return sorted(found, key=lambda t: (len(t), t))[0] if found else None
+
+
+def spell(table, canon, file, sources=None):
+    """A spelling of `canon` used in `file`: the most frequent, then the
+    shortest, then the first in byte order. When the file never writes the
+    type, its bare name if `file` declares it, its name through an import of
+    its module (`import Std.Time.LocalDate as local_date;` gives
+    `local_date.LocalDate`), else the spelling of another
+    type declared in the same module file, with its name replaced (`ui.Root`
+    gives `ui.Ticket`). None otherwise."""
+    if canon == "$class":
+        return "class"
+    written = table.get(canon, {}).get(file)
+    if not written:
+        m = re.fullmatch(r'([A-Za-z_][A-Za-z0-9_]*)@([^#<>,]*)#\d+', canon)
+        if not m:
+            return None
+        if m[2] == file:
+            return m[1]
+        if imported := import_spelling(sources, file, m[2], m[1]):
+            return imported
+        siblings = collections.Counter()
+        for other, files in table.items():
+            o = re.fullmatch(r'([A-Za-z_][A-Za-z0-9_]*)@([^#<>,]*)#\d+', other)
+            if not o or o[2] != m[2] or other == canon or file not in files:
+                continue
+            for text, count in files[file].items():
+                if text.endswith(o[1]) and (len(text) == len(o[1]) or text[-len(o[1]) - 1] == "."):
+                    siblings[text[:len(text) - len(o[1])] + m[1]] += count
+        if not siblings:
+            return None
+        return sorted(siblings, key=lambda t: (-siblings[t], len(t), t))[0]
+    candidates = [t for t in written if "\n" not in t and "/*" not in t and "//" not in t]
+    if not candidates:
+        return None
+    return sorted(candidates, key=lambda t: (-written[t], len(t), t))[0]
+
+
+def balanced(text):
+    depth = 0
+    for c in text:
+        if c in "([{":
+            depth += 1
+        elif c in ")]}":
+            depth -= 1
+            if depth < 0:
+                return False
+    return depth == 0
+
+
+OPTIONAL_DECLARATION = re.compile(r'^Optional@[^#]*std/core/optional\.nra#\d+<')
+
+
+def plan(migration):
+    sources = migration.sources
+    nodes = migration.nodes
+    edits = Edits()
+    report = collections.defaultdict(list)
+    spellings = spelling_table(migration)
+    types_at = migration.types
+    types_by_start = collections.defaultdict(list)
+    for (file, offset, length), value in types_at.items():
+        types_by_start[(file, offset)].append((length, value))
+
+    def kept(file):
+        if os.path.isabs(file):
+            return False
+        return not migration.only or any(file == p or file.startswith(p + "/") for p in migration.only)
+
+    def marked_now(key):
+        return key in migration.marked
+
+    # 1. Declarations.
+    for key in sorted(migration.marked):
+        if key[0] == "targ":
+            continue
+        node = nodes[key]
+        if not kept(node.file):
+            continue
+        reason = migration.marked[key][0]
+        if node.synthetic:
+            report["synthetic"].append((node, reason))
+            continue
+        if node.tparam and key not in migration.template_marked:
+            report["through-type-argument"].append((node, reason))
+            continue
+        text = sources.text(node.file)
+        if text is None:
+            report["refused"].append((node.file, node.offset, "source not readable", node.label()))
+            continue
+        place = declared_type_place(text, node)
+        if place is None:
+            report["refused"].append((node.file, node.offset, "declaration text not found", node.label()))
+            continue
+        how, offset = place
+        if how == "inferred":
+            if reason == "initializer" or (node.kind == "result" and reason == "return"):
+                report["inferred"].append((node, reason))
+                continue
+            spelling = spell(spellings, node.type, node.file, sources)
+            if spelling is None or node.elem:
+                report["refused"].append((node.file, node.offset, "no written type and no spelling of "
+                                          + short(node.type) + " in the file", node.label()))
+                continue
+            if node.kind == "result":
+                edits.add(node.file, offset, 0, f"-> {spelling}? ".encode(), 0, "result type added")
+            else:
+                edits.add(node.file, offset, 0, f": {spelling}?".encode(), 0, "type added")
+            report["declarations"].append((node, reason, "added"))
+            continue
+        candidates = sorted(types_by_start.get((node.file, offset), ()), reverse=True)
+        if not candidates:
+            report["refused"].append((node.file, offset, "written type not resolved by lowering", node.label()))
+            continue
+        length, (canon, _) = candidates[0]
+        expected = node.template if node.template else None
+        if node.elem:
+            inner = element_place(migration, node.file, offset, length)
+            if inner is None:
+                report["refused"].append((node.file, offset, "element type not found", node.label()))
+                continue
+            offset, length, canon = inner
+        written = text[offset:offset + length].decode("utf-8", "replace")
+        if expected and canon != expected and not node.elem:
+            report["refused"].append((node.file, offset, f"written type {short(canon)} is not {short(expected)}",
+                                      node.label()))
+            continue
+        if not expected and canon != node.type and not node.elem:
+            report["refused"].append((node.file, offset, f"written type {short(canon)} is not {short(node.type)}",
+                                      node.label()))
+            continue
+        if OPTIONAL_DECLARATION.match(canon):
+            report["refused"].append((node.file, offset, "already optional", node.label()))
+            continue
+        if written.lstrip().startswith("func"):
+            # `func(A) -> B?` would make the result optional.
+            edits.add(node.file, offset, 0, b"(", -length, f"{written} -> ({written})?")
+            edits.add(node.file, offset + length, 0, b")?", 5, f"{written} -> ({written})?")
+        else:
+            edits.add(node.file, offset + length, 0, b"?", 5, f"{written} -> {written}?")
+        report["declarations"].append((node, reason, written))
+
+    # 2. Type arguments.
+    targ_sites = collections.defaultdict(list)
+    for (file, offset, length), (canon, parameter) in sorted(types_at.items()):
+        if parameter:
+            targ_sites[(parameter, canon)].append((file, offset, length))
+    for key in sorted(k for k in migration.marked if k[0] == "targ"):
+        _, parameter, argument = key
+        sites = targ_sites.get((parameter, argument), [])
+        sites = [s for s in sites if kept(s[0])]
+        if not sites:
+            report["refused-targ"].append((parameter, argument, "the instance is never written with this argument"))
+            continue
+        for file, offset, length in sites:
+            text = sources.text(file)
+            written = text[offset:offset + length].decode("utf-8", "replace")
+            edits.add(file, offset + length, 0, b"?", 5, f"type argument {written} -> {written}?")
+        report["type-arguments"].append((parameter, argument, sites))
+
+    # 3. Uses of a value that can now be absent.
+    def absent(slot, narrowed):
+        return marked_now(slot) and narrowed != "kept"
+
+    tparam_targ = {}
+    for key, node in nodes.items():
+        if node.tparam and key in migration.marked and key not in migration.template_marked:
+            tparam_targ[key] = True
+    receiver_sites = {}
+    for slot, kind, canon, narrowed, cast, read, site in sorted(migration.uses):
+        if not absent(slot, narrowed) or not kept(site[0]):
+            continue
+        node = nodes.get(slot)
+        if kind in SAFE_USES:
+            continue
+        if node is not None and node.tparam and slot in tparam_targ and node.instance and in_template_text(sources, node, site):
+            report["template-use"].append((site, kind, node))
+            continue
+        if kind == "receiver":
+            if cast is not None:
+                continue
+            receiver_sites.setdefault(site, (canon, slot))
+            continue
+        if kind == "some":
+            report["some"].append((site, node, canon))
+            continue
+        report["refused-use"].append((site, kind, node, canon))
+    for site, (canon, slot) in sorted(receiver_sites.items()):
+        file, offset, length = site
+        text = sources.text(file)
+        if text is None:
+            report["refused-use"].append((site, "receiver: source not readable", nodes.get(slot), canon))
+            continue
+        expression = text[offset:offset + length].decode("utf-8", "replace")
+        following = text[offset + length:offset + length + 2]
+        if not balanced(expression) or not following.startswith((b".", b"[")) or following.startswith(b".."):
+            report["refused-use"].append((site, "receiver: expression extent not exact", nodes.get(slot), canon))
+            continue
+        spelling = spell(spellings, canon, file, sources)
+        if spelling is None:
+            report["refused-use"].append((site, "receiver: no spelling of " + short(canon) + " in the file",
+                                          nodes.get(slot), canon))
+            continue
+        edits.add(file, offset, 0, b"(", -length, "receiver")
+        edits.add(file, offset + length, 0, f" as {spelling})".encode(), length, f"receiver {expression} as {spelling}")
+        report["receivers"].append((site, expression, spelling, slot))
+
+    # 4. Casts of such a value.
+    for site, consumers in sorted(migration.cast_consumers.items()):
+        if site not in migration.casts or not kept(site[0]):
+            continue
+        sources_absent = [c for c in consumers if absent(c[1], c[2])]
+        if not sources_absent:
+            continue
+        if all(kind == "receiver" for kind, _, _ in sources_absent):
+            report["casts-kept"].append(site)
+            continue
+        file, offset, length = site
+        text = sources.text(file)
+        expression = text[offset:offset + length].decode("utf-8", "replace") if text else ""
+        if not re.search(r'\bas\s+[A-Za-z_][A-Za-z0-9_.<>, ]*$', expression):
+            report["refused-cast"].append((site, expression))
+            continue
+        edits.add(file, offset + length, 0, b"?", 6, f"cast {expression} -> {expression}?")
+        report["casts"].append((site, expression))
+
+    # 5. Optional<X> -> X?.
+    for (file, offset, length), (canon, _) in sorted(types_at.items()):
+        if not OPTIONAL_DECLARATION.match(canon) or not kept(file):
+            continue
+        text = sources.text(file)
+        whole = text[offset:offset + length]
+        inner = [(o, l) for (f, o, l) in types_at if f == file and o > offset and o + l < offset + length]
+        if not inner:
+            report["refused-optional"].append(((file, offset, length), "argument not resolved"))
+            continue
+        argument = min(inner, key=lambda p: (p[0], -p[1]))
+        a_offset, a_length = argument
+        prefix = text[offset:a_offset]
+        suffix = text[a_offset + a_length:offset + length]
+        if not re.fullmatch(rb'(?:[A-Za-z_][A-Za-z0-9_]*\s*\.\s*)*Optional\s*<\s*', prefix) or \
+                not re.fullmatch(rb'\s*>', suffix):
+            report["refused-optional"].append(((file, offset, length), "text is not Optional<...>: "
+                                               + whole.decode("utf-8", "replace")))
+            continue
+        argument_text = text[a_offset:a_offset + a_length]
+        needs_parentheses = argument_text.lstrip().startswith(b"func") or argument_text.lstrip().startswith(b"&")
+        edits.add(file, offset, a_offset - offset, b"(" if needs_parentheses else b"", 1, "Optional<")
+        edits.add(file, a_offset + a_length, offset + length - a_offset - a_length,
+                  b")?" if needs_parentheses else b"?", 7, "Optional>")
+        report["optional-spelling"].append((file, offset, whole.decode("utf-8", "replace")))
+
+    # 6. The foreign interface.
+    for kind, site, receiver in sorted(migration.foreign, key=lambda f: (f[1], f[0])):
+        file, offset, length = site
+        if not kept(file):
+            continue
+        text = sources.text(file)
+        expression = text[offset:offset + length].decode("utf-8", "replace")
+        if kind not in expression:
+            continue
+        if kind == "null_segment":
+            if not re.fullmatch(r'(?:[A-Za-z_][A-Za-z0-9_]*\.)*null_segment\(\s*\)', expression):
+                report["refused-foreign"].append((site, expression))
+                continue
+            edits.add(file, offset, length, b"nil", 3, "null_segment() -> nil")
+            report["foreign"].append((site, expression, "nil"))
+        elif kind == "is_null" and receiver:
+            r_offset, r_length = receiver
+            subject = text[r_offset:r_offset + r_length].decode("utf-8", "replace")
+            if expression != subject + ".is_null()" or not balanced(subject):
+                report["refused-foreign"].append((site, expression))
+                continue
+            before = text[:offset].rstrip()[-1:]
+            after = text[offset + length:].lstrip()[:1]
+            new = f"{subject} == nil" if before == b"(" and after == b")" else f"({subject} == nil)"
+            edits.add(file, offset, length, new.encode(), 3, f"{expression} -> {new}")
+            report["foreign"].append((site, expression, new))
+
+    # 7. Rows the tool lists and never writes.
+    for site, slots in sorted(migration.equals):
+        if any(absent(k, n) for k, n in slots) and kept(site[0]):
+            report["equals"].append(site)
+    for key in sorted(migration.blocked):
+        if kept(nodes[key].file):
+            report["author"].append(key)
+    for (file, cls, name, kind), places in sorted(migration.unassigned.items()):
+        if not kept(file):
+            continue
+        helper = any(h for _, h, _ in places)
+        if helper:
+            report["helper"].append((file, cls, name, kind, sorted(p for p, _, _ in places)))
+        elif kind == "value":
+            report["value-unassigned"].append((file, cls, name, sorted(p for p, _, _ in places)))
+        else:
+            report["reference-unassigned"].append((file, cls, name, sorted(p for p, _, _ in places)))
+    for (file, cls, name, kind), keys in sorted(migration.no_init.items()):
+        if kept(file):
+            report["no-init"].append((file, cls, name, kind))
+    for row in sorted(migration.init_uses):
+        if kept(row[0][0]):
+            report["instance"].append(row)
+    return edits, report
+
+
+def element_place(migration, file, offset, length):
+    """The element type of a written `X[]` or `X[list]` type: the text
+    before its last suffix."""
+    text = migration.sources.text(file)
+    whole = text[offset:offset + length]
+    m = re.fullmatch(rb'(.*?)\s*\[\s*(?:list)?\s*\]', whole, re.S)
+    if not m or not m[1]:
+        return None
+    canon = migration.types[(file, offset, length)][0]
+    inner = re.fullmatch(r'\[(?:array|list)\]<(.*)>', canon)
+    return (offset, len(m[1]), inner[1] if inner else canon)
+
+
+TEMPLATE_PARAMETER = re.compile(r'\$[A-Za-z_][A-Za-z0-9_]*@([^#<>,]*)#(\d+)$')
+_template_extents = {}
+
+
+def template_extent(sources, parameter):
+    """The bytes of the generic that declares type parameter `parameter`
+    (`$T@file#offset`): from the parameter to the `;` that ends the
+    declaration, found by bracket depth."""
+    if parameter in _template_extents:
+        return _template_extents[parameter]
+    extent = None
+    m = TEMPLATE_PARAMETER.match(parameter)
+    text = sources.text(m[1]) if m else None
+    if text is not None:
+        start, depth = int(m[2]), 0
+        for kind, value, begin, end in tokens(text, start):
+            if kind != "punct":
+                continue
+            if value in (b"(", b"[", b"{"):
+                depth += 1
+            elif value in (b")", b"]", b"}"):
+                depth -= 1
+                if depth < 0:
+                    extent = (m[1], start, begin)
+                    break
+            elif value == b";" and depth == 0:
+                extent = (m[1], start, end)
+                break
+    _template_extents[parameter] = extent
+    return extent
+
+
+def in_template_text(sources, node, site):
+    """Whether a use lies in the text of the generic whose type parameter
+    the slot has; uses in client code take a receiver cast instead."""
+    extent = template_extent(sources, node.template)
+    if extent is None:
+        return site[0] == node.file
+    return site[0] == extent[0] and extent[1] <= site[1] < extent[2]
+
+
+def short(canon):
+    return re.sub(r'@[^#<>,]*#\d+', '', canon or "")
+
+
+# ---------------------------------------------------------------------------
+# Report
+
+def write_report(out, migration, edits, report, applied):
+    nodes = migration.nodes
+    marked = [k for k in migration.marked if k[0] != "targ" and migration.kept(nodes[k])]
+    w = out.write
+    w(f"programs analyzed: {migration.programs}\n")
+    w(f"programs that did not compile: {len(migration.failed)}\n")
+    for name in sorted(migration.failed):
+        w(f"  {name}\n")
+    seeds = sum(1 for k in marked if migration.marked[k][0] in SEED_REASONS)
+    w(f"marked declarations: {len(marked)} (seeds {seeds}, through a flow {len(marked) - seeds}; "
+      f"elements {sum(1 for k in marked if k[4])})\n")
+    reasons = collections.Counter(migration.marked[k][0] for k in marked)
+    w("  by reason: " + ", ".join(f"{r} {c}" for r, c in sorted(reasons.items())) + "\n")
+    w(f"  exported: {sum(1 for k in marked if nodes[k].export)} "
+      f"(public library modules {sum(1 for k in marked if nodes[k].public)})\n")
+    w(f"  inside a generic's instance, marked through its type argument: {len(report['through-type-argument'])}\n")
+    w(f"  compiler-made declarations (no text): {len(report['synthetic'])}\n")
+    w(f"author rows (exported from a public library module, not rewritten): {len(report['author'])}\n")
+    w(f"type arguments made optional: {len(report['type-arguments'])}\n")
+    counts = collections.Counter(reason.split(" ")[0] if not reason.startswith(("receiver", "cast", "type"))
+                                 else reason.split(" ")[0] for edits_ in edits.by_file.values() for *_, reason in edits_)
+    w(f"rewrites: declarations {len(report['declarations'])}, receivers {len(report['receivers'])}, casts "
+      f"{len(report['casts'])}, Optional spellings {len(report['optional-spelling'])}, foreign "
+      f"{len(report['foreign'])}, type-argument sites {sum(len(s) for _, _, s in report['type-arguments'])}\n")
+    w(f"declarations whose type follows from the initializer (no edit): {len(report['inferred'])}\n")
+    w(f"casts used as a receiver (kept, they trap as the read did): {len(report['casts-kept'])}\n")
+    refused = (len(report['refused']) + len(report['refused-use']) + len(report['refused-cast']) +
+               len(report['refused-optional']) + len(report['refused-foreign']) + len(report['refused-targ']) +
+               len(edits.refused))
+    w(f"refused sites: {refused}\n")
+    w(f"listed, never rewritten: Some(e) {len(report['some'])}, written equals {len(report['equals'])}, "
+      f"uses in a generic made optional {len(report['template-use'])}, fields assigned in a helper "
+      f"{len(report['helper'])}, value fields unassigned {len(report['value-unassigned'])}, classes without init "
+      f"{len(report['no-init'])}, uses of a partial instance {len(report['instance'])}\n")
+    w(f"files changed: {len(applied)}\n")
+
+    def place(site):
+        file, offset, length = site
+        text = migration.sources.text(file)
+        line = text.count(b"\n", 0, offset) + 1 if text else 0
+        column = offset - (text.rfind(b"\n", 0, offset) + 1) + 1 if text else 0
+        return f"{file}:{line}:{column}"
+
+    def node_label(key):
+        if key is None:
+            return "-"
+        if key[0] == "targ":
+            return f"type argument {short(key[2])} of {short(key[1])}"
+        node = nodes.get(key)
+        return node.label() + (f" in {short(node.instance)}" if node and node.instance else "") if node else str(key)
+
+    def chain(key):
+        parts = []
+        for step, reason, site in migration.chain(key):
+            where = f" at {place(site)}" if isinstance(site, tuple) and len(site) == 3 and isinstance(site[1], int) \
+                else ""
+            parts.append(f"{reason}{where} <- " if step != key else f"{reason}{where}")
+        out_parts = []
+        for step, reason, site in migration.chain(key)[1:]:
+            out_parts.append(node_label(step))
+        return " <- ".join([migration.marked[key][0]] + out_parts)
+
+    w("\nmarked declarations, rewritten (reason, then the chain back to the seed):\n")
+    for node, reason, written in sorted(report["declarations"], key=lambda r: r[0].key):
+        w(f"  {node.label()}: {written if written != 'added' else '(type added)'} ; {chain(node.key)}\n")
+    w("\nmarked declarations whose type follows from the initializer:\n")
+    for node, reason in sorted(report["inferred"], key=lambda r: r[0].key):
+        w(f"  {node.label()} ; {chain(node.key)}\n")
+    w("\ndeclarations of type T in an instance whose type argument became optional:\n")
+    for node, reason in sorted(report["through-type-argument"], key=lambda r: r[0].key):
+        w(f"  {node.label()} in {short(node.instance)}\n")
+    w("\ntype arguments made optional (every place the instance is written):\n")
+    for parameter, argument, sites in report["type-arguments"]:
+        key = ("targ", parameter, argument)
+        w(f"  {short(argument)} for {short(parameter)} ; {chain(key)}\n")
+        for site in sites:
+            w(f"    {place(site)}\n")
+    w("\nauthor rows (not rewritten; flows into them and marks that wait on them):\n")
+    for key in report["author"]:
+        node = nodes[key]
+        w(f"  {node.label()} [{node.path}]\n")
+        for origin, reason, site in sorted(migration.blocked[key], key=lambda b: (str(b[0]), b[1], str(b[2]))):
+            where = f" at {place(site)}" if isinstance(site, tuple) and len(site) == 3 and isinstance(site[1], int) else ""
+            w(f"    in: {reason}{where} from {node_label(origin)}\n")
+        if migration.would_mark.get(key):
+            w(f"    would mark {len(migration.would_mark[key])} more\n")
+    w("\nreceivers wrapped in 'as C':\n")
+    for site, expression, spelling, slot in report["receivers"]:
+        w(f"  {place(site)} ({expression} as {spelling}) ; {node_label(slot)}\n")
+    w("\ncasts rewritten to 'as D?':\n")
+    for site, expression in report["casts"]:
+        w(f"  {place(site)} {expression}\n")
+    w("\ncasts used as a receiver, kept:\n")
+    for site in report["casts-kept"]:
+        w(f"  {place(site)}\n")
+    w("\nforeign interface:\n")
+    for site, before, after in report["foreign"]:
+        w(f"  {place(site)} {before} -> {after}\n")
+    w("\nOptional<X> spellings rewritten:\n")
+    for file, offset, whole in report["optional-spelling"]:
+        w(f"  {place((file, offset, 0))} {whole}\n")
+    w("\nrefused sites:\n")
+    for file, offset, why, label in sorted(report["refused"]):
+        w(f"  {place((file, offset, 0))} declaration: {why} ({label})\n")
+    for site, kind, node, canon in sorted(report["refused-use"], key=lambda r: (r[0], r[1])):
+        w(f"  {place(site)} a possibly absent {short(canon)} used as {kind} ; {node_label(node.key if node else None)}\n")
+    for site, expression in report["refused-cast"]:
+        w(f"  {place(site)} cast not rewritten: {expression}\n")
+    for site, why in report["refused-optional"]:
+        w(f"  {place(site)} Optional spelling: {why}\n")
+    for site, expression in report["refused-foreign"]:
+        w(f"  {place(site)} foreign: {expression}\n")
+    for parameter, argument, why in report["refused-targ"]:
+        w(f"  type argument {short(argument)} for {short(parameter)}: {why}\n")
+    for file, offset, why, reason in sorted(edits.refused):
+        w(f"  {place((file, offset, 0))} edit not applied: {why} ({reason})\n")
+    w("\nSome(e) with a possibly absent e (C? or C?? is the author's):\n")
+    for site, node, canon in sorted(report["some"], key=lambda r: r[0]):
+        w(f"  {place(site)} ; {node_label(node.key if node else None)}\n")
+    w("\nwritten a.equals(b) with a possibly absent b:\n")
+    for site in report["equals"]:
+        w(f"  {place(site)}\n")
+    w("\nuses in the body of a generic whose type argument became optional:\n")
+    for site, kind, node in sorted(report["template-use"], key=lambda r: (r[0], r[1])):
+        w(f"  {place(site)} {kind} ; {node_label(node.key)}\n")
+    w("\nfields a constructor path leaves unassigned (reference: marked; R1 makes the read trap 'nil class "
+      "reference' where it trapped 'read of an uninitialized field'):\n")
+    for file, cls, name, places in report["reference-unassigned"]:
+        w(f"  {file} {cls}.{name}: " + ", ".join(f"{p[0]}:{p[1]}:{p[2]}" for p in places) + "\n")
+    w("\nfields assigned in a helper (never marked):\n")
+    for file, cls, name, kind, places in report["helper"]:
+        w(f"  {file} {cls}.{name} {kind}: " + ", ".join(f"{p[0]}:{p[1]}:{p[2]}" for p in places) + "\n")
+    w("\nvalue fields a constructor path leaves unassigned:\n")
+    for file, cls, name, places in report["value-unassigned"]:
+        w(f"  {file} {cls}.{name}: " + ", ".join(f"{p[0]}:{p[1]}:{p[2]}" for p in places) + "\n")
+    w("\nclasses without init whose fields have no initializer:\n")
+    for file, cls, name, kind in report["no-init"]:
+        w(f"  {file} {cls}.{name} {kind}\n")
+    w("\nuses of instance in a constructor (r2 partial, r3 open class):\n")
+    for (file, line, column, cls, open_), rule, what, at in report["instance"]:
+        w(f"  {file}:{line}:{column} {cls} {rule} {what} at {at[0]}:{at[1]}:{at[2]}\n")
+    w("\ncompiler-made declarations that are marked (no text to rewrite):\n")
+    for node, reason in sorted(report["synthetic"], key=lambda r: r[0].key):
+        w(f"  {node.label()} ; {chain(node.key)}\n")
+
+
+# ---------------------------------------------------------------------------
+# Programs
+
+def library_program(root, directory):
+    """Programs that import every public module of the library: one with
+    the foreign interface (`Std.DynamicForeign`, `Std.Reflect.Ffi`) and one
+    with the rest, since a program that spawns a task cannot use it."""
+    names = []
+    base = os.path.join(root, "stdlib")
+    for folder, subfolders, files in os.walk(base):
+        subfolders.sort()
+        relative = os.path.relpath(folder, base).replace(os.sep, "/")
+        if "internal" in relative.split("/"):
+            continue
+        for file in sorted(files):
+            if not file.endswith(".nra"):
+                continue
+            parts = ([] if relative == "." else relative.split("/")) + [file[:-4]]
+            names.append(".".join("".join(w[:1].upper() + w[1:] for w in p.split("-")) for p in parts))
+    foreign = [n for n in names if n.startswith(("Std.DynamicForeign.", "Std.Reflect.Ffi."))]
+    paths = []
+    for label, group in (("whole_library", sorted(set(names) - set(foreign))), ("foreign_library", sorted(set(foreign)))):
+        path = os.path.join(directory, label + ".nra")
+        with open(path, "w", encoding="utf-8") as handle:
+            for name in group:
+                handle.write(f"import {name} as _;\n")
+        paths.append(path)
+    return paths
+
+
+def run_graph(neura, program, cwd):
+    files = program.split("+")
+    result = subprocess.run([neura, "emit-ir", "--nil-graph", *files], capture_output=True, text=True, cwd=cwd)
+    if result.returncode != 0:
+        return program, None, result.stderr
+    return program, result.stdout, None
+
+
+def read_decisions(path, sources):
+    decisions = {}
+    if not path:
+        return decisions
+    with open(path, encoding="utf-8") as handle:
+        for number, line in enumerate(handle, 1):
+            line = line.split("#", 1)[0].strip()
+            if not line:
+                continue
+            parts = line.split()
+            if len(parts) not in (4, 5) or parts[3] not in ("optional", "present"):
+                raise SystemExit(f"nil-migrate: {path}:{number}: expected 'FILE PATH KIND[[]] optional|present [LINE]'")
+            kind = parts[2]
+            elem = kind.endswith("[]")
+            decisions[(parts[0], parts[1], kind.rstrip("[]"), elem, int(parts[4]) if len(parts) == 5 else None)] = parts[3]
+    return decisions
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--neura", help="the neura executable, built before the change of meaning")
+    parser.add_argument("--root", default=".", help="the tree to rewrite (default: the working directory)")
+    parser.add_argument("--jobs", type=int, default=1)
+    parser.add_argument("--library", action="store_true", help="add a program that imports the whole library")
+    parser.add_argument("--programs", help="a file listing programs, one per line ('a.nra+b.nra' compiles together)")
+    parser.add_argument("--graph", action="append", default=[], help="a graph written by emit-ir --nil-graph")
+    parser.add_argument("--decisions", help="author decisions: 'FILE PATH KIND[[]] optional|present [LINE]' per line")
+    parser.add_argument("--only", action="append", default=[], help="rewrite and report only files under this path")
+    parser.add_argument("--no-cuts", action="store_true", help="follow author rows as if decided optional")
+    parser.add_argument("--old-valid-only", action="store_true",
+                        help="apply only the edits the old typing accepts ('as C' around receivers), to check "
+                             "their spellings with the old compiler")
+    parser.add_argument("--report", help="write the report here instead of standard output")
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument("--write", action="store_true", help="rewrite the files in place")
+    action.add_argument("--patch", help="write a unified diff of the rewrite here")
+    parser.add_argument("programs_", nargs="*", metavar="PROGRAM")
+    args = parser.parse_args(argv)
+
+    sources = Sources(args.root)
+    migration = Migration(sources, read_decisions(args.decisions, sources), cuts=not args.no_cuts, only=args.only)
+    for path in args.graph:
+        with open(path, encoding="utf-8") as handle:
+            migration.add(parse_graph(path, handle.read()))
+    programs = list(args.programs_)
+    if args.programs:
+        with open(args.programs, encoding="utf-8") as handle:
+            programs += [line.strip() for line in handle if line.strip() and not line.startswith("#")]
+    with tempfile.TemporaryDirectory(prefix="nil-migrate-") as scratch:
+        if args.library:
+            programs += library_program(sources.root, scratch)
+        if programs:
+            if not args.neura:
+                parser.error("--neura is needed to analyze programs")
+            neura = os.path.abspath(args.neura)
+            with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
+                results = list(pool.map(lambda p: run_graph(neura, p, sources.root), sorted(set(programs))))
+            for program, text, error in results:
+                if text is None:
+                    migration.failed.append(sources.relative(program) if os.path.exists(program) else program)
+                else:
+                    migration.add(parse_graph(program, text))
+    migration.solve()
+    edits, report = plan(migration)
+    if args.old_valid_only:
+        for file in list(edits.by_file):
+            edits.by_file[file] = [e for e in edits.by_file[file] if e[4].startswith("receiver")]
+    applied = edits.apply(sources)
+    changed = {f: t for f, t in applied.items() if t != sources.text(f)}
+    out = open(args.report, "w", encoding="utf-8") if args.report else sys.stdout
+    try:
+        write_report(out, migration, edits, report, changed)
+    finally:
+        if args.report:
+            out.close()
+    if args.write:
+        for file, text in sorted(changed.items()):
+            with open(os.path.join(sources.root, file), "wb") as handle:
+                handle.write(text)
+    elif args.patch:
+        with open(args.patch, "w", encoding="utf-8") as handle:
+            for file, text in sorted(changed.items()):
+                before = sources.text(file).decode("utf-8").splitlines(keepends=True)
+                after = text.decode("utf-8").splitlines(keepends=True)
+                handle.writelines(difflib.unified_diff(before, after, f"a/{file}", f"b/{file}"))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

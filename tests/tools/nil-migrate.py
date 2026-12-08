@@ -1,0 +1,272 @@
+#!/usr/bin/env python3
+"""Check scripts/nil-migrate.py on small programs with known answers.
+
+Each case writes a program, runs the migrator on it with the compiler under
+test (the typing before the change of meaning), and compares the rewritten
+text, and where it matters the report, with what the rewrite must be: one
+case per seed kind, per edge, for override sets, elements, aliases, type
+arguments, the narrowing that keeps a read and the one that does not,
+casts, `Optional<X>`, constructors, author rows, and the rows that are
+listed and never written. It also checks that the output does not depend
+on the order the programs are given in.
+"""
+
+from pathlib import Path
+import os
+import subprocess
+import sys
+import tempfile
+
+NEURA = Path(sys.argv[1]).resolve()
+SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "nil-migrate.py"
+
+OPTIONAL = "import * from Std.Core.Optional;\n"
+PRELUDE = "let Box = class ( export let v = 1; export let get = func() -> int => v; );\n"
+
+
+def migrate(root, programs, *extra):
+    report = root / "report.txt"
+    result = subprocess.run([sys.executable, SCRIPT, "--neura", NEURA, "--root", root, "--write", "--report", report,
+                             *extra, *programs], capture_output=True, text=True, timeout=300)
+    assert result.returncode == 0, result
+    return report.read_text(encoding="utf-8")
+
+
+def case(name, source, expected, contains=(), absent=(), prelude=True, extra=(), path="main.nra", header=""):
+    with tempfile.TemporaryDirectory(prefix="nil-migrate-") as temporary:
+        root = Path(temporary)
+        program = root / path
+        program.parent.mkdir(parents=True, exist_ok=True)
+        text = header + (PRELUDE if prelude else "") + source
+        program.write_text(text, encoding="utf-8")
+        report = migrate(root, [program], *extra)
+        after = program.read_text(encoding="utf-8")
+        want = header + (PRELUDE if prelude else "") + expected
+        assert after == want, f"{name}:\n--- got\n{after}\n--- want\n{want}\n--- report\n{report}"
+        for needle in contains:
+            assert needle in report, f"{name}: '{needle}' not in report:\n{report}"
+        for needle in absent:
+            assert needle not in report, f"{name}: '{needle}' in report:\n{report}"
+        return report
+
+
+# Seeds.
+case("seed-initializer", """
+let f = func() -> int { let b: Box = nil; return b.v; };
+""", """
+let f = func() -> int { let b: Box? = nil; return (b as Box).v; };
+""")
+
+case("seed-assignment-inferred", """
+let f = func() -> int { let b = new Box(); b = nil; return b.get(); };
+""", """
+let f = func() -> int { let b: Box? = new Box(); b = nil; return (b as Box).get(); };
+""")
+
+case("seed-argument", """
+let take = func(b: Box) -> int => b.v;
+let f = func() -> int => take(nil);
+""", """
+let take = func(b: Box?) -> int => (b as Box).v;
+let f = func() -> int => take(nil);
+""")
+
+case("seed-return", """
+let make = func() -> Box => nil;
+let f = func() -> int => make().v;
+""", """
+let make = func() -> Box? => nil;
+let f = func() -> int => (make() as Box).v;
+""")
+
+case("seed-comparison", """
+let test = func(b: Box) -> bool => b == nil;
+""", """
+let test = func(b: Box?) -> bool => b == nil;
+""")
+
+case("seed-field-initializer", """
+let Holder = class ( export let item: Box = nil; );
+let f = func(h: Holder) -> int => h.item.v;
+""", """
+let Holder = class ( export let item: Box? = nil; );
+let f = func(h: Holder) -> int => (h.item as Box).v;
+""")
+
+case("seed-static-default", """
+let Holder = class ( export static let shared: Box; );
+""", """
+let Holder = class ( export static let shared: Box?; );
+""")
+
+case("seed-constructor-path", """
+let Holder = class (
+    export let item: Box;
+    export let init = func() { } or func(b: Box) { item = b; };
+);
+""", """
+let Holder = class (
+    export let item: Box?;
+    export let init = func() { } or func(b: Box) { item = b; };
+);
+""", contains=["Holder.item"])
+
+# A field a helper method assigns is listed and never marked.
+case("helper-assigned", """
+let Helped = class (
+    let key: Box;
+    export let init = func(k: Box) { setup(k); };
+    let setup = func(k: Box) { key = k; };
+);
+""", """
+let Helped = class (
+    let key: Box;
+    export let init = func(k: Box) { setup(k); };
+    let setup = func(k: Box) { key = k; };
+);
+""", contains=["fields assigned in a helper (never marked):\n  main.nra Helped.key reference"])
+
+# Edges.
+case("edge-initializer-inferred", """
+let f = func() -> int { let a: Box = nil; let b = a; return b.v; };
+""", """
+let f = func() -> int { let a: Box? = nil; let b = a; return (b as Box).v; };
+""", contains=["declarations whose type follows from the initializer (no edit): 1"])
+
+case("edge-return-and-argument", """
+let pass = func(b: Box) -> Box => b;
+let f = func() -> int { let a: Box = nil; return pass(a).v; };
+""", """
+let pass = func(b: Box?) -> Box? => b;
+let f = func() -> int { let a: Box? = nil; return (pass(a) as Box).v; };
+""")
+
+case("edge-override", """
+let Base = class ( export let take = func(b: Box) -> int => 0; );
+let Derived = class : Base ( export override let take = func(b: Box) -> int => 1; );
+let f = func(d: Base) -> int => d.take(nil);
+""", """
+let Base = class ( export let take = func(b: Box?) -> int => 0; );
+let Derived = class : Base ( export override let take = func(b: Box?) -> int => 1; );
+let f = func(d: Base) -> int => d.take(nil);
+""")
+
+case("element-and-alias", """
+let f = func() -> int {
+    let items: Box[list] = new;
+    let same: Box[list] = items;
+    items.append(nil);
+    return same[0].v;
+};
+""", """
+let f = func() -> int {
+    let items: Box?[list] = new;
+    let same: Box?[list] = items;
+    items.append(nil);
+    return (same[0] as Box).v;
+};
+""")
+
+# Narrowing: a tested parameter keeps its narrowing; a `let` field does not.
+case("narrowing", """
+let Holder = class ( export let item: Box = nil; );
+let f = func(b: Box, h: Holder) -> int {
+    if (b == nil || h.item == nil) { return 0; }
+    return b.v + h.item.v;
+};
+""", """
+let Holder = class ( export let item: Box? = nil; );
+let f = func(b: Box?, h: Holder) -> int {
+    if (b == nil || h.item == nil) { return 0; }
+    return b.v + (h.item as Box).v;
+};
+""")
+
+# A cast that flows on passes nil through: `as D?`; a cast used as a
+# receiver traps on nil as the read did: kept.
+case("casts", """
+let Sub = class : Box ( );
+let f = func(b: Box) -> int {
+    let s = b as Sub;
+    return (b as Sub).v;
+};
+let g = func() -> int => f(nil);
+""", """
+let Sub = class : Box ( );
+let f = func(b: Box?) -> int {
+    let s = b as Sub?;
+    return (b as Sub).v;
+};
+let g = func() -> int => f(nil);
+""", contains=["casts used as a receiver (kept, they trap as the read did): 1"])
+
+# Type arguments: a nil a caller passes into a generic's `T` makes the
+# instance's argument optional, never the template's `T`.
+case("type-argument", """
+let Cell = class<T> ( export let value: T; export let init = func(initial: T) { value = initial; }; );
+let f = func() -> int { let c: Cell<Box> = new Cell<Box>(nil); return c.value.v; };
+""", """
+let Cell = class<T> ( export let value: T; export let init = func(initial: T) { value = initial; }; );
+let f = func() -> int { let c: Cell<Box?> = new Cell<Box?>(nil); return (c.value as Box).v; };
+""", contains=["type arguments made optional: 1"])
+
+case("optional-spelling", """
+let f = func(a: Optional<Box>, b: Optional<Optional<int>>) -> int => 0;
+""", """
+let f = func(a: Box?, b: int??) -> int => 0;
+""", header=OPTIONAL)
+
+# Listed, never written.
+case("listed-rows", """
+let f = func(b: Box) -> Optional<Box> {
+    let same = b.equals(b);
+    return Optional<Box>.Some(b);
+};
+let g = func() -> Optional<Box> => f(nil);
+""", """
+let f = func(b: Box?) -> Box? {
+    let same = (b as Box).equals(b);
+    return Optional<Box>.Some(b);
+};
+let g = func() -> Box? => f(nil);
+""", contains=["Some(e) with a possibly absent e (C? or C?? is the author's):\n  main.nra:6:31",
+               "written a.equals(b) with a possibly absent b:\n  main.nra:5:16"], header=OPTIONAL)
+
+# An exported declaration of a public library module is an author row:
+# listed with the flow into it, not rewritten, and it stops the flow.
+case("author-row", """
+export let take = func(b: Box) -> int => 0;
+let f = func() -> int => take(nil);
+""", """
+export let take = func(b: Box) -> int => 0;
+let f = func() -> int => take(nil);
+""", path="stdlib/std/demo.nra",
+     contains=["author rows (exported from a public library module, not rewritten): 1", "in: nil at stdlib/std/demo.nra:4:31"])
+
+# The same program, decided optional by the author.
+with tempfile.TemporaryDirectory(prefix="nil-migrate-") as temporary:
+    root = Path(temporary)
+    (root / "stdlib/std").mkdir(parents=True)
+    program = root / "stdlib/std/demo.nra"
+    program.write_text(PRELUDE + "export let take = func(b: Box) -> int => 0;\nlet f = func() -> int => take(nil);\n",
+                       encoding="utf-8")
+    decisions = root / "decisions.txt"
+    decisions.write_text("stdlib/std/demo.nra take.b parameter optional\n", encoding="utf-8")
+    migrate(root, [program], "--decisions", decisions)
+    assert "func(b: Box?)" in program.read_text(encoding="utf-8"), program.read_text(encoding="utf-8")
+
+# The report and the rewrite do not depend on the order of the programs.
+with tempfile.TemporaryDirectory(prefix="nil-migrate-") as temporary:
+    root = Path(temporary)
+    a, b = root / "a.nra", root / "b.nra"
+    a.write_text(PRELUDE + "let f = func() -> int { let x: Box = nil; return x.v; };\n", encoding="utf-8")
+    b.write_text(PRELUDE + "let g = func(y: Box) -> bool => y == nil;\n", encoding="utf-8")
+    reports = []
+    for order in ([a, b], [b, a]):
+        result = subprocess.run([sys.executable, SCRIPT, "--neura", NEURA, "--root", root, *order],
+                                capture_output=True, text=True, timeout=300)
+        assert result.returncode == 0, result
+        reports.append(result.stdout)
+    assert reports[0] == reports[1], reports
+
+print("nil-migrate: ok")

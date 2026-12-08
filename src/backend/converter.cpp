@@ -1955,6 +1955,15 @@ void Converter::source_map() {
         // would make a debugger see a new visit of that line each time the
         // member runs, so its blocks get no entry.
         if (f < origins_.size() && value_member(origins_[f].role)) continue;
+        // In the debugger's build the constructor of a generated function
+        // value class (`$closure…`, `$signature…`) has no entry either: its
+        // blocks carry the line that makes the value, which the frame
+        // making it is already visiting, so each would be a second visit
+        // of that line (a `spawn` line stopped three times).
+        if (debug_statements() && f < origins_.size() && origins_[f].role == Role::Constructor &&
+            (symbol(origins_[f].symbol).name.starts_with("$closure") ||
+             symbol(origins_[f].symbol).name.starts_with("$signature")))
+            continue;
         for (std::uint32_t b = 0; b < spans_[f].size(); ++b) {
             const auto& span = spans_[f][b];
             if (!span || span->file.empty()) {

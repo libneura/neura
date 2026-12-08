@@ -1263,6 +1263,56 @@ let App = module:program.Entry (
         outputs = ''.join(e['body']['output'] for e in self.client.events if e.get('event') == 'output')
         self.assertIn('b\n16\n', outputs)
 
+    def test_a_spawn_line_stops_once_per_visit(self):
+        # The generated constructors of the function value a `spawn` or a
+        # lambda makes run on its line and are no new visits of it.
+        source = """import Std.Io.Console as console;
+import Std.Program as program;
+let work = func(n: int) -> int => n + 1;
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let total = 0;
+        for (let i in 0 .. 2) {
+            scope {
+                last task = spawn work(4);
+                let add = func(m: int) -> int => m + total;
+                total = add(task.join());
+            }
+        }
+        console.print_line(total.to_string());
+        return program.ExitCode.Ok;
+    };
+);
+"""
+        spawn, lambda_, join = self.lines_of(source, 'spawn work', 'let add', 'add(task')
+        path = self.source('spawned.nra', source)
+        self.launch(path)
+        self.client.request('setBreakpoints', {'source': {'path': str(path)},
+                                               'breakpoints': [{'line': line} for line in (spawn, lambda_, join)]})
+        self.client.request('configurationDone')
+        stops = []
+        while True:
+            message = self.client.next()
+            if message.get('event') == 'exited':
+                self.assertEqual(message['body']['exitCode'], 0)
+                break
+            if message.get('event') == 'stopped':
+                stack = self.client.request('stackTrace', {'threadId': message['body']['threadId']})['stackFrames']
+                name = stack[0]['name']
+                stops.append(('main' if name == 'App.main' else name.split('/')[-1], stack[0]['line']))
+                self.assertLess(len(stops), 30, stops)
+                self.client.request('continue')
+        # The main frame visits each line once per iteration; the spawned
+        # task's frame runs `work(4)` on the spawn line once, and the
+        # lambda's frame runs its body on its line once.
+        self.assertEqual([line for frame, line in stops if frame == 'main'], [spawn, lambda_, join] * 2)
+        self.assertEqual(sorted(stops[3:5]), sorted([('main$1.$invoke', spawn), ('main$2.$invoke', lambda_)]), stops)
+        self.assertEqual(len(stops), 10, stops)
+        self.client.close()
+        self.client = Client()
+        self.client.request('initialize', {'adapterID': 'neura', 'linesStartAt1': True, 'columnsStartAt1': True})
+        self.assertEqual(self.next_lines(path, spawn, 2), [lambda_, join])
+
     def test_a_parked_select_and_its_trap_name_the_select(self):
         # A task parked in a select is shown on the select's line, and the
         # trap that ends a run with every task parked names that position.

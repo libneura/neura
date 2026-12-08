@@ -13,7 +13,14 @@ counts. The programs:
   * the same calls without '&' (E0286 at each), which `neura check --fix`
     marks, and the fixed file checks clean;
   * the statement `t ..= a .. a;` (E0287 at each), which `neura check --fix`
-    writes with '+=' and '+', and the fixed file checks clean.
+    writes with '+=' and '+', and the fixed file checks clean;
+  * character literals (E0290 at each), one per statement, all in one list
+    and all in the holes of one interpolated string, which `neura check`
+    reports, each with its fix, and which `neura check --fix` writes as byte
+    literals, after which the file checks clean. A diagnostic shows the line
+    that holds its literal, so on one line of n literals a renderer that
+    walks the line for each takes time n squared; those two shapes compare
+    2,000 sites with 8,000, where that would take minutes rather than hours.
 
 Usage: fix_scale.py <neura>
 """
@@ -40,6 +47,18 @@ def appends(n: int) -> str:
             "    return t;\n};\n")
 
 
+def characters(n: int) -> str:
+    return "let f = func() {\n" + "".join(f"    let a{i}: int32 = 'A';\n" for i in range(n)) + "};\n"
+
+
+def character_list(n: int) -> str:
+    return "let a: int64[] = [" + ", ".join(["'A'"] * n) + "];\n"
+
+
+def character_holes(n: int) -> str:
+    return 'let s = $"' + "{'A'}" * n + '";\n'
+
+
 def timed(arguments: list[str]) -> tuple[int, float]:
     start = time.monotonic()
     result = subprocess.run(arguments, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=600)
@@ -62,13 +81,37 @@ def measure(neura: str, directory: Path, name: str, source, fix: bool, problems:
     return best
 
 
-def compare(neura: str, directory: Path, name: str, make, fix: bool, problems: list[str]) -> None:
-    small = measure(neura, directory, f"{name}-{SMALL}", make(SMALL), fix, problems)
-    large = measure(neura, directory, f"{name}-{LARGE}", make(LARGE), fix, problems)
+def reported(neura: str, directory: Path, name: str, source: str, sites: int, problems: list[str]) -> float:
+    """`neura check` of a file with `sites` retired character literals: it fails with E0290 at each, and no other
+    error."""
+    best = None
+    for attempt in range(2):
+        path = directory / f"{name}-{attempt}.nra"
+        path.write_text(source, encoding="utf-8")
+        start = time.monotonic()
+        result = subprocess.run([neura, "check", "--color=never", str(path)], capture_output=True, text=True,
+                                timeout=600)
+        seconds = time.monotonic() - start
+        found = result.stderr.count("error[E0290]")
+        if result.returncode != 1 or found != sites or result.stderr.count("error[") != sites:
+            problems.append(f"{name}: check exited {result.returncode} with {found} of {sites} E0290 errors")
+        best = seconds if best is None else min(best, seconds)
+    return best
+
+
+def compare(neura: str, directory: Path, name: str, make, fix: bool, problems: list[str],
+            sizes: tuple[int, int] = (SMALL, LARGE), errors: bool = False) -> None:
+    small_sites, large_sites = sizes
+    if errors:
+        small = reported(neura, directory, f"{name}-{small_sites}", make(small_sites), small_sites, problems)
+        large = reported(neura, directory, f"{name}-{large_sites}", make(large_sites), large_sites, problems)
+    else:
+        small = measure(neura, directory, f"{name}-{small_sites}", make(small_sites), fix, problems)
+        large = measure(neura, directory, f"{name}-{large_sites}", make(large_sites), fix, problems)
     ratio = large / max(small, 1e-3)
-    print(f"{name}: {SMALL} sites {small:.2f} s, {LARGE} sites {large:.2f} s, ratio {ratio:.1f}")
+    print(f"{name}: {small_sites} sites {small:.2f} s, {large_sites} sites {large:.2f} s, ratio {ratio:.1f}")
     if ratio >= RATIO:
-        problems.append(f"{name}: {LARGE} sites take {ratio:.1f} times as long as {SMALL}, not about four")
+        problems.append(f"{name}: {large_sites} sites take {ratio:.1f} times as long as {small_sites}, not about four")
 
 
 def main() -> int:
@@ -88,6 +131,16 @@ def main() -> int:
         fixed = directory / f"append-fix-{SMALL}-0.nra"
         if fixed.read_text(encoding="utf-8").count("t += a + a;") != SMALL:
             problems.append("append-fix: the fix did not rewrite every statement")
+        lines = (2_000, 8_000)
+        compare(neura, directory, "characters", characters, False, problems, errors=True)
+        compare(neura, directory, "character-list", character_list, False, problems, lines, errors=True)
+        compare(neura, directory, "character-holes", character_holes, False, problems, lines, errors=True)
+        compare(neura, directory, "characters-fix", characters, True, problems)
+        fixed = directory / f"characters-fix-{SMALL}-0.nra"
+        if fixed.read_text(encoding="utf-8").count("= b'A' as int32;") != SMALL:
+            problems.append("characters-fix: the fix did not rewrite every literal")
+        compare(neura, directory, "character-list-fix", character_list, True, problems, lines)
+        compare(neura, directory, "character-holes-fix", character_holes, True, problems, lines)
     for problem in problems:
         print(f"FAIL: {problem}")
     return 1 if problems else 0

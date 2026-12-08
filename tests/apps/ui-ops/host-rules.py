@@ -195,7 +195,7 @@ CODE = [
      "require_attribute in lowering_ui.inc and attribute in html_template.cpp"),
     ("hosts/web/dom.mjs", "function allowedAttributeValue(", None, "17191fcb8974004f", "static_attribute in lowering_ui.inc"),
     ("hosts/web/dom.mjs", "function srcsetUrls(", None, "342703c597a3086d", "srcset_urls in html_template.cpp"),
-    ("hosts/web/dom.mjs", "    write(op) {", None, "ff8d34f8ae6749d0", "bind_attribute in lowering_ui.inc"),
+    ("hosts/web/dom.mjs", "    write(op) {", None, "63634d57c1f7e36e", "bind_attribute in lowering_ui.inc"),
 ]
 # The calls that the host's write() makes for every attribute operation; the digests alone would let a change
 # that drops one of them pass once its digest is updated.

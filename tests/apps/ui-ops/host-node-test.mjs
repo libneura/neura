@@ -89,13 +89,14 @@ for (const [operations, label] of [
     expect(elapsed < 2000, `validating ${label} took ${Math.round(elapsed)} ms`);
 }
 
-// A root inside a page's form: its controls join that form, so the form submission attributes are refused there.
-for (const name of ["formaction", "formenctype", "formmethod", "formnovalidate", "formtarget"]) {
-    const operations = [...button, attribute(1, name, name === "formnovalidate" ? "" : "/a")];
-    expect(!refused(operations), name + " refused outside a form");
-    expect(refused(operations, { insideForm: true }), name + " validated inside a page's form");
+// A root with a form ancestor: every batch is refused, the empty one and one of plain text included.
+for (const [operations, label] of [
+    [[], "an empty batch"], [[{ op: "text", id: 1, value: "x", parent: 0, before: null }], "a text node"],
+    [[...button, attribute(1, "name", "go")], "a button"], [[...button, attribute(1, "formaction", "/a")], "formaction"],
+]) {
+    expect(refused(operations, { insideForm: true }), label + " validated inside a page's form");
+    expect(!refused(operations), label + " refused outside a form");
 }
-expect(!refused([...button, attribute(1, "name", "go")], { insideForm: true }), "name refused inside a form");
 
 // Validation reads each field of an operation once and returns frozen copies, which the host applies: an operation
 // whose getter answers differently on a second read cannot pass validation with one value and apply another.

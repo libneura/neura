@@ -72,9 +72,6 @@ const PRESENTATION_FUNCTIONS = words(
     "scalex scaley rotate skew skewx skewy blur brightness contrast drop-shadow grayscale hue-rotate invert opacity " +
     "saturate sepia calc min max clamp");
 const URL_SCHEMES = words("http https mailto tel");
-// The attributes that set how a submit button sends its form: refused when the root is inside a page's form, whose
-// form the template's controls then join.
-const FORM_SUBMISSION_ATTRIBUTES = words("formaction formenctype formmethod formnovalidate formtarget");
 // Schemes a srcset candidate may not use, of those URL_SCHEMES allows.
 const SRCSET_REFUSED_SCHEMES = words("mailto tel");
 const CSS_UNITS = new Set(["", "%", "px", "em", "rem", "ch", "vw", "vh", "cm", "mm", "in", "pt", "pc"]);
@@ -202,7 +199,7 @@ export class InvalidBatch extends Error {}
 
 // The checks DomRoot.apply makes before it changes the DOM, on a batch for an empty root, without a DOM: the frozen
 // operations it would apply, or an InvalidBatch. `svg` is the root's namespace; `insideForm` stands for a root
-// with a form ancestor. The tests run it in Node.
+// with a form ancestor, whose every batch is refused. The tests run it in Node.
 export function validateBatch(operations, { svg = false, insideForm = false } = {}) {
     const records = new Map([[ROOT, { node: null, kind: "element", svg, children: new Set() }]]);
     return new BatchValidation(records, insideForm).validate(operations);
@@ -302,7 +299,8 @@ function snapshot(op) {
 // Simulate ownership and topology using only changed records. Validating
 // every operation first keeps a rejected batch from touching the live tree.
 class BatchValidation {
-    // `insideForm`: the root has a form ancestor (or is a form), so its controls belong to that form.
+    // `insideForm`: the root has a form ancestor (or is a form). Its controls would belong to that form, so the batch
+    // is refused.
     constructor(records, insideForm) {
         this.records = records;
         this.insideForm = insideForm;
@@ -401,8 +399,6 @@ class BatchValidation {
             check(allowedAttribute(record, op.name), "attribute name is unavailable");
             check(op.value === null || text(op.value), "invalid attribute value");
             if (op.value !== null) check(allowedAttributeValue(record, op.name, op.value), "URL is unavailable");
-            check(!(this.insideForm && FORM_SUBMISSION_ATTRIBUTES.has(op.name)),
-                  "a form submission attribute inside a page's form");
         } else if (op.op === "variable") {
             check(typeof op.name === "string" && /^--[A-Za-z0-9_-]+$/u.test(op.name) && variable(op.value),
                   "invalid custom property");
@@ -426,6 +422,7 @@ class BatchValidation {
 
     // Returns the operations as frozen records, which the caller applies in their place.
     validate(operations) {
+        check(!this.insideForm, "the UI root is inside a form");
         check(Array.isArray(operations), "expected decoded UI operations");
         const records = [];
         const count = operations.length;
@@ -606,6 +603,7 @@ export class DomRoot {
         }
         if (type !== 1 || typeof onEvent !== "function")
             throw new TypeError("a DOM root needs an element and an event sink");
+        if (dom.closest(element, "form") !== null) throw new RootFault("a UI root inside a form");
         for (const root of ACTIVE_ROOTS) {
             if (dom.contains(root, element) || dom.contains(element, root)) throw new RootFault("overlapping UI roots");
         }

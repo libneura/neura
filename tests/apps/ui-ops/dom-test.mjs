@@ -195,37 +195,56 @@ async function sharedCases() {
     return cases.length;
 }
 
-// A root inside a page's form: the template's controls join that form, so the host refuses the attributes that set
-// how a submit button sends it. Outside a form they are accepted.
+// The host does not run a root that has a form ancestor, the root itself included: such a root does not open, and a
+// root the page moves into a form refuses every batch from then on. The page's form is neither submitted nor reset.
 function formAncestor() {
     const form = document.createElement("form");
     form.action = "/never";
     const secret = document.createElement("input");
     secret.name = "secret";
-    secret.value = "hunter2";
-    const root = document.createElement("main");
-    form.append(secret, root);
-    document.body.append(form);
-    const adapter = new DomRoot(root, () => {});
+    secret.value = "typed";
+    const inner = document.createElement("main");
+    inner.id = "form-root";
+    form.append(secret, inner);
+    const outside = document.createElement("main");
+    outside.id = "moved-root";
+    document.body.append(form, outside);
+    let submits = 0, resets = 0;
+    form.addEventListener("submit", event => { ++submits; event.preventDefault(); });
+    form.addEventListener("reset", () => ++resets);
+    const ui = new UiHost({ document });
     try {
-        for (const name of ["formaction", "formenctype", "formmethod", "formnovalidate", "formtarget"]) {
-            throws(() => adapter.apply([{ op: "element", id: 1, name: "button", svg: false, parent: 0, before: null },
-                                        attr(1, name, name === "formnovalidate" ? "" : "/probe-exfil")]),
-                   InvalidBatch, "refuse " + name + " inside a page form");
-        }
-        equal(root.childNodes.length, 0, "a refused batch adds nothing");
-        adapter.apply([{ op: "element", id: 1, name: "button", svg: false, parent: 0, before: null },
-                       attr(1, "name", "go")]);
-        equal(root.querySelector("button").form, form, "the template's button belongs to the page form");
+        throws(() => new DomRoot(form, () => {}), RootFault, "a form is not a root");
+        throws(() => new DomRoot(inner, () => {}), RootFault, "an element inside a form is not a root");
+        equal(ui.openRoot("#form-root"), { error: 3 }, "openRoot refuses an element inside a form");
+        form.id = "form-itself";
+        equal(ui.openRoot("#form-itself"), { error: 3 }, "openRoot refuses a form");
+        equal(inner.childNodes.length, 0, "nothing is mounted inside the form");
+
+        const root = ui.openRoot("#moved-root");
+        equal(typeof root, "bigint", "a root outside a form opens");
+        equal(ui.commit(root, encodeCommit([element(1, "p"), text(2, "kept", 1)])), undefined, "a commit outside a form");
+        form.append(outside);
+        // The template would add a field, a submit button and a reset button to the page's form.
+        equal(ui.commit(root, encodeCommit([element(3, "input"), element(4, "button"), element(5, "button"),
+                                            attr(3, "name", "injected"), attr(5, "type", "reset")])),
+              { error: 4 }, "a root moved into a form refuses the next batch");
+        equal(ui.commit(root, encodeCommit([text(6, "x", 1)])), { error: 4 }, "and every batch after it");
+        equal(outside.textContent, "kept", "what was applied before the move stays, and nothing is added");
+        for (const button of outside.querySelectorAll("button")) button.click();
+        equal([submits, resets, secret.value], [0, 0, "typed"], "the page's form is neither submitted nor reset");
+        document.body.append(outside);
+        equal(ui.commit(root, encodeCommit([text(6, "!", 1)])), undefined, "a root moved out of the form applies again");
+        ui.closeRoot(root);
+
+        fixture((root, adapter) => {
+            adapter.apply([element(1, "button"), attr(1, "formaction", "/next")]);
+            equal(root.querySelector("button").getAttribute("formaction"), "/next", "formaction outside a form");
+        });
     } finally {
-        adapter.close();
         form.remove();
+        outside.remove();
     }
-    fixture((root, adapter) => {
-        adapter.apply([{ op: "element", id: 1, name: "button", svg: false, parent: 0, before: null },
-                       attr(1, "formaction", "/next")]);
-        equal(root.querySelector("button").getAttribute("formaction"), "/next", "formaction outside a form");
-    });
 }
 
 // An id is document-wide: a template label whose for names an id the page also has, ahead of the root, labels the
@@ -625,27 +644,37 @@ function namedAccess() {
         }, event => events.push(event));
     }
 
-    // A form as the root container, with controls shadowing what reset and close use.
-    const parent = document.createElement("div");
-    const form = document.createElement("form");
-    parent.append(form);
-    document.body.append(parent);
-    const adapter = new DomRoot(form, () => {});
-    try {
-        adapter.apply([...SHADOWED.map((_, i) => element(10 + i, "input")),
-                       ...SHADOWED.map((name, i) => attr(10 + i, "name", name))]);
-        adapter.apply([element(200, "input"), { op: "move", id: 200, parent: 0, before: 10 }]);
-        const input = Element.prototype.querySelector.call(form, "input");
+    // A template form whose controls shadow every member the adapter calls on the form: each operation on it works.
+    const formEvents = [];
+    fixture((root, adapter) => {
+        adapter.apply([element(1, "div"), element(2, "form", 1),
+                       ...SHADOWED.map((_, i) => element(10 + i, "input", 2)),
+                       ...SHADOWED.map((name, i) => attr(10 + i, "name", name)),
+                       attr(2, "title", "named"), { op: "variable", id: 2, name: "--gap", value: { number: 1, unit: "px" } },
+                       handler(2, "click", 7)]);
+        const form = root.querySelector("form");
+        adapter.apply([element(200, "input", 2), { op: "move", id: 200, parent: 2, before: 10 }]);
+        const input = form.firstElementChild;
+        equal(input.name, "", "a move inside a form with shadowing controls");
         input.focus();
         // The control named moveBefore shadows the form's, so this move takes the fallback.
-        adapter.apply([{ op: "move", id: 200, parent: 0, before: null }]);
+        adapter.apply([{ op: "move", id: 200, parent: 2, before: null }]);
         assert(document.activeElement === input, "the fallback move keeps focus inside a form with shadowing controls");
+        equal(form.lastElementChild, input, "the fallback move places the control last");
+        form.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+        equal(formEvents.length, 1, "an event on a form with shadowing controls");
+        adapter.apply([{ op: "remove", id: 200 }, { op: "remove", id: 10 }, attr(2, "title", null),
+                       { op: "variable", id: 2, name: "--gap", value: null }, handler(2, "click", null)]);
+        const style = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "style").get.call(form);
+        equal([root.querySelectorAll("form input").length, form.hasAttribute("title"), style.getPropertyValue("--gap")],
+              [SHADOWED.length - 1, false, ""], "removals and writes on a form with shadowing controls");
+        adapter.apply([{ op: "remove", id: 2 }]);
+        equal(root.querySelector("form"), null, "removing a form with shadowing controls");
+        adapter.apply([element(3, "form", 1), ...SHADOWED.map((_, i) => element(100 + i, "input", 3)),
+                       ...SHADOWED.map((name, i) => attr(100 + i, "name", name))]);
         adapter.reset();
-        equal(form.childNodes.length, 0, "reset empties a form root with shadowing controls");
-    } finally {
-        adapter.close();
-        parent.remove();
-    }
+        equal(root.childNodes.length, 0, "reset empties a root holding a form with shadowing controls");
+    }, event => formEvents.push(event));
 }
 
 // A root mounted in a shadow tree: the UI host opens it, applies a batch, delivers an event and moves the focus,

@@ -151,6 +151,16 @@ def main():
           "neura check: an import after b'\"' on its line is E1030 at the import")
     if '[E1030]' not in output:
         print(output)
+    # A quote in a template's text begins no literal: the import after it on its line is still read.
+    write(page, original.replace('import Contracts.Parts as parts;',
+                                 'import Contracts.Parts as parts;\n'
+                                 'let note = html() { <p>don\'t</p> }; import Server.Main as server;'))
+    result = run('check', 'ui/main.nra', cwd=fullstack)
+    output = result.stdout + result.stderr
+    check(result.returncode == 1 and 'ui/main.nra:6:37: error[E1030]' in output and "package 'server'" in output,
+          "neura check: an import after don't in a template on its line is E1030 at the import")
+    if '[E1030]' not in output:
+        print(output)
     write(page, original)
 
     # The fullstack server answers from the shared contract.

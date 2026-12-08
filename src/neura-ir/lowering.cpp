@@ -3586,7 +3586,8 @@ void decline_character_fix(const Expr& expr, const std::string& reason) {
 void note_bracket_literal(const Expr& expr) {
     auto* sink = DiagnosticSink::current();
     if (!sink || expr.parenthesized_tuple || expr.operands.empty()) return;
-    auto typing = Diagnostic(expr.span, "the bracket literal is a tuple").with_code("E0288");
+    // Its own brackets, inside any parentheses that group it.
+    auto typing = Diagnostic(expr.brackets.value_or(expr.span), "the bracket literal is a tuple").with_code("E0288");
     typing.arg("elements", std::to_string(expr.operands.size()));
     typing.edit().severity = Severity::Note;
     sink->report(std::move(typing));

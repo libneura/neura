@@ -4518,6 +4518,10 @@ private:
             auto result = expression();
             if (match(",")) return tuple_expression(start, std::move(result));
             expect(")");
+            // A literal in square brackets keeps its own span, which the
+            // group's replaces (E0288).
+            if (result.kind == Expr::Kind::Collection && !result.parenthesized_tuple && !result.grouped)
+                result.brackets = result.span;
             result.span = span_from(start);
             result.grouped = true;
             return result;

@@ -1,0 +1,7 @@
+// A character literal before `<` is written `(b'A' as int32) < x`: without
+// the parentheses the `<` would open the type's arguments.
+let x: int32 = 66;
+let before = 'A' < x;
+let after = x < 'C';
+let grouped = ('A') < x;
+let wider = 'A' > x;

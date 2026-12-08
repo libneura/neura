@@ -1,0 +1,6 @@
+// Between two things on one line a missing ';' is one guess among others:
+// `var n = 0;` (Neura has no `var`) is E0201 with the insertion offered, but
+// `neura check --fix` does not apply it, since `var; n = 0;` is no program.
+let f = func() {
+    var n = 0;
+};

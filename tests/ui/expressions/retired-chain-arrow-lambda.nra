@@ -1,0 +1,11 @@
+// E0292 in the arrow body of a lambda inside an entry's main, whose subject
+// is read once: no statement precedes the chain to keep the subject in, so
+// there is no fix, and the written-out form is one help line.
+import Std.Program as program;
+let noisy = func(v: int) -> int => v;
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let pick = func(v: int) -> bool => v == 1 or noisy(2);
+        return if (pick(2)) program.ExitCode.Ok else program.ExitCode.Failure;
+    };
+);

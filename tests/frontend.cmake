@@ -273,7 +273,7 @@ let View = class (
     let value: &int;
     let init = func(storage: &int, bind: bool) {
         if (bind) {
-            value = storage;
+            value = &storage;
         }
     };
 );
@@ -283,9 +283,9 @@ let View = class (
     let value: &int;
     let init = func(storage: &int, bind: bool) {
         if (bind) {
-            value = storage;
+            value = &storage;
         }
-        value = storage;
+        value = &storage;
     };
 );
 ]=] "8:[1-9][0-9]*" "reference field.*value.*bound")
@@ -294,7 +294,7 @@ let View = class (
     let value: &int;
     let snapshot: int = value;
     let init = func(storage: &int) {
-        value = storage;
+        value = &storage;
     };
 );
 ]=] "4:[1-9][0-9]*" "reference field.*value.*bound")

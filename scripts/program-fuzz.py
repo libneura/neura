@@ -1254,7 +1254,7 @@ let s${k}_run = func(size: int32, faults: int32) -> int64 {
     let text = "s$k:";
     let check: int64 = 0;
     for (let i in $low ..= $high : $step) {
-        text ..= names[i % 4] .. "-" .. s${k}_grade(i + size);
+        text += names[i % 4] + "-" + s${k}_grade(i + size);
         check = mix(check, i as int64);
     }
     let marker: byte = b'$letter';
@@ -1263,13 +1263,13 @@ let s${k}_run = func(size: int32, faults: int32) -> int64 {
     items.append(new S${k}Leaf());
     for (let item in items) {
         check = mix(check, s${k}_level(item) as int64);
-        text = text .. "|" .. typeof(item).name;
+        text = text + "|" + typeof(item).name;
     }
     if (!(text.byte_length == 0) && typeof(items[0]) !== typeof(items[1])) {
         check = mix(check, marker as int64);
     }
     if ($fault) {
-        text = text .. names[size + 4] .. s${k}_grade(size);
+        text = text + names[size + 4] + s${k}_grade(size);
     }
     console.println("s$k {} {}", text, check);
     return mix(check, text.byte_length as int64);

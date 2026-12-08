@@ -251,7 +251,7 @@ let App = module:program.Entry (
         let sorted = tree_maps.create<string, int>(by_length);
         sorted.set("bb", 2);
         sorted.set("a", 1);
-        for (let entry in sorted) {                                 // entries are [K, V]
+        for (let entry in sorted) {                                 // entries are (K, V)
             console.println("{}={}", entry[0], entry[1]);
         }
 

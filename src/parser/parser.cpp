@@ -456,15 +456,28 @@ private:
                text == "continue" || text == "destroy";
     }
 
+    // Whether a ';' inserted after the previous token plainly ends what it
+    // ends: the next token is on a later line, closes a block, or is the
+    // end of the file. Between two things on one line, as in `var n = 0;`,
+    // a missing ';' is one guess among others, so the insertion is offered
+    // but `neura check --fix` does not apply it.
+    Applicability semicolon_applicability(const Span& after) const {
+        const auto& next = current();
+        const bool ended = next.kind == TokenKind::End || (next.kind == TokenKind::Symbol && next.text == "}") ||
+                           next.span.line > after.line;
+        return ended ? Applicability::MachineApplicable : Applicability::MaybeIncorrect;
+    }
+
     // A missing ';' is reported where it belongs, immediately after the
-    // previous token, with an insertion that `neura check --fix` applies.
+    // previous token, with an insertion that `neura check --fix` applies
+    // where the statement plainly ended there.
     [[noreturn]] void missing_semicolon(std::string_view note = {}) const {
         const auto after = after_previous();
         const auto& next = current();
         auto error = Diagnostic(after, "expected ';'").with_code("E0201").label("expected ';' here");
         if (next.span.offset != after.offset)
             error.label(next.span, next.kind == TokenKind::End ? "found the end of the file" : "found '" + next.text + "'");
-        error.suggest("add the missing ';'", after, ";", Applicability::MachineApplicable);
+        error.suggest("add the missing ';'", after, ";", semicolon_applicability(after));
         if (!note.empty()) error.note(std::string(note));
         throw error;
     }
@@ -2495,7 +2508,7 @@ private:
                                   "a class hook clause ends with ';'")
                        .label(current().kind == TokenKind::End ? "expected ';' before the end of the file"
                                                                : "expected ';', " + found_text(current()))
-                       .suggest("add the missing ';'", after, ";", Applicability::MachineApplicable));
+                       .suggest("add the missing ';'", after, ";", semicolon_applicability(after)));
         } else {
             advance();
         }
@@ -2987,6 +3000,7 @@ private:
             // parentheses makes the subject a tuple (Types.md, Tuples).
             const auto open = cursor_;
             expect("(");
+            if (at(")")) throw empty_parentheses(open, "a value");
             try {
                 auto subject = expression();
                 if (match(",")) {
@@ -3303,6 +3317,10 @@ private:
         expect("(");
         if (at("let") || at("const")) {
             const auto start = cursor_;
+            // A header that is not a for-each is read again from `start`,
+            // so what this reading recorded (a retired tuple type, E0276)
+            // is recorded once, by the reading that is kept.
+            const auto recorded = recorded_mark();
             const bool constant = at("const");
             advance();
             if (current().kind == TokenKind::Identifier) {
@@ -3326,6 +3344,7 @@ private:
                     return result;
                 }
             }
+            take_recorded(recorded);
             cursor_ = start;
         }
         result.kind = Statement::Kind::For;
@@ -3378,8 +3397,8 @@ private:
         if (top.step_colon)
             throw Diagnostic(operator_span, "a '..=' statement takes no step").with_code("E0262")
                 .label("'..=' as a statement").label(*top.step_colon, "a step is written here")
-                .note("as a statement, 'place ..= text;' appends text to a string; "
-                      "in an expression, 'start ..= stop : step' is an inclusive range")
+                .note("'..=' makes an inclusive range, 'start ..= stop : step'; text is appended with "
+                      "'place += text;'")
                 .help("to make a stepped range, use it as a value: 'let r = start ..= stop : step;'");
         if (const auto* access = optional_access(top.operands.front()))
             throw Diagnostic(*access->operator_span, "malformed optional access: '?.' is not an assignment target")
@@ -4302,8 +4321,14 @@ private:
         const nesting::Window window;
         const auto start = cursor_;
         auto operand = primary(branch_keyword);
-        // `b'A' as T` binds looser than what follows the literal here.
-        if (operand.character && (at(".") || at("?.") || at("[") || at("(") || at("?") || at("++") || at("--")))
+        // `b'A' as T` in parentheses nests two levels deeper than the
+        // literal; the margin keeps its text under the limit (E0809).
+        constexpr std::size_t fix_margin = 8;
+        if (operand.character) operand.character_fits = nesting::height() + fix_margin <= limits::syntax_nesting;
+        // `b'A' as T` binds looser than what follows the literal here, and
+        // a `<` after it would open the type's arguments: `b'A' as T < x`.
+        if (operand.character &&
+            (at(".") || at("?.") || at("[") || at("(") || at("?") || at("++") || at("--") || at("<")))
             operand.character_wrapped = true;
         return propagation(start, postfix_tail(start, std::move(operand)));
     }
@@ -4594,6 +4619,12 @@ private:
             auto result = expression();
             if (match(",")) return tuple_expression(start, std::move(result));
             expect(")");
+            // A literal in square brackets keeps its own span, which the
+            // group's replaces (E0288).
+            if (result.kind == Expr::Kind::Collection && !result.parenthesized_tuple && !result.grouped)
+                result.brackets = result.span;
+            // A character literal's fix replaces its own token (E0290).
+            if (result.character && !result.grouped) result.chain_span = result.span;
             result.span = span_from(start);
             result.grouped = true;
             return result;
@@ -4754,6 +4785,8 @@ private:
                 take_recorded(recorded);
                 cursor_ = *type_end;
                 for (const auto& error : type_recorded) record(error);
+            } else {
+                result.type_reading_retired = std::move(type_recorded);
             }
         }
         expect(")");

@@ -435,9 +435,9 @@ private:
         case TypeKind::List:
             return part(0) + "[list]";
         case TypeKind::Tuple: {
-            std::string text = "[";
+            std::string text = "(";
             for (std::size_t i = 0; i < type.arguments.size(); ++i) text += (i ? ", " : "") + shown(type.arguments[i]);
-            return text + "]";
+            return text + (type.arguments.size() == 1 ? ",)" : ")");
         }
         default:
             return type.name;

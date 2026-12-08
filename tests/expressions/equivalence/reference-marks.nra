@@ -1,4 +1,4 @@
-// '&' marks the place bound as a reference (DESIGN-surface 10): an argument,
+// '&' marks the place bound as a reference: an argument,
 // a '&T' initializer or field, and a value returned from a '&T' function, in
 // a 'return' or an arrow body. A reference already held is marked too, and
 // in an overload group '&' selects the '&T' overload while a plain argument

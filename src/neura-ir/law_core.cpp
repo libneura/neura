@@ -97,14 +97,15 @@ void type_key(std::string& key, const IrType& type) {
     key += ']';
 }
 
+// A type as the source spells it; a tuple `(A, B)`, and `(A,)` for one element.
 std::string show_type(const IrType& type) {
     if (type.kind != TypeKind::Tuple) return type.name.empty() ? "value" : type.name;
-    std::string result = "[";
+    std::string result = "(";
     for (std::size_t i = 0; i < type.arguments.size(); ++i) {
         if (i) result += ", ";
         result += show_type(type.arguments[i]);
     }
-    return result + ']';
+    return result + (type.arguments.size() == 1 ? ",)" : ")");
 }
 
 } // namespace

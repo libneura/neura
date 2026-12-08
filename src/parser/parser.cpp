@@ -2939,6 +2939,7 @@ private:
             // parentheses makes the subject a tuple (Types.md, Tuples).
             const auto open = cursor_;
             expect("(");
+            if (at(")")) throw empty_parentheses(open, "a value");
             try {
                 auto subject = expression();
                 if (match(",")) {

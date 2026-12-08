@@ -55,12 +55,12 @@ import Std.Io.Console as console;
 
 let bytes: uint8[] = [104, 105];
 
-if (let [valid, text] = string.from_utf8(bytes); valid) {
+if (let (valid, text) = string.from_utf8(bytes); valid) {
     console.println(text);
 }
 ```
 
-`string.from_utf8` returns `[bool, string]`. The condition reads `valid` from that pair, and `text` is available only when the branch that uses it is inside this `if`. An `else if` may carry its own initializer. `while` does not take one.
+`string.from_utf8` returns `(bool, string)`. The condition reads `valid` from that pair, and `text` is available only when the branch that uses it is inside this `if`. An `else if` may carry its own initializer. `while` does not take one.
 
 ## Nil conditions
 

@@ -108,7 +108,7 @@ Errors about declarations, scopes, and name resolution.
 | [E0282](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0282.md) | retired 'using' binding without 'const' |
 | [E0283](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0283.md) | retired 'new with' |
 | [E0284](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0284.md) | reserved word used as a name |
-| [E0285](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0285.md) | '&' outside an argument, an initializer or a returned value |
+| [E0285](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0285.md) | '&' outside an argument, an initializer, a returned value or an assigned value |
 | [E0286](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0286.md) | place bound as a reference without '&' |
 | [E0287](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0287.md) | retired string chain or '..=' statement |
 | [E0288](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0288.md) | retired tuple literal in square brackets |

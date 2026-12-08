@@ -6,6 +6,7 @@
 #include "aggregate.hpp"
 #include "any.hpp"
 #include "attributes.hpp"
+#include "optional_layout.hpp"
 #include "dispatch.hpp"
 #include "host_binding.hpp"
 #include "reference_storage.hpp"
@@ -784,6 +785,13 @@ private:
         return name;
     }
 
+    // The instance record of a generic instance symbol, if it is one.
+    const IrInstance* instance_of(SymbolId id) const {
+        for (const auto& instance : program_.instances)
+            if (instance.instance == id) return &instance;
+        return nullptr;
+    }
+
     Parts describe(const IrType& type) const {
         switch (type.kind) {
         case TypeKind::Bool: return {Kind::Bool, "bool", "bool"};
@@ -814,6 +822,12 @@ private:
         }
         case TypeKind::Enum:
             if (!valid(type.symbol)) return {Kind::Enum, type.name, type.name};
+            // The library optional is named as it is written, `T?`, and keeps
+            // the enum kind it has always had.
+            if (const auto payload = library_optional_payload(program_, type.symbol)) {
+                const auto inner = describe(*payload);
+                return {Kind::Enum, inner.name + "?", inner.qualified + "?"};
+            }
             return {Kind::Enum, symbol(type.symbol).name, qualified(type.symbol)};
         case TypeKind::Object: {
             if (!valid(type.symbol)) return {Kind::Other, type.name, type.name};
@@ -964,7 +978,13 @@ private:
             // and #SerialName from them.
             if (valid(type.symbol)) result += tags(symbol(type.symbol));
         }
-        if (!origin.empty()) {
+        const auto* instance = origin.empty() ? nullptr : instance_of(type.symbol);
+        if (instance) {
+            // The written type arguments of a generic instance, each named
+            // as a descriptor names it, so that an optional is `T?`.
+            for (const auto& argument : instance->arguments)
+                result += "G\t" + escape(describe(argument).name) + "\n";
+        } else if (!origin.empty()) {
             // The written type arguments of a generic instance.
             const auto& name = symbol(type.symbol).name;
             const auto inner = name.substr(origin.size() + 1, name.size() - origin.size() - 2);

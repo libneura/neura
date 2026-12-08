@@ -1,0 +1,2 @@
+// An empty collection literal has no element to give it a type.
+let names = [];

@@ -1,0 +1,23 @@
+error[E0286]: a place bound as a reference is written with '&'
+ --> $DIR/reference-field-bind-missing.nra:9:17
+  |
+9 |         alias = backing;
+  |                 ^^^^^^^ bound as a reference here
+  |
+help: write '&' before it
+  |
+9 |         alias = &backing;
+  |                 +
+
+error[E0286]: a place bound as a reference is written with '&'
+  --> $DIR/reference-field-bind-missing.nra:10:17
+   |
+10 |         other = seed;
+   |                 ^^^^ bound as a reference here
+   |
+help: write '&' before it
+   |
+10 |         other = &seed;
+   |                 +
+
+For more information about this error, try `neura explain E0286`.

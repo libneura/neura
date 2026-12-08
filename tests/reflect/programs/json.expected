@@ -1,5 +1,5 @@
 {"id":7,"name":"Ada","score":2.5,"active":true,"span":[1,9],"home":{"city":"Paris","zip":75001},"nickname":"ace"}
-User(id: 7, name: Ada, score: 2.5, active: true, span: (1, 9), home: Address(city: Paris, zip: 75001), nickname: Some(ace))
+User(id: 7, name: Ada, score: 2.5, active: true, span: (1, 9), home: Address(city: Paris, zip: 75001), nickname: ace)
 true
 {"owner":"Bo","notes":["a","b"],"balance":42,"pin":"<redacted>","kind":{"variant":"Rect","payload":[3,4]}}
 Bo 42 0000 9 Rect(3, 4) 2

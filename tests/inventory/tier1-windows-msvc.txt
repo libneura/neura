@@ -82,6 +82,7 @@ diagnostics-fix-library
 diagnostics-fix-options
 diagnostics-fix-report
 diagnostics-fix-retired
+diagnostics-fix-scale
 diagnostics-unit-edits
 diagnostics-unit-render
 diagnostics-unit-sink

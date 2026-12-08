@@ -14,7 +14,7 @@ let declared = func() -> bool {
     if (chain_subject3 != 3 && chain_subject3 != 4) {
         return first;
     } else {
-        const chain_subject2 = next();
-        return chain_subject2 < 0 || chain_subject2 < chain_subject;
+        const chain_subject4 = next();
+        return chain_subject4 < 0 || chain_subject4 < chain_subject;
     }
 };

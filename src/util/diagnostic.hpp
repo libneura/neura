@@ -9,6 +9,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -264,19 +265,31 @@ public:
     // or after `from`: the same severity, code, location, and message. A
     // construct that a stage lowers twice reports its warnings once. The
     // entry kept gains the fixes of a repeat that differ from its own.
+    // An index of the entries kept, keyed by what makes two the same, keeps
+    // the pass linear in the number of entries.
     void deduplicate(std::size_t from) {
         std::vector<Diagnostic> kept;
         std::vector<bool> kept_pinned;
+        std::unordered_map<std::string, std::size_t> index;
         for (std::size_t i = from; i < entries_.size(); ++i) {
             const auto& entry = entries_[i];
-            bool repeated = false;
-            for (std::size_t k = 0; k < kept.size(); ++k) {
+            std::string key;
+            key += std::to_string(static_cast<int>(entry.severity()));
+            key += '\x1f';
+            key += entry.code();
+            key += '\x1f';
+            key += entry.span.file;
+            key += '\x1f';
+            key += std::to_string(entry.span.offset);
+            key += '\x1f';
+            key += std::to_string(entry.span.length);
+            key += '\x1f';
+            key += entry.what();
+            const auto [found, added] = index.try_emplace(std::move(key), kept.size());
+            const bool repeated = !added;
+            if (repeated) {
+                const auto k = found->second;
                 auto& earlier = kept[k];
-                repeated = earlier.severity() == entry.severity() && earlier.code() == entry.code() &&
-                           earlier.span.file == entry.span.file && earlier.span.offset == entry.span.offset &&
-                           earlier.span.length == entry.span.length &&
-                           std::string_view(earlier.what()) == entry.what();
-                if (!repeated) continue;
                 if (pinned_[i]) kept_pinned[k] = true;
                 // A site reported again with a different fix, such as a
                 // generic body lowered for two instances, keeps both fixes,
@@ -287,7 +300,6 @@ public:
                                 return same_suggestion(other, suggestion);
                             }))
                             earlier.edit().suggestions.push_back(suggestion);
-                break;
             }
             if (!repeated) {
                 kept.push_back(entry);

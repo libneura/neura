@@ -1,0 +1,30 @@
+// The descriptor of an optional (docs/lang/Types.md, Generic enums): it is
+// named as written, T?, is distinct from its payload's, and names its payload
+// as its one generic argument, for a value payload and for a class payload,
+// which is one word at run time; also for a field declared optional.
+import Std.Io.Console as console;
+import Std.Program as program;
+import * from Std.Core.Optional;
+import Std.Reflect.Type.TypeDescriptor as types;
+
+let Node = record (value: int32);
+let Holder = class (
+    export let item: Node? = Optional<Node>.None;
+    export let init = func { };
+);
+
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let node = types.of<Node>();
+        let maybe = types.of<Node?>();
+        let twice = types.of<Node??>();
+        let count = types.of<int32?>();
+        console.print_line(node.name + " " + maybe.name + " " + twice.name + " " + count.name);
+        console.print_line((node.id == maybe.id).to_string() + " " + (maybe.id == twice.id).to_string());
+        console.print_line(maybe.generic_origin + " " + maybe.generic_arguments[0] + " " + twice.generic_arguments[0]
+                           + " " + count.generic_arguments[0]);
+        let holder = types.of<Holder>();
+        console.print_line(holder.fields[0].name + ": " + holder.fields[0].type_name());
+        return program.ExitCode.Ok;
+    };
+);

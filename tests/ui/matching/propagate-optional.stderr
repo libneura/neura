@@ -2,7 +2,7 @@ error[E0496]: '?' on a value that is not a Result
  --> $DIR/propagate-optional.nra:9:17
   |
 9 |     let value = lookup(key)?;
-  |                 ^^^^^^^^^^^ this has type Optional<int32>
+  |                 ^^^^^^^^^^^ this has type int32?
   |
   = help: convert it to a Result first, as in 'to_result(error)?'
 

@@ -8,7 +8,7 @@
 ((1, true), (x,)) ((int32, bool), (string,))
 (int32,)[list]
 Box<(int32, string)> Box<(int32,)>
-Optional<(int32,)> Some((4,))
+(int32,)? (4,)
 One((5,)) Two((6, z))
 func((int32, string)) -> (string, int32)
 (int32, bool) (int32,)

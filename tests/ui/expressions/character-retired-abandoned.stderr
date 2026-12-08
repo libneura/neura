@@ -1,0 +1,17 @@
+error[E0403]: expected string, got uint8
+ --> $DIR/character-retired-abandoned.nra:4:9
+  |
+4 | let m = 'A' == s;
+  |         ^^^ expected string, found uint8
+
+error[E0290]: a character literal is retired; write a byte literal
+ --> $DIR/character-retired-abandoned.nra:4:9
+  |
+4 | let m = 'A' == s;
+  |         ^^^ write b'A', with 'as' where the literal stands for another integer type
+  |
+  = note: the statement that holds it has another error, so the types that its fix depends on are not final
+  = help: write b'A' where the literal is a 'byte', and b'A' as T where it stands for another integer type T, as in b'A' as int32
+
+Some errors have detailed explanations: E0290, E0403.
+For more information about an error, try `neura explain E0290`.

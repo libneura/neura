@@ -456,15 +456,28 @@ private:
                text == "continue" || text == "destroy";
     }
 
+    // Whether a ';' inserted after the previous token plainly ends what it
+    // ends: the next token is on a later line, closes a block, or is the
+    // end of the file. Between two things on one line, as in `var n = 0;`,
+    // a missing ';' is one guess among others, so the insertion is offered
+    // but `neura check --fix` does not apply it.
+    Applicability semicolon_applicability(const Span& after) const {
+        const auto& next = current();
+        const bool ended = next.kind == TokenKind::End || (next.kind == TokenKind::Symbol && next.text == "}") ||
+                           next.span.line > after.line;
+        return ended ? Applicability::MachineApplicable : Applicability::MaybeIncorrect;
+    }
+
     // A missing ';' is reported where it belongs, immediately after the
-    // previous token, with an insertion that `neura check --fix` applies.
+    // previous token, with an insertion that `neura check --fix` applies
+    // where the statement plainly ended there.
     [[noreturn]] void missing_semicolon(std::string_view note = {}) const {
         const auto after = after_previous();
         const auto& next = current();
         auto error = Diagnostic(after, "expected ';'").with_code("E0201").label("expected ';' here");
         if (next.span.offset != after.offset)
             error.label(next.span, next.kind == TokenKind::End ? "found the end of the file" : "found '" + next.text + "'");
-        error.suggest("add the missing ';'", after, ";", Applicability::MachineApplicable);
+        error.suggest("add the missing ';'", after, ";", semicolon_applicability(after));
         if (!note.empty()) error.note(std::string(note));
         throw error;
     }
@@ -562,7 +575,13 @@ private:
         return result;
     }
 
-    TypeSyntax type() {
+    // `operand` is set for the type of `as`, `is` and `!is`, where a '?'
+    // after the type may also begin the retired conditional operator
+    // (E0278) or a coalescing `??`: there a '?' or '??' is the type's
+    // optional suffix only when the token after it cannot begin an
+    // expression, or is `[]`. Everywhere else a type is followed by no
+    // expression, so the suffix is always read (`-> C? { ... }`).
+    TypeSyntax type(bool operand = false) {
         const nesting::Level level(current().span);
         const auto start = cursor_;
         const bool reference = match("&");
@@ -614,19 +633,61 @@ private:
                 result.arguments = type_arguments();
             }
         }
-        while (match("[")) {
-            const bool list = current().kind == TokenKind::Identifier && current().text == "list";
-            if (list) {
+        while (true) {
+            if (at("[")) {
+                const auto open = current().span;
                 advance();
+                const bool list = current().kind == TokenKind::Identifier && current().text == "list";
+                if (list) {
+                    advance();
+                }
+                expect("]");
+                result.suffixes.push_back(list ? TypeSuffix::List : TypeSuffix::Array);
+                result.suffix_spans.push_back(through_previous(open));
+            } else if ((at("?") || at("??")) && optional_suffix(operand)) {
+                // Each layer is a node of the type: `T????...` nests as
+                // deeply as it is written (E0809).
+                const auto& mark = advance();
+                const auto layers = mark.text.size();
+                for (std::size_t layer = 0; layer < layers; ++layer) {
+                    nesting::wrap(mark.span);
+                    result.suffixes.push_back(TypeSuffix::Optional);
+                    result.suffix_spans.push_back(mark.span);
+                }
+            } else {
+                break;
             }
-            result.collections.push_back(list ? CollectionKind::List : CollectionKind::Array);
-            expect("]");
         }
         result.span = span_from(start);
         if (reference && result.reference)
             throw Diagnostic(result.span, "a type can have only one reference prefix").with_code("E0206");
         result.reference |= reference;
         return result;
+    }
+
+    // Whether the '?' or '??' at the cursor is the optional suffix of the
+    // type before it (see type()). After a cast or a type test it is unless
+    // the next token can begin an expression; `[]` and `[list]` are suffixes.
+    // A '{' counts as not beginning an expression here, so that a block or
+    // an arm that follows a test, `x is C? { ... }`, stays a suffix position
+    // whatever a brace may begin in an expression: a later brace literal
+    // must not change what this text means.
+    bool optional_suffix(bool operand) const {
+        if (!operand) return true;
+        const auto& next = tokens_[cursor_ + 1];
+        if (next.kind != TokenKind::Symbol) return !begins_expression(next);
+        if (next.text == "[") return next_is(2, "]") || (next_is_word(2, "list") && next_is(3, "]"));
+        if (next.text == "{") return true;
+        return !begins_expression(next);
+    }
+
+    // The span from the token that `open` begins through the token before
+    // the cursor.
+    Span through_previous(const Span& open) const {
+        auto span = open;
+        const auto& last = tokens_[cursor_ - 1].span;
+        span.length = last.offset + last.length - open.offset;
+        return span;
     }
 
     // Anonymous classes (Types.md, Anonymous classes). In a type
@@ -908,7 +969,7 @@ private:
         }
         result.expression_body = true;
         Statement statement{};
-        statement.kind = result.type->name == "void" && result.type->collections.empty()
+        statement.kind = result.type->name == "void" && result.type->suffixes.empty()
             ? Statement::Kind::Expression : Statement::Kind::Return;
         statement.expressions.push_back(marked_expression(1, true, branch_keyword));
         statement.span = statement.expressions.front().span;
@@ -2447,7 +2508,7 @@ private:
                                   "a class hook clause ends with ';'")
                        .label(current().kind == TokenKind::End ? "expected ';' before the end of the file"
                                                                : "expected ';', " + found_text(current()))
-                       .suggest("add the missing ';'", after, ";", Applicability::MachineApplicable));
+                       .suggest("add the missing ';'", after, ";", semicolon_applicability(after)));
         } else {
             advance();
         }
@@ -2854,7 +2915,7 @@ private:
     void destructure_tail(Statement& result) {
         if (match(":")) {
             result.binding_type = type();
-            if (result.binding_type->name != "[tuple]" || !result.binding_type->collections.empty() ||
+            if (result.binding_type->name != "[tuple]" || !result.binding_type->suffixes.empty() ||
                 result.binding_type->reference) {
                 const auto names = result.bindings.size();
                 throw Diagnostic(result.binding_type->span, "a destructuring annotation must be a tuple type")
@@ -2939,6 +3000,7 @@ private:
             // parentheses makes the subject a tuple (Types.md, Tuples).
             const auto open = cursor_;
             expect("(");
+            if (at(")")) throw empty_parentheses(open, "a value");
             try {
                 auto subject = expression();
                 if (match(",")) {
@@ -3255,6 +3317,10 @@ private:
         expect("(");
         if (at("let") || at("const")) {
             const auto start = cursor_;
+            // A header that is not a for-each is read again from `start`,
+            // so what this reading recorded (a retired tuple type, E0276)
+            // is recorded once, by the reading that is kept.
+            const auto recorded = recorded_mark();
             const bool constant = at("const");
             advance();
             if (current().kind == TokenKind::Identifier) {
@@ -3278,6 +3344,7 @@ private:
                     return result;
                 }
             }
+            take_recorded(recorded);
             cursor_ = start;
         }
         result.kind = Statement::Kind::For;
@@ -3330,8 +3397,8 @@ private:
         if (top.step_colon)
             throw Diagnostic(operator_span, "a '..=' statement takes no step").with_code("E0262")
                 .label("'..=' as a statement").label(*top.step_colon, "a step is written here")
-                .note("as a statement, 'place ..= text;' appends text to a string; "
-                      "in an expression, 'start ..= stop : step' is an inclusive range")
+                .note("'..=' makes an inclusive range, 'start ..= stop : step'; text is appended with "
+                      "'place += text;'")
                 .help("to make a stepped range, use it as a value: 'let r = start ..= stop : step;'");
         if (const auto* access = optional_access(top.operands.front()))
             throw Diagnostic(*access->operator_span, "malformed optional access: '?.' is not an assignment target")
@@ -3356,6 +3423,32 @@ private:
         result.expressions.clear();
         result.expressions.push_back(std::move(place));
         result.expressions.push_back(std::move(right));
+        return true;
+    }
+
+    // `x as int? - 1`: after a cast or a type test, a '?' that a token
+    // beginning an expression follows is read as the conditional operator's
+    // (see optional_suffix()), so a cast to an optional type that an
+    // operator, a call or an index continues needs parentheses. When the
+    // cast is the whole left operand the help shows them; the edit is not
+    // applied by `check --fix`, since an optional is not an operand of
+    // arithmetic, a call or an index either.
+    bool optional_cast_operand(Diagnostic& error, const Expr& left, const Span& question) const {
+        const Expr* cast = &left;
+        if (cast->kind == Expr::Kind::Unary && cast->is_not && !cast->operands.empty()) cast = &cast->operands.front();
+        if (cast->kind != Expr::Kind::Cast && cast->kind != Expr::Kind::TypeTest) return false;
+        if (left.span.offset + left.span.length != question.offset) return false;
+        const auto operand = source_text(left.span);
+        const std::string word = cast->kind == Expr::Kind::Cast ? "as" : "is";
+        error.help("for an optional type after '" + word + "', put the operand in parentheses: '(" +
+                   operand.value_or("x " + word + " T") + "?)'");
+        if (!operand) return true;
+        if (left.grouped) return true;
+        const auto end = question.offset + question.length;
+        const auto open = source_span(question.file, left.span.offset, 0);
+        const auto close = source_span(question.file, end, 0);
+        if (open && close)
+            error.suggest("put the cast in parentheses", {{*open, "("}, {*close, ")"}}, Applicability::MaybeIncorrect);
         return true;
     }
 
@@ -3717,7 +3810,9 @@ private:
                         .help("test the receiver for nil and assign through '.'");
                 result.kind = Statement::Kind::Assignment;
                 result.assignment_operator = advance().text;
-                result.expressions.push_back(expression());
+                // The right side of '=' may begin with '&': the constructor's
+                // assignment that binds a reference field takes one.
+                result.expressions.push_back(result.assignment_operator == "=" ? marked_expression() : expression());
             }
         }
         return result;
@@ -3750,9 +3845,9 @@ private:
         return 0;
     }
 
-    // An argument, an initializer or a returned value, which may begin with
-    // '&': it marks the place bound as a reference (E0286, E0293). A '&'
-    // anywhere else is E0285.
+    // An argument, an initializer, a returned value or the right side of an
+    // assignment, which may begin with '&': it marks the place bound as a
+    // reference (E0286, E0293). A '&' anywhere else is E0285.
     Expr marked_expression(int minimum_precedence = 1, bool range_step = true, std::string_view branch_keyword = {}) {
         std::optional<Span> mark;
         if (at("&")) mark = advance().span;
@@ -3832,10 +3927,12 @@ private:
                          (after.text == "-" || after.text == "(" || after.text == "[" || after.text == "{" ||
                           after.text == "++" || after.text == "--" || after.text == "!" || after.text == "~")) ||
                         (after.kind == TokenKind::Keyword && after.text == "not")) {
-                        const auto operand = source_text(left.span);
-                        const auto rest = source_text(when_true.span);
-                        error.help("to return an error here, write '(" + operand.value_or("r") + "?) " +
-                                   rest.value_or("") + "'");
+                        if (!optional_cast_operand(error, left, question)) {
+                            const auto operand = source_text(left.span);
+                            const auto rest = source_text(when_true.span);
+                            error.help("to return an error here, write '(" + operand.value_or("r") + "?) " +
+                                       rest.value_or("") + "'");
+                        }
                     }
                     throw;
                 }
@@ -4067,7 +4164,7 @@ private:
             }
             const auto name = advance();
             advance();
-            auto target = type();
+            auto target = type(true);
             // E0291 is reported once the type is read, so that a missing
             // type keeps its own error and the fix never leaves one.
             if (is_word) retired_is_not(*is_word, *negation);
@@ -4097,7 +4194,7 @@ private:
                     is_word = word.span;
                 }
             }
-            auto target = type();
+            auto target = type(true);
             if (is_word) retired_is_not(*is_word, *negation);
             auto conversion = make_expression(test ? Expr::Kind::TypeTest : Expr::Kind::Cast, span_from(start));
             conversion.type = std::move(target);
@@ -4224,8 +4321,14 @@ private:
         const nesting::Window window;
         const auto start = cursor_;
         auto operand = primary(branch_keyword);
-        // `b'A' as T` binds looser than what follows the literal here.
-        if (operand.character && (at(".") || at("?.") || at("[") || at("(") || at("?") || at("++") || at("--")))
+        // `b'A' as T` in parentheses nests two levels deeper than the
+        // literal; the margin keeps its text under the limit (E0809).
+        constexpr std::size_t fix_margin = 8;
+        if (operand.character) operand.character_fits = nesting::height() + fix_margin <= limits::syntax_nesting;
+        // `b'A' as T` binds looser than what follows the literal here, and
+        // a `<` after it would open the type's arguments: `b'A' as T < x`.
+        if (operand.character &&
+            (at(".") || at("?.") || at("[") || at("(") || at("?") || at("++") || at("--") || at("<")))
             operand.character_wrapped = true;
         return propagation(start, postfix_tail(start, std::move(operand)));
     }
@@ -4516,6 +4619,12 @@ private:
             auto result = expression();
             if (match(",")) return tuple_expression(start, std::move(result));
             expect(")");
+            // A literal in square brackets keeps its own span, which the
+            // group's replaces (E0288).
+            if (result.kind == Expr::Kind::Collection && !result.parenthesized_tuple && !result.grouped)
+                result.brackets = result.span;
+            // A character literal's fix replaces its own token (E0290).
+            if (result.character && !result.grouped) result.chain_span = result.span;
             result.span = span_from(start);
             result.grouped = true;
             return result;
@@ -4615,10 +4724,11 @@ private:
         if (token.kind == TokenKind::String && token.parts) return interpolated_string();
         if (token.kind == TokenKind::String) return token_expression(Expr::Kind::String);
         if (token.text == "&")
-            throw Diagnostic(token.span, "a '&' stands only before an argument, an initializer or a returned value")
+            throw Diagnostic(token.span, "a '&' stands only before an argument, an initializer, a returned value or "
+                                         "an assigned value")
                 .with_code("E0285").label("'&' is not an operator here")
                 .help("write '&' at the start of the argument, as in 'increment(&count)', or of a '&T' "
-                      "initializer or returned value");
+                      "initializer, returned value or assigned value");
         throw Diagnostic(token.span, "expected an expression").with_code("E0204")
             .label(token.kind == TokenKind::End ? std::string("expected an expression before the end of the file")
                                                 : "expected an expression, found '" + token.text + "'");
@@ -4675,6 +4785,8 @@ private:
                 take_recorded(recorded);
                 cursor_ = *type_end;
                 for (const auto& error : type_recorded) record(error);
+            } else {
+                result.type_reading_retired = std::move(type_recorded);
             }
         }
         expect(")");

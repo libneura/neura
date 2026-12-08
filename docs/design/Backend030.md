@@ -8,10 +8,10 @@ The worker wire library implements the framing, identity check and message order
 
 <!-- example: fragment: Std.App, Std.Net.Http and Std.Data.Sql are not implemented until A4 -->
 ```neura
-let app = import:Std.App;
-let http = import:Std.Net.Http;
-let result = import:Std.Core.Result;
-let unit = import:Std.Core.Unit;
+import Std.App as app;
+import Std.Net.Http as http;
+import Std.Core.Result as result;
+import Std.Core.Unit as unit;
 
 export let serve = func(context: app.Context) -> result.Result<unit.Unit> {
     last pool = context.sql_pool("main")?;
@@ -62,7 +62,7 @@ Departures, each to be confirmed by the owner:
 
 1. **Entry.** Backend030 has `Std.App` supply the image entry and call an exported `serve`. A library module cannot do that today: an inherited `main` that calls a requirement of the derived module is rejected (`E0899`), and without the project build there is no target `entry` to find `serve` by. Until `neura build --project` exists, the entry module is an ordinary `Std.Program.Entry` whose `main` is `app.run(serve)`.
 2. **No `?` and no `using`** on this branch's language baseline: `Std.App` and the examples use `match`.
-3. **Header and log fields** cross the host boundary as one flat `string[list]` of alternating names and values, because a host call cannot carry a list of tuples (`E0801`). `Std.App` presents them as `[string, string][list]`.
+3. **Header and log fields** cross the host boundary as one flat `string[list]` of alternating names and values, because a host call cannot carry a list of tuples (`E0801`). `Std.App` presents them as `(string, string)[list]`.
 4. **Configuration** reaches the worker through `Call`/`Return` frames; the worker never holds the host's configuration. Logs are written by the worker to the inherited standard error as JSON lines with the request identifier. No other `Call` operation exists yet.
 5. **`Cancel`** is not sent: at the deadline the host kills the worker with `SIGKILL` and answers 504 (or closes the connection inside a streamed response); no grace period applies to a request past S-8. A worker whose channel ends without `Done` gets the grace period S-12 (5 s) to exit before it is killed.
 6. **The handler interface** the `Std.Net.Http` router implements is `Std.App.Handler` (below), not `http.Router` itself, so that `Std.App` does not depend on `Std.Net.Http`.
@@ -183,10 +183,10 @@ Decisions taken without the owner, within the owner's yes:
 
 ```text
 Std.App.Handler = interface ( let handle = func(request: Request) -> Result<Response>; )
-Std.App.Request: method, target, path, query (strings), headers ([string, string][list], lowercase names,
+Std.App.Request: method, target, path, query (strings), headers ((string, string)[list], lowercase names,
                  arrival order), body (uint8[list], complete), client, scheme ("http" or "https"),
                  request_id; header(name) -> Optional<string>; body_text() -> Result<string>
-Std.App.Response(status: int, headers: [string, string][list], body: uint8[list]); with_header(name, value)
+Std.App.Response(status: int, headers: (string, string)[list], body: uint8[list]); with_header(name, value)
 Std.App.text, html, json (status, string) -> Response; empty(status) -> Response; handler_of(func) -> Handler
 ```
 
@@ -303,7 +303,7 @@ A provider is trusted host code behind host services. The ABI is today's `nvm::H
 | Error codes extend the existing table ([Stdlib](../lang/Stdlib.md#45-host-services)): 16 `TooLarge`, 17 `Busy`, 18 `OutcomeUnknown`, 19 `PoolExhausted`, 20 `VersionMismatch`, 21 `ConstraintViolation`, 22 `Serialization`. The library maps them to new `IoErrorKind` values of the same names. | codes defined; the library maps them to `Other` |
 | Capability groups are added to `nvm::Capabilities`, all denied by default: `ui`, `http_client`, `bridge`, `http_server`, `sql`, `app`, `desktop`. Which target kind may list which is the table of [the overview](Apps030.md#capability-groups). A target's manifest lists the groups and their scope (origins, pool names, operations); the host grants exactly those. A denied service binds and answers 14, as today. | partly: `http_server`, `app` and `sql` |
 | Handles (connections, statements, transactions, bodies) are numbers valid for one execution, checked against a generation; a forged or stale one is `invalid_input`. | implemented for SQL connections and cursors: a per-request table of numbers never reused |
-| `import:c` and dynamic native calls stay unusable together with tasks, as today. A provider is not a way around that rule. | proposed |
+| `import c(...)` and dynamic native calls stay unusable together with tasks, as today. A provider is not a way around that rule. | proposed |
 
 Every service below is version 1. Text is UTF-8 text, bytes a `uint8` sequence, a handle an `int64`, a time a count of nanoseconds as `int64`, and *pairs* a list of name and value texts. The error of each is a `uint32` code of the table above, except the SQL services, whose error is a code and a detail text (a constraint or column name, never row data).
 

@@ -108,7 +108,7 @@ Errors about declarations, scopes, and name resolution.
 | [E0282](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0282.md) | retired 'using' binding without 'const' |
 | [E0283](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0283.md) | retired 'new with' |
 | [E0284](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0284.md) | reserved word used as a name |
-| [E0285](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0285.md) | '&' outside an argument, an initializer or a returned value |
+| [E0285](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0285.md) | '&' outside an argument, an initializer, a returned value or an assigned value |
 | [E0286](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0286.md) | place bound as a reference without '&' |
 | [E0287](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0287.md) | retired string chain or '..=' statement |
 | [E0288](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0288.md) | retired tuple literal in square brackets |
@@ -164,7 +164,7 @@ Errors about types, values, calls, and statements.
 | [E0422](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0422.md) | expected a value |
 | [E0423](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0423.md) | expression is not callable |
 | [E0424](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0424.md) | literal out of range |
-| [E0425](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0425.md) | type cannot be inferred |
+| [E0425](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0425.md) | nil requires a class reference type |
 | [E0426](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0426.md) | tuple arity mismatch |
 | [E0427](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0427.md) | invalid enum variant use |
 | [E0428](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0428.md) | invalid primitive reference |
@@ -288,6 +288,7 @@ Errors about inheritance, interfaces, construction, destruction, field accessors
 | [E0577](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0577.md) | ambiguous static requirement |
 | [E0578](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0578.md) | conformance declared by a module |
 | [E0579](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0579.md) | unknown or misplaced derivation |
+| [E0586](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0586.md) | an empty collection literal needs an expected type |
 | [E0590](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0590.md) | unsupported JSON codec shape |
 | [E0591](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0591.md) | override on a member that replaces nothing |
 | [E0580](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0580.md) | type is not deeply immutable |

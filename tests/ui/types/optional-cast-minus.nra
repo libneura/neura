@@ -1,0 +1,3 @@
+// After `as`, a '?' that '-' follows is read as the retired conditional
+// operator, so a cast to an optional type takes parentheses.
+let shift = func(count: int) -> int => count as int? - 1;

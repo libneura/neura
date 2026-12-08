@@ -204,7 +204,7 @@ NEURA_TEST(structure, the_inline_limit_walks_a_recursive_enum_once) {
         message = error.what();
     }
     check_equal(code, std::string("E0449"), "code");
-    check(message.find("[int32 x 70]") != std::string::npos, "the tuple is named: " + message);
+    check(message.find("(int32 x 70)") != std::string::npos, "the tuple is named: " + message);
 }
 
 NEURA_TEST(structure, containment_of_the_standard_library) {

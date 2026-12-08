@@ -156,8 +156,11 @@ let App = module:program.Entry (
         self.assertIn("write the byte literal b'\\\\x02'", json.dumps(retired))
         self.client.request('evaluate', {'frameId': frame['id'], 'expression': "'ab'"}, success=False)
         # So is a byte literal (docs/lang/CoreLanguage.md, Byte literals).
-        self.assertEqual(self.client.request('evaluate', {'frameId': frame['id'], 'expression': "b'A'"})['result'], '65')
-        self.assertEqual(self.client.request('evaluate', {'frameId': frame['id'], 'expression': "counter < b'\\x02' && b'\\n' == 10"})['result'], 'true')
+        byte = self.client.request('evaluate', {'frameId': frame['id'], 'expression': "b'A'"})
+        self.assertEqual((byte['result'], byte['type']), ('65', 'uint8'))
+        # The evaluator compares integer values whatever their types, so
+        # only comparisons that the language accepts are asserted here.
+        self.assertEqual(self.client.request('evaluate', {'frameId': frame['id'], 'expression': "b'\\x01' < b'\\x02' && b'\\n' == 10"})['result'], 'true')
         self.client.request('evaluate', {'frameId': frame['id'], 'expression': "b'\\u{41}'"}, success=False)
         self.client.request('evaluate', {'frameId': frame['id'], 'expression': 'false && (counter = 9)'}, success=False)
         self.client.request('evaluate', {'frameId': frame['id'], 'expression': 'counter = 9'}, success=False)
@@ -1238,6 +1241,21 @@ let App = module:program.Entry (
                 failed = self.client.request('launch', {'program': str(path), 'cwd': str(self.root), 'env': env},
                                              success=False)
                 self.assertIn(message, failed['message'])
+
+    def test_a_retired_tuple_literal_is_not_launched(self):
+        # A tuple literal in square brackets is E0288, which lowering finds
+        # only through a diagnostic sink; the launch fails with it rather
+        # than run the literal as a tuple.
+        path = self.source('bracket-tuple.nra', """import Std.Program as program;
+let pair: (int32, string) = [1, "a"];
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        return program.ExitCode.Ok;
+    };
+);
+""")
+        failed = self.client.request('launch', {'program': str(path), 'cwd': str(self.root)}, success=False)
+        self.assertIn('a tuple literal in square brackets is retired', failed['message'])
 
     def test_http_client_scope(self):
         path = self.source('http-scope.nra', """import Std.Program as program;

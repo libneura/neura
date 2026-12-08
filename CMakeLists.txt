@@ -527,6 +527,7 @@ add_library(neura_compiler STATIC
     src/neura-ir/scoped_resources.cpp
     src/neura-ir/event_guard.cpp
     src/neura-ir/specialize.cpp
+    src/neura-ir/optional_layout.cpp
     src/neura-ir/type_of.cpp
     src/neura-ir/reflect.cpp
     src/neura-ir/containment.cpp
@@ -2007,6 +2008,10 @@ if(BUILD_TESTING AND NEURA_SDK)
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/nil-table.py" "$<TARGET_FILE:neura>")
     add_test(NAME tools-nil-migrate COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/tools/nil-migrate.py" "$<TARGET_FILE:neura>")
+    # The one-word optional: the same image from source and through .nir.
+    add_test(NAME expressions-optional-layout COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/optional-layout.py" "$<TARGET_FILE:neura>")
+    set_tests_properties(expressions-optional-layout PROPERTIES TIMEOUT 300)
     add_test(NAME expressions-nil-override-defaults COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/nil-override-defaults.py" "$<TARGET_FILE:neura>")
     add_test(NAME expressions-nil-loop-scaling COMMAND "${Python3_EXECUTABLE}"
@@ -2216,6 +2221,12 @@ if(BUILD_TESTING AND NEURA_SDK)
     add_test(NAME nesting-limits COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/diagnostics/nesting_limits.py" "$<TARGET_FILE:neura>" --tools)
     set_tests_properties(nesting-limits PROPERTIES TIMEOUT 600)
+    # Checks and fixes take time linear in the number of sites: '&' marks,
+    # E0286, E0287 and E0288 fixes, and array literals at 16,000 and 64,000 sites;
+    # and literals and patterns nested 500 and 2,000 deep, in time quadratic in the depth.
+    add_test(NAME diagnostics-fix-scale COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/diagnostics/fix_scale.py" "$<TARGET_FILE:neura>")
+    set_tests_properties(diagnostics-fix-scale PROPERTIES TIMEOUT 900)
     # Whether value members support an enum is decided once per enum. On
     # these 42 enums held by value in layers, following each path took
     # minutes in `neura build`.

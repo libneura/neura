@@ -1,0 +1,3 @@
+// After `as`, a '?' that '[' and an index follow is read as the retired
+// conditional operator, so a cast to an optional type takes parentheses.
+let first = func(items: int[]) -> int => items as int[]? [0];

@@ -10,8 +10,7 @@
 namespace {
 
 int serve(const std::vector<std::string>& arguments, const std::filesystem::path& self) {
-    (void)self;
-    return neura::tooling::run_lsp(arguments);
+    return neura::tooling::run_lsp(arguments, neura::cli::standard_library(self));
 }
 
 int rename_files(const std::vector<std::string>& arguments, const std::filesystem::path& self) {

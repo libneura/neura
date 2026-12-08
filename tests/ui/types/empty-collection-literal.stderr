@@ -1,0 +1,7 @@
+error[E0586]: empty collection literal needs an expected type
+ --> $DIR/empty-collection-literal.nra:2:13
+  |
+2 | let names = [];
+  |             ^^
+
+For more information about this error, try `neura explain E0586`.

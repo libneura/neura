@@ -1,4 +1,5 @@
 #include "specialize.hpp"
+#include "optional_layout.hpp"
 
 #include "frozen.hpp"
 #include "ownership.hpp"
@@ -74,9 +75,9 @@ std::string type_text(const IrType& type) {
     if ((type.kind == TypeKind::Array || type.kind == TypeKind::List) && type.arguments.size() == 1)
         return type_text(type.arguments.front()) + (type.kind == TypeKind::Array ? "[]" : "[list]");
     if (type.kind == TypeKind::Tuple) {
-        std::string text = "[";
+        std::string text = "(";
         for (std::size_t i = 0; i < type.arguments.size(); ++i) text += (i ? ", " : "") + type_text(type.arguments[i]);
-        return text + "]";
+        return text + (type.arguments.size() == 1 ? ",)" : ")");
     }
     if (type.arguments.empty()) return type.name;
     std::string text = type.name + "<";
@@ -521,9 +522,14 @@ private:
             const auto found = context.substitution->find(original.symbol);
             return found == context.substitution->end() ? original : found->second;
         }
-        IrType result = original;
-        for (auto& argument : result.arguments) {
-            argument = type(argument, context, where);
+        // Built from the substituted arguments, not from a copy of
+        // `original` whose arguments are then replaced: that copy took time
+        // in the size of the whole type at each level, so a type nested d
+        // deep cost d squared, and a nested literal's d nodes d cubed.
+        IrType result{original.kind, original.name, original.symbol, {}};
+        result.arguments.reserve(original.arguments.size());
+        for (const auto& argument : original.arguments) {
+            result.arguments.push_back(type(argument, context, where));
         }
         if (is_function_value(result) && std::ranges::all_of(result.arguments, concrete)) {
             return callable_type(result, where);
@@ -1586,11 +1592,17 @@ void specialize(IrProgram& program, const SpecializationLimits& limits) {
     const bool reflects = prepare_reflection(program);
     Specializer(program, limits).run();
     take_unit_as_void(program);
-    guard_managed_pointers_in_native_packing(program);
     // typeof (docs/design/Expressions030.md) needs the concrete types and
-    // the program's classes, which exist only now.
+    // the program's classes, which exist only now. It and reflection run
+    // before C? becomes one word, so that the names and descriptors they
+    // build see the optional as written; the code they generate is then
+    // erased with the rest.
     expand_type_of(program);
     if (reflects) expand_reflection(program);
+    // C? is one word from here on (optional_layout.hpp), before anything
+    // below reads a type's layout.
+    if (limits.one_word_optionals) erase_reference_optionals(program);
+    guard_managed_pointers_in_native_packing(program);
     // Polls are a property of the whole program, and the isolation rules of
     // Concurrency.md section 5 need the concrete types that exist only now:
     // a generic function is checked at each specialization.

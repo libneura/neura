@@ -255,7 +255,11 @@ int emit_ir(const Options& options) {
             throw std::runtime_error("--nil-graph prints alone, without -o or --nil-table");
         if (options.optimize) {
             neura::require_valid_lowered_ir(program, "before specialization");
-            neura::specialize(program);
+            // Like the table, the graph keeps C? as the enum it is written
+            // as, before the one-word step erases it.
+            neura::SpecializationLimits limits;
+            limits.one_word_optionals = false;
+            neura::specialize(program, limits);
         }
         neura::print_nil_graph(std::cout, program);
         return 0;
@@ -274,7 +278,11 @@ int emit_ir(const Options& options) {
     // default listing is what conversion receives: specialized and optimized.
     if (options.optimize) {
         neura::require_valid_lowered_ir(program, "before specialization");
-        neura::specialize(program);
+        // The table reports optionality as written, so its listing keeps
+        // C? as the enum it is before it becomes one word.
+        neura::SpecializationLimits limits;
+        limits.one_word_optionals = !options.nil_table;
+        neura::specialize(program, limits);
         if (options.nil_table) neura::print_nil_table(nil_table, program);
         neura::check_using_results(program);
         neura::check_storage(program, neura::StorageStage::Specialized);

@@ -75,7 +75,7 @@ Typed, bounded channels are the default way for tasks to share work ([Concurrenc
 
 ```neura
 let total = func(count: int) -> int {
-    let [out, incoming, closer] = channels.open<int>(4);
+    let (out, incoming, closer) = channels.open<int>(4);
     let sum = 0;
     scope {
         spawn produce(out, count);

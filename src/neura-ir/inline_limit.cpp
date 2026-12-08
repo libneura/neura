@@ -65,7 +65,8 @@ std::string describe_shape(const IrProgram& program, const IrType& type) {
     case TypeKind::Tuple: {
         std::vector<std::string> parts;
         for (const auto& element : type.arguments) parts.push_back(describe_shape(program, element));
-        std::string text = "[";
+        // As the source spells a tuple: `(A, B)`, and `(A,)` for one element.
+        std::string text = "(";
         for (std::size_t i = 0; i < parts.size();) {
             auto run = i;
             while (run < parts.size() && parts[run] == parts[i]) ++run;
@@ -74,7 +75,7 @@ std::string describe_shape(const IrProgram& program, const IrType& type) {
             if (run - i > 1) text += " x " + std::to_string(run - i);
             i = run;
         }
-        return text + "]";
+        return text + (parts.size() == 1 ? ",)" : ")");
     }
     case TypeKind::Array:
     case TypeKind::List:

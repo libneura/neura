@@ -106,4 +106,13 @@ const IrNode* deeper_than(const std::vector<IrNode>& region, std::size_t limit) 
     return each_depth(region, [&](const IrNode&, std::size_t depth) { return depth > limit; });
 }
 
+std::vector<const IrNode*> all_deeper_than(const std::vector<IrNode>& region, std::size_t limit) {
+    std::vector<const IrNode*> result;
+    each_depth(region, [&](const IrNode& node, std::size_t depth) {
+        if (depth > limit) result.push_back(&node);
+        return false;
+    });
+    return result;
+}
+
 } // namespace neura

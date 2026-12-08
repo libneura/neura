@@ -528,6 +528,23 @@ private:
     }
 };
 
+// Counts a template file while its holes are lowered (Lowering::template_files_).
+class TemplateFileScope {
+public:
+    TemplateFileScope(std::size_t& count, const Expr& expression)
+        : count_(expression.html_factory->external ? &count : nullptr) {
+        if (count_) ++*count_;
+    }
+    ~TemplateFileScope() {
+        if (count_) --*count_;
+    }
+    TemplateFileScope(const TemplateFileScope&) = delete;
+    TemplateFileScope& operator=(const TemplateFileScope&) = delete;
+
+private:
+    std::size_t* count_;
+};
+
 const TemplateSyntax& template_source(const Expr& expression) {
     const auto& factory = *expression.html_factory;
     if (const auto* inline_body = std::get_if<TemplateSyntax>(&factory.source)) return *inline_body;
@@ -547,6 +564,7 @@ IrType Lowering::html_view_type(const Span& span, const Context& context) {
 
 std::vector<IrNode> Lowering::html_body(SymbolId id, const Expr& expression, Context& context) {
     UiLowering render(*this, context, expression.span);
+    TemplateFileScope file(template_files_, expression);
     return render.body(id, context, template_source(expression));
 }
 
@@ -571,7 +589,10 @@ IrNode Lowering::html_factory(const Expr& expression, Context& context) {
     ClosureEnvironment environment{closure_layout(span, context), context, {}, {}};
     const auto method = closure_method(environment.layout, callable, span, names);
     Context inner{method, method, context.receiver, 0, {entries_[method].names}, &environment};
-    auto body = render.body(method, inner, template_source(expression));
+    auto body = [&] {
+        TemplateFileScope file(template_files_, expression);
+        return render.body(method, inner, template_source(expression));
+    }();
     program_.bodies.push_back({method, std::move(body)});
     auto result = closure_value(callable, environment, span);
     if (syntax.retained) result.text = owned_lambda;

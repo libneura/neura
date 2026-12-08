@@ -57,15 +57,15 @@ let describe = func(value: any) -> string {
 
 <!-- example: fragment: a 0.3.0 design; the form does not compile yet -->
 ```neura
-let Shape = enum (Dot, Line(int), Box { size: [int, int], label: Optional<string> });
+let Shape = enum (Dot, Line(int), Box { size: (int, int), label: Optional<string> });
 
 let area = func(shape: Shape) -> int {
     return match (shape) {
         Shape.Dot => 0,
         Shape.Line(length) if length < 0 => 0,
         Shape.Line(length) => length,
-        Shape.Box { size: [width, height], label: Optional.Some(_) } => width * height,
-        Shape.Box { size: [width, _], label: Optional.None } => width,
+        Shape.Box { size: (width, height), label: Optional.Some(_) } => width * height,
+        Shape.Box { size: (width, _), label: Optional.None } => width,
     };
 };
 ```
@@ -74,7 +74,7 @@ let area = func(shape: Shape) -> int {
 | --- | --- |
 | An arm is `pattern if condition => result`. The guard is a `bool` expression that sees the arm's bindings. It is evaluated only after the whole pattern has matched and its bindings are made. If it is false the next arm is tried; its effects have happened. | implemented, proposed |
 | A payload position holds a sub-pattern: `_`, a name, a variant pattern, or a tuple pattern. A single identifier is always a binding; a dotted name is always a variant. | implemented, proposed |
-| A tuple pattern is `[p, q, ...]` with one sub-pattern per element. The subject of a `match` may be a tuple, and then each arm's pattern is a tuple pattern or `_`. | implemented, proposed |
+| A tuple pattern is `(p, q, ...)` with one sub-pattern per element. The subject of a `match` may be a tuple, and then each arm's pattern is a tuple pattern or `_`. | implemented, proposed |
 | Type patterns appear only as the whole pattern of a `match.is` arm. Literal, range, list, rest and property patterns, and user-defined deconstruction, are not part of 0.3.0. | implemented, proposed |
 | A name is bound at most once in a pattern. Bindings are constants of the arm. | implemented, proposed |
 | Within an arm, sub-patterns are handled in written order, depth first: the payload or element is projected, and then tested if the sub-pattern is a variant or tuple pattern, or bound if it is a name. A projection of a class reference is one read, and its binding one admission. An arm that fails at a later sub-pattern has performed the projections and bindings before it. | implemented, proposed |
@@ -279,7 +279,7 @@ Each case is a test. "Accept" gives the result, "reject" the code.
 `match.is`:
 
 1. A subject of type `class` with arms `Circle`, `shape: Shape`, `nil`, `_`: accept; a `Circle` takes the first arm.
-2. The same without `_`: reject, `E0410`, also when the class is `#Final`.
+2. The same without `_`: reject, `E0410`, also when the class is `.Final`.
 3. `Shape` before `Circle` where `Circle` extends `Shape`: reject, `E0491` at `Circle`. With a guard on the `Shape` arm: accept.
 4. An arm after `_`: reject, `E0491`. `_ if ready => ...` followed by `_`: accept.
 5. A nil subject: takes `nil`, or `_` when there is no `nil` arm; never a type arm.
@@ -307,15 +307,15 @@ Guards and nested patterns:
 24. `Shape.Line(length) if length < 0 => 0` then `Shape.Line(length) => length`: accept.
 25. Only guarded arms for a variant: reject, `E0410`, showing the variant.
 26. `Tree.Node(Tree.Leaf(a), b)` with a nested variant: accept; `Tree.Node(Tree.Leaf(a), _)` alone: reject, `E0410`, showing `Tree.Node(Tree.Node(_, _), _)`.
-27. `Shape.Box { size: [width, height], label }`: accept; the shorthand `label` binds the field.
-28. A tuple subject `match ([a, b]) { [Light.Red, _] => 1, [_, Light.Red] => 2, _ => 3 }`: accept. Without the last arm: reject, `E0410`.
+27. `Shape.Box { size: (width, height), label }`: accept; the shorthand `label` binds the field.
+28. A tuple subject `match ((a, b)) { (Light.Red, _) => 1, (_, Light.Red) => 2, _ => 3 }`: accept. Without the last arm: reject, `E0410`.
 29. A tuple pattern with the wrong number of elements: reject, `E0426`.
-30. `Shape.Line(1)`, `Shape.Line(0 .. 9)`, `[first, ...rest]`: reject, `E0231`.
+30. `Shape.Line(1)`, `Shape.Line(0 .. 9)`, `(first, ...rest)`: reject, `E0231`.
 31. `Shape.Line(n: int)` in a `match`: reject, `E0231`.
-32. `Shape.Line(length, length)` and `[a, a]`: reject, `E0301`.
+32. `Shape.Line(length, length)` and `(a, a)`: reject, `E0301`.
 33. `Optional.Some(Optional.Some(value))` on an `Optional<Optional<int>>`: accept.
 34. A second identical unguarded arm: reject, `E0412` in today's form, `E0491` when nested.
-35. `[_, _]` before `[Light.Red, _]`: reject, `E0491`.
+35. `(_, _)` before `(Light.Red, _)`: reject, `E0491`.
 36. A guard that is not `bool`: reject, `E0403`. A guard with a call that has an effect, then a false result: the effect happens and the next arm is tried.
 37. A guard `if` with no condition, `Shape.Dot if => 0`: reject, `E0204`.
 38. A match whose arms are all in today's form: accept, with today's NeuraIR and image.
@@ -336,12 +336,12 @@ Guards and nested patterns:
 50. A `Wrapper` class holding a list, packed as a reference: accept.
 51. `v + 1`, `v.name`, `v as int64`, `v == nil`, `v.to_string()`, `$"{v}"`: reject, `E0493`.
 52. `v is int64` and `v is Shape`: accept, a `bool`.
-53. `any[]`, `any[list]`, `[any, int]`, `Optional<any>`, a field and a global of type `any`: accept. `&any`: reject, `E0428`.
+53. `any[]`, `any[list]`, `(any, int)`, `Optional<any>`, a field and a global of type `any`: accept. `&any`: reject, `E0428`.
 54. `new any[list]([1, "a", nil])`: accept; three packings in written order.
 55. `func(items: ...any)` called with mixed arguments: accept; an untyped `...` parameter keeps `Argument`.
 56. Overloads `f(x: int32)` and `f(x: any)` with an `int32`: the first. With a `string`: the second.
 57. `identity(7)` with `func<T>(value: T)`: `T` is `int32`, never `any`. `identity<any>(7)`: accept.
-58. `let pick = ready ? 1 : "x";`: reject, `E0403`; with `let pick: any = ready ? 1 : "x";`: accept.
+58. `let pick = if (ready) 1 else "x";`: reject, `E0403`; with `let pick: any = if (ready) 1 else "x";`: accept.
 59. A generic `func<T>(value: T) -> any => value as any` instantiated with `int[]`: reject, `E0492`, at the instantiating call.
 60. `spawn work(v)` with an `any` argument, and a channel of `any`: reject, `E0602`. A spawned function that returns `any`: reject, `E0498`.
 61. An `any` holding the only reference to an object across a collection: the object survives. An `any` holding an integer equal to a live handle's bits: it keeps nothing alive.
@@ -384,7 +384,7 @@ Guards and nested patterns:
 95. `!check()?` and `-total()?`: the propagation applies before the prefix operator.
 96. `f(a: load()?, b: next())`: an `Err` from `load` returns before `next` is evaluated.
 97. `$"{load()?}"`: accept. `$"{a ?? b}"`: accept.
-98. `write(text)?;` as a statement for a `Result<Unit>`: accept; the `#NoDiscard` rule is satisfied.
+98. `write(text)?;` as a statement for a `Result<Unit>`: accept; the `.NoDiscard` rule is satisfied.
 
 ## Order of work
 
@@ -439,7 +439,7 @@ For the migration guide of the release:
 | An `any` is rejected at the boundaries that box a multi-word value, including a task's result. | The alternative is a box the program did not ask for. |
 | A scope-bound value cannot be converted to `class` or an interface at all. | Tracking the fact through erasure would need a second kind of reference; rejecting the erasing conversion is the stricter of the two permitted choices. |
 | A subject of a bare type-parameter type is rejected in `match.is`. | Its domain is only known after specialization; `as any` states the intent. |
-| `match.is` on a class, interface or `any` always needs `_`, also for a `#Final` class. | Exhaustiveness over classes is left for a later release; one rule now. |
+| `match.is` on a class, interface or `any` always needs `_`, also for a `.Final` class. | Exhaustiveness over classes is left for a later release; one rule now. |
 | Type patterns are not nested in `match` patterns. | It keeps enum coverage separate from open type tests in the first version. |
 | A single identifier in a pattern is a binding and a dotted name a variant. | Variants are written qualified today, so no lookup decides the grammar. |
 | Coverage of nested patterns is computed, with an uncovered value shown; a guarded arm covers nothing. | A required `_` on every nested match would hide missing variants. |

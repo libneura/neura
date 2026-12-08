@@ -86,7 +86,7 @@ let Odd = class (
     export let extra: any = 2 as int32;
     export let pointer: &int32;
     export let init = func(target: &int32) {
-        pointer = target;
+        pointer = &target;
     };
 );
 

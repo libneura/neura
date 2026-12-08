@@ -214,7 +214,7 @@ private:
     }
 
     std::string type_text(const TypeSyntax& type) const {
-        if (type.name == "void" && type.collections.empty() && !type.reference) return "void";
+        if (type.name == "void" && type.suffixes.empty() && !type.reference) return "void";
         if (type.name == "[variadic argument]") return {};
         if (!has_anonymous_class(type)) return std::string(source_.substr(type.span.offset, type.span.length));
         // An anonymous class is summarized by its fields, as diagnostics
@@ -261,7 +261,7 @@ private:
             list(type.arguments, type.arguments.size());
             result += '>';
         }
-        for (const auto suffix : type.collections) result += suffix == CollectionKind::Array ? "[]" : "[list]";
+        for (const auto suffix : type.suffixes) result += suffix_text(suffix);
         return result;
     }
 
@@ -553,8 +553,9 @@ std::string doxygen_type(const TypeSyntax& type) {
             result += '<' + doxygen_types(type.arguments, type.arguments.size()) + '>';
         }
     }
-    for (const auto suffix : type.collections) {
-        result = (suffix == CollectionKind::Array ? "NeuraArray<" : "NeuraList<") + result + '>';
+    for (const auto suffix : type.suffixes) {
+        result = (suffix == TypeSuffix::Array ? "NeuraArray<" : suffix == TypeSuffix::List ? "NeuraList<" : "Optional<") +
+                 result + '>';
     }
     if (type.reference) result += '&';
     return result;

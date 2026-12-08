@@ -45,11 +45,11 @@ std::string display(const IrType& type) {
                (type.kind == TypeKind::Array ? "[]" : "[list]");
     }
     if (type.kind == TypeKind::Tuple) {
-        std::string text = "[";
+        std::string text = "(";
         for (std::size_t i = 0; i < type.arguments.size(); ++i) {
             text += (i == 0 ? "" : ", ") + display(type.arguments[i]);
         }
-        return text + "]";
+        return text + (type.arguments.size() == 1 ? ",)" : ")");
     }
     return type.name.empty() ? std::string("value") : type.name;
 }

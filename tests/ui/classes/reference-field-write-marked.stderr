@@ -1,0 +1,25 @@
+error[E0293]: '&' marks a value that is not bound as a reference
+ --> $DIR/reference-field-write-marked.nra:9:17
+  |
+9 |         alias = &backing;
+  |                 ^ not bound as a reference here
+  |
+  = note: '&' is written where a '&T' parameter, a '&T' binding or field, or a function that returns '&T' takes the place
+help: remove the '&'
+  |
+9 |         alias = &backing;
+  |                 -
+
+error[E0293]: '&' marks a value that is not bound as a reference
+  --> $DIR/reference-field-write-marked.nra:15:13
+   |
+15 |     other = &count;
+   |             ^ not bound as a reference here
+   |
+   = note: '&' is written where a '&T' parameter, a '&T' binding or field, or a function that returns '&T' takes the place
+help: remove the '&'
+   |
+15 |     other = &count;
+   |             -
+
+For more information about this error, try `neura explain E0293`.

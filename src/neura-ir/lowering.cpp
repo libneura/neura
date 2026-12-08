@@ -44,10 +44,13 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <cctype>
 #include <cmath>
+#include <unordered_set>
 #include <functional>
 #include <cstdint>
 #include <deque>
+#include <exception>
 #include <iterator>
 #include <limits>
 #include <map>
@@ -56,6 +59,7 @@
 #include <span>
 #include <string_view>
 #include <tuple>
+#include <unordered_set>
 #include <utility>
 
 namespace neura {
@@ -69,6 +73,62 @@ namespace {
 // lowering only; nothing in the optimizer, the converter, the JIT or the
 // runtime reads it.
 void (*lowering_probe)(const Expr& expr) = nullptr;
+// Whether lowering reached its end, where it throws the retired forms and
+// the denied warnings that it reported on the way, rather than stopping at
+// an error: a '&' is reported as bound by value (E0293) only then.
+thread_local bool lowering_reached_end = false;
+
+// The statement or declaration that lowering is in, by a number that no
+// other one of the thread has, and the ones that an error left: a typed
+// note (E0290, E0292, E0287, E0288, E0286) carries the number of the one
+// it was made in, and lower() reports the construct of a note made in one
+// that an error left without a fix, since the types that its fix depends
+// on may not be final there.
+// A statement that holds another, such as a block or a lambda's body, is
+// left too when the inner one fails; a statement that lowered before the
+// error is not. lower() keeps a set of its own.
+thread_local std::size_t lowering_scope = 0;
+thread_local std::size_t lowering_scopes = 0;
+thread_local std::unordered_set<std::size_t> abandoned_scopes;
+
+// One statement or declaration that lowering is in (lowering_scope).
+class LoweringScope {
+public:
+    LoweringScope() : outer_(lowering_scope), exceptions_(std::uncaught_exceptions()) {
+        lowering_scope = ++lowering_scopes;
+    }
+    ~LoweringScope() {
+        const auto scope = std::exchange(lowering_scope, outer_);
+        if (std::uncaught_exceptions() <= exceptions_) return;
+        try {
+            abandoned_scopes.insert(scope);
+        } catch (...) {
+            // Out of memory while unwinding: the scope's notes keep their
+            // fixes, which lower() reports with the error that stopped it.
+        }
+    }
+    LoweringScope(const LoweringScope&) = delete;
+    LoweringScope& operator=(const LoweringScope&) = delete;
+
+private:
+    std::size_t outer_;
+    int exceptions_;
+};
+
+// A typed note made in the current statement or declaration (LoweringScope).
+void report_typing(DiagnosticSink& sink, Diagnostic typing) {
+    typing.arg("scope", std::to_string(lowering_scope));
+    typing.edit().severity = Severity::Note;
+    sink.report(std::move(typing));
+}
+
+// Whether `note` was made in a statement or declaration that an error left.
+constexpr std::string_view abandoned_reason =
+    "the statement that holds it has another error, so the types that its fix depends on are not final";
+bool abandoned(const Diagnostic& note) {
+    const auto* scope = note.argument("scope");
+    return scope && abandoned_scopes.contains(std::stoul(*scope));
+}
 
 // Retired forms in source order: lowering visits some bodies late (generic
 // instances), so the order it reported them in is not the reader's.
@@ -142,6 +202,10 @@ std::string describe(const IrType& type) {
         return text + (type.arguments.size() == 1 ? ",)" : ")");
     }
     if (type.arguments.empty()) return type.name;
+    // The library optional is written `T?`. A message has no program to tell it
+    // from another enum named Optional, so it goes by name and shape.
+    if (type.kind == TypeKind::Enum && type.name == "Optional" && type.arguments.size() == 1)
+        return describe(type.arguments.front()) + "?";
     std::string name = type.name + "<";
     for (const auto& arg : type.arguments) {
         if (name.back() != '<') name += ", ";
@@ -361,6 +425,9 @@ private:
         bool native_boundary = false;
     };
     std::optional<ExpectedOrigin> expected_origin_;
+    // The marked expression whose lowering expression() is inside, so that
+    // its '&' is noted as reached only once it has lowered (E0293).
+    const Expr* lowering_mark_{};
     // The result type's origin for the arms of a returned conditional,
     // which conditional() passes on to each arm.
     std::optional<ExpectedOrigin> returned_origin_;
@@ -610,6 +677,7 @@ private:
     SymbolId library_variant(SymbolId enumeration, std::string_view name, const Span& span) const;
     bool library_enum_type(const IrType& type, std::string_view path, std::string_view module) const;
     IrType generic_enum(SymbolId enumeration, const IrType& argument) const;
+    IrType optional_type(IrType payload, const Span& span, const Context& context);
     IrNode variant_value(SymbolId variant, const IrType& type, std::optional<IrNode> payload, const Span& span);
     IrNode tag_is(const IrNode& value, SymbolId variant, const Span& span);
     SymbolId hidden_local(const std::string& name, const IrType& type, const Span& span, const Context& context);
@@ -648,6 +716,10 @@ private:
     // declarations, outermost first, for the message.
     std::size_t nesting_ = 0;
     std::vector<SymbolId> resolving_;
+    // The template files whose holes are being lowered, innermost last: each
+    // declaration that reads a file lowers its holes again, so a bracket
+    // literal there may be typed differently by each (note_bracket_literal).
+    std::size_t template_files_ = 0;
     class Nest {
     public:
         Nest(Lowering& lowering, const Span& at) : lowering_(lowering) {
@@ -694,6 +766,11 @@ private:
     // The `$resume` methods of generators, whose bodies hold no `using`.
     std::set<SymbolId> generator_bodies_;
     IrNode any_guard(const Expr& expr, Context& context, const std::function<IrNode()>& lower);
+    // The expressions whose guarded lowering failed on the way out of the
+    // error now propagating: an enclosing guard does not lower them again
+    // to ask whether they are an `any`, which made a long chain over an
+    // error exponential. Cleared when a guarded lowering succeeds.
+    std::unordered_set<const Expr*> failed_guards_;
     IrNode general_match(const Statement& stmt, Context& context, bool produces_value, const IrType* expected,
                          bool call_argument, ValueUse use, std::optional<IrNode> lowered_subject = std::nullopt);
     IrNode lower_if(const Statement& stmt, Context& context, std::vector<IrNode>* hoisted = nullptr,
@@ -1731,11 +1808,20 @@ IrType Lowering::written_type(const TypeSyntax& syntax, const Context& context) 
         auto replacements = type_arguments(params, syntax.arguments, syntax.span, context);
         result = apply_arguments(symbol(id).type, replacements);
     }
-    for (auto suffix : syntax.collections) {
+    // Each optional layer is one level of the type (E0810), as a written
+    // `Optional<...>` is.
+    std::deque<Nest> layers;
+    for (std::size_t i = 0; i < syntax.suffixes.size(); ++i) {
+        const auto suffix = syntax.suffixes[i];
+        if (suffix == TypeSuffix::Optional) {
+            const auto& at = i < syntax.suffix_spans.size() ? syntax.suffix_spans[i] : syntax.span;
+            layers.emplace_back(*this, at);
+            result = optional_type(std::move(result), at, context);
+            continue;
+        }
         if (result.kind == TypeKind::Void)
             throw Diagnostic(syntax.span, "void is not a collection element type").with_code("E0416");
-        result = collection_type(suffix == CollectionKind::Array ? TypeKind::Array : TypeKind::List,
-                                 result);
+        result = collection_type(suffix == TypeSuffix::Array ? TypeKind::Array : TypeKind::List, result);
     }
     return syntax.reference ? primitive_reference(result, syntax.span) : result;
 }
@@ -1814,14 +1900,15 @@ IrNode Lowering::bind_reference(IrNode place, const IrType& type) {
 }
 
 // The '&' before an argument, an initializer or a returned value (E0293): a
-// note in the sink each time lowering reaches the expression and each time
-// it binds it as a reference, so a path that lowering abandons drops it.
-void note_reference_mark(const Expr& source, bool bound) {
+// note in the sink each time the expression lowers and each time lowering
+// binds it as a reference, so a path that lowering abandons drops it.
+void note_reference_mark(const Expr& source, bool bound, bool place = true) {
     auto* sink = DiagnosticSink::current();
     if (!sink || !source.reference_mark) return;
     auto typing = Diagnostic(*source.reference_mark, bound ? "the '&' is bound" : "the '&' is reached")
                       .with_code("E0293");
     typing.arg("bound", bound ? "yes" : "no");
+    if (!place) typing.arg("computed", "yes");
     typing.arg("place", std::to_string(source.span.offset));
     typing.edit().severity = Severity::Note;
     sink->report(std::move(typing));
@@ -1834,8 +1921,7 @@ void note_missing_reference_mark(const Expr& source) {
     auto* sink = DiagnosticSink::current();
     if (!sink) return;
     auto typing = Diagnostic(source.span, "the place is bound as a reference").with_code("E0286");
-    typing.edit().severity = Severity::Note;
-    sink->report(std::move(typing));
+    report_typing(*sink, std::move(typing));
 }
 
 // A '&' before what is not a place (E0293), which has no fix.
@@ -2341,6 +2427,7 @@ void Lowering::resolve(SymbolId id) {
     if (state == Resolution::Resolving)
         throw Diagnostic(symbol(id).span, "cyclic declaration of '" + symbol(id).name + "'").with_code("E0309");
     const Nest nest(*this, symbol(id).span);
+    const LoweringScope scope;
     resolving_.push_back(id);
     struct Resolved {
         std::vector<SymbolId>& chain;
@@ -2388,11 +2475,11 @@ void Lowering::resolve(SymbolId id) {
             if (symbol(base).kind == SymbolKind::Module && symbol(base).constant)
                 throw Diagnostic(decl.base->span, "cannot inherit a constant module").with_code("E0503");
             if (!symbol(base).generics.empty() || !decl.base->arguments.empty() ||
-                !decl.base->collections.empty())
+                !decl.base->suffixes.empty())
                 throw Diagnostic(decl.base->span, "generic inheritance is not supported").with_code("E0503");
             symbol(id).base = base;
         } else if (class_or_interface(symbol(id).kind)) {
-            if (decl.base && !decl.base->collections.empty())
+            if (decl.base && !decl.base->suffixes.empty())
                 throw Diagnostic(decl.base->span, "a base must be a class type").with_code("E0421");
             symbol(id).base = root_class();
         } else if (decl.base) {
@@ -3546,24 +3633,38 @@ IrNode Lowering::allocate(const Expr& expr, Context& context, const IrType* targ
     return finish_call(std::move(result));
 }
 
+// The token of a character literal, which a group around it does not
+// widen (E0290).
+const Span& character_token(const Expr& expr) {
+    return expr.chain_span.length ? expr.chain_span : expr.span;
+}
+
+void decline_character_fix(const Expr& expr, const std::string& reason);
+
 // A retired character literal that lowering typed (E0290): the text that
 // replaces it, `b'A'` for a `byte` and `b'A' as T` for another integer type,
-// in parentheses where an operator or a postfix binds the literal. It is a
-// note in the sink, so a path that lowering abandons drops it; lower()
-// gathers the notes into one fix per literal.
+// in parentheses where an operator or a postfix binds the literal and no
+// group of its own holds it. It is a note in the sink, so a path that
+// lowering abandons drops it; lower() gathers the notes into one fix per
+// literal.
 void note_character_typing(const Expr& expr, const IrType& type) {
     auto* sink = DiagnosticSink::current();
-    const auto text = source_text(expr.span);
+    const auto& token = character_token(expr);
+    const auto text = source_text(token);
     if (!sink || !text) return;
     auto fix = byte_literal_spelling(*text);
     if (type.name != uint8_type.name) {
+        if (!expr.character_fits) {
+            decline_character_fix(expr, "written with 'as " + type.name + "', it would nest deeper than the syntax "
+                                        "allows (E0809); give part of the expression a name with 'let' first");
+            return;
+        }
         fix += " as " + type.name;
-        if (expr.character_wrapped) fix = "(" + fix + ")";
+        if (expr.character_wrapped && !expr.grouped) fix = "(" + fix + ")";
     }
-    auto typing = Diagnostic(expr.span, "the character literal is written " + fix).with_code("E0290");
+    auto typing = Diagnostic(token, "the character literal is written " + fix).with_code("E0290");
     typing.arg("fix", fix);
-    typing.edit().severity = Severity::Note;
-    sink->report(std::move(typing));
+    report_typing(*sink, std::move(typing));
 }
 
 // A retired character literal whose typed fix would not compile where it
@@ -3571,27 +3672,40 @@ void note_character_typing(const Expr& expr, const IrType& type) {
 void decline_character_fix(const Expr& expr, const std::string& reason) {
     auto* sink = DiagnosticSink::current();
     if (!sink) return;
-    auto declined = Diagnostic(expr.span, "the character literal has no fix here").with_code("E0290");
+    auto declined = Diagnostic(character_token(expr), "the character literal has no fix here").with_code("E0290");
     declined.arg("declined", reason);
     declined.edit().severity = Severity::Note;
     sink->report(std::move(declined));
 }
 
-// A literal in square brackets that lowering makes a tuple or an array
-// (E0288): a note in the sink, so a path that lowering abandons drops it;
-// lower() gathers the notes into one report per literal that is ever a
-// tuple, with a fix where it is never an array. A literal in parentheses is
-// always a tuple and needs none.
-void note_bracket_literal(const Expr& expr, bool tuple) {
+// A literal in square brackets that lowering makes a tuple (E0288): a note
+// in the sink, so a path that lowering abandons drops it; lower() gathers
+// the notes into one report per literal. A literal in parentheses is always
+// a tuple and needs none. Lowering keeps one typing of most literals: it
+// lowers a generic body once (specialization is a pass over NeuraIR),
+// resolves each declaration once, and abandons every speculative lowering
+// of an operand (overload ranking, lambda bodies, `any` operands) except the
+// value reading of `typeof`, which it then keeps alone. A template file is
+// the exception: each declaration that reads it lowers its holes with its
+// own parameters, so one literal there can be kept as a tuple and as an
+// array. An array typing is therefore noted only inside a template file
+// (`array`), where it takes the fix away; elsewhere a valid program pays
+// nothing for the retired spelling.
+void note_bracket_literal(const Expr& expr, bool array = false) {
     auto* sink = DiagnosticSink::current();
     if (!sink || expr.parenthesized_tuple || expr.operands.empty()) return;
-    auto typing = Diagnostic(expr.span, tuple ? "the bracket literal is a tuple" : "the bracket literal is an array")
+    // Its own brackets, inside any parentheses that group it.
+    auto typing = Diagnostic(expr.brackets.value_or(expr.span),
+                             array ? "the bracket literal is an array" : "the bracket literal is a tuple")
                       .with_code("E0288");
-    typing.arg("tuple", tuple ? "yes" : "no");
+    if (array) typing.arg("array", "yes");
     typing.arg("elements", std::to_string(expr.operands.size()));
-    typing.edit().severity = Severity::Note;
-    sink->report(std::move(typing));
+    report_typing(*sink, std::move(typing));
 }
+
+// The levels that a character literal's fix may lower deeper than the
+// literal, kept free below lowering's nesting limit (E0290, E0810).
+constexpr std::size_t character_fix_margin = 8;
 
 IrNode Lowering::number(const Expr& expr, const IrType* expected, const Span* signed_span) {
     const bool floating = expr.kind == ExprKind::Float;
@@ -3646,7 +3760,23 @@ IrNode Lowering::number(const Expr& expr, const IrType* expected, const Span* si
         throw error;
     }
     if (negative && !signed_integer) result.text = expr.text;
-    if (expr.character) note_character_typing(expr, result.type);
+    if (expr.character && negative && signed_integer && magnitude == limit) {
+        // With its '-' the literal is the type's least value, whose
+        // magnitude `b'A' as T` cannot hold before the '-' applies: that
+        // conversion would fail at run time (E0290).
+        const auto text = source_text(character_token(expr));
+        decline_character_fix(expr, "with the '-' before it this literal is -" + expr.text + ", the least " + name +
+                                        ", and " + byte_literal_spelling(text.value_or("'?'")) + " as " + name +
+                                        " cannot hold " + expr.text + "; write the integer -" + expr.text);
+    } else if (expr.character && result.type.name != uint8_type.name &&
+               nesting_ + character_fix_margin > limits::lowering_nesting) {
+        // `b'A' as T` lowers a level deeper than the literal; the margin
+        // keeps the fixed file under lowering's limit (E0810).
+        decline_character_fix(expr, "written with 'as " + name + "', it would lower deeper than the compiler allows "
+                                    "(E0810); give part of the code a name with 'let' or move it into a function first");
+    } else if (expr.character) {
+        note_character_typing(expr, result.type);
+    }
     return result;
 }
 
@@ -3785,8 +3915,10 @@ SymbolId Lowering::select_overload(SymbolId group, const Expr& expr, std::size_t
                     is_primitive_reference(argument.operands.front().type);
                 if (is_primitive_reference(expected)) {
                     if (!can_bind_reference(argument, expected)) break;
-                    // '&' selects a '&T' overload (DESIGN-surface 10).
-                    rank = read_alias || input.reference_mark ? Rank::Exact : Rank::ReferenceBinding;
+                    // '&' selects a '&T' overload; without it a by-value
+                    // overload takes the argument, a reference already held
+                    // included, by reading it.
+                    rank = input.reference_mark ? Rank::Exact : Rank::ReferenceBinding;
                 } else if (argument.type == expected) {
                     rank = read_alias ? Rank::Assignable : Rank::Exact;
                 } else if (assignable(argument.type, expected)) {
@@ -4092,8 +4224,7 @@ void Lowering::note_chain_fix(const Expr& expr, const IrNode& subject, const std
         if (!reason.empty()) typing.arg("declined", reason);
         typing.arg("kind", kind);
         if (block) typing.arg("block", block->file + ":" + std::to_string(block->offset));
-        typing.edit().severity = Severity::Note;
-        sink->report(std::move(typing));
+        report_typing(*sink, std::move(typing));
     };
     if (expr.chain_connectors.size() + 2 != expr.operands.size()) return;
     const auto subject_text = source_text(written.span);
@@ -4207,7 +4338,10 @@ void Lowering::note_chain_fix(const Expr& expr, const IrNode& subject, const std
             if (name.starts_with("chain_subject")) taken += name + " ";
     auto encoded = encode_chain_edits(parenthesized(std::move(edits)));
     if (!taken.empty()) encoded = "taken:" + taken + "\x1d" + encoded;
-    report(encoded, "temporary", {}, current->block);
+    // Temporaries are numbered across the whole function, the body of the
+    // outermost statement being lowered, so none relies on shadowing one of
+    // an enclosing block.
+    report(encoded, "temporary", {}, chain_statements_.front().block);
 }
 
 IrNode Lowering::comparison_chain(const Expr& expr, Context& context) {
@@ -4531,8 +4665,7 @@ void Lowering::note_string_chain(const Expr& chain, const Span& at, const std::o
     if (chain.braced) declined = "braces group a range, not a string chain";
     if (!declined.empty()) typing.arg("declined", declined);
     else typing.arg("fix", encode_chain_edits(edits));
-    typing.edit().severity = Severity::Note;
-    sink->report(std::move(typing));
+    report_typing(*sink, std::move(typing));
 }
 
 // `..=` never joins text in an expression.
@@ -4625,8 +4758,7 @@ IrNode Lowering::concatenation_assignment(const Statement& stmt, Context& contex
                                            describe(destination.type))
             .with_code("E0262").label("'..=' as a statement")
             .label(stmt.expressions[0].span, "this has type " + describe(destination.type))
-            .note("as a statement, 'place ..= text;' appends text to a string; "
-                  "in an expression, 'start ..= stop' is an inclusive range")
+            .note("'..=' makes an inclusive range, 'start ..= stop'; text is appended with 'place += text;'")
             .help("to make an inclusive range, use it as a value: 'let r = start ..= stop;'");
     }
     // As a compound assignment: the place's receiver and index once, the old
@@ -4659,9 +4791,21 @@ IrNode Lowering::concatenation_assignment(const Statement& stmt, Context& contex
 
 IrNode Lowering::expression(const Expr& expr, Context& context, const IrType* expected, bool call_argument,
                             ValueUse use) {
+    if (expr.reference_mark && lowering_mark_ != &expr) {
+        // A '&' counts as reached only when what it marks has lowered: one
+        // whose own expression fails has no note, so the error stands alone.
+        const auto outer = std::exchange(lowering_mark_, &expr);
+        const struct Restore {
+            const Expr*& slot;
+            const Expr* value;
+            ~Restore() { slot = value; }
+        } restore{lowering_mark_, outer};
+        auto result = expression(expr, context, expected, call_argument, use);
+        note_reference_mark(expr, false, result.op == IrOp::Load || result.op == IrOp::Field);
+        return result;
+    }
     const Nest nest(*this, expr.span);
     if (lowering_probe) lowering_probe(expr);
-    note_reference_mark(expr, false);
     if (expr.kind == ExprKind::Binary && expr.text == "!==") {
         // docs/design/Expressions030.md, Value inequality: `a !== b` is
         // `!(a === b)`, lowered as that form so it builds the same image.
@@ -4847,15 +4991,18 @@ IrNode Lowering::expression_node(const Expr& expr, Context& context, const IrTyp
         if (expr.parenthesized_tuple)
             return tuple(expr, context, expected && expected->kind == TypeKind::Tuple ? expected : nullptr);
         const bool tuple_expected = expected && expected->kind == TypeKind::Tuple;
-        note_bracket_literal(expr, tuple_expected);
-        if (tuple_expected) return tuple(expr, context, expected);
+        if (tuple_expected) {
+            note_bracket_literal(expr);
+            return tuple(expr, context, expected);
+        }
+        if (template_files_) note_bracket_literal(expr, true);
         require_new_for_list(expr, expected);
         auto result = node(IrOp::Collection, expr.span);
         if (expected && collection(*expected)) {
             result.type = *expected;
         } else {
             if (expr.operands.empty())
-                throw Diagnostic(expr.span, "empty collection literal needs an expected type").with_code("E0425");
+                throw Diagnostic(expr.span, "empty collection literal needs an expected type").with_code("E0586");
             auto first = value(expr.operands.front(), context);
             result.type = collection_type(TypeKind::Array, first.type);
             result.operands.push_back(std::move(first));
@@ -5662,6 +5809,7 @@ IrNode Lowering::spawn(const Expr& expr, Context& context, bool handle) {
 
 IrNode Lowering::statement(const Statement& stmt, Context& context) {
     const Nest nest(*this, stmt.span);
+    const LoweringScope scope;
     switch (stmt.kind) {
     case StmtKind::Binding: {
         const auto& declaration = *stmt.declaration;
@@ -5793,8 +5941,8 @@ IrNode Lowering::statement(const Statement& stmt, Context& context) {
             const auto op = stmt.assignment_operator.substr(0, stmt.assignment_operator.size() - 1);
             auto right = value(stmt.expressions[1], context, is_shift(op) ? nullptr : &destination.type);
             auto source = arithmetic(op, stmt.span, read_place(destination, context), std::move(right));
-            // `place += text` appends as `place ..= text` does: the old
-            // value, then the right operands, then one join.
+            // `place += text` appends: the old value, then the right
+            // operands, then one join.
             if (source.type.kind == TypeKind::String)
                 source = concatenate_text(std::move(source.operands), stmt.span);
             result.body.push_back(store_place(std::move(destination), std::move(source), stmt.span));
@@ -6618,6 +6766,7 @@ void Lowering::check_base_constructor(SymbolId constructor, const Span& span, Sy
 
 void Lowering::lower_declaration(SymbolId id) {
     const Nest nest(*this, symbol(id).span);
+    const LoweringScope scope;
     const TagScope tag_scope(id);
     resolve(id);
     const auto& declaration = *entries_[id].declaration;
@@ -6970,6 +7119,37 @@ IrProgram Lowering::run(const std::vector<ParsedFile>& files, LinkedImports link
             lowered_code_too_deep(*deep, program_.bodies[i].owner);
         }
     }
+    // A character literal's fix `b'A' as T` lowers a level deeper than the
+    // literal (E0290): within the margin of the limit, which a match's arms
+    // or a chain's comparisons reach without deep source, it is declined,
+    // so that the fixed file is not E0810.
+    if (auto* sink = DiagnosticSink::current()) {
+        std::map<std::pair<std::string, std::size_t>, std::size_t> deep;
+        for (std::size_t i = linked_bodies; i < program_.bodies.size(); ++i) {
+            const auto& code = program_.bodies[i].instructions;
+            if (!deeper_than(code, limits::lowering_nesting - character_fix_margin)) continue;
+            for (const auto* node : all_deeper_than(code, limits::lowering_nesting - character_fix_margin))
+                if (node->op == IrOp::Integer)
+                    deep.emplace(std::pair{node->span.file, node->span.offset}, node->span.offset + node->span.length);
+        }
+        std::vector<Span> declined;
+        if (!deep.empty())
+            for (const auto& note : sink->entries()) {
+                if (note.severity() != Severity::Note || note.code() != "E0290" || !note.argument("fix")) continue;
+                auto holder = deep.upper_bound({note.span.file, note.span.offset});
+                if (holder == deep.begin()) continue;
+                --holder;
+                if (holder->first.first == note.span.file && note.span.offset < holder->second)
+                    declined.push_back(note.span);
+            }
+        for (const auto& span : declined) {
+            auto note = Diagnostic(span, "the character literal has no fix here").with_code("E0290");
+            note.arg("declined", "written with 'as', it would lower deeper than the compiler allows (E0810); split "
+                                 "the match or the chain, for example into functions that each handle part of it");
+            note.edit().severity = Severity::Note;
+            sink->report(std::move(note));
+        }
+    }
     finish_tags(program_, linked_symbols, warning_mark, [&](SymbolId id) -> std::optional<TagDeclarationSpans> {
         if (id >= entries_.size() || !entries_[id].declaration) return std::nullopt;
         const auto& decl = *entries_[id].declaration;
@@ -7022,6 +7202,7 @@ IrProgram Lowering::run(const std::vector<ParsedFile>& files, LinkedImports link
     // Warnings that #Deny made errors, and the retired forms reported on the
     // way (report_retired_form), end lowering here: a program with either is
     // never returned.
+    lowering_reached_end = true;
     if (auto* sink = DiagnosticSink::current()) {
         sink->deduplicate(warning_mark);
         auto errors = sink->take_errors(warning_mark);
@@ -7056,7 +7237,7 @@ IrProgram Lowering::run(const std::vector<ParsedFile>& files, LinkedImports link
 // ObjectLifecycle.md, Target-typed new).
 
 bool plain_anonymous(const TypeSyntax& syntax) {
-    return syntax.anonymous && syntax.collections.empty() && !syntax.reference;
+    return syntax.anonymous && syntax.suffixes.empty() && !syntax.reference;
 }
 
 // A body whose members are all plain `let` instance fields denotes a
@@ -7557,7 +7738,7 @@ IrNode Lowering::destructure_source(const Statement& stmt, Context& context) {
     }
     if (stmt.expressions.size() == 1) {
         const auto& initializer = stmt.expressions.front();
-        if (initializer.kind == ExprKind::Collection) note_bracket_literal(initializer, true);
+        if (initializer.kind == ExprKind::Collection) note_bracket_literal(initializer);
         if (!annotation) {
             return initializer.kind == ExprKind::Collection
                 ? tuple(initializer, context, nullptr) : value(initializer, context);
@@ -7634,17 +7815,23 @@ IrProgram lower(const std::vector<ParsedFile>& files) {
 // A literal that lowering did not type has no fix: code after an error that
 // stopped lowering, and a tag argument or a version literal, which lowering
 // does not type. (A generic body is lowered once whether or not anything
-// instantiates it, so its literals are typed.)
-// Typings that give one literal different texts leave it without a fix; no
-// construct is known to do that, so that path is defensive and untested.
+// instantiates it, so its literals are typed.) A literal in a statement
+// that has another error has none either (LoweringScope).
+// Typings that give one literal different texts leave it without a fix: a
+// template file that two declarations read, whose parameter types differ,
+// is lowered once for each.
 std::vector<Diagnostic> retired_character_literals(const std::vector<ParsedFile>& files, DiagnosticSink* sink,
                                                    std::size_t mark) {
     std::map<std::pair<std::string, std::size_t>, std::set<std::string>> typed;
     std::map<std::pair<std::string, std::size_t>, std::string> declined;
     if (sink)
         for (const auto& note : sink->take_notes(mark, "E0290")) {
-            if (const auto* fix = note.argument("fix")) typed[{note.span.file, note.span.offset}].insert(*fix);
-            if (const auto* reason = note.argument("declined")) declined[{note.span.file, note.span.offset}] = *reason;
+            if (abandoned(note))
+                declined[{note.span.file, note.span.offset}] = abandoned_reason;
+            else if (const auto* fix = note.argument("fix"))
+                typed[{note.span.file, note.span.offset}].insert(*fix);
+            else if (const auto* reason = note.argument("declined"))
+                declined[{note.span.file, note.span.offset}] = *reason;
         }
     std::vector<Diagnostic> result;
     // A template file that two files read is in the literals of both.
@@ -7675,14 +7862,20 @@ std::vector<Diagnostic> retired_character_literals(const std::vector<ParsedFile>
 }
 
 // Every place that lowering bound as a reference without '&' at or after
-// `mark` (E0286), once per position, with the fix that writes '&'.
+// `mark` (E0286), once per position, with the fix that writes '&'. A place
+// in a statement that lowering left at an error is not reported: how it is
+// bound is not final there.
 std::vector<Diagnostic> missing_reference_marks(DiagnosticSink* sink, std::size_t mark) {
-    std::map<std::pair<std::string, std::size_t>, Span> found;
+    std::map<std::pair<std::string, std::size_t>, std::pair<Span, bool>> found;
     if (sink)
-        for (const auto& note : sink->take_notes(mark, "E0286"))
-            found.emplace(std::pair{note.span.file, note.span.offset}, note.span);
+        for (const auto& note : sink->take_notes(mark, "E0286")) {
+            auto& [span, left] = found.try_emplace({note.span.file, note.span.offset}, note.span, false).first->second;
+            left = left || abandoned(note);
+        }
     std::vector<Diagnostic> result;
-    for (const auto& [position, span] : found) {
+    for (const auto& [position, place] : found) {
+        const auto& [span, left] = place;
+        if (left) continue;
         auto error = Diagnostic(span, "a place bound as a reference is written with '&'").with_code("E0286")
                          .label("bound as a reference here");
         if (const auto at = source_span(span.file, span.offset, 0))
@@ -7694,13 +7887,18 @@ std::vector<Diagnostic> missing_reference_marks(DiagnosticSink* sink, std::size_
     return result;
 }
 
-// Every '&' that lowering reached at or after `mark` and never bound as a
-// reference (E0293), once per position. Its fix removes the '&' and the
-// spaces after it.
-std::vector<Diagnostic> unbound_reference_marks(DiagnosticSink* sink, std::size_t mark) {
+// Every '&' whose expression lowered at or after `mark` and that lowering
+// never bound as a reference (E0293), once per position. Its fix removes
+// the '&' and the spaces after it; before a computed value it has none.
+// That is evidence that the value was
+// bound by value only when lowering reached its end: an error that stops
+// it may abandon the call, the overload choice or the statement that would
+// have bound the value as a reference, so then none is reported.
+std::vector<Diagnostic> unbound_reference_marks(DiagnosticSink* sink, std::size_t mark, bool complete) {
     struct Typings {
         Span span;
         bool bound{};
+        bool computed{};
         std::size_t place{};
     };
     std::map<std::pair<std::string, std::size_t>, Typings> found;
@@ -7709,9 +7907,11 @@ std::vector<Diagnostic> unbound_reference_marks(DiagnosticSink* sink, std::size_
             auto& typings = found[{note.span.file, note.span.offset}];
             typings.span = note.span;
             if (const auto* bound = note.argument("bound"); bound && *bound == "yes") typings.bound = true;
+            if (note.argument("computed")) typings.computed = true;
             if (const auto* place = note.argument("place")) typings.place = std::stoul(*place);
         }
     std::vector<Diagnostic> result;
+    if (!complete) return result;
     for (const auto& [position, typings] : found) {
         if (typings.bound) continue;
         const auto& span = typings.span;
@@ -7724,7 +7924,12 @@ std::vector<Diagnostic> unbound_reference_marks(DiagnosticSink* sink, std::size_
         const auto removed = source_span(span.file, span.offset,
                                          between && between->find_first_not_of("& \t") == std::string::npos
                                              ? length : span.length);
-        if (removed) error.suggest("remove the '&'", {{*removed, ""}}, Applicability::MachineApplicable);
+        // A computed value is no place for a '&' to mark, so the fix is
+        // not to remove it but to see what was meant.
+        if (typings.computed)
+            error.note("a reference reaches a variable or a field, not a computed value");
+        else if (removed)
+            error.suggest("remove the '&'", {{*removed, ""}}, Applicability::MachineApplicable);
         result.push_back(std::move(error));
     }
     return result;
@@ -7737,6 +7942,7 @@ std::vector<Diagnostic> retired_string_chains(DiagnosticSink* sink, std::size_t 
     struct Typings {
         Span span;
         bool statement{};
+        bool left{};
         std::set<std::string> fixes;
         std::string declined;
     };
@@ -7750,9 +7956,14 @@ std::vector<Diagnostic> retired_string_chains(DiagnosticSink* sink, std::size_t 
             if (const auto* statement = note.argument("statement")) typings.statement = *statement == "yes";
             if (const auto* fix = note.argument("fix")) typings.fixes.insert(*fix);
             if (const auto* reason = note.argument("declined")) typings.declined = *reason;
+            if (abandoned(note)) typings.left = true;
         }
     std::vector<Diagnostic> result;
     for (const auto& [position, typings] : found) {
+        // A chain in a statement that lowering left at another error is not
+        // reported: which operands are strings is not final there. Its own
+        // errors (E1100, E0263) leave the statement too, and give a reason.
+        if (typings.left && typings.declined.empty()) continue;
         auto error = typings.statement
             ? Diagnostic(typings.span, "the statement 'place ..= text;' is retired; append with '+='")
                   .with_code("E0287").label("'..=' appends text here")
@@ -7793,12 +8004,14 @@ std::vector<Diagnostic> retired_string_chains(DiagnosticSink* sink, std::size_t 
 // Every literal in square brackets that lowering made a tuple at or after
 // `mark` (E0288), once per source position. Its fix writes parentheses (a
 // ',' before ')' for one element) where every typing of the position made
-// it a tuple; where one made it an array, it has no fix.
+// it a tuple; where one made it an array it has none. A literal in a
+// statement that lowering left at an error is not reported.
 std::vector<Diagnostic> retired_bracket_tuples(DiagnosticSink* sink, std::size_t mark) {
     struct Typings {
         Span span;
         bool tuple{};
         bool array{};
+        bool left{};
         std::size_t elements{};
     };
     std::map<std::pair<std::string, std::size_t>, Typings> found;
@@ -7806,12 +8019,13 @@ std::vector<Diagnostic> retired_bracket_tuples(DiagnosticSink* sink, std::size_t
         for (const auto& note : sink->take_notes(mark, "E0288")) {
             auto& typings = found[{note.span.file, note.span.offset}];
             typings.span = note.span;
-            if (const auto* tuple = note.argument("tuple")) (*tuple == "yes" ? typings.tuple : typings.array) = true;
+            if (abandoned(note)) typings.left = true;
+            (note.argument("array") ? typings.array : typings.tuple) = true;
             if (const auto* elements = note.argument("elements")) typings.elements = std::stoul(*elements);
         }
     std::vector<Diagnostic> result;
     for (const auto& [position, typings] : found) {
-        if (!typings.tuple) continue;
+        if (!typings.tuple || typings.left) continue;
         const auto& span = typings.span;
         auto error = Diagnostic(span, "a tuple literal in square brackets is retired; write parentheses")
                          .with_code("E0288").label("this literal is a tuple");
@@ -7836,8 +8050,10 @@ std::vector<Diagnostic> retired_bracket_tuples(DiagnosticSink* sink, std::size_t
 // typings lowering noted at or after `mark` give it: one text per chain. A
 // chain that lowering did not reach, that it typed in ways that give
 // different texts, or whose fix it declined, has none. A temporary is named
-// `chain_subject`, with a number after it where a name visible there or an
-// earlier temporary of the same block has that name.
+// `chain_subject`, with a number after it where a name visible there, any
+// identifier of its file, or an earlier temporary of the same function has
+// that name: a later binding would otherwise collide (E0301), and a nested
+// block's temporary would shadow an outer one.
 std::vector<Diagnostic> retired_comparison_chains(const std::vector<ParsedFile>& files, DiagnosticSink* sink,
                                                   std::size_t mark) {
     struct Typings {
@@ -7852,6 +8068,7 @@ std::vector<Diagnostic> retired_comparison_chains(const std::vector<ParsedFile>&
             auto& typings = found[{note.span.file, note.span.offset}];
             if (const auto* fix = note.argument("fix")) typings.fixes.insert(*fix);
             if (const auto* reason = note.argument("declined")) typings.declined = *reason;
+            if (abandoned(note)) typings.declined = abandoned_reason;
             if (const auto* block = note.argument("block")) typings.block = *block;
             if (const auto* binding = note.argument("binding")) typings.binding = *binding;
         }
@@ -7862,9 +8079,30 @@ std::vector<Diagnostic> retired_comparison_chains(const std::vector<ParsedFile>&
     for (const auto& [position, typings] : found)
         if (typings.declined.empty() && typings.fixes.size() == 1 && !typings.block.empty())
             temporaries.emplace_back(position, &typings);
+    // The identifiers of each file that begin with `chain_subject`.
+    std::map<std::string, std::set<std::string>> written;
+    const auto words = [&](const std::string& file) -> const std::set<std::string>& {
+        const auto [entry, added] = written.try_emplace(file);
+        if (!added) return entry->second;
+        const auto source = SourceMap::global().find(file);
+        if (!source) return entry->second;
+        const auto& text = source->text();
+        const auto identifier = [](char c) {
+            return std::isalnum(static_cast<unsigned char>(c)) || c == '_';
+        };
+        for (auto at = text.find("chain_subject"); at != std::string::npos; at = text.find("chain_subject", at + 1)) {
+            if (at > 0 && identifier(text[at - 1])) continue;
+            auto end = at;
+            while (end < text.size() && identifier(text[end])) ++end;
+            entry->second.insert(text.substr(at, end - at));
+        }
+        return entry->second;
+    };
     for (const auto& [position, typings] : temporaries) {
         auto fix = *typings->fixes.begin();
         std::set<std::string> taken = used[typings->block];
+        const auto& in_file = words(position.first);
+        taken.insert(in_file.begin(), in_file.end());
         if (fix.starts_with("taken:")) {
             const auto end = fix.find('\x1d');
             std::string word;
@@ -7930,6 +8168,14 @@ std::vector<Diagnostic> retired_comparison_chains(const std::vector<ParsedFile>&
 IrProgram lower(const std::vector<ParsedFile>& files, LinkedImports linked, std::size_t proof_fuel) {
     auto* sink = DiagnosticSink::current();
     const auto mark = sink ? sink->size() : 0;
+    lowering_reached_end = false;
+    // The statements and declarations that an error leaves in this lowering
+    // (LoweringScope); a lowering inside it keeps its own.
+    struct AbandonedScopes {
+        std::unordered_set<std::size_t> outer;
+        AbandonedScopes() { outer.swap(abandoned_scopes); }
+        ~AbandonedScopes() { outer.swap(abandoned_scopes); }
+    } abandoned_here;
     // The retired character literals are gathered once, at the end of
     // lowering or at the error that stops it.
     bool characters_taken = false;
@@ -7937,7 +8183,7 @@ IrProgram lower(const std::vector<ParsedFile>& files, LinkedImports linked, std:
         characters_taken = true;
         auto retired = retired_character_literals(files, sink, mark);
         auto tuples = retired_bracket_tuples(sink, mark);
-        auto marks = unbound_reference_marks(sink, mark);
+        auto marks = unbound_reference_marks(sink, mark, lowering_reached_end);
         auto missing = missing_reference_marks(sink, mark);
         auto strings = retired_string_chains(sink, mark);
         missing.insert(missing.end(), std::make_move_iterator(strings.begin()), std::make_move_iterator(strings.end()));
@@ -7964,6 +8210,7 @@ IrProgram lower(const std::vector<ParsedFile>& files, LinkedImports linked, std:
     };
     try {
         auto program = Lowering{}.run(files, std::move(linked), proof_fuel);
+        lowering_reached_end = true;
         // A program with a retired character literal or bracket tuple literal
         // is never returned.
         if (auto retired = characters(); !retired.empty()) {
@@ -7974,9 +8221,11 @@ IrProgram lower(const std::vector<ParsedFile>& files, LinkedImports linked, std:
         }
         insert_polls(program);
         return program;
-    } catch (const MissingPrimitiveWrapper&) {
+    } catch (MissingPrimitiveWrapper& error) {
         // The source loader adds the wrapper and lowers again, which reports
-        // the retired forms again.
+        // the retired forms again and drops these; when it cannot, this is
+        // the error, reported with the retired forms found before it.
+        with_retired_forms(error);
         throw;
     } catch (const LoweringNestingExceeded& error) {
         // Not a Diagnostic, so that no speculative lowering takes it; it is
@@ -7987,6 +8236,17 @@ IrProgram lower(const std::vector<ParsedFile>& files, LinkedImports linked, std:
         throw diagnostic;
     } catch (Diagnostic& error) {
         with_retired_forms(error);
+        throw;
+    } catch (...) {
+        // An exception that is not a diagnostic reports none of the retired
+        // forms, and the typings noted for them are internal: none of them
+        // is left in the sink for a caller to print.
+        if (!characters_taken) {
+            try {
+                (void)characters();
+            } catch (...) {
+            }
+        }
         throw;
     }
 }

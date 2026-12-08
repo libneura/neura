@@ -11,7 +11,21 @@
 
 namespace neura {
 
-enum class CollectionKind { Array, List };
+// A suffix written after a type, in order: `[]`, `[list]`, or `?` for the
+// optional of the type before it (docs/lang/Types.md, Optional types).
+// `T??` is two Optional suffixes, `string?[]` an array of optionals and
+// `string[]?` an optional array.
+enum class TypeSuffix { Array, List, Optional };
+
+// The suffix as it is written.
+inline const char* suffix_text(TypeSuffix suffix) {
+    switch (suffix) {
+    case TypeSuffix::Array: return "[]";
+    case TypeSuffix::List: return "[list]";
+    case TypeSuffix::Optional: return "?";
+    }
+    return "";
+}
 
 struct Declaration;
 
@@ -19,13 +33,16 @@ struct TypeSyntax {
     Span span;
     std::string name;
     std::vector<TypeSyntax> arguments;
-    std::vector<CollectionKind> collections;
+    std::vector<TypeSuffix> suffixes;
     bool reference{};
     // An anonymous class written in a type position, `class ( members )`:
     // the name is "[anonymous class]" and this is its class declaration.
     // Copies of the type share the declaration, which identifies the
     // occurrence (Types.md, Anonymous classes).
     std::shared_ptr<Declaration> anonymous{};
+    // The token of each suffix, in the order of `suffixes`: both layers of
+    // `??` name its one token.
+    std::vector<Span> suffix_spans{};
 };
 
 struct GenericParameter {
@@ -140,7 +157,8 @@ struct Expr {
     // between ',' and ',', or beside its own connector).
     std::vector<Span> chain_connectors{};
     bool chain_bare{};
-    // The chain's own tokens, which a group around it does not widen.
+    // The chain's own tokens, or a character literal's, which a group
+    // around it does not widen (E0292, E0290).
     Span chain_span{};
     // Whether its comparisons written out, or a string chain's operands
     // joined with '+', stay within the syntax's nesting limit (E0809); a
@@ -198,9 +216,13 @@ struct Expr {
     // literal_type is `byte`, whatever the context.
     bool byte_literal{};
     // A character literal that a prefix operator applies to, or that a
-    // member access, index, call, `?` or postfix update follows: its typed
-    // fix `b'A' as T` is written in parentheses (E0290).
+    // member access, index, call, `?`, `<` or postfix update follows: its
+    // typed fix `b'A' as T` is written in parentheses (E0290), unless the
+    // literal is already in a group of its own.
     bool character_wrapped{};
+    // Whether that fix, a few levels deeper than the literal, stays within
+    // the syntax's nesting limit (E0809); past it the fix is declined.
+    bool character_fits{true};
     // docs/design/Expressions030.md, Ranges with `..=` and String chains. A
     // Range holds two or more bounds and then, when `step_colon` is set, the
     // step written after that colon. `range_operators` are the `..` and `..=`
@@ -219,6 +241,13 @@ struct Expr {
     bool parenthesized_tuple{};
     // A numeric suffix fixes this literal's primitive type.
     std::string_view literal_type{};
+    // A TypeOf whose operand reads as a type and as a value: the retired
+    // forms the type reading recorded, such as a tuple type in square
+    // brackets (E0276). Lowering reports them if it takes the type.
+    std::vector<Diagnostic> type_reading_retired{};
+    // A Collection written in square brackets and grouped in parentheses:
+    // the span from '[' to ']', which the group's replaces in `span`.
+    std::optional<Span> brackets{};
 };
 
 // The pattern and holes of an interpolated string. The pattern is the

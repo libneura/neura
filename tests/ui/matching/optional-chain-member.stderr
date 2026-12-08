@@ -1,4 +1,4 @@
-error[E0305]: type Optional<Owner> has no member 'name'
+error[E0305]: type Owner? has no member 'name'
   --> $DIR/optional-chain-member.nra:12:40
    |
 12 | let name = func(pet: Pet) -> string => pet?.owner.name;

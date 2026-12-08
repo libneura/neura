@@ -274,6 +274,60 @@ function attributes() {
     });
 }
 
+// Each field is read once: a value that changes between reads cannot pass validation and then be applied.
+function snapshots() {
+    fixture((root, adapter) => {
+        adapter.apply([element(1, "a"), element(2, "div"), text(3, "t", 2)]);
+        let reads = 0;
+        const flip = { op: "attribute", id: 1, name: "href", get value() { return reads++ < 1 ? "/ok" : "javascript:x"; } };
+        adapter.apply([flip]);
+        equal([reads, root.querySelector("a").getAttribute("href")], [1, "/ok"], "the value read once is the one applied");
+        let kinds = 0;
+        const shifty = { get op() { return kinds++ ? "remove" : "attribute"; }, id: 1, name: "title", value: "t" };
+        adapter.apply([shifty]);
+        equal([kinds, root.querySelector("a").getAttribute("title")], [1, "t"], "the operation kind is read once");
+        let units = 0;
+        const unit = { number: 1, get unit() { return units++ ? "url(x)" : "px"; } };
+        adapter.apply([{ op: "variable", id: 2, name: "--gap", value: unit }]);
+        equal([units, root.children[1].style.getPropertyValue("--gap")], [1, "1px"], "a custom property is read once");
+        const listed = new Proxy([attr(1, "title", "p")], {});
+        adapter.apply(listed);
+        equal(root.querySelector("a").getAttribute("title"), "p", "a proxied list applies");
+
+        const observer = new MutationObserver(() => {});
+        observer.observe(root, { subtree: true, attributes: true, childList: true, characterData: true });
+        const wrong = [
+            [{ op: "element", id: "4", name: "div", svg: false, parent: 0, before: null }],
+            [{ op: "element", id: 4, name: new String("div"), svg: false, parent: 0, before: null }],
+            [{ op: "element", id: 4, name: "div", svg: 0, parent: 0, before: null }],
+            [{ op: "element", id: 4, name: "div", svg: false, parent: "0", before: null }],
+            [{ op: "element", id: 4, name: "div", svg: false, parent: 0, before: "2" }],
+            [{ op: "element", id: 4.5, name: "div", svg: false, parent: 0, before: null }],
+            [{ op: "text", id: 4, value: ["t"], parent: 0, before: null }],
+            [{ op: "setText", id: 3, value: 5 }],
+            [{ op: "attribute", id: 1, name: "title", value: 5 }],
+            [{ op: "attribute", id: 1, name: "title", value: { toString: () => "t" } }],
+            [{ op: "attribute", id: 1, name: new String("title"), value: "t" }],
+            [{ op: "attribute", id: 1n, name: "title", value: "t" }],
+            [{ op: "variable", id: 2, name: "--gap", value: { number: "1", unit: "px" } }],
+            [{ op: "variable", id: 2, name: "--gap", value: 1 }],
+            [{ op: "handler", id: 1, event: "click", handler: "1", preventDefault: false, stopPropagation: false }],
+            [{ op: "handler", id: 1, event: "click", handler: 1, preventDefault: "true", stopPropagation: false }],
+            [{ op: "property", id: 1, name: "value", value: 1 }],
+            [{ op: new String("remove"), id: 1 }],
+            [{ op: "__proto__", id: 1 }],
+            [{ op: "constructor", id: 1 }],
+            [null], ["attribute"],
+        ];
+        for (const input of wrong) {
+            throws(() => adapter.apply(input), InvalidBatch, "refuse " + JSON.stringify(input, (_, v) =>
+                typeof v === "bigint" ? v + "n" : v));
+            equal(observer.takeRecords().length, 0, "a refused batch did not mutate the DOM");
+        }
+        observer.disconnect();
+    });
+}
+
 function handlers() {
     const events = [];
     fixture((root, adapter, parent) => {
@@ -545,7 +599,7 @@ function assets() {
     });
 }
 
-const tests = [batches, validation, attributes, namedAccess, namedAccessServices, handlers, controls, hostFailure,
+const tests = [batches, validation, snapshots, attributes, namedAccess, namedAccessServices, handlers, controls, hostFailure,
                postCommit, assets];
 let report;
 try {

@@ -231,6 +231,31 @@ function variableText(value) {
     return value.unit === "rgb" ? "#" + value.number.toString(16).padStart(6, "0") : value.number + value.unit;
 }
 
+// The fields of each operation.
+const FIELDS = new Map([
+    ["remove", ["id"]], ["element", ["id", "name", "svg", "parent", "before"]],
+    ["text", ["id", "value", "parent", "before"]], ["move", ["id", "parent", "before"]], ["setText", ["id", "value"]],
+    ["attribute", ["id", "name", "value"]], ["variable", ["id", "name", "value"]],
+    ["handler", ["id", "event", "handler", "preventDefault", "stopPropagation"]], ["property", ["id", "name", "value"]],
+]);
+
+// A frozen copy of an operation, with each field read once: a getter or a proxy cannot answer validation and
+// application differently. Validation then checks each field's type and value on the copy.
+function snapshot(op) {
+    check(op !== null && typeof op === "object", "expected one decoded operation");
+    const kind = op.op;
+    const fields = typeof kind === "string" ? FIELDS.get(kind) : undefined;
+    check(fields !== undefined, "unknown decoded operation");
+    const record = { op: kind };
+    for (const field of fields) record[field] = op[field];
+    if (kind === "variable" && record.value !== null) {
+        const value = record.value;
+        check(value !== null && typeof value === "object", "invalid custom property");
+        record.value = Object.freeze({ number: value.number, unit: value.unit });
+    }
+    return Object.freeze(record);
+}
+
 // Simulate ownership and topology using only changed records. Validating
 // every operation first keeps a rejected batch from touching the live tree.
 class BatchValidation {
@@ -352,18 +377,23 @@ class BatchValidation {
         }
     }
 
+    // Returns the operations as frozen records, which the caller applies in their place.
     validate(operations) {
         check(Array.isArray(operations), "expected decoded UI operations");
-        for (const op of operations) {
-            check(op !== null && typeof op === "object", "expected one decoded operation");
+        const records = [];
+        const count = operations.length;
+        for (let index = 0; index < count; ++index) {
+            const op = snapshot(operations[index]);
             const phase = PHASE.get(op.op);
-            check(phase !== undefined && phase >= this.phase, "invalid operation order");
+            check(phase >= this.phase, "invalid operation order");
             this.phase = phase;
             if (op.op === "remove") this.remove(op.id);
             else if (op.op === "element" || op.op === "text") this.create(op);
             else if (op.op === "move") this.move(op);
             else this.write(op);
+            records.push(op);
         }
+        return records;
     }
 }
 
@@ -669,10 +699,10 @@ export class DomRoot {
 
     apply(operations) {
         if (this.#closed || this.#faulted || this.#applying) throw new RootFault("UI root cannot apply operations");
-        new BatchValidation(this.#records).validate(operations);
+        const records = new BatchValidation(this.#records).validate(operations);
         this.#applying = true;
         try {
-            for (const op of operations) {
+            for (const op of records) {
                 this.#apply(op);
                 if (this.#faulted) throw new RootFault("UI root faulted while applying operations");
             }

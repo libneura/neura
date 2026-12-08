@@ -20,7 +20,11 @@ counts. The programs:
     literals, after which the file checks clean. A diagnostic shows the line
     that holds its literal, so on one line of n literals a renderer that
     walks the line for each takes time n squared; those two shapes compare
-    2,000 sites with 8,000, where that would take minutes rather than hours.
+    8,000 sites with 32,000, where that would take minutes rather than hours.
+
+It also checks that `neura check --fix` writes the fix of a character
+literal in a statement that completed, beside one in a statement that
+lowering left at an error, whose literal it leaves as written.
 
 Usage: fix_scale.py <neura>
 """
@@ -114,6 +118,20 @@ def compare(neura: str, directory: Path, name: str, make, fix: bool, problems: l
         problems.append(f"{name}: {large_sites} sites take {ratio:.1f} times as long as {small_sites}, not about four")
 
 
+def abandoned_sibling(neura: str, directory: Path, problems: list[str]) -> None:
+    """The statement before the one that fails keeps its fix; the failing one's literal has none."""
+    path = directory / "abandoned-sibling.nra"
+    path.write_text("let f = func() -> int32 {\n"
+                    "    let a: int32 = 'A';\n"
+                    "    let b: int32 = 'B' + missing;\n"
+                    "    return a + b;\n"
+                    "};\n", encoding="utf-8")
+    subprocess.run([neura, "check", "--fix", str(path)], capture_output=True, timeout=600)
+    text = path.read_text(encoding="utf-8")
+    if "let a: int32 = b'A' as int32;" not in text or "let b: int32 = 'B' + missing;" not in text:
+        problems.append(f"abandoned-sibling: --fix wrote\n{text}")
+
+
 def main() -> int:
     if len(sys.argv) != 2:
         print(__doc__, file=sys.stderr)
@@ -131,7 +149,7 @@ def main() -> int:
         fixed = directory / f"append-fix-{SMALL}-0.nra"
         if fixed.read_text(encoding="utf-8").count("t += a + a;") != SMALL:
             problems.append("append-fix: the fix did not rewrite every statement")
-        lines = (2_000, 8_000)
+        lines = (8_000, 32_000)
         compare(neura, directory, "characters", characters, False, problems, errors=True)
         compare(neura, directory, "character-list", character_list, False, problems, lines, errors=True)
         compare(neura, directory, "character-holes", character_holes, False, problems, lines, errors=True)
@@ -141,6 +159,7 @@ def main() -> int:
             problems.append("characters-fix: the fix did not rewrite every literal")
         compare(neura, directory, "character-list-fix", character_list, True, problems, lines)
         compare(neura, directory, "character-holes-fix", character_holes, True, problems, lines)
+        abandoned_sibling(neura, directory, problems)
     for problem in problems:
         print(f"FAIL: {problem}")
     return 1 if problems else 0

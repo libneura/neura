@@ -1,8 +1,10 @@
 #include "diagnostic_render.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <iterator>
+#include <memory>
 #include <optional>
 #include <set>
 #include <sstream>
@@ -108,21 +110,71 @@ std::vector<Cell> cells(std::string_view line) {
     return result;
 }
 
-std::size_t total_width(const std::vector<Cell>& line) {
-    std::size_t width = 0;
-    for (const auto& cell : line) width += cell.width;
-    return width;
+// A line's cells and the display column at which each begins: `columns`
+// has one entry more than `cells`, the line's width.
+struct Line {
+    std::vector<Cell> cells;
+    std::vector<std::size_t> columns;
+};
+
+std::shared_ptr<const Line> measure(std::string_view text) {
+    auto line = std::make_shared<Line>();
+    line->cells = cells(text);
+    line->columns.reserve(line->cells.size() + 1);
+    line->columns.push_back(0);
+    for (const auto& cell : line->cells) line->columns.push_back(line->columns.back() + cell.width);
+    return line;
+}
+
+// The first cell of the line that ends after byte `offset`.
+std::size_t cell_at(const Line& line, std::size_t offset) {
+    return static_cast<std::size_t>(
+        std::ranges::partition_point(line.cells, [&](const Cell& cell) { return cell.end <= offset; }) -
+        line.cells.begin());
 }
 
 // The display column of byte `offset` of the line. An offset inside a code
 // point is that code point's column.
-std::size_t column_of(const std::vector<Cell>& line, std::size_t offset) {
-    std::size_t column = 0;
-    for (const auto& cell : line) {
-        if (offset < cell.end) break;
-        column += cell.width;
-    }
-    return column;
+std::size_t column_of(const Line& line, std::size_t offset) {
+    return line.columns[cell_at(line, offset)];
+}
+
+// The source lines measured last. Each diagnostic on a long line, such as
+// a list with a retired form in each element, shows that line; measuring
+// it once, and finding columns in it by search, keeps rendering them all
+// linear in its length.
+std::shared_ptr<const Line> measured_line(const std::shared_ptr<const SourceFile>& file, std::size_t number) {
+    struct Entry {
+        std::shared_ptr<const SourceFile> file;
+        std::size_t number{};
+        std::shared_ptr<const Line> line;
+    };
+    thread_local std::array<Entry, 4> recent;
+    thread_local std::size_t next = 0;
+    for (const auto& entry : recent)
+        if (entry.line && entry.file == file && entry.number == number) return entry.line;
+    auto line = measure(file->line_text(number));
+    recent[next] = {file, number, line};
+    next = (next + 1) % recent.size();
+    return line;
+}
+
+// Cells [first, last) of a measured line, shown from display column
+// `column`: a line shown with a suggestion's edits is the original line's
+// cells around the replacements' cells.
+struct Run {
+    std::shared_ptr<const Line> line;
+    std::size_t first;
+    std::size_t last;
+    std::size_t column;
+};
+
+std::size_t width_of(const Run& run) {
+    return run.line->columns[run.last] - run.line->columns[run.first];
+}
+
+std::vector<Run> whole(const std::shared_ptr<const Line>& line) {
+    return {{line, 0, line->cells.size(), 0}};
 }
 
 // A window of a line that fits the terminal: columns [left, right) with
@@ -140,10 +192,10 @@ struct View {
     }
 };
 
-// Shows the line from about ten columns before column `first`, the leftmost
-// label, as far as `available` columns allow, with "..." where text is cut.
-View view(const std::vector<Cell>& line, std::size_t first, std::size_t available) {
-    const auto total = total_width(line);
+// Shows the line, `total` columns wide, from about ten columns before
+// column `first`, the leftmost label, as far as `available` columns allow,
+// with "..." where text is cut.
+View view(const std::vector<Run>& line, std::size_t total, std::size_t first, std::size_t available) {
     View result;
     result.right = total;
     if (total > available) {
@@ -159,11 +211,25 @@ View view(const std::vector<Cell>& line, std::size_t first, std::size_t availabl
             result.right = result.left + budget - 3;
         }
     }
-    std::size_t column = 0;
     if (result.prefix) result.text = "...";
-    for (const auto& cell : line) {
-        if (column >= result.left && column + cell.width <= result.right) result.text += cell.text;
-        column += cell.width;
+    // The cells that begin in columns [left, right] and end by `right`; a
+    // cell before them begins left of the window, and one after them
+    // begins past it.
+    for (const auto& run : line) {
+        if (run.column > result.right) break;
+        const auto& columns = run.line->columns;
+        const auto base = columns[run.first];
+        auto i = run.first;
+        if (result.left > run.column)
+            i = static_cast<std::size_t>(std::lower_bound(columns.begin() + static_cast<std::ptrdiff_t>(run.first),
+                                                          columns.begin() + static_cast<std::ptrdiff_t>(run.last),
+                                                          base + (result.left - run.column)) -
+                                         columns.begin());
+        for (; i < run.last; ++i) {
+            const auto column = run.column + columns[i] - base;
+            if (column > result.right) break;
+            if (column + run.line->cells[i].width <= result.right) result.text += run.line->cells[i].text;
+        }
     }
     if (result.right < total) result.text += "...";
     return result;
@@ -255,10 +321,37 @@ std::size_t digits(std::size_t value) {
 struct SuggestionLine {
     std::shared_ptr<const SourceFile> file;
     std::size_t line;
-    std::string text;
+    // The edited line's cells and its width.
+    std::vector<Run> runs;
+    std::size_t total;
     // Display columns [first, last) and the character under them.
     std::vector<std::tuple<std::size_t, std::size_t, char>> marks;
 };
+
+// Whether the cells of `original` with `edits` are its own cells around
+// each replacement's: each edit begins and ends where a cell of the line
+// does, and no cell at an edit's edges is a lone byte of an incomplete code
+// point, which the bytes after it could complete. The fixes the compiler
+// offers meet that, since a file that is not UTF-8 stops at the lexer.
+bool spliced(const Line& line, std::string_view original, std::size_t base,
+             const std::vector<const DiagnosticEdit*>& edits) {
+    const auto lone = [](std::string_view text, const Cell& cell) {
+        return cell.end - cell.begin == 1 && static_cast<unsigned char>(text[cell.begin]) >= 0x80;
+    };
+    const auto edge = [&](std::size_t offset) {
+        const auto at = cell_at(line, offset);
+        if (at < line.cells.size() && line.cells[at].begin != offset) return false;
+        return at == 0 || !lone(original, line.cells[at - 1]);
+    };
+    for (const auto* edit : edits) {
+        const auto start = edit->span.offset - base;
+        if (!edge(start) || !edge(start + edit->span.length)) return false;
+        const auto replaced = cells(edit->replacement);
+        if (std::ranges::any_of(replaced, [&](const Cell& cell) { return lone(edit->replacement, cell); }))
+            return false;
+    }
+    return true;
+}
 
 // The edited lines that show a suggestion, or nothing when an edit is outside
 // the known sources or spans lines. An insertion of whole lines at the start
@@ -277,11 +370,12 @@ std::optional<std::vector<SuggestionLine>> suggestion_lines(const DiagnosticSugg
             std::size_t number = line;
             for (std::size_t start = 0; start < edit.replacement.size();) {
                 const auto end = edit.replacement.find('\n', start);
-                SuggestionLine shown{file, number++, edit.replacement.substr(start, end - start), {}};
-                const auto cells_of = cells(shown.text);
-                const auto first = shown.text.find_first_not_of(' ');
+                const auto text = edit.replacement.substr(start, end - start);
+                const auto measured = measure(text);
+                SuggestionLine shown{file, number++, whole(measured), measured->columns.back(), {}};
+                const auto first = text.find_first_not_of(' ');
                 if (first != std::string::npos)
-                    shown.marks.emplace_back(column_of(cells_of, first), total_width(cells_of), '+');
+                    shown.marks.emplace_back(column_of(*measured, first), measured->columns.back(), '+');
                 inserted.push_back(std::move(shown));
                 start = end + 1;
             }
@@ -299,33 +393,66 @@ std::optional<std::vector<SuggestionLine>> suggestion_lines(const DiagnosticSugg
         const auto original = file->line_text(key.second);
         const auto base = file->line_start(key.second);
         std::ranges::sort(edits, {}, [](const DiagnosticEdit* edit) { return edit->span.offset; });
-        SuggestionLine shown{file, key.second, {}, {}};
+        const auto line = measured_line(file, key.second);
+        SuggestionLine shown{file, key.second, {}, 0, {}};
         const bool removals = std::ranges::all_of(edits, [](const DiagnosticEdit* edit) { return edit->replacement.empty(); });
         if (removals) {
-            const auto line = cells(original);
-            shown.text = std::string(original);
+            shown.runs = whole(line);
+            shown.total = line->columns.back();
             for (const auto* edit : edits) {
                 const auto start = edit->span.offset - base;
-                shown.marks.emplace_back(column_of(line, start), column_of(line, start + edit->span.length), '-');
+                shown.marks.emplace_back(column_of(*line, start), column_of(*line, start + edit->span.length), '-');
             }
             result.push_back(std::move(shown));
             continue;
         }
+        if (spliced(*line, original, base, edits)) {
+            // The original line's cells around each replacement's, so that
+            // nothing walks or copies the whole line.
+            std::size_t at = 0;
+            std::size_t column = 0;
+            const auto keep = [&](std::size_t from, std::size_t to) {
+                Run run{line, cell_at(*line, from), cell_at(*line, to), column};
+                column += width_of(run);
+                shown.runs.push_back(std::move(run));
+            };
+            for (const auto* edit : edits) {
+                const auto start = edit->span.offset - base;
+                if (start < at) continue;
+                keep(at, start);
+                if (!edit->replacement.empty()) {
+                    const auto replaced = measure(edit->replacement);
+                    Run run{replaced, 0, replaced->cells.size(), column};
+                    shown.marks.emplace_back(column, column + width_of(run), edit->span.length == 0 ? '+' : '~');
+                    column += width_of(run);
+                    shown.runs.push_back(std::move(run));
+                }
+                at = start + edit->span.length;
+            }
+            keep(at, original.size());
+            shown.total = column;
+            result.push_back(std::move(shown));
+            continue;
+        }
+        std::string text;
         std::size_t at = 0;
         std::vector<std::tuple<std::size_t, std::size_t, char>> bytes;
         for (const auto* edit : edits) {
             const auto start = edit->span.offset - base;
             if (start < at) continue;
-            shown.text.append(original.substr(at, start - at));
-            const auto begin = shown.text.size();
-            shown.text += edit->replacement;
+            text.append(original.substr(at, start - at));
+            const auto begin = text.size();
+            text += edit->replacement;
             if (!edit->replacement.empty())
-                bytes.emplace_back(begin, shown.text.size(), edit->span.length == 0 ? '+' : '~');
+                bytes.emplace_back(begin, text.size(), edit->span.length == 0 ? '+' : '~');
             at = start + edit->span.length;
         }
-        shown.text.append(original.substr(at));
-        const auto line = cells(shown.text);
-        for (const auto& [begin, end, c] : bytes) shown.marks.emplace_back(column_of(line, begin), column_of(line, end), c);
+        text.append(original.substr(at));
+        const auto edited = measure(text);
+        for (const auto& [begin, end, c] : bytes)
+            shown.marks.emplace_back(column_of(*edited, begin), column_of(*edited, end), c);
+        shown.runs = whole(edited);
+        shown.total = edited->columns.back();
         result.push_back(std::move(shown));
     }
     for (auto& line : inserted) result.push_back(std::move(line));
@@ -492,22 +619,22 @@ std::string render_human(const Diagnostic& diagnostic, const SourceMap& sources,
             while (last < section.marks.size() && section.marks[last].line == line_number) ++last;
             if (previous && line_number > *previous + 1) {
                 if (line_number == *previous + 2) {
-                    const auto between = cells(section.file->line_text(*previous + 1));
-                    out += source_line(*previous + 1, view(between, 0, available).text);
+                    const auto between = measured_line(section.file, *previous + 1);
+                    out += source_line(*previous + 1, view(whole(between), between->columns.back(), 0, available).text);
                 } else {
                     out += paint("...", blue) + "\n";
                 }
             }
-            const auto line = cells(section.file->line_text(line_number));
-            const auto total = total_width(line);
+            const auto line = measured_line(section.file, line_number);
+            const auto total = line->columns.back();
             std::size_t first = total;
-            for (auto i = m; i < last; ++i) first = std::min(first, column_of(line, section.marks[i].start));
-            const auto shown = view(line, first, available);
+            for (auto i = m; i < last; ++i) first = std::min(first, column_of(*line, section.marks[i].start));
+            const auto shown = view(whole(line), total, first, available);
             out += source_line(line_number, shown.text);
             for (auto i = m; i < last; ++i) {
                 const auto& mark = section.marks[i];
-                const auto start = shown.map(column_of(line, mark.start));
-                auto stop = shown.map(mark.continues ? total : column_of(line, mark.end));
+                const auto start = shown.map(column_of(*line, mark.start));
+                auto stop = shown.map(mark.continues ? total : column_of(*line, mark.end));
                 if (stop <= start) stop = start + 1;
                 const auto style = mark.primary ? severity_style(severity) : blue;
                 std::string marks(stop - start, mark.primary ? '^' : '-');
@@ -545,10 +672,9 @@ std::string render_human(const Diagnostic& diagnostic, const SourceMap& sources,
             }
             if (!opened) out += empty_gutter;
             opened = true;
-            const auto edited = cells(line.text);
-            std::size_t first = total_width(edited);
+            std::size_t first = line.total;
             for (const auto& mark : line.marks) first = std::min(first, std::get<0>(mark));
-            const auto shown = view(edited, first, available);
+            const auto shown = view(line.runs, line.total, first, available);
             out += source_line(line.line, shown.text);
             std::string row = pad + " " + bar + " ";
             std::size_t column = 0;

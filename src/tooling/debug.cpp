@@ -1324,8 +1324,9 @@ InspectedValue Adapter::expression(std::string_view text, const FrameRef& select
                         throw std::runtime_error("a character literal is retired; write the byte literal " +
                                                  byte_literal_spelling(literal));
                     position += width;
+                    // A `byte`, which the image stores as uint8.
                     const auto value = decode_character_literal(literal);
-                    result = {{type(nvr::TypeKind::Unsigned, 64), value, true, std::to_string(value), 0}};
+                    result = {{type(nvr::TypeKind::Unsigned, 8), value, true, std::to_string(value), 0}};
                 } else if (position < input.size() && ((input[position] >= '0' && input[position] <= '9') || input[position] == '-')) {
                     const auto start = position;
                     if (input[position] == '-') ++position;

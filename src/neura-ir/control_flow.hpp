@@ -40,4 +40,8 @@ std::size_t height(const std::vector<IrNode>& region);
 // than `limit`, or nullptr. Computed without recursion.
 const IrNode* deeper_than(const std::vector<IrNode>& region, std::size_t limit);
 
+// Every node whose height in `region` is more than `limit`, in a depth-first
+// order. Computed without recursion.
+std::vector<const IrNode*> all_deeper_than(const std::vector<IrNode>& region, std::size_t limit);
+
 } // namespace neura

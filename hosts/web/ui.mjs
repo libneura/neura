@@ -195,7 +195,13 @@ export class UiHost {
     focus(handle, id) {
         const entry = this.#root(handle);
         if (!entry || typeof id !== 'string' || id === '') return { error: ERROR.invalidInput };
-        const element = dom.getElementById(dom.ownerDocument(entry.element), id);
+        // The document or shadow root that holds the root; a detached root has neither, and so no such element.
+        let element = null;
+        try {
+            element = dom.getElementById(dom.getRootNode(entry.element), id);
+        } catch {
+            element = null;
+        }
         if (!element || element === entry.element || !dom.contains(entry.element, element))
             return { error: ERROR.notFound };
         focusElement(element);

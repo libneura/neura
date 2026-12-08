@@ -128,6 +128,10 @@ const getter = (name, member) => {
     const get = prototype && Object.getOwnPropertyDescriptor(prototype, member)?.get;
     return self => apply(get, self, []);
 };
+const DocumentFragmentType = globalThis.DocumentFragment;
+// A member of Document or of DocumentFragment, called as the receiver's own interface defines it.
+const byReceiver = (onDocument, onFragment) => (self, ...args) =>
+    DocumentFragmentType && self instanceof DocumentFragmentType ? onFragment(self, ...args) : onDocument(self, ...args);
 const dom = Object.freeze({
     nodeType: getter("Node", "nodeType"),
     parentNode: getter("Node", "parentNode"),
@@ -158,8 +162,9 @@ const dom = Object.freeze({
     createElement: method("Document", "createElement"),
     createElementNS: method("Document", "createElementNS"),
     createTextNode: method("Document", "createTextNode"),
-    querySelector: method("Document", "querySelector"),
-    getElementById: method("Document", "getElementById"),
+    // A UI host's document may be a shadow root, a DocumentFragment: these take either receiver.
+    querySelector: byReceiver(method("Document", "querySelector"), method("DocumentFragment", "querySelector")),
+    getElementById: byReceiver(method("Document", "getElementById"), method("DocumentFragment", "getElementById")),
     documentElement: getter("Document", "documentElement"),
     documentActiveElement: getter("Document", "activeElement"),
     shadowActiveElement: getter("ShadowRoot", "activeElement"),

@@ -648,6 +648,43 @@ function namedAccess() {
     }
 }
 
+// A root mounted in a shadow tree: the UI host opens it, applies a batch, delivers an event and moves the focus,
+// and a template label does not reach a page element with the same id.
+async function shadowTree() {
+    const page = document.createElement("input");
+    page.type = "checkbox";
+    page.id = "shadow-probe";
+    document.body.prepend(page);
+    const container = document.createElement("div");
+    document.body.append(container);
+    const shadow = container.attachShadow({ mode: "open" });
+    const app = document.createElement("main");
+    app.id = "app";
+    shadow.append(app);
+    const ui = new UiHost({ document: shadow });
+    const root = ui.openRoot("#app");
+    try {
+        equal(typeof root, "bigint", "openRoot finds an element of a shadow root");
+        equal(ui.commit(root, encodeCommit([element(1, "label"), element(2, "button"), attr(1, "for", "shadow-probe"),
+                                            attr(2, "id", "shadow-button"), handler(2, "click", 1)])),
+              undefined, "a commit into a shadow root");
+        equal(ui.focus(root, "shadow-button"), undefined, "focus finds an element of the shadow root");
+        const button = app.querySelector("button");
+        assert(shadow.activeElement === button, "focus moved inside the shadow root");
+        button.click();
+        const events = ui.nextEvents(root, 8);
+        assert(events instanceof Uint8Array && events.length > 0, "an event is delivered from a shadow root");
+        const label = app.querySelector("label");
+        equal(label.control, null, "a label in a shadow tree does not name a page element");
+        label.click();
+        equal(page.checked, false, "a click on that label leaves the page's control unchanged");
+    } finally {
+        ui.closeRoot(root);
+        container.remove();
+        page.remove();
+    }
+}
+
 // UiHost and HistoryHost keep working when the page's named elements shadow the document's and the window's members.
 async function namedAccessServices() {
     const container = document.createElement("div");
@@ -717,7 +754,7 @@ function assets() {
     });
 }
 
-const tests = [batches, validation, snapshots, sharedCases, presentationFetches, formAncestor, labelClicks, attributes, namedAccess, namedAccessServices, handlers, controls, hostFailure,
+const tests = [batches, validation, snapshots, sharedCases, presentationFetches, formAncestor, labelClicks, attributes, namedAccess, namedAccessServices, shadowTree, handlers, controls, hostFailure,
                postCommit, assets];
 let report;
 try {

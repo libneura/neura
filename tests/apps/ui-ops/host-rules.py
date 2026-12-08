@@ -3,12 +3,15 @@
 The browser host (hosts/web/dom.mjs) refuses the elements, attribute names, URL values, events and DOM properties
 that the template checker refuses, so that an image the compiler did not check gets no further. Both sides hold
 their own copy of the rules; this check reads both and fails when they differ, or when a rule it reads can no
-longer be found on either side. The checker's rules are in src/neura-ir/html_bindings.inc, the srcset and prefix
+longer be found on either side. The rules written as code (the URL test, the srcset split, the name and value
+checks) cannot be compared this way; the check keeps a digest of each piece and fails when one changes, so that
+the change is made on both sides. The checker's rules are in src/neura-ir/html_bindings.inc, the srcset and prefix
 rules of src/neura-ir/lowering_ui.inc, the attribute spelling rules of src/parser/html_template.cpp, and the
 scheme list of ui.url in stdlib/std/ui.nra.
 """
 
 import argparse
+import hashlib
 from pathlib import Path
 import re
 import sys
@@ -155,6 +158,81 @@ def checker_rules(root):
     return rules
 
 
+# Rules held in code rather than in tables. Each entry is a piece of code on one side, the digest of its text with
+# whitespace collapsed, and what to compare on the other side when it changes. Update a digest only after making
+# both sides agree again.
+CODE = [
+    ("src/neura-ir/html_bindings.inc", "bool allowed_url(", None, "85f1fb92f7f7e8b5", "allowedUrl in dom.mjs"),
+    ("src/parser/html_template.cpp", "std::vector<std::pair<std::size_t, std::size_t>> srcset_urls(", None,
+     "4c2541f7503755c4", "srcsetUrls in dom.mjs"),
+    ("src/parser/html_template.cpp", "TemplateAttribute attribute(bool svg)", None, "59040d331fb9a9cb",
+     "allowedAttribute in dom.mjs"),
+    ("src/neura-ir/lowering_ui.inc", "void require_attribute(", None, "1ec61e3b5e5b5a3a",
+     "allowedAttribute in dom.mjs"),
+    ("src/neura-ir/lowering_ui.inc", "void static_attribute(", None, "0c16b032077034f1",
+     "allowedAttributeValue in dom.mjs"),
+    ("src/neura-ir/lowering_ui.inc", "} else if (html_bindings::contains(html_bindings::url_attributes, name)) {",
+     "} else if (value.type != string_type", "4d3be89dd1809de0", "allowedAttributeValue in dom.mjs"),
+    ("stdlib/std/ui.nra", "export let url = func(", None, "6e4e5f269630d5c9", "allowedUrl in dom.mjs"),
+    ("hosts/web/dom.mjs", "function allowedUrl(", None, "1aceb2cf058c713e",
+     "allowed_url in html_bindings.inc and url in stdlib/std/ui.nra"),
+    ("hosts/web/dom.mjs", "function allowedAttribute(", None, "e470fc7a29ba8f66",
+     "require_attribute in lowering_ui.inc and attribute in html_template.cpp"),
+    ("hosts/web/dom.mjs", "function allowedAttributeValue(", None, "438798a343617a10",
+     "static_attribute and bind_attribute in lowering_ui.inc"),
+    ("hosts/web/dom.mjs", "function srcsetUrls(", None, "c43db33f2fb788ba", "srcset_urls in html_template.cpp"),
+]
+# The tables of html_bindings.inc. The host has no copy of the value types (boolean and numeric attributes): it
+# cannot tell a static attribute from a dynamic one, and a static value is not typed.
+BINDING_TABLES = {"html_elements", "svg_elements", "global_attributes", "svg_presentation", "boolean_attributes",
+                  "numeric_attributes", "url_attributes"}
+
+
+def piece(text, start, end, where):
+    begin = text.find(start)
+    if begin < 0:
+        raise Missing(f"{where}: cannot find {start!r}")
+    if end is not None:
+        finish = text.find(end, begin + len(start))
+        if finish < 0:
+            raise Missing(f"{where}: cannot find {end!r} after {start!r}")
+        return text[begin:finish]
+    # Count braces outside string and character literals.
+    depth = 0
+    at = text.index("{", begin)
+    while at < len(text):
+        if text[at] in "'\"":
+            quote = text[at]
+            at += 1
+            while at < len(text) and text[at] != quote:
+                at += 2 if text[at] == "\\" else 1
+        elif text[at] in "{}":
+            depth += 1 if text[at] == "{" else -1
+            if depth == 0:
+                return text[begin:at + 1]
+        at += 1
+    raise Missing(f"{where}: {start!r} does not end")
+
+
+def digest(text):
+    return hashlib.sha256(" ".join(text.split()).encode()).hexdigest()[:16]
+
+
+def code_changes(root):
+    problems = []
+    for path, start, end, expected, counterpart in CODE:
+        observed = digest(piece((root / path).read_text(encoding="utf-8"), start, end, path))
+        if observed != expected:
+            problems.append(f"{path}: {start!r} changed (digest {observed}); make {counterpart} agree, "
+                            "then update its digest in this check")
+    bindings = (root / "src/neura-ir/html_bindings.inc").read_text(encoding="utf-8")
+    tables = set(re.findall(r"constexpr std::string_view (\w+) =", bindings))
+    if tables != BINDING_TABLES:
+        problems.append(f"src/neura-ir/html_bindings.inc: the tables changed (new {sorted(tables - BINDING_TABLES)}, "
+                        f"gone {sorted(BINDING_TABLES - tables)}); mirror a new rule in dom.mjs and this check")
+    return problems
+
+
 def host_rules(root):
     path = "hosts/web/dom.mjs"
     host = (root / path).read_text(encoding="utf-8")
@@ -209,16 +287,16 @@ def main():
     try:
         checker = checker_rules(arguments.root)
         host = host_rules(arguments.root)
+        problems = compare(checker, host) + code_changes(arguments.root)
     except (Missing, IndexError) as error:
         print(f"cannot read a rule: {error}", file=sys.stderr)
         return 1
-    problems = compare(checker, host)
     for problem in problems:
         print(problem, file=sys.stderr)
     if problems:
         print("hosts/web/dom.mjs and the template checker disagree; change both together", file=sys.stderr)
         return 1
-    print(f"{len(checker)} rule tables agree")
+    print(f"{len(checker)} rule tables agree; {len(CODE)} pieces of rule code are unchanged")
     return 0
 
 

@@ -63,6 +63,11 @@ struct EditorSymbol {
     std::size_t parent{static_cast<std::size_t>(-1)};
     SymbolId compiler_id{no_symbol};
     const Declaration *declaration{};
+    // The name after `as` in `import { B as C } from M;` (Modules.md,
+    // Imports) is a binding of its own: its item, and, once lowering has
+    // resolved the import, the symbol of the export it names.
+    const Declaration::ImportItem *import_item{};
+    std::size_t imported{static_cast<std::size_t>(-1)};
 };
 struct EditorReference {
     Span span;

@@ -731,7 +731,10 @@ class Server {
             throw RequestError(-32602, "This language-defined or library symbol cannot be renamed");
         if (!valid_identifier(name))
             throw RequestError(-32602, "The new name must be a Neura identifier");
-        if (!session_.program || (selected.compiler_id == no_symbol && !payload_variant(selected)))
+        // An import alias has no compiler symbol; it is renamed once lowering
+        // has resolved the export it names.
+        if (!session_.program ||
+            (selected.compiler_id == no_symbol && !payload_variant(selected) && selected.imported == static_cast<std::size_t>(-1)))
             throw RequestError(-32803, "Resolve source errors before renaming this symbol");
         RenamePlan plan;
         auto references = all_references(selected, true, &plan.schema_edits, name);
@@ -771,7 +774,7 @@ class Server {
             overlays[edit.span.file].replace(edit.span.offset, edit.span.length, edit.replacement);
         }
         std::set<std::string> hidden;
-        if (selected.kind == 2 && selected.parent == static_cast<std::size_t>(-1) &&
+        if (selected.kind == 2 && selected.parent == static_cast<std::size_t>(-1) && !selected.import_item &&
             fs::path(selected.file).filename() == module_path(selected.name).filename()) {
             const auto destination =
                 (fs::path(selected.file).parent_path() / module_path(name).filename()).generic_string();
@@ -1127,7 +1130,7 @@ class Server {
         if (method == "textDocument/prepareRename") {
             const auto *symbol = session_.symbol_at(*doc, offset);
             if (!symbol || doc->library || symbol->name == "main" || symbol->name == "init" ||
-                symbol->name == "destroy" || symbol->compiler_id == no_symbol)
+                symbol->name == "destroy" || (symbol->compiler_id == no_symbol && symbol->imported == static_cast<std::size_t>(-1)))
                 return Json{};
             for (const auto &token : doc->tokens)
                 if (token.text == symbol->name && offset >= token.span.offset &&
@@ -1204,6 +1207,11 @@ class Server {
                         if (candidate.compiler_id == of->value.items.front().symbol)
                             return session_.location(candidate.selection);
             }
+            // On the name after `as` of `import { B as C } from M;`, the
+            // definition is the export's.
+            if (symbol && symbol->imported < session_.symbols.size() && symbol->selection.file == doc->path &&
+                offset >= symbol->selection.offset && offset <= symbol->selection.offset + symbol->selection.length)
+                return session_.location(session_.symbols[symbol->imported].selection);
             // `import A.B;` binds the last segment of its path, which also
             // names the module: there, the definition is the module's.
             if (symbol && symbol->declaration && symbol->selection.file == doc->path &&

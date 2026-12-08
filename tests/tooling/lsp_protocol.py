@@ -517,6 +517,208 @@ class LanguageServerTests(unittest.TestCase):
                        'newText': ' as m'}, edits[main.as_uri()])
         self.assertEqual(sorted(edit['newText'] for edit in edits[main.as_uri()]), [' as m', 'm'])
 
+    # docs/lang/Modules.md, Imports: `import { A, B as C } from M;` lists
+    # names. A listed name is a reference to the export; the name after
+    # `as` is a binding of the file, whose uses refer to it.
+    LISTED_WORDS = ('let Words = module (\n'
+                    '    /// Says hello.\n'
+                    '    export let hello = func() -> string => "hi";\n'
+                    '    export let bye = func() -> string => "bye";\n'
+                    '    export let later = func() -> string => "later";\n'
+                    ');\n')
+    LISTED_MAIN = ('import { hello as greet, bye } from Words;\n'
+                   'import { print_line } from Std.Io.Console;\n'
+                   'let use = func() -> string => greet() + bye();\n'
+                   'let say = func() { print_line(greet()); };\n'
+                   'let more = func() -> string => bye();\n')
+
+    @staticmethod
+    def at(source, line, word, nth=0):
+        text = source.split('\n')[line]
+        column = -1
+        for _ in range(nth + 1):
+            column = text.index(word, column + 1)
+        return line, column
+
+    def open_listed(self):
+        words, main = self.root / 'words.nra', self.root / 'main.nra'
+        self.client.open(words, self.LISTED_WORDS)
+        self.client.open(main, self.LISTED_MAIN)
+        return words, main
+
+    def test_listed_import_names_navigate_hover_and_highlight(self):
+        words, main = self.open_listed()
+        source = self.LISTED_MAIN
+        position = lambda line, column: {'line': line, 'character': column}
+
+        def definition(line, word, nth=0, path=main):
+            found = self.client.request('textDocument/definition', params(path, *self.at(source, line, word, nth)))
+            self.assertIsNotNone(found, (line, word, nth))
+            return found['uri'], found['range']['start']
+
+        alias = position(*self.at(source, 0, 'greet'))
+        hello = position(*self.at(self.LISTED_WORDS, 2, 'hello'))
+        bye = position(*self.at(self.LISTED_WORDS, 3, 'bye'))
+        # A use of an alias is defined at the alias; the alias and the listed
+        # names at the export.
+        self.assertEqual(definition(2, 'greet'), (main.as_uri(), alias))
+        self.assertEqual(definition(3, 'greet'), (main.as_uri(), alias))
+        self.assertEqual(definition(0, 'greet'), (words.as_uri(), hello))
+        self.assertEqual(definition(0, 'hello'), (words.as_uri(), hello))
+        self.assertEqual(definition(0, 'bye'), (words.as_uri(), bye))
+        self.assertEqual(definition(2, 'bye'), (words.as_uri(), bye))
+        library = definition(1, 'print_line')
+        self.assertTrue(library[0].endswith('/std/io/console.nra'), library)
+        self.assertEqual(definition(3, 'print_line'), library)
+
+        def hover(line, word):
+            return self.client.request('textDocument/hover', params(main, *self.at(source, line, word)))['contents']['value']
+
+        for line, word in ((2, 'greet'), (0, 'greet')):
+            text = hover(line, word)
+            self.assertIn('hello() -> string', text)
+            self.assertIn('Says hello.', text)
+            self.assertIn('`greet` is `hello`, imported from `Words`', text)
+        self.assertIn('hello() -> string', hover(0, 'hello'))
+        self.assertIn('bye() -> string', hover(0, 'bye'))
+        self.assertIn('print_line(s: string)', hover(1, 'print_line'))
+
+        def references(line, word):
+            found = self.client.request('textDocument/references', {
+                **params(main, *self.at(source, line, word)), 'context': {'includeDeclaration': True}})
+            return sorted((pathlib.Path(item['uri']).name if item['uri'].startswith('file:') else item['uri'],
+                           item['range']['start']['line'], item['range']['start']['character']) for item in found)
+
+        uses = [('main.nra', 0, 18), ('main.nra', 2, 30), ('main.nra', 3, 30)]
+        self.assertEqual(references(0, 'greet'), uses)
+        self.assertEqual(references(3, 'greet'), uses)
+        self.assertEqual(references(0, 'hello'), [('main.nra', 0, 9), ('words.nra', 2, 15)])
+        self.assertEqual(references(4, 'bye'), [('main.nra', 0, 25), ('main.nra', 2, 40), ('main.nra', 4, 31),
+                                                ('words.nra', 3, 15)])
+
+        def highlights(line, word):
+            found = self.client.request('textDocument/documentHighlight', params(main, *self.at(source, line, word)))
+            return sorted((item['range']['start']['line'], item['range']['start']['character']) for item in found)
+
+        self.assertEqual(highlights(2, 'greet'), [(0, 18), (2, 30), (3, 30)])
+        self.assertEqual(highlights(0, 'greet'), [(0, 18), (2, 30), (3, 30)])
+        self.assertEqual(highlights(0, 'hello'), [(0, 9)])
+        self.assertEqual(highlights(0, 'bye'), [(0, 25), (2, 40), (4, 31)])
+        self.assertEqual(highlights(1, 'print_line'), [(1, 9), (3, 19)])
+        # The alias, the listed names and their uses are the export's kind of
+        # token: function (11); nothing in the file is published as an error.
+        data = self.client.request('textDocument/semanticTokens/full', params(main))['data']
+        line = column = 0
+        tokens = {}
+        for index in range(0, len(data), 5):
+            line += data[index]
+            column = data[index + 1] if data[index] else column + data[index + 1]
+            tokens[(line, column)] = data[index + 3]
+        for place in ((0, 9), (0, 18), (0, 25), (1, 9), (2, 30), (2, 40), (3, 19), (3, 30)):
+            self.assertEqual(tokens.get(place), 11, place)
+        self.assertEqual(self.published(main), [])
+        # Signature help on a call through an alias is the export's.
+        help = self.client.request('textDocument/signatureHelp', params(main, 3, 36))
+        self.assertEqual(help['signatures'][0]['label'], 'hello() -> string')
+
+    def test_listed_import_names_in_completion(self):
+        words, main = self.open_listed()
+        labels = lambda path, line, column: [item['label'] for item in self.client.request(
+            'textDocument/completion', params(path, line, column))['items']]
+        # In a body: the alias and the names listed without one, never the
+        # export an alias renames or one the list leaves out.
+        offered = labels(main, *self.at(self.LISTED_MAIN, 4, 'bye'))
+        for name in ('greet', 'bye', 'print_line'):
+            self.assertIn(name, offered)
+        self.assertNotIn('hello', offered)
+        self.assertNotIn('later', offered)
+        self.assertIn('bye', labels(main, 4, 32))
+        # In the braces: the exports of the module that the list does not
+        # name yet; after `as`, or without the path after the braces, nothing.
+        cases = (('import { h } from Words;\n', 10, ['hello']),
+                 ('import {  } from Words;\n', 9, ['bye', 'hello', 'later']),
+                 ('import { hello as greet,  } from Words;\n', 25, ['bye', 'later']),
+                 ('import { hello, b } from Words;\n', 17, ['bye']),
+                 ('import { pr } from Std.Io.Console;\n', 11, ['print', 'print_line', 'println']),
+                 ('import { hello as g } from Words;\n', 19, []),
+                 ('import { he', 11, []),
+                 ('import { he }', 11, []))
+        for index, (text, column, expected) in enumerate(cases):
+            with self.subTest(text=text):
+                path = self.root / f'braces{index}.nra'
+                self.client.open(path, text)
+                self.assertEqual(sorted(labels(path, 0, column)), expected)
+
+    def test_rename_of_listed_import_names(self):
+        words, main = self.open_listed()
+        source = self.LISTED_MAIN
+
+        def rename(line, word, name):
+            result = self.client.request('textDocument/rename', {**params(main, *self.at(source, line, word)),
+                                                                 'newName': name})
+            return sorted((pathlib.Path(change['textDocument']['uri']).name, edit['range']['start']['line'],
+                           edit['range']['start']['character'], edit['newText'])
+                          for change in result['documentChanges'] for edit in change['edits'])
+
+        # An alias renames with its uses, and nothing of the module.
+        self.assertEqual(rename(2, 'greet', 'salute'), [('main.nra', 0, 18, 'salute'), ('main.nra', 2, 30, 'salute'),
+                                                         ('main.nra', 3, 30, 'salute')])
+        self.assertEqual(rename(0, 'greet', 'salute'), rename(3, 'greet', 'salute'))
+        # The name an alias renames is the export's: the declaration and the
+        # listed name are renamed, the alias and its uses are not.
+        self.assertEqual(rename(0, 'hello', 'hi'), [('main.nra', 0, 9, 'hi'), ('words.nra', 2, 15, 'hi')])
+        # A name listed without `as` binds no name of its own: renaming it
+        # renames the export, the listed name and every use, as from the
+        # declaration.
+        expected = [('main.nra', 0, 25, 'farewell'), ('main.nra', 2, 40, 'farewell'),
+                    ('main.nra', 4, 31, 'farewell'), ('words.nra', 3, 15, 'farewell')]
+        self.assertEqual(rename(0, 'bye', 'farewell'), expected)
+        self.assertEqual(rename(4, 'bye', 'farewell'), expected)
+        prepared = self.client.request('textDocument/prepareRename', params(main, *self.at(source, 2, 'greet')))
+        self.assertEqual(prepared['placeholder'], 'greet')
+        # A library name stays where it is, at the listed name and at a use.
+        for line in (1, 3):
+            with self.subTest(line=line):
+                with self.assertRaises(AssertionError) as raised:
+                    rename(line, 'print_line', 'show')
+                self.assertIn('Rename would modify a library declaration', str(raised.exception))
+        # `import { hello as hello }`: the uses are the alias's.
+        same = self.root / 'same.nra'
+        self.client.open(same, 'import { hello as hello } from Words;\nlet one = func() -> string => hello();\n')
+        found = self.client.request('textDocument/definition', params(same, 1, 31))
+        self.assertEqual((found['uri'], found['range']['start']), (same.as_uri(), {'line': 0, 'character': 18}))
+        result = self.client.request('textDocument/rename', {**params(same, 1, 31), 'newName': 'hey'})
+        self.assertEqual(sorted((edit['range']['start']['line'], edit['range']['start']['character'])
+                                for change in result['documentChanges'] for edit in change['edits']),
+                         [(0, 18), (1, 30)])
+
+    def test_command_line_rename_of_listed_import_names(self):
+        # `neura rename` does what the editor's rename does: an alias with its
+        # uses, a name listed without `as` with its export, and a library
+        # name not at all.
+        (self.root / 'words.nra').write_text(self.LISTED_WORDS)
+        main = self.root / 'main.nra'
+        main.write_text(self.LISTED_MAIN)
+        rename = lambda *arguments: subprocess.run([BINARY, 'rename', *arguments], capture_output=True, text=True,
+                                                   cwd=self.root)
+        result = rename('main.nra', '3:31', 'salute')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('applied 3 edits to 1 file', result.stderr)
+        self.assertEqual(main.read_text(), self.LISTED_MAIN.replace('greet', 'salute'))
+        self.assertEqual((self.root / 'words.nra').read_text(), self.LISTED_WORDS)
+        result = rename('main.nra', '1:27', 'farewell')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('applied 4 edits to 2 files', result.stderr)
+        self.assertIn('export let farewell = func', (self.root / 'words.nra').read_text())
+        self.assertIn('import { hello as salute, farewell } from Words;', main.read_text())
+        before = main.read_text()
+        result = rename('main.nra', '2:10', 'show')
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('Rename would modify a library declaration', result.stderr)
+        self.assertEqual(main.read_text(), before)
+        check = subprocess.run([BINARY, 'check', '-I', '.', 'main.nra'], capture_output=True, text=True, cwd=self.root)
+        self.assertEqual(check.returncode, 0, check.stderr)
+
     def test_record_field_rename_pins_each_derived_wire_name(self):
         path = self.root / 'model.nra'
         source = ('import Std.Encoding.Json as json;\n'

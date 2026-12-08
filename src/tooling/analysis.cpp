@@ -825,8 +825,14 @@ void AnalysisSession::analyze(std::string_view uri) {
     std::set<std::pair<std::string, std::size_t>> occupied;
     for (const auto &ref : references)
         occupied.emplace(ref.span.file, ref.span.offset);
-    for (const auto &symbol : symbols)
+    for (const auto &symbol : symbols) {
         occupied.emplace(symbol.file, symbol.selection.offset);
+        // A listed name of `import { A as B } from M;` names an export of M,
+        // never a binding of this file.
+        if (symbol.declaration)
+            for (const auto &item : symbol.declaration->import_items)
+                occupied.emplace(symbol.file, item.name_span.offset);
+    }
     for (const auto &[path, doc] : documents)
         for (const auto &token : doc.tokens) {
             if (token.kind != TokenKind::Identifier || occupied.contains({path, token.span.offset}))
@@ -981,6 +987,15 @@ void AnalysisSession::index_syntax(EditorDocument &doc) {
             selected.length = 0;
         const auto id = add(d.name, selected, d.span, scope, parent, kind, type, mods, signature(d, doc.source),
                             d.type ? syntax_type(*d.type) : "", &d);
+        // `import { B as C } from M;` binds C, in the scope of the
+        // statement; a name listed without `as` binds none of its own: it
+        // is a reference to the export (index_compiler).
+        for (const auto &item : d.import_items) {
+            if (item.alias_span.offset == item.name_span.offset) continue;
+            add(item.alias, item.alias_span, item.alias_span, scope, parent, 13, 7,
+                modifier("declaration") | modifier("readonly"), item.alias);
+            symbols.back().import_item = &item;
+        }
         for (const auto &generic : d.generics)
             add(generic.name, named_span(doc, generic.span, generic.name), generic.span, d.span, id, 26, 5,
                 modifier("declaration"));
@@ -1085,6 +1100,8 @@ void AnalysisSession::index_compiler() {
         const auto candidates = symbol_names_.find({original.span.file, original.name});
         const auto consider = [&](std::size_t i) {
             const auto &s = symbols[i];
+            // An import alias has no compiler symbol of its own.
+            if (s.import_item) return;
             const auto delta = s.selection.offset > original.span.offset ? s.selection.offset - original.span.offset
                                                                          : original.span.offset - s.selection.offset;
             if (delta < distance || (delta == distance && (!best || i < *best))) {
@@ -1176,6 +1193,70 @@ void AnalysisSession::index_compiler() {
         if (!declaration || symbols[*declaration].compiler_id != no_symbol) continue;
         symbols[*declaration].compiler_id = id;
         ids.emplace(id, *declaration);
+    }
+    // `import { A, B as C } from M;` (Modules.md, Imports): each listed name
+    // is a reference to the export it names, found as lowering finds it, as
+    // an exported member of a module that a `$import` of the statement
+    // names, or of that module's bases. An alias stands for that export:
+    // it shows the export's kind, signature and documentation.
+    std::set<std::pair<std::string, std::string>> alias_names;
+    {
+        std::vector<std::size_t> listed;
+        std::map<const Declaration::ImportItem *, std::size_t> aliases;
+        for (std::size_t i = 0; i < symbols.size(); ++i) {
+            if (symbols[i].declaration && symbols[i].declaration->import_form == Declaration::ImportForm::Items)
+                listed.push_back(i);
+            if (symbols[i].import_item) {
+                aliases.emplace(symbols[i].import_item, i);
+                alias_names.emplace(symbols[i].file, symbols[i].name);
+            }
+        }
+        std::map<std::pair<std::string, std::size_t>, std::vector<SymbolId>> modules;
+        std::map<std::pair<SymbolId, std::string>, SymbolId> exports;
+        if (!listed.empty())
+            for (SymbolId id = 0; id < program->symbols.size(); ++id) {
+                const auto &item = program->symbols[id];
+                if (item.kind == SymbolKind::Import && item.name == "$import" && item.type.symbol != no_symbol)
+                    modules[{item.span.file, item.span.offset}].push_back(item.type.symbol);
+                if (item.owner != no_symbol && item.exported)
+                    exports.try_emplace({item.owner, item.name}, id);
+            }
+        for (const auto i : listed) {
+            const auto &d = *symbols[i].declaration;
+            const auto found = modules.find({symbols[i].file, d.span.offset});
+            if (found == modules.end()) continue;
+            for (const auto &item : d.import_items) {
+                std::set<std::size_t> targets;
+                for (const auto module : found->second) {
+                    unsigned depth = 0;
+                    for (auto scope = module; scope < program->symbols.size() && depth++ < 64;
+                         scope = program->symbols[scope].base) {
+                        const auto e = exports.find({scope, item.name});
+                        if (e == exports.end()) continue;
+                        if (const auto editor = ids.find(e->second); editor != ids.end()) targets.insert(editor->second);
+                        break;
+                    }
+                }
+                // A name two modules give is ambiguous, as lowering says at
+                // its use (E0307): it refers to neither.
+                if (targets.size() != 1) continue;
+                const auto target = *targets.begin();
+                references.push_back({item.name_span, target, false, symbols[target].token_type});
+                const auto alias = aliases.find(&item);
+                if (alias == aliases.end()) continue;
+                auto &bound = symbols[alias->second];
+                const auto &named = symbols[target];
+                bound.imported = target;
+                bound.kind = named.kind;
+                bound.token_type = named.token_type;
+                bound.modifiers |= named.modifiers & modifier("deprecated");
+                bound.detail = named.detail;
+                bound.type_name = named.type_name;
+                bound.documentation = "`" + bound.name + "` is `" + named.name + "`, imported from `" +
+                                      (d.initializer ? d.initializer->text : std::string{}) + "`." +
+                                      (named.documentation.empty() ? "" : "\n\n" + named.documentation);
+            }
+        }
     }
     // Type references disappear during lowering unless the editor records
     // them alongside the resolved declaration types. Pair syntax with those
@@ -1282,6 +1363,18 @@ void AnalysisSession::index_compiler() {
             return;
         if (selection.file == s.file && selection.offset == s.selection.offset)
             return;
+        // A use of a name that an import alias binds, such as the `hello`
+        // of `import { hello as hello } from M;`, refers to the alias.
+        if (alias_names.contains({doc->first, s.name})) {
+            const auto previous = selection.offset
+                ? doc->second.source.find_last_not_of(" \t\r\n", selection.offset - 1) : std::string::npos;
+            if (previous == std::string::npos || doc->second.source[previous] != '.')
+                if (const auto alias = resolve_name(doc->second, s.name, selection.offset);
+                    alias && symbols[*alias].import_item) {
+                    references.push_back({selection, *alias, write, -1});
+                    return;
+                }
+        }
         if (type < 0 && program->symbols[symbol].kind == SymbolKind::Field)
             type = find_attribute(program->symbols[symbol], AttributeId::AccessorGet) ||
                            find_attribute(program->symbols[symbol], AttributeId::AccessorSet)
@@ -2114,6 +2207,33 @@ Json AnalysisSession::completion(const EditorDocument &doc, std::size_t offset, 
         }
         return result;
     };
+    // The modules an import statement's path names: one, or each under a
+    // `.*` prefix.
+    const auto modules_of = [&](const std::string &name) {
+        std::vector<Target> modules;
+        if (name.ends_with(".*")) {
+            const auto prefix_name = name.substr(0, name.size() - 2);
+            auto relative = module_path(prefix_name);
+            relative.replace_extension();
+            std::vector<fs::path> directories;
+            if (name.starts_with("Std.")) directories.push_back(library / relative);
+            else {
+                directories.push_back(fs::path(doc.path).parent_path() / relative);
+                for (const auto &directory : source_roots) directories.push_back(directory / relative);
+            }
+            std::set<std::string> names;
+            for (const auto &directory : directories) {
+                std::error_code error;
+                for (fs::directory_iterator it(directory, error), end; !error && it != end; it.increment(error))
+                    if (it->is_regular_file(error) && it->path().extension() == ".nra") {
+                        const auto module = prefix_name + "." + pascal(it->path().stem().string());
+                        if (module_path(module) == relative / it->path().filename()) names.insert(module);
+                    }
+            }
+            for (const auto &module : names) modules.push_back(imported(module, doc));
+        } else modules.push_back(imported(name, doc));
+        return modules;
+    };
     std::function<Target(Target, unsigned)> nominal;
     std::function<Target(const EditorDocument &, std::string_view, std::size_t, unsigned)> resolve;
     std::function<std::vector<Target>(Target, unsigned)> members;
@@ -2220,7 +2340,9 @@ Json AnalysisSession::completion(const EditorDocument &doc, std::size_t offset, 
     std::vector<std::string_view> head;
     for (const auto *token : preceding) head.push_back(token->text);
     const bool overriding = after_override_modifier(head);
-    const auto add_declaration = [&](Target target) {
+    // `label` is the name the declaration has here, when an import gives it
+    // another.
+    const auto add_declaration = [&](Target target, std::string label = {}) {
         const auto &declaration = *target.declaration;
         if (!doc.library && target.document->library && std::any_of(declaration.tags.begin(), declaration.tags.end(),
             [](const TagSyntax &tag) { return tag.name == "Internal"; })) return;
@@ -2229,9 +2351,49 @@ Json AnalysisSession::completion(const EditorDocument &doc, std::size_t offset, 
                           declaration.kind == Declaration::Kind::Interface ? 8 :
                           declaration.kind == Declaration::Kind::Module ? 9 :
                           declaration.kind == Declaration::Kind::Enum ? 13 : 6;
-        add(declaration.name, kind, signature(declaration),
+        add(label.empty() ? declaration.name : std::move(label), kind, signature(declaration),
             declaration.documentation ? documentation_markdown(declaration.documentation->text) : "");
     };
+    // In the braces of `import { A, B as C } from M;` (Modules.md, Imports),
+    // the exports of M that the list does not name yet; after `as`, a new
+    // name, so nothing. Without the path after the braces, nothing either.
+    {
+        std::size_t open = preceding.size();
+        while (open > 0 && (preceding[open - 1]->kind == TokenKind::Identifier || preceding[open - 1]->text == "," ||
+                            preceding[open - 1]->text == "as"))
+            --open;
+        if (open > 1 && preceding[open - 1]->text == "{" && preceding[open - 2]->text == "import") {
+            if (text_before(0) == "as") return Json{{"isIncomplete", false}, {"items", items}};
+            std::set<std::string> listed;
+            const auto list = [&](const Token &token, const Token *previous) {
+                if (token.kind == TokenKind::Identifier && (!previous || previous->text != "as"))
+                    listed.insert(token.text);
+            };
+            for (std::size_t i = open; i < preceding.size(); ++i)
+                list(*preceding[i], i > open ? preceding[i - 1] : nullptr);
+            auto next = std::lower_bound(doc.tokens.begin(), doc.tokens.end(), offset,
+                [](const Token &token, std::size_t at) { return token.span.offset + token.span.length <= at; });
+            const Token *previous = preceding.size() > open ? preceding.back() : nullptr;
+            // The word being written is not yet a listed name.
+            if (next != doc.tokens.end() && next->span.offset < offset) previous = &*next++;
+            for (; next != doc.tokens.end() && (next->kind == TokenKind::Identifier || next->text == "," ||
+                                                 next->text == "as"); ++next) {
+                list(*next, previous);
+                previous = &*next;
+            }
+            std::string path;
+            if (next != doc.tokens.end() && next->text == "}" && ++next != doc.tokens.end() && next->text == "from")
+                for (++next; next != doc.tokens.end() && (next->kind == TokenKind::Identifier || next->text == "." ||
+                                                          next->text == "*"); ++next)
+                    path += next->text;
+            if (!path.empty() && !path.ends_with('.'))
+                for (const auto &module : modules_of(path))
+                    for (const auto &candidate : members(module, 0))
+                        if (exported(candidate) && !listed.contains(candidate.declaration->name))
+                            add_declaration(candidate);
+            return Json{{"isIncomplete", false}, {"items", items}};
+        }
+    }
     if (overriding) {
         if (enclosing.declaration) {
             const auto &container = *enclosing.declaration;
@@ -2762,47 +2924,36 @@ Json AnalysisSession::completion(const EditorDocument &doc, std::size_t offset, 
         // ambiguous exports from two modules do not form usable suggestions.
         std::map<std::string, std::pair<std::size_t, std::vector<Target>>> promoted;
         for (const auto &symbol : symbols) {
-            if (symbol.file != doc.path || !symbol.declaration || !symbol.declaration->promote_import ||
+            if (symbol.file != doc.path || !symbol.declaration ||
+                (!symbol.declaration->promote_import &&
+                 symbol.declaration->import_form != Declaration::ImportForm::Items) ||
                 !contains(symbol.scope, offset) || !symbol.declaration->initializer) continue;
-            const auto &name = symbol.declaration->initializer->text;
-            std::vector<Target> modules;
-            if (name.ends_with(".*")) {
-                const auto prefix_name = name.substr(0, name.size() - 2);
-                auto relative = module_path(prefix_name);
-                relative.replace_extension();
-                std::vector<fs::path> directories;
-                if (name.starts_with("Std.")) directories.push_back(library / relative);
-                else {
-                    directories.push_back(fs::path(doc.path).parent_path() / relative);
-                    for (const auto &directory : source_roots) directories.push_back(directory / relative);
-                }
-                std::set<std::string> names;
-                for (const auto &directory : directories) {
-                    std::error_code error;
-                    for (fs::directory_iterator it(directory, error), end; !error && it != end; it.increment(error))
-                        if (it->is_regular_file(error) && it->path().extension() == ".nra") {
-                            const auto module = prefix_name + "." + pascal(it->path().stem().string());
-                            if (module_path(module) == relative / it->path().filename()) names.insert(module);
-                        }
-                }
-                for (const auto &module : names) modules.push_back(imported(module, doc));
-            } else modules.push_back(imported(name, doc));
+            const auto &listed = symbol.declaration->import_items;
+            const auto modules = modules_of(symbol.declaration->initializer->text);
             for (const auto &module : modules)
                 for (const auto &candidate : members(module, 0)) {
                     if (!exported(candidate)) continue;
-                    auto [entry, inserted] = promoted.try_emplace(candidate.declaration->name,
+                    // `import { A, B as C } from M;` binds the names it
+                    // lists, C for B; an alias is a symbol of this file too.
+                    std::vector<std::string> names;
+                    if (symbol.declaration->promote_import) names.push_back(candidate.declaration->name);
+                    for (const auto &item : listed)
+                        if (item.name == candidate.declaration->name) names.push_back(item.alias);
+                    for (const auto &name : names) {
+                    auto [entry, inserted] = promoted.try_emplace(name,
                                                                 symbol.scope.length, std::vector<Target>{});
                     if (symbol.scope.length < entry->second.first) entry->second = {symbol.scope.length, {}};
                     auto &candidates = entry->second.second;
                     if (symbol.scope.length == entry->second.first && std::none_of(candidates.begin(), candidates.end(),
                         [&](const Target &old) { return old.declaration == candidate.declaration; }))
                         candidates.push_back(candidate);
+                    }
                 }
         }
         for (const auto &[name, entry] : promoted) {
             const auto &candidates = entry.second;
             if (candidates.size() != 1 || resolve_name(doc, name, offset)) continue;
-            add_declaration(candidates.front());
+            add_declaration(candidates.front(), name);
         }
         for (const auto &word : {"let", "last", "const", "func", "class", "interface", "module", "enum", "if", "else",
                                  "while", "loop", "for", "return", "match", "scope", "spawn", "select", "defer", "using", "iterator", "yield", "new", "nil", "true",
@@ -3059,7 +3210,9 @@ Json AnalysisSession::inlay_hints(const EditorDocument &doc, const Json &range, 
                 if (reference.span.file != doc.path || reference.span.offset < call->span.offset ||
                     reference.span.offset >= call->open->offset)
                     continue;
-                const auto &candidate = symbols[reference.symbol];
+                // An import alias calls the export it names.
+                const auto &candidate = symbols[reference.symbol].imported < symbols.size()
+                    ? symbols[symbols[reference.symbol].imported] : symbols[reference.symbol];
                 if (candidate.compiler_id != no_symbol &&
                     program->symbols[candidate.compiler_id].kind == SymbolKind::Function &&
                     (!callee || reference.span.offset >= best)) {
@@ -3190,6 +3343,9 @@ Json AnalysisSession::signature_help(const EditorDocument &doc, std::size_t offs
     const auto *selected = symbol_at(doc, doc.tokens[callee].span.offset);
     if (!selected)
         return Json{};
+    // An import alias calls the export it names.
+    if (selected->imported < symbols.size())
+        selected = &symbols[selected->imported];
     Json::Array signatures;
     for (const auto &s : symbols) {
         if (s.name != selected->name || s.parent != selected->parent || !s.declaration ||

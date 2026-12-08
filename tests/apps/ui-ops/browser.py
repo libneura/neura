@@ -54,7 +54,8 @@ def main():
     with TemporaryDirectory(prefix="neura-dom-") as work:
         directory = Path(work)
         (directory / "index.html").write_text(PAGE, encoding="utf-8")
-        shutil.copy(ROOT / "hosts/web/dom.mjs", directory / "dom.mjs")
+        for name in ("dom.mjs", "ui.mjs", "ui-wire.mjs"):
+            shutil.copy(ROOT / "hosts/web" / name, directory / name)
         for name in ("dom-test.mjs", "batches.json"):
             shutil.copy(HERE / name, directory / name)
         # /dev/shm is small in containers, and a browser running as root needs the sandbox off.

@@ -1,4 +1,6 @@
 import { DomRoot, InvalidBatch, RootFault } from "/dom.mjs";
+import { HistoryHost, UiHost } from "/ui.mjs";
+import { encodeCommit } from "/ui-wire.mjs";
 
 function equal(actual, expected, label) {
     if (JSON.stringify(actual) !== JSON.stringify(expected)) {
@@ -277,23 +279,11 @@ function handlers() {
     fixture((root, adapter, parent) => {
         adapter.apply([element(1, "button")]);
         const button = root.firstElementChild;
-        const add = button.addEventListener;
-        const remove = button.removeEventListener;
-        let additions = 0;
-        let removals = 0;
         let bubbled = 0;
-        button.addEventListener = function (...args) {
-            additions += 1;
-            return add.apply(this, args);
-        };
-        button.removeEventListener = function (...args) {
-            removals += 1;
-            return remove.apply(this, args);
-        };
         parent.addEventListener("click", () => bubbled += 1);
         adapter.apply([handler(1, "click", 7, true, true)]);
         adapter.apply([handler(1, "click", 8, true, true)]);
-        equal([additions, removals], [1, 0], "new handler reuses the listener");
+        equal(adapter.stats().listeners, 1, "new handler reuses the listener");
         const event = new MouseEvent("click", { bubbles: true, cancelable: true, detail: 2, shiftKey: true });
         button.dispatchEvent(event);
         assert(event.defaultPrevented, "prevent_default is applied before delivery");
@@ -305,7 +295,7 @@ function handlers() {
                "event records contain immutable snapshots");
         adapter.apply([handler(1, "click", null)]);
         button.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-        equal([events.length, bubbled, removals], [1, 1, 1], "removing a handler removes its behavior");
+        equal([events.length, bubbled, adapter.stats().listeners], [1, 1, 0], "removing a handler removes its behavior");
     }, event => events.push(event));
 }
 
@@ -419,6 +409,106 @@ async function postCommit() {
     }
 }
 
+// Names are document-wide, as in HTML: a named form shadows the document's members and a form's controls the
+// form's own. The adapter keeps working whatever a template names its forms, controls and elements.
+const SHADOWED = [
+    "createElement", "createElementNS", "createTextNode", "querySelector", "getElementById", "body",
+    "documentElement", "children", "parentNode", "attributes", "nodeName", "activeElement", "ownerDocument",
+    "insertBefore", "removeChild", "contains", "getRootNode", "nextSibling", "nodeType", "namespaceURI",
+    "setAttribute", "removeAttribute", "replaceChildren", "getBoundingClientRect", "scrollTop", "scrollLeft",
+    "moveBefore", "style", "focus", "addEventListener", "removeEventListener", "remove", "elements", "action",
+];
+
+function namedAccess() {
+    const churn = (adapter, root, label) => {
+        // Create, move, write and remove nodes, inside the named form too.
+        adapter.apply([
+            element(90, "div"), element(91, "span", 90), text(92, "x", 91), element(93, "input", 2),
+            attr(90, "title", "t"), { op: "variable", id: 2, name: "--gap", value: { number: 1, unit: "px" } },
+            handler(2, "click", 5), handler(2, "scroll", 6),
+        ]);
+        adapter.apply([{ op: "move", id: 91, parent: 2, before: null }, { op: "move", id: 93, parent: 90, before: null },
+                       attr(2, "title", "form")]);
+        root.querySelector("form").dispatchEvent(new MouseEvent("click", { bubbles: true }));
+        root.querySelector("form").dispatchEvent(new Event("scroll"));
+        adapter.apply([{ op: "remove", id: 90 }, { op: "remove", id: 91 },
+                       { op: "variable", id: 2, name: "--gap", value: null }, handler(2, "click", null)]);
+        equal([root.querySelector("form").getAttribute("title"), root.querySelectorAll("span, input").length],
+              ["form", 1], label);
+    };
+    for (const name of SHADOWED) {
+        const events = [];
+        fixture((root, adapter) => {
+            adapter.apply([
+                element(1, "div"), element(2, "form", 1), element(3, "input", 2), element(4, "img", 1),
+                element(5, "button", 2),
+                attr(2, "name", name), attr(2, "id", "f-" + name), attr(3, "name", name), attr(4, "id", name),
+                attr(4, "alt", ""), attr(5, "name", name), attr(5, "id", name + "-b"),
+            ]);
+            churn(adapter, root, "commits after a form and controls named " + name);
+            assert(events.length === 2 && events.every(event => event.node === 2), "events on a form with a control named " + name);
+            adapter.reset();
+            adapter.apply([element(1, "p"), text(2, "fresh", 1)]);
+            equal(root.textContent, "fresh", "reset after a form named " + name);
+        }, event => events.push(event));
+    }
+
+    // A form as the root container, with controls shadowing what reset and close use.
+    const parent = document.createElement("div");
+    const form = document.createElement("form");
+    parent.append(form);
+    document.body.append(parent);
+    const adapter = new DomRoot(form, () => {});
+    try {
+        adapter.apply([...SHADOWED.map((_, i) => element(10 + i, "input")),
+                       ...SHADOWED.map((name, i) => attr(10 + i, "name", name))]);
+        adapter.apply([element(200, "input"), { op: "move", id: 200, parent: 0, before: 10 }]);
+        const input = Element.prototype.querySelector.call(form, "input");
+        input.focus();
+        // The control named moveBefore shadows the form's, so this move takes the fallback.
+        adapter.apply([{ op: "move", id: 200, parent: 0, before: null }]);
+        assert(document.activeElement === input, "the fallback move keeps focus inside a form with shadowing controls");
+        adapter.reset();
+        equal(form.childNodes.length, 0, "reset empties a form root with shadowing controls");
+    } finally {
+        adapter.close();
+        parent.remove();
+    }
+}
+
+// UiHost and HistoryHost keep working when the page's named elements shadow the document's and the window's members.
+async function namedAccessServices() {
+    const container = document.createElement("div");
+    container.id = "services";
+    document.body.append(container);
+    const history = new HistoryHost();
+    const ui = new UiHost({ limits: { queuedEvents: 1 } });
+    const root = ui.openRoot("#services");
+    try {
+        const operations = [element(1, "div"), ...SHADOWED.map((_, i) => element(10 + i, "form", 1)),
+                            element(2, "input", 1), element(3, "button", 1)];
+        SHADOWED.forEach((name, i) => operations.push(attr(10 + i, "name", name), attr(10 + i, "id", "w-" + name)));
+        operations.push(attr(2, "id", "removeEventListener"), attr(2, "name", "setAttribute"), attr(3, "id", "target"),
+                        handler(3, "click", 1), handler(3, "dblclick", 2));
+        equal(ui.commit(root, encodeCommit(operations)), undefined, "commit forms named after document members");
+        equal(ui.openRoot("#elsewhere"), { error: 1 }, "openRoot queries a document with named forms");
+        equal(ui.focus(root, "target"), undefined, "focus finds an element of a document with named forms");
+        const active = Object.getOwnPropertyDescriptor(Document.prototype, "activeElement").get.call(document);
+        assert(active === container.querySelector("#target"), "focus moved");
+        const button = container.querySelector("#target");
+        button.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+        button.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+        assert(container.hasAttribute("data-neura-overloaded"), "an overloaded root is marked");
+        ui.nextEvents(root, 8);
+        assert(!container.hasAttribute("data-neura-overloaded"), "the mark is removed");
+        equal(ui.commit(root, encodeCommit([{ op: "remove", id: 1 }, element(4, "p")])), undefined, "a later commit");
+    } finally {
+        ui.closeRoot(root);
+        history.close();
+        container.remove();
+    }
+}
+
 function assets() {
     const base = new URL("/bundle/", location.href).href;
     const operations = [
@@ -455,7 +545,8 @@ function assets() {
     });
 }
 
-const tests = [batches, validation, attributes, handlers, controls, hostFailure, postCommit, assets];
+const tests = [batches, validation, attributes, namedAccess, namedAccessServices, handlers, controls, hostFailure,
+               postCommit, assets];
 let report;
 try {
     for (const test of tests) await test();

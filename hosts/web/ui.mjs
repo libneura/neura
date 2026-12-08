@@ -2,7 +2,7 @@
 // Providers.md, "UI services" and "History services"). The NVM adapter
 // (nvm.js) calls these methods with converted arguments; a method returns its
 // result, { error } with a host error code, or a promise of either.
-import { DomRoot, InvalidBatch, RootFault } from './dom.mjs';
+import { DomRoot, InvalidBatch, RootFault, domMembers as dom, focusElement } from './dom.mjs';
 import { decodeCommit, encodeEvents, WireError } from './ui-wire.mjs';
 
 const ERROR = Object.freeze({ notFound: 1, alreadyExists: 3, invalidInput: 4, cancelled: 15, other: 100 });
@@ -90,7 +90,7 @@ export class UiHost {
         if (this.#roots.size >= this.#limits.roots) return { error: ERROR.other };
         let element;
         try {
-            element = this.#document.querySelector(selector);
+            element = dom.querySelector(this.#document, selector);
         } catch {
             return { error: ERROR.invalidInput };
         }
@@ -115,7 +115,7 @@ export class UiHost {
         this.#roots.delete(handle);
         for (const template of entry.templates) this.#templates.delete(template);
         entry.dom.close();
-        entry.element.removeAttribute('data-neura-overloaded');
+        dom.removeAttribute(entry.element, 'data-neura-overloaded');
         entry.queue.length = 0;
         // A pending event.next answers an empty batch: the root has closed.
         entry.waiter?.resolve([]);
@@ -195,9 +195,10 @@ export class UiHost {
     focus(handle, id) {
         const entry = this.#root(handle);
         if (!entry || typeof id !== 'string' || id === '') return { error: ERROR.invalidInput };
-        const element = entry.element.ownerDocument.getElementById(id);
-        if (!element || element === entry.element || !entry.element.contains(element)) return { error: ERROR.notFound };
-        element.focus();
+        const element = dom.getElementById(dom.ownerDocument(entry.element), id);
+        if (!element || element === entry.element || !dom.contains(entry.element, element))
+            return { error: ERROR.notFound };
+        focusElement(element);
         return undefined;
     }
 
@@ -225,7 +226,7 @@ export class UiHost {
         if (entry.queue.length >= this.#limits.queuedEvents) {
             entry.dropped += 1;
             if (record.event === 'input') entry.droppedInputs.set(record.node, record);
-            entry.element.setAttribute('data-neura-overloaded', '');
+            dom.setAttribute(entry.element, 'data-neura-overloaded', '');
             return;
         }
         if (entry.dropped) this.#flushOverflow(entry);
@@ -249,7 +250,7 @@ export class UiHost {
         for (const record of entry.droppedInputs.values()) entry.queue.push(record);
         entry.dropped = 0;
         entry.droppedInputs.clear();
-        entry.element.removeAttribute('data-neura-overloaded');
+        dom.removeAttribute(entry.element, 'data-neura-overloaded');
     }
 
     #deliver(entry) {
@@ -296,11 +297,12 @@ export class HistoryHost {
             this.#changed = true;
             this.#deliver();
         };
-        window.addEventListener('popstate', changed);
-        if (mode === 'hash') window.addEventListener('hashchange', changed);
+        // An element whose id is "removeEventListener" shadows the window's own (named access).
+        dom.addEventListener(window, 'popstate', changed);
+        if (mode === 'hash') dom.addEventListener(window, 'hashchange', changed);
         this.close = () => {
-            window.removeEventListener('popstate', changed);
-            window.removeEventListener('hashchange', changed);
+            dom.removeEventListener(window, 'popstate', changed);
+            dom.removeEventListener(window, 'hashchange', changed);
             this.#waiter?.(this.current());
         };
     }

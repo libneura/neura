@@ -103,6 +103,84 @@ const ASSET_PREFIX = "assets/";
 const ACTIVE_ROOTS = new Set();
 const encoder = new TextEncoder();
 
+// A template names forms and controls freely, as HTML pages do, and in HTML a name is document-wide: a form's
+// controls shadow the form's own members (a control named "insertBefore" hides form.insertBefore), and named forms
+// and images shadow the document's (a <form name="createElement"> hides document.createElement). The adapter
+// therefore reads and calls every DOM member it uses through the interface that defines it, as the interface was
+// when this module loaded. Outside a browser (Node loads this module for the encodings' tests) the interfaces
+// are absent and these functions are never called.
+const apply = Reflect.apply;
+const prototypeOf = name => globalThis[name]?.prototype;
+const method = (name, member) => {
+    const fn = prototypeOf(name)?.[member];
+    return (self, ...args) => apply(fn, self, args);
+};
+const getter = (name, member) => {
+    const prototype = prototypeOf(name);
+    const get = prototype && Object.getOwnPropertyDescriptor(prototype, member)?.get;
+    return self => apply(get, self, []);
+};
+const dom = Object.freeze({
+    nodeType: getter("Node", "nodeType"),
+    parentNode: getter("Node", "parentNode"),
+    nextSibling: getter("Node", "nextSibling"),
+    ownerDocument: getter("Node", "ownerDocument"),
+    contains: method("Node", "contains"),
+    insertBefore: method("Node", "insertBefore"),
+    removeChild: method("Node", "removeChild"),
+    getRootNode: method("Node", "getRootNode"),
+    namespaceURI: getter("Element", "namespaceURI"),
+    setAttribute: method("Element", "setAttribute"),
+    removeAttribute: method("Element", "removeAttribute"),
+    replaceChildren: method("Element", "replaceChildren"),
+    getBoundingClientRect: method("Element", "getBoundingClientRect"),
+    scrollTop: getter("Element", "scrollTop"),
+    scrollLeft: getter("Element", "scrollLeft"),
+    moveBefore: prototypeOf("Element")?.moveBefore === undefined ? null : method("Element", "moveBefore"),
+    htmlStyle: getter("HTMLElement", "style"),
+    svgStyle: getter("SVGElement", "style"),
+    htmlFocus: method("HTMLElement", "focus"),
+    svgFocus: method("SVGElement", "focus"),
+    addEventListener: method("EventTarget", "addEventListener"),
+    removeEventListener: method("EventTarget", "removeEventListener"),
+    createElement: method("Document", "createElement"),
+    createElementNS: method("Document", "createElementNS"),
+    createTextNode: method("Document", "createTextNode"),
+    querySelector: method("Document", "querySelector"),
+    getElementById: method("Document", "getElementById"),
+    documentElement: getter("Document", "documentElement"),
+    documentActiveElement: getter("Document", "activeElement"),
+    shadowActiveElement: getter("ShadowRoot", "activeElement"),
+});
+const DocumentType = globalThis.Document;
+const ShadowRootType = globalThis.ShadowRoot;
+const SVGElementType = globalThis.SVGElement;
+
+// The focused element of the document or shadow root that holds `node`, or null.
+function activeElement(node) {
+    const root = dom.getRootNode(node);
+    if (DocumentType && root instanceof DocumentType) return dom.documentActiveElement(root);
+    if (ShadowRootType && root instanceof ShadowRootType) return dom.shadowActiveElement(root);
+    return null;
+}
+
+function focus(element, options) {
+    if (SVGElementType && element instanceof SVGElementType) dom.svgFocus(element, options);
+    else dom.htmlFocus(element, options);
+}
+
+function styleOf(record) {
+    return record.svg ? dom.svgStyle(record.node) : dom.htmlStyle(record.node);
+}
+
+function removeNode(node) {
+    const parent = dom.parentNode(node);
+    if (parent) dom.removeChild(parent, node);
+}
+
+// ui.mjs and boot.mjs call the DOM through the same members.
+export { dom as domMembers, focus as focusElement };
+
 export class InvalidBatch extends Error {}
 export class RootFault extends Error {}
 
@@ -173,8 +251,8 @@ class BatchValidation {
         check(record, "unknown node handle");
         const live = this.records.get(id);
         if (id !== ROOT && record.node && live) {
-            check(live.node.parentNode === this.records.get(live.parent).node &&
-                  this.records.get(ROOT).node.contains(live.node), "managed node has left its assigned subtree");
+            check(dom.parentNode(live.node) === this.records.get(live.parent).node &&
+                  dom.contains(this.records.get(ROOT).node, live.node), "managed node has left its assigned subtree");
         }
         return record;
     }
@@ -294,7 +372,7 @@ function modifiers(event) {
 }
 
 function buttonPosition(element, event) {
-    const bounds = element.getBoundingClientRect();
+    const bounds = dom.getBoundingClientRect(element);
     return { x: event.clientX - bounds.left, y: event.clientY - bounds.top, button: event.button,
              modifiers: modifiers(event) };
 }
@@ -320,7 +398,7 @@ function eventFields(element, event) {
     case "pointermove":
         return { ...buttonPosition(element, event), kind: event.pointerType };
     case "scroll":
-        return { top: element.scrollTop, left: element.scrollLeft };
+        return { top: dom.scrollTop(element), left: dom.scrollLeft(element) };
     case "toggle":
         return { open: element.open };
     case "close":
@@ -382,7 +460,7 @@ function writeProperty(record, name, value) {
         return;
     }
     if (element[name] === value) return;
-    const focused = element.getRootNode().activeElement === element;
+    const focused = activeElement(element) === element;
     const selection = name === "value" && focused && typeof element.selectionStart === "number"
         ? [element.selectionStart, element.selectionEnd, element.selectionDirection] : null;
     element[name] = value;
@@ -393,18 +471,21 @@ function writeProperty(record, name, value) {
 }
 
 function moveNode(parent, node, before) {
-    if (node.parentNode === parent && node.nextSibling === before) return;
-    if (typeof parent.moveBefore === "function") {
-        parent.moveBefore(node, before);
+    if (dom.parentNode(node) === parent && dom.nextSibling(node) === before) return;
+    // A page may remove moveBefore from an element to make the adapter use the fallback below. A control that
+    // shadows it is an element, not a function, and also selects the fallback.
+    if (dom.moveBefore && typeof parent.moveBefore === "function") {
+        dom.moveBefore(parent, node, before);
         return;
     }
-    const active = parent.getRootNode().activeElement;
-    const focused = active && node.contains(active);
+    const active = activeElement(parent);
+    const focused = active && dom.contains(node, active);
+    // Only a text input or textarea has a numeric selectionStart; a control that shadows it is an element.
     const selection = focused && typeof active.selectionStart === "number"
         ? [active.selectionStart, active.selectionEnd, active.selectionDirection] : null;
-    parent.insertBefore(node, before);
-    if (focused && parent.getRootNode().activeElement !== active) {
-        active.focus({ preventScroll: true });
+    dom.insertBefore(parent, node, before);
+    if (focused && activeElement(parent) !== active) {
+        focus(active, { preventScroll: true });
         if (selection) active.setSelectionRange(...selection);
     }
 }
@@ -425,17 +506,24 @@ export class DomRoot {
     // `options.assetBase` is the URL of the bundle's directory; with it, bundled media files resolve against the
     // bundle whatever the page's path. Without it, they resolve against the page, which suits hash routing.
     constructor(element, onEvent, options = {}) {
-        if (element?.nodeType !== 1 || typeof onEvent !== "function")
+        let type;
+        try {
+            type = dom.nodeType(element);
+        } catch {
+            type = undefined;
+        }
+        if (type !== 1 || typeof onEvent !== "function")
             throw new TypeError("a DOM root needs an element and an event sink");
         for (const root of ACTIVE_ROOTS) {
-            if (root.contains(element) || element.contains(root)) throw new RootFault("overlapping UI roots");
+            if (dom.contains(root, element) || dom.contains(element, root)) throw new RootFault("overlapping UI roots");
         }
         this.#root = element;
         this.#emit = onEvent;
         if (options.assetBase !== undefined) this.#assetBase = new URL(options.assetBase).href;
-        this.#records.set(ROOT, { node: element, kind: "element", svg: element.namespaceURI === SVG, children: new Set() });
-        element.addEventListener("compositionstart", this.#compositionStart, { capture: true });
-        element.addEventListener("compositionend", this.#compositionEnd, { capture: true });
+        this.#records.set(ROOT, { node: element, kind: "element", svg: dom.namespaceURI(element) === SVG,
+                                  children: new Set() });
+        dom.addEventListener(element, "compositionstart", this.#compositionStart, { capture: true });
+        dom.addEventListener(element, "compositionend", this.#compositionEnd, { capture: true });
         ACTIVE_ROOTS.add(element);
     }
 
@@ -486,7 +574,7 @@ export class DomRoot {
         const existing = record.handlers.get(op.event);
         if (op.handler === null) {
             if (existing) {
-                record.node.removeEventListener(op.event, existing.listener);
+                dom.removeEventListener(record.node, op.event, existing.listener);
                 record.handlers.delete(op.event);
             }
             return;
@@ -499,12 +587,12 @@ export class DomRoot {
         }
         const binding = { handler: op.handler, preventDefault: op.preventDefault, stopPropagation: op.stopPropagation };
         binding.listener = event => this.#dispatch(binding, record, event);
-        record.node.addEventListener(op.event, binding.listener);
+        dom.addEventListener(record.node, op.event, binding.listener);
         record.handlers.set(op.event, binding);
     }
 
     #detach(record) {
-        for (const [event, binding] of record.handlers) record.node.removeEventListener(event, binding.listener);
+        for (const [event, binding] of record.handlers) dom.removeEventListener(record.node, event, binding.listener);
         record.handlers.clear();
         this.#byNode.delete(record.node);
     }
@@ -519,7 +607,7 @@ export class DomRoot {
             this.#detach(current);
             this.#records.delete(child);
         }
-        record.node.remove();
+        removeNode(record.node);
     }
 
     #apply(op) {
@@ -532,10 +620,10 @@ export class DomRoot {
         case "text": {
             const parent = this.#records.get(op.parent);
             const before = op.before === null ? null : this.#records.get(op.before).node;
-            const document = this.#root.ownerDocument;
-            const node = op.op === "text" ? document.createTextNode(op.value) :
-                op.svg ? document.createElementNS(SVG, op.name) : document.createElement(op.name);
-            parent.node.insertBefore(node, before);
+            const document = dom.ownerDocument(this.#root);
+            const node = op.op === "text" ? dom.createTextNode(document, op.value) :
+                op.svg ? dom.createElementNS(document, SVG, op.name) : dom.createElement(document, op.name);
+            dom.insertBefore(parent.node, node, before);
             const created = {
                 id: op.id, node, parent: op.parent, kind: op.op, tag: op.name, svg: op.svg,
                 children: new Set(), handlers: new Map(), composing: false, pendingValue: undefined,
@@ -563,12 +651,12 @@ export class DomRoot {
             record.node.data = op.value;
             break;
         case "attribute":
-            if (op.value === null) record.node.removeAttribute(op.name);
-            else record.node.setAttribute(op.name, bundledValue(record, op.name, op.value, this.#assetBase));
+            if (op.value === null) dom.removeAttribute(record.node, op.name);
+            else dom.setAttribute(record.node, op.name, bundledValue(record, op.name, op.value, this.#assetBase));
             break;
         case "variable":
-            if (op.value === null) record.node.style.removeProperty(op.name);
-            else record.node.style.setProperty(op.name, variableText(op.value));
+            if (op.value === null) styleOf(record).removeProperty(op.name);
+            else styleOf(record).setProperty(op.name, variableText(op.value));
             break;
         case "handler":
             this.#handler(record, op);
@@ -630,7 +718,7 @@ export class DomRoot {
         for (const [id, record] of this.#records) {
             if (id !== ROOT) this.#detach(record);
         }
-        this.#root.replaceChildren();
+        dom.replaceChildren(this.#root);
         root.children.clear();
         this.#records = new Map([[ROOT, root]]);
         this.#events.length = 0;
@@ -641,8 +729,8 @@ export class DomRoot {
     close() {
         if (this.#closed) return;
         this.reset();
-        this.#root.removeEventListener("compositionstart", this.#compositionStart, { capture: true });
-        this.#root.removeEventListener("compositionend", this.#compositionEnd, { capture: true });
+        dom.removeEventListener(this.#root, "compositionstart", this.#compositionStart, { capture: true });
+        dom.removeEventListener(this.#root, "compositionend", this.#compositionEnd, { capture: true });
         ACTIVE_ROOTS.delete(this.#root);
         this.#closed = true;
     }

@@ -7725,8 +7725,9 @@ IrProgram lower(const std::vector<ParsedFile>& files) {
 // does not type. (A generic body is lowered once whether or not anything
 // instantiates it, so its literals are typed.) A literal in a statement
 // that has another error has none either (LoweringScope).
-// Typings that give one literal different texts leave it without a fix; no
-// construct is known to do that, so that path is defensive and untested.
+// Typings that give one literal different texts leave it without a fix: a
+// template file that two declarations read, whose parameter types differ,
+// is lowered once for each.
 std::vector<Diagnostic> retired_character_literals(const std::vector<ParsedFile>& files, DiagnosticSink* sink,
                                                    std::size_t mark) {
     std::map<std::pair<std::string, std::size_t>, std::set<std::string>> typed;

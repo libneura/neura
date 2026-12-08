@@ -4678,6 +4678,8 @@ private:
                 take_recorded(recorded);
                 cursor_ = *type_end;
                 for (const auto& error : type_recorded) record(error);
+            } else {
+                result.type_reading_retired = std::move(type_recorded);
             }
         }
         expect(")");

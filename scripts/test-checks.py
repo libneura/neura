@@ -882,10 +882,20 @@ def expectation_shift() -> None:
     wide = module.SourceShift("let é = not x;\n", "let é = !x;\n")
     same("expectation shift: columns in bytes", str(wide.position(1, 14)), "(1, 11)")
 
+    # A suggestion quotes its line with the fix applied: it moved when the
+    # source line's own edit makes the new quoted text of the old.
+    same("expectation shift: a suggestion's line with the source line's edit",
+         str(module.same_edit("let f = func(r_: int) {", "const f = func(r_: int) {",
+                              "let f = func(r: int) {", "const f = func(r: int) {")), "True")
+    same("expectation shift: a suggestion's line with another edit",
+         str(module.same_edit("let f = func(r_: int) {", "var f = func(r_: int) {",
+                              "let f = func(r: int) {", "const f = func(r: int) {")), "False")
+
     # --jobs checks the expectations in several processes and reports what
     # one process reports: the same count and the same problems in the same
     # order. Two commits of a scratch repository: one expectation moved
-    # with its source, one with a changed message, one removed.
+    # with its source, one with a changed message, one removed, and one
+    # moved with a library file outside the checked prefix.
     with tempfile.TemporaryDirectory(prefix="neura-shift-") as directory:
         root = Path(directory)
         git = ["git", "-c", "user.name=t", "-c", "user.email=t@localhost", "-c", "commit.gpgsign=false"]
@@ -895,6 +905,11 @@ def expectation_shift() -> None:
         for name in ("t", "u", "v"):
             (area / f"{name}.nra").write_text(SHIFT_OLD_SOURCE, encoding="utf-8")
             (area / f"{name}.stderr").write_text(SHIFT_OLD.replace("t.nra", f"{name}.nra"), encoding="utf-8")
+        library = root / "stdlib" / "s.nra"
+        library.parent.mkdir()
+        library.write_text(SHIFT_OLD_SOURCE, encoding="utf-8")
+        (area / "w.nra").write_text("", encoding="utf-8")
+        (area / "w.stderr").write_text(SHIFT_OLD.replace("$DIR/t.nra", "$ROOT/stdlib/s.nra"), encoding="utf-8")
         subprocess.run([*git, "add", "-A"], cwd=root, check=True)
         subprocess.run([*git, "commit", "-q", "-m", "old"], cwd=root, check=True)
         for name in ("t", "u"):
@@ -903,6 +918,8 @@ def expectation_shift() -> None:
         (area / "u.stderr").write_text(SHIFT_NEW.replace("t.nra", "u.nra").replace("unknown name", "unknown"),
                                        encoding="utf-8")
         (area / "v.stderr").unlink()
+        library.write_text(SHIFT_NEW_SOURCE, encoding="utf-8")
+        (area / "w.stderr").write_text(SHIFT_NEW.replace("$DIR/t.nra", "$ROOT/stdlib/s.nra"), encoding="utf-8")
         subprocess.run([*git, "add", "-A"], cwd=root, check=True)
         subprocess.run([*git, "commit", "-q", "-m", "new"], cwd=root, check=True)
         saved = module.ROOT
@@ -917,7 +934,7 @@ def expectation_shift() -> None:
             module.show.cache_clear()
             module.source_shift.cache_clear()
         same("expectation shift: one process", f"{alone[0]} checked, {len(alone[1])} problems",
-             "2 checked, 2 problems")
+             "3 checked, 2 problems")
         same("expectation shift: --jobs reports what one process reports", str(parallel), str(alone))
 
 

@@ -142,6 +142,25 @@ def window(quoted: str, line: str | None) -> bool:
     return all(part in line for part in quoted.split("...") if part.strip())
 
 
+def same_edit(old_text: str, new_text: str, old_source: str | None, new_source: str | None) -> bool:
+    """Whether `new_text` is `old_text` with the one edit that makes
+    `new_source` of `old_source`, at the same column, the text before it
+    the same as the source's."""
+    if old_source is None or new_source is None or old_source == new_source:
+        return False
+    prefix = 0
+    while prefix < min(len(old_source), len(new_source)) and old_source[prefix] == new_source[prefix]:
+        prefix += 1
+    suffix = 0
+    while (suffix < min(len(old_source), len(new_source)) - prefix
+           and old_source[-1 - suffix] == new_source[-1 - suffix]):
+        suffix += 1
+    removed = old_source[prefix:len(old_source) - suffix]
+    added = new_source[prefix:len(new_source) - suffix]
+    return (old_text[:prefix] == old_source[:prefix] and old_text[prefix:prefix + len(removed)] == removed
+            and new_text == old_text[:prefix] + added + old_text[prefix + len(removed):])
+
+
 def moved_markers(old: str, new: str, shift: LineShift) -> bool:
     """Whether marker line `new` is marker line `old` with its markers moved by `shift`."""
     expected: list[str] = []
@@ -268,7 +287,14 @@ class UiStderr(Expectation):
         moved = shift.lines.get(number)
         if moved is None or int(new.group("number")) != moved:
             return False
-        return window(old.group("text"), shift.old_line(number)) and window(new.group("text"), shift.new_line(moved))
+        old_text, new_text = old.group("text"), new.group("text")
+        old_source, new_source = shift.old_line(number), shift.new_line(moved)
+        if window(old_text, old_source) and window(new_text, new_source):
+            return True
+        # A suggestion quotes its line with the fix applied, so it is not
+        # the source line; it moved when the source line's own edit, at the
+        # same place, makes the new quoted text of the old.
+        return same_edit(old_text, new_text, old_source, new_source)
 
     @staticmethod
     def previous_pair(old_lines, new_lines, i, j):
@@ -347,7 +373,9 @@ def check_one(path: str, sources: tuple[str, ...], base: str, tip: str | None) -
 def run(base: str, tip: str | None, prefixes: list[str], jobs: int = 1) -> tuple[int, list[str]]:
     """(the expectations checked, the problems in path order)."""
     files = changed(base, tip, prefixes)
-    sources = tuple(path for path in files if path.endswith(".nra"))
+    # An expectation quotes sources outside its prefixes too: a library
+    # file as `$ROOT/stdlib/...`.
+    sources = tuple(path for path in changed(base, tip, []) if path.endswith(".nra"))
     check = functools.partial(check_one, sources=sources, base=base, tip=tip)
     # The workers are forked, so they see this module as it is loaded; where
     # fork is not offered (Windows) the expectations are checked here.

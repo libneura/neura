@@ -3650,7 +3650,17 @@ IrNode Lowering::number(const Expr& expr, const IrType* expected, const Span* si
         throw error;
     }
     if (negative && !signed_integer) result.text = expr.text;
-    if (expr.character) note_character_typing(expr, result.type);
+    if (expr.character && negative && signed_integer && magnitude == limit) {
+        // With its '-' the literal is the type's least value, whose
+        // magnitude `b'A' as T` cannot hold before the '-' applies: that
+        // conversion would fail at run time (E0290).
+        const auto text = source_text(character_token(expr));
+        decline_character_fix(expr, "with the '-' before it this literal is -" + expr.text + ", the least " + name +
+                                        ", and " + byte_literal_spelling(text.value_or("'?'")) + " as " + name +
+                                        " cannot hold " + expr.text + "; write the integer -" + expr.text);
+    } else if (expr.character) {
+        note_character_typing(expr, result.type);
+    }
     return result;
 }
 

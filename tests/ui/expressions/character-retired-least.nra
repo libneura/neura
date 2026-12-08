@@ -1,0 +1,8 @@
+// With its '-', a character literal may be the least value of a signed
+// type, which `b'\x80' as int8` cannot hold before the '-' applies: that
+// literal has no fix, and the error names the integer it stands for
+// (E0290), in a group, in a wider expression and in a list.
+let least: int8 = -'\x80';
+let grouped: int8 = -(('\x80'));
+let summed: int8 = -'\x80' + 1;
+let listed: int8[] = [-'\x80'];

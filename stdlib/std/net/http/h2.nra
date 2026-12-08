@@ -366,6 +366,7 @@ export let H2 = module (
         let open_now: bool = true;
 
         /// @brief Created only by `connect` or `connect_with`.
+        .Internal
         export let init = func(seal: Seal, target: string, stream: int64, timeout: int64) {
             authority = target;
             id = stream;

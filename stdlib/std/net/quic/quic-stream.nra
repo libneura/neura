@@ -37,6 +37,7 @@ export let QuicStream = module (
         last label: string;
 
         /// @brief Use `QuicConnection.open` or `accept`: only the library holds the seal and the provider's IDs.
+        .Internal
         export let init = func(seal: host.Seal, owner: int64, stream: int64, opened_here: bool, default_timeout: int64,
             address: string) {
             connection = owner;

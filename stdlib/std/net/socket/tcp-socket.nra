@@ -52,6 +52,7 @@ export let TcpSocket = module (
         let open_now: bool = true;
 
         /// @brief Use `connect`, `TcpConnector` or `TcpServer`; the handle comes from the library.
+        .Internal
         export let init = func(opened: socket.Handle, dialed: Optional<SocketAddr>, local: Optional<SocketAddr>,
             uses_multipath: bool) {
             id = opened.id;

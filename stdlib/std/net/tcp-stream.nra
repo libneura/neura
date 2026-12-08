@@ -85,6 +85,7 @@ export let TcpStream = module (
             };
 
         /// @brief Use connect or TcpListener.accept; the handle comes from the library.
+        .Internal
         export let init = func(opened: socket.Handle) {
             handle = opened;
         };

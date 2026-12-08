@@ -36,6 +36,7 @@ export let QuicEndpoint = module (
         last read_nanos: int64;
 
         /// @brief Use `bind`: only the library holds the seal and the provider's ID.
+        .Internal
         export let init = func(seal: host.Seal, endpoint: int64, address: SocketAddr, default_timeout: int64,
             read_timeout: int64) {
             id = endpoint;

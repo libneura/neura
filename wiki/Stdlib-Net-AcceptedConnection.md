@@ -51,11 +51,11 @@ The following public declarations are taken from the module source; each links t
   For TLS, the client CA file, empty when no client certificate is required.
 - **AcceptedConnection.AcceptedConnection** · [`export last kernel_offload: bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/accepted-connection.nra#L72)
   For TLS, whether the handshake requests kernel TLS.
-- **AcceptedConnection.AcceptedConnection** · [`export let init = func(opened: socket.Handle)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/accepted-connection.nra#L75)
+- **AcceptedConnection.AcceptedConnection** · [`export let init = func(opened: socket.Handle)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/accepted-connection.nra#L76)
   A TCP connection. Only the library creates one: its argument comes from an internal module.
-- **AcceptedConnection.AcceptedConnection** · [`export let close = func -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/accepted-connection.nra#L107)
+- **AcceptedConnection.AcceptedConnection** · [`export let close = func -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/accepted-connection.nra#L108)
   Adopts the connection and closes it, for a connection no task will serve. Fails as `adopt` does, and then closes nothing: a connection another task adopted stays that task's. Tagged `.NoDiscard`.
-- **AcceptedConnection.AcceptedConnection** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/accepted-connection.nra#L116)
+- **AcceptedConnection.AcceptedConnection** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/accepted-connection.nra#L117)
   "AcceptedConnection(Tcp, ID)" or "AcceptedConnection(Tls, ID)".
 <!-- END SOURCE API -->
 

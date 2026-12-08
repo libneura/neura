@@ -40,6 +40,7 @@ export let UnixStream = module (
         let open_now: bool = true;
 
         /// @brief Use `connect` or `UnixListener.accept`; the handle comes from the library.
+        .Internal
         export let init = func(opened: socket.Handle, dialed: Optional<UnixAddr>, local: Optional<UnixAddr>) {
             id = opened.id;
             label = opened.address;

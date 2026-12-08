@@ -47,6 +47,7 @@ export let File = module (
         let open_now: bool = true;
 
         /// @brief Use File.open; the handle comes from the library.
+        .Internal
         export let init = func(opened: FileHandle) {
             handle = opened;
         };

@@ -10,6 +10,17 @@ import Std.Reflect.Type.TypeDescriptor as types;
 import Std.Ui as ui;
 import Std.Net.TcpListener as tcp_listener;
 import Std.Net.TcpStream as tcp_stream;
+import Std.Net.AcceptedConnection as accepted;
+import Std.Net.Socket.TcpSocket as tcp_socket;
+import Std.Net.Socket.TcpServer as tcp_server;
+import Std.Net.Socket.UnixStream as unix_stream;
+import Std.Net.Tls.TlsStream as tls_stream;
+import Std.Net.Tls.TlsAcceptor as tls_acceptor;
+import Std.Net.Quic.QuicEndpoint as quic_endpoint;
+import Std.Net.Quic.QuicConnection as quic_connection;
+import Std.Net.Quic.QuicStream as quic_stream;
+import Std.Fs.File as file;
+import Std.Net.Http.H2 as h2;
 
 let InternalTests = module (
     export let test_an_internal_type_is_not_in_the_universe = func() -> void {
@@ -60,6 +71,20 @@ let InternalTests = module (
             test.assert(handle.type_ordinal < 0);
             test.assert(!handle.exported);
             test.assert(!handle.writable());
+        }
+        last host_wrappers = [
+            types.of<tcp_stream.TcpStream>(), types.of<tcp_listener.TcpListener>(),
+            types.of<accepted.AcceptedConnection>(), types.of<tcp_socket.TcpSocket>(),
+            types.of<tcp_server.TcpServer>(), types.of<unix_stream.UnixStream>(),
+            types.of<tls_stream.TlsStream>(), types.of<tls_acceptor.TlsAcceptor>(),
+            types.of<quic_endpoint.QuicEndpoint>(), types.of<quic_connection.QuicConnection>(),
+            types.of<quic_stream.QuicStream>(), types.of<file.File>(), types.of<h2.H2Connection>()
+        ];
+        for (let descriptor in host_wrappers) {
+            test.assert(descriptor.constructors.length > 0);
+            for (let constructor in descriptor.constructors) {
+                test.assert(!constructor.exported);
+            }
         }
         for (let name in ["Socket.Handle", "Handle", "HostCalls.Seal", "Seal"]) {
             test.assert(registry.find_name(name) == nil);

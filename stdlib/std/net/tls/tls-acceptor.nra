@@ -60,6 +60,7 @@ export let TlsAcceptor = module (
             };
 
         /// @brief Use `bind`; the handle comes from the library.
+        .Internal
         export let init = func(opened: socket.Handle, address: SocketAddr, server: TlsConfig) {
             id = opened.id;
             bound = address;

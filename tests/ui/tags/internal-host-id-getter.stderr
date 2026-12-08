@@ -3,9 +3,9 @@ error[E0911]: method 'started_socket' is internal to its library
     |
  13 |                 console.print_line("own socket id " + listener.started_socket().to_string());
     |                                                       ^^^^^^^^^^^^^^^^^^^^^^^ used outside the library that declares it
-   ::: $ROOT/stdlib/std/net/tcp-listener.nra:128:19
+   ::: $ROOT/stdlib/std/net/tcp-listener.nra:129:19
     |
-128 |         .[Hidden, Internal]
+129 |         .[Hidden, Internal]
     |                   -------- 'started_socket' is marked internal here
     |
     = note: an .Internal declaration of the standard library is usable only inside the standard library

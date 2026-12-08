@@ -23,17 +23,17 @@ The following public declarations are taken from the module source; each links t
   The port the listener is bound to; for a bind to port 0, the one the host chose. Still available after close. Read-only. Since 0.2.0.
 - **TcpListener.TcpListener** · [`export let max_unadopted: int = DefaultMaxUnadopted { get; set }`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tcp-listener.nra#L65)
   The most connections `accept_handle` keeps accepted and not yet adopted; at the limit it fails with `AcceptedConnection.LimitCode` and takes no connection. 64 by default; a value outside 1 through 65,536 traps with "invalid argument: max_unadopted". Since 0.3.1.
-- **TcpListener.TcpListener** · [`export let init = func(opened: socket.Handle, bound_port: int)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tcp-listener.nra#L75)
+- **TcpListener.TcpListener** · [`export let init = func(opened: socket.Handle, bound_port: int)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tcp-listener.nra#L76)
   Use bind; the handle comes from the library.
-- **TcpListener.TcpListener** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tcp-listener.nra#L81)
+- **TcpListener.TcpListener** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tcp-listener.nra#L82)
   `TcpListener(port N, open)` or `TcpListener(port N, closed)`.
-- **TcpListener.TcpListener** · [`export let accept = func -> Result<TcpStream>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tcp-listener.nra#L86)
+- **TcpListener.TcpListener** · [`export let accept = func -> Result<TcpStream>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tcp-listener.nra#L87)
   Waits for the next connection. Fails with Cancelled when the task's scope is cancelled first. Tagged `.NoDiscard`.
-- **TcpListener.TcpListener** · [`export let accept_handle = func -> Result<AcceptedConnection>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tcp-listener.nra#L98)
+- **TcpListener.TcpListener** · [`export let accept_handle = func -> Result<AcceptedConnection>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tcp-listener.nra#L99)
   Waits for the next connection, as `accept` does, and returns it as a handle for another task to adopt with `TcpStream.adopt`. Fails with `AcceptedConnection.LimitCode` at once, taking no connection, while `max_unadopted` connections it accepted are still unadopted and open. Tagged `.NoDiscard`. Since 0.3.1.
-- **TcpListener.TcpListener** · [`export let close = func -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tcp-listener.nra#L118)
+- **TcpListener.TcpListener** · [`export let close = func -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tcp-listener.nra#L119)
   Releases the listener. Repeated calls succeed, and an initial close error still leaves it closed.
-- **TcpListener** · [`export let bind = func(host: string, port: int) -> Result<TcpListener>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tcp-listener.nra#L153)
+- **TcpListener** · [`export let bind = func(host: string, port: int) -> Result<TcpListener>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tcp-listener.nra#L154)
   Listens on `host` (a name or an address; empty for every interface) and `port`; port 0 asks the host for a free port. A port outside 0 through 65,535 traps with "invalid argument: port". Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 

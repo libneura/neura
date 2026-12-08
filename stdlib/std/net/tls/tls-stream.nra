@@ -79,6 +79,7 @@ export let TlsStream = module (
             else "TLS write failed", label);
 
         /// @brief Use `TlsConnector` or `TlsAcceptor`; the handle comes from the library.
+        .Internal
         export let init = func(opened: socket.Handle, dialed: Optional<SocketAddr>, selected: string) {
             id = opened.id;
             label = opened.address;

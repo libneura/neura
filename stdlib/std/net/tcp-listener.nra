@@ -72,6 +72,7 @@ export let TcpListener = module (
             };
 
         /// @brief Use bind; the handle comes from the library.
+        .Internal
         export let init = func(opened: socket.Handle, bound_port: int) {
             handle = opened;
             local_port = bound_port;

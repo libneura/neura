@@ -72,6 +72,7 @@ export let AcceptedConnection = module (
         export last kernel_offload: bool;
 
         /// @brief A TCP connection. Only the library creates one: its argument comes from an internal module.
+        .Internal
         export let init = func(opened: socket.Handle) {
             kind = ConnectionKind.Tcp;
             id = opened.id;

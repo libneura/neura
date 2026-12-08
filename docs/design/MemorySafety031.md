@@ -747,7 +747,7 @@ Each gap has a number, a kind (**bug**, **missing test**, **missing check**, **a
 
 **Program-chosen numbers that stand in for one of the run's limits (S8c, from reading).** Gap 34 and gap 35 are the two found.
 - *An item's steps:* gap 34, now the fewer of the declared steps and what the run has left.
-- *An item's heap cells* (`ItemLimits.max_heap_cells`): **not bounded by the run's `--max-heap-cells`**: gap 35, open.
+- *An item's heap cells* (`ItemLimits.max_heap_cells`): gap 35, now the fewer of the declared cells and the cells the run has left.
 - *An item's frames, stack cells and handles:* taken from the run's (`run_item` copies `max_frames`, `max_stack_cells`, `max_handles`), so bounded by it.
 - *Tasks* (`spawn`): the count, the queued messages and the pending host requests are the run's `max_tasks`, `max_queued_messages` and `max_pending_requests`; a task's steps are the run's own `steps_` (one count for all tasks), so a program cannot give a task a budget.
 - *Channel and select capacities, timers and deadlines the program picks:* a capacity only caps a buffer, and the run's `max_queued_messages` bounds the total queued; a deadline is a time, and no wall-time limit exists to bound.

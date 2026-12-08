@@ -242,11 +242,11 @@ let f = func() -> int {
 listing = check("equals-calls", """
 let Meta = class (
     export let when: Box = nil;
-    export let.override equals = func(other: class) -> bool {
-        if (other is not m: Meta) {
+    export override let equals = func(other: class) -> bool {
+        if (other !is m: Meta) {
             return false;
         }
-        return when == nil ? m.when == nil : when === m.when;
+        return if (when == nil) m.when == nil else when === m.when;
     };
 );
 let written = func(a: Box, b: Box) -> bool => a.equals(b);

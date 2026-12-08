@@ -108,15 +108,15 @@ The following public declarations are taken from the module source; each links t
   Attaches an SkMsg program to a redirect map. Needs the host's eBPF service. Tagged `.NoDiscard`.
 - **Ebpf** · [`export let attach_netns = func(program: LoadedProgram, netns_path: string) -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/ebpf.nra#L282)
   Attaches an SkLookup program to the network namespace at `netns_path` (such as "/proc/self/ns/net"). Needs the host's eBPF service. Tagged `.NoDiscard`.
-- **Ebpf** · [`export let map_update = func(map: LoadedMap, key: uint8[list], socket_handle: int64) -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/ebpf.nra#L293)
-  Stores the socket whose host ID is `socket_handle` under `key` in a redirect map (`neura.net.ebpf.map_update`). The key must have the map's key size, and the socket must be a connected TCP stream. `map_update_socket` takes the socket itself: it is the form a program uses, since a socket's host ID stays inside the library. Tagged `.NoDiscard`.
-- **Ebpf** · [`export let map_update_socket = func(map: LoadedMap, key: uint8[list], socket: tcp.TcpSocket) -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/ebpf.nra#L303)
+- **Ebpf** · [`export let map_update = func(map: LoadedMap, key: uint8[list], socket_handle: int64) -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/ebpf.nra#L294)
+  Stores the socket whose host ID is `socket_handle` under `key` in a redirect map (`neura.net.ebpf.map_update`). The key must have the map's key size, and the ID must name a TCP stream of this run that `TcpSocket.connect` or `TcpServer.accept` opened; any other number fails with InvalidInput. The library does not hand a program a socket's ID: `map_update_socket` is the form for a socket. Tagged `.NoDiscard`.
+- **Ebpf** · [`export let map_update_socket = func(map: LoadedMap, key: uint8[list], socket: tcp.TcpSocket) -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/ebpf.nra#L304)
   Stores a connected TCP socket under `key` in a redirect map, as `map_update`. Tagged `.NoDiscard`. Since 0.3.1.
-- **Ebpf** · [`export let detach = func(program: LoadedProgram) -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/ebpf.nra#L309)
-  Detaches everything the program attached and unloads it (`neura.net.ebpf.close`). A program closed already fails with InvalidInput. Tagged `.NoDiscard`.
-- **Ebpf** · [`export let close_map = func(map: LoadedMap) -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/ebpf.nra#L314)
-  Closes a map (`neura.net.ebpf.close`). A map closed already fails with InvalidInput. Tagged `.NoDiscard`. Since 0.3.1.
-- **Ebpf** · [`export let is_valid_name = func(name: string) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/ebpf.nra#L319)
+- **Ebpf** · [`export let detach = func(program: LoadedProgram) -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/ebpf.nra#L310)
+  Detaches everything the program attached and unloads it (`neura.net.ebpf.close`). A program closed already, or a handle that is not a program's, fails with InvalidInput. Tagged `.NoDiscard`.
+- **Ebpf** · [`export let close_map = func(map: LoadedMap) -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/ebpf.nra#L317)
+  Closes a map (`neura.net.ebpf.map_close`). While a program is attached to the map it fails with the Other error "ebpf: a program is attached to the map" and closes nothing: `detach` the program first. A map closed already, or a handle that is not a map's, fails with InvalidInput. Tagged `.NoDiscard`. Since 0.3.1.
+- **Ebpf** · [`export let is_valid_name = func(name: string) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/mesh/ebpf.nra#L326)
   Whether `name` is 1 to 15 bytes of letters, digits, `_` and `.`. Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 

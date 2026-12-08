@@ -431,6 +431,8 @@ export let Desktop = module (
     );
 
     /// @brief A window of this application, identified by the host's handle. Usable from any task.
+    /// Made by `open_window`, `open_window_at` and `window` of `Context` and of `Host`, and by `Call.window`; its
+    /// constructor is internal.
     .[Final]
     export synchronized let Window = class (
         /// @brief The host's handle; never reused while the application runs.
@@ -643,6 +645,7 @@ export let Desktop = module (
     /// A read grant only reads and a write grant only writes (PermissionDenied otherwise); the file is replaced
     /// at the first write. `close` revokes the grant, after which every use is InvalidInput and another `close`
     /// does nothing.
+    /// Made by `open_file_dialog` and `save_file_dialog` of `Context` and of `Host`; its constructor is internal.
     .[Final]
     export synchronized let GrantedFile = class implements closeable.Closeable (
         /// @brief The host's handle of the grant.

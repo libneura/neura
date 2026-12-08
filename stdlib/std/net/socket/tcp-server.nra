@@ -26,6 +26,7 @@ import * from Std.Core.Unit;
 .Since("0.3.0")
 export let TcpServer = module (
     /// @brief A listening TCP socket that yields `TcpSocket`s.
+    /// Made by `bind` and `bind_with` of this module; its constructor is internal.
     .[Final, NoDiscard(reason: "a server must be closed"), NotThreadSafe]
     export let TcpServer = class implements Listener<SocketAddr, TcpSocket> (
         /// @brief The host's listener ID.

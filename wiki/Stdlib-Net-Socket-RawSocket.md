@@ -24,8 +24,6 @@ The following public declarations are taken from the module source; each links t
   Ipv4 or Ipv6.
 - **RawSocket.RawSocket** · [`export last protocol: int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/raw-socket.nra#L31)
   The IP protocol number, 0 through 255.
-- **RawSocket.RawSocket** · [`export let init = func(opened: int64, address_family: AddressFamily, protocol_number: int)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/raw-socket.nra#L39)
-  Use `open`; the ID comes from the library.
 - **RawSocket.RawSocket** · [`export let local_address = func -> Result<ips.IpAddr>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/raw-socket.nra#L47)
   The local address reported by the host. Tagged `.NoDiscard`.
 - **RawSocket.RawSocket** · [`export let send_to = func(data: uint8[list], target: ips.IpAddr) -> Result<int>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/raw-socket.nra#L59)

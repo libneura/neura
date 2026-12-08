@@ -19,8 +19,6 @@ The following public declarations are taken from the module source; each links t
 
 - **Frozen** · [`export let FrozenList = class<T> implements Iterable<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/frozen.nra#L15)
   An ordered list of deeply immutable elements in storage that no other code holds. Indexes are zero-based `int` positions; an index out of range traps as a list index does. Tagged `.Final`, `.Immutable`, `.NoDiscard`.
-- **Frozen.FrozenList** · [`export let init = func(values: T[list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/frozen.nra#L22)
-  Copies `values` into new storage.
 - **Frozen.FrozenList** · [`export let length = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/frozen.nra#L34)
   Returns the number of elements.
 - **Frozen.FrozenList** · [`export let is_empty = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/frozen.nra#L37)

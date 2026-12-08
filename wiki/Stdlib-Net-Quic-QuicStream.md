@@ -18,23 +18,21 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **QuicStream** · [`export let QuicStream = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/quic-stream.nra#L27)
-  A stream of a connection. Tagged `.Final`, `.Immutable`.
-- **QuicStream.QuicStream** · [`export last id: int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/quic-stream.nra#L31)
+- **QuicStream** · [`export let QuicStream = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/quic-stream.nra#L28)
+  A stream of a connection. Made by `QuicConnection.open` and `QuicConnection.accept`; its constructor is internal. Tagged `.Final`, `.Immutable`.
+- **QuicStream.QuicStream** · [`export last id: int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/quic-stream.nra#L32)
   The QUIC stream ID (RFC 9000 section 2.1).
-- **QuicStream.QuicStream** · [`export last local: bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/quic-stream.nra#L33)
+- **QuicStream.QuicStream** · [`export last local: bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/quic-stream.nra#L34)
   True when this side opened the stream.
-- **QuicStream.QuicStream** · [`export let init = func(seal: host.Seal, owner: int64, stream: int64, opened_here: bool, default_timeout: int64, address: string)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/quic-stream.nra#L41)
-  Use `QuicConnection.open` or `accept`: only the library holds the seal and the provider's IDs.
-- **QuicStream.QuicStream** · [`export let bidirectional = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/quic-stream.nra#L51)
+- **QuicStream.QuicStream** · [`export let bidirectional = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/quic-stream.nra#L52)
   Whether data can flow both ways on this stream.
-- **QuicStream.QuicStream** · [`export let read = func(maximum: int) -> Result<Optional<uint8[list]>>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/quic-stream.nra#L56)
+- **QuicStream.QuicStream** · [`export let read = func(maximum: int) -> Result<Optional<uint8[list]>>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/quic-stream.nra#L57)
   Up to `maximum` (1 or more) bytes, or `None` once the peer finished the stream. Uses the connection's default timeout, or `timeout` (zero: none). Tagged `.NoDiscard`.
-- **QuicStream.QuicStream** · [`export let write = func(data: uint8[list]) -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/quic-stream.nra#L63)
+- **QuicStream.QuicStream** · [`export let write = func(data: uint8[list]) -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/quic-stream.nra#L64)
   Sends all of `data`; complete once the provider has accepted every byte for sending. Uses the connection's default timeout, or `timeout`. Tagged `.NoDiscard`.
-- **QuicStream.QuicStream** · [`export let finish = func -> Result<bool>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/quic-stream.nra#L71)
+- **QuicStream.QuicStream** · [`export let finish = func -> Result<bool>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/quic-stream.nra#L72)
   Finishes this side of the stream (a STREAM frame with FIN) and waits, within the default timeout or `timeout`, until the peer has acknowledged every byte written to it. `true` when it did, `false` when the timeout passed first (the FIN is still sent). Without a timeout it waits for the acknowledgment. Tagged `.NoDiscard`.
-- **QuicStream.QuicStream** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/quic-stream.nra#L75)
+- **QuicStream.QuicStream** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/quic/quic-stream.nra#L76)
   Text such as "QuicStream(4, 127.0.0.1:4433)".
 <!-- END SOURCE API -->
 

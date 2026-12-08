@@ -3,9 +3,9 @@ error[E0911]: function 'of' is internal to its library
     |
   5 | ...nt64) -> pending.Pending<int> => pending.of<int>(request, request, new func() -> int => 0);
     |                                     ^^^^^^^^^^ used outside the library that declares it
-   ::: $ROOT/stdlib/std/concurrent/pending.nra:103:15
+   ::: $ROOT/stdlib/std/concurrent/pending.nra:104:15
     |
-103 |     .[Hidden, Internal]
+104 |     .[Hidden, Internal]
     |               -------- 'of' is marked internal here
     |
     = note: an .Internal declaration of the standard library is usable only inside the standard library

@@ -23,6 +23,7 @@ import * from Std.Core.Unit;
 .Since("0.3.1")
 export let QuicStream = module (
     /// @brief A stream of a connection.
+    /// Made by `QuicConnection.open` and `QuicConnection.accept`; its constructor is internal.
     .[Final, Immutable]
     export let QuicStream = class (
         /// @brief The provider's connection ID.

@@ -24,8 +24,6 @@ The following public declarations are taken from the module source; each links t
   One connected Unix-domain sequenced-packet socket. Tagged `.Final`, `.NoDiscard(reason: "a socket must be closed")`, `.NotThreadSafe`.
 - **UnixSeqPacketSocket.UnixSeqPacketSocket** · [`export let truncated: bool = false { get }`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/unix-seq-packet-socket.nra#L49)
   Whether the last record received was longer than the limit and came back cut. Read-only.
-- **UnixSeqPacketSocket.UnixSeqPacketSocket** · [`export let init = func(opened: int64, text: string, dialed: Optional<UnixAddr>, local: Optional<UnixAddr>)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/unix-seq-packet-socket.nra#L54)
-  Use `connect` or `UnixSeqPacketListener.accept`; the ID comes from the library.
 - **UnixSeqPacketSocket.UnixSeqPacketSocket** · [`export let receive = func -> Result<Optional<uint8[list]>>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/unix-seq-packet-socket.nra#L63)
   The next record, at most `MaxRecord` bytes, or `None` at the end of the connection. Tagged `.NoDiscard`.
 - **UnixSeqPacketSocket.UnixSeqPacketSocket** · [`export let receive_record = func(max: int) -> Result<Optional<uint8[list]>>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/unix-seq-packet-socket.nra#L69)

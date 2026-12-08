@@ -11,8 +11,6 @@ The following public declarations are taken from the module source; each links t
 
 - **Rsa** · [`export let RsaPublicKey = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/rsa.nra#L74)
   An RSA public key (n, e). Equal keys have equal numbers. Tagged `.Final`. Since 0.3.0.
-- **Rsa.RsaPublicKey** · [`export last core: rsa_core.PublicCore`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/rsa.nra#L77)
-  The numbers and their arithmetic (library use).
 - **Rsa.RsaPublicKey** · [`export let init = func(modulus: uint8[list], exponent: uint8[list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/rsa.nra#L81)
   The key of the big-endian n and e. A modulus outside 1024 to 16384 bits, an even modulus, or an exponent that is even, below 3 or not below n traps (use `parse_public_key` for outside input).
 - **Rsa.RsaPublicKey** · [`export let bits = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/rsa.nra#L91)
@@ -28,8 +26,6 @@ The following public declarations are taken from the module source; each links t
   An RSA private key in CRT form. `expose` gives the concatenated big-endian numbers d, p, q, dP, dQ and qInv, each of n's byte length (or half of it for the last five), in secret memory. `to_string` never prints them. Tagged `.Final`. Since 0.3.0.
 - **Rsa.RsaPrivateKey** · [`export last public_key: RsaPublicKey`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/rsa.nra#L125)
   The public key.
-- **Rsa.RsaPrivateKey** · [`export last core: rsa_core.PrivateCore`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/rsa.nra#L128)
-  The CRT arithmetic (library use).
 - **Rsa.RsaPrivateKey** · [`export let init = func(modulus: uint8[list], exponent: uint8[list], private_exponent: uint8[list], prime_p: uint8[list], prime_q: uint8[list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/rsa.nra#L133)
   The key of n, e, d, p and q (big-endian); dP, dQ and qInv are computed. Numbers that are not a consistent key trap (use `parse_private_key` for outside input).
 - **Rsa.RsaPrivateKey** · [`export let expose = func -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/rsa.nra#L160)

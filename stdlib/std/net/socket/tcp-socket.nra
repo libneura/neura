@@ -34,6 +34,7 @@ export let TcpSocket = module (
     let close_file = func(file: int64) -> FileDone host("neura.fs.close", 1);
 
     /// @brief One connected TCP socket.
+    /// Made by `connect` of this module, `TcpConnector.connect` and `TcpServer.accept`; its constructor is internal.
     .[Final, NoDiscard(reason: "a socket must be closed"), NotThreadSafe]
     export let TcpSocket = class implements StreamSocket<SocketAddr> (
         /// @brief The host's socket ID.

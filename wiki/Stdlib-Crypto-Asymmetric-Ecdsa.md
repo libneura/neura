@@ -17,8 +17,6 @@ The following public declarations are taken from the module source; each links t
   The default hash of a curve: SHA-256, SHA-384, SHA-512 or SHA-256. Tagged `.NoDiscard`. Since 0.3.0.
 - **Ecdsa** · [`export let scalar_length = func(curve: Curve) -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/ecdsa.nra#L59)
   The byte length of a scalar or a field element: 32, 48, 66 or 32. Tagged `.NoDiscard`. Since 0.3.0.
-- **Ecdsa** · [`export let group = func(curve: Curve) -> weierstrass.Curve`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/ecdsa.nra#L67)
-  The internal group of a curve, built for one operation. Tagged `.NoDiscard`.
 - **Ecdsa** · [`export let EcPublicKey = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/ecdsa.nra#L84)
   An elliptic-curve public key: a point of the curve, held as its uncompressed SEC1 encoding. Equal keys have equal curves and points. Tagged `.Final`. Since 0.3.0.
 - **Ecdsa.EcPublicKey** · [`export last curve: Curve`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/asymmetric/ecdsa.nra#L86)

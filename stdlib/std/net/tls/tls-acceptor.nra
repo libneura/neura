@@ -35,6 +35,7 @@ export let TlsAcceptor = module (
     const DefaultHandshakeNanos: int64 = 30000000000;
 
     /// @brief A listening socket that accepts TLS streams.
+    /// Made by `bind` of this module; its constructor is internal.
     .[Final, NoDiscard(reason: "an acceptor must be closed"), NotThreadSafe]
     export let TlsAcceptor = class implements Listener<SocketAddr, TlsStream> (
         /// @brief The host's listener ID.

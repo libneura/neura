@@ -18,7 +18,6 @@ The following public declarations are taken from the module source; each links t
 
 - **Routing** · [`export let Params = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/routing.nra#L18)
   The parameter values of a matched route, by name, percent-decoded. Tagged `.Final`, `.Immutable`.
-- **Routing.Params** · [`export let init = func(names: frozen.FrozenList<string>, values: frozen.FrozenList<string>)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/routing.nra#L23)
 - **Routing.Params** · [`export let get = func(name: string) -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/routing.nra#L26)
   The value of the parameter `name`; traps when the route has no such parameter.
 - **Routing.Params** · [`export let has = func(name: string) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/routing.nra#L35)
@@ -37,7 +36,6 @@ The following public declarations are taken from the module source; each links t
 - **Routing.Location** · [`export last query: string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/routing.nra#L69)
 - **Routing.Location** · [`export last route: string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/routing.nra#L70)
 - **Routing.Location** · [`export last params: Params`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/routing.nra#L71)
-- **Routing.Location** · [`export let init = func(path: string, query: string, route: string, params: Params)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/routing.nra#L74)
 - **Routing.Location** · [`export let matched = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/routing.nra#L77)
   Reports whether a route matched.
 - **Routing.Location** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/routing.nra#L80)
@@ -74,9 +72,6 @@ The following public declarations are taken from the module source; each links t
   The number of routes.
 - **Routing.Router** · [`export let current_page = func -> ui.Component`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/routing.nra#L276)
   The component of the current route as last rendered, or nil before the first render.
-- **Routing.Router** · [`export let page_for = func(at: Location) -> ui.Component`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/routing.nra#L279)
-- **Routing.Router** · [`export let attach = func(root: ui.Root)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/routing.nra#L311)
-- **Routing.Router** · [`export let detach = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/routing.nra#L330)
 - **Routing.Router** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/routing.nra#L339)
   `Router(` the number of routes `, at ` the location `)`.
 <!-- END SOURCE API -->

@@ -24,6 +24,7 @@ import * from Std.Core.Unit;
 .Since("0.3.0")
 export let QuicEndpoint = module (
     /// @brief A listening QUIC endpoint.
+    /// Made by `bind` of this module; its constructor is internal.
     .[Final, Immutable]
     export let QuicEndpoint = class implements Listener<SocketAddr, QuicConnection> (
         /// @brief The provider's endpoint ID.

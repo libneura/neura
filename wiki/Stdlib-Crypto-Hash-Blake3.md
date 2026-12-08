@@ -21,8 +21,6 @@ The following public declarations are taken from the module source; each links t
   A running BLAKE3 hash in one of its three modes. `finish` returns 32 bytes; `squeeze` and `read` continue the output stream. Tagged `.Final`. Since 0.3.0.
 - **Blake3.Blake3** · [`export let init = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/blake3.nra#L176)
   The plain hash; with a 32-byte key, the keyed hash (any other key length traps).
-- **Blake3.Blake3** · [`export let start = func(key_value: uint32[list], mode: int)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/blake3.nra#L187)
-  A hasher with the key words and mode flags: the start of every mode.
 - **Blake3.Blake3** · [`export static let create = func() -> Blake3`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/blake3.nra#L195)
   A new plain hasher.
 - **Blake3.Blake3** · [`export static let output_length = func() -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/blake3.nra#L197)

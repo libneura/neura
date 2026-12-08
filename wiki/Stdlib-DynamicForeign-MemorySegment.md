@@ -27,8 +27,6 @@ The following public declarations are taken from the module source; each links t
   Whether the address is 0. Tagged `.Pure`.
 - **MemorySegment.MemorySegment** · [`export let is_alive = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/dynamic-foreign/memory-segment.nra#L47)
   Whether the owning arena is still open. Tagged `.Pure`.
-- **MemorySegment.MemorySegment** · [`export let scope = func -> scopes.Scope`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/dynamic-foreign/memory-segment.nra#L51)
-  The scope that owns the memory; library code passes it on to derived segments. Tagged `.Pure`.
 - **MemorySegment.MemorySegment** · [`export let reinterpret = func(size: int64) -> MemorySegment`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/dynamic-foreign/memory-segment.nra#L56)
   The same address with `size` accessible bytes, for memory whose extent native code defines. Like Java's reinterpret, this is unsafe: the size is not checked against the real allocation. Tagged `.Pure`.
 - **MemorySegment.MemorySegment** · [`export let as_slice = func(offset: int64, size: int64) -> MemorySegment`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/dynamic-foreign/memory-segment.nra#L65)

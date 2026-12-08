@@ -9,39 +9,6 @@ Import `Std.Crypto.Pki.Certificate` to use this module. The [package specificati
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Certificate** · [`export let CertificateParts = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/certificate.nra#L35)
-  The parts of a certificate while it is read. Internal to the parser. Since 0.3.0.
-- **Certificate.CertificateParts** · [`export let der_bytes: uint8[list] = new`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/certificate.nra#L36)
-- **Certificate.CertificateParts** · [`export let tbs_bytes: uint8[list] = new`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/certificate.nra#L37)
-- **Certificate.CertificateParts** · [`export let version: int = 1`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/certificate.nra#L38)
-- **Certificate.CertificateParts** · [`export let serial: uint8[list] = new`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/certificate.nra#L39)
-- **Certificate.CertificateParts** · [`export let tbs_signature_algorithm: Optional<AlgorithmIdentifier> = Optional<AlgorithmIdentifier>.None`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/certificate.nra#L40)
-- **Certificate.CertificateParts** · [`export let issuer: Optional<Name> = Optional<Name>.None`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/certificate.nra#L41)
-- **Certificate.CertificateParts** · [`export let not_before: instant.Instant = instant.Epoch`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/certificate.nra#L42)
-- **Certificate.CertificateParts** · [`export let not_after: instant.Instant = instant.Epoch`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/certificate.nra#L43)
-- **Certificate.CertificateParts** · [`export let subject: Optional<Name> = Optional<Name>.None`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/certificate.nra#L44)
-- **Certificate.CertificateParts** · [`export let public_key: Optional<SubjectPublicKeyInfo> = Optional<SubjectPublicKeyInfo>.None`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/certificate.nra#L45)
-- **Certificate.CertificateParts** · [`export let issuer_unique_id: Optional<BitString> = Optional<BitString>.None`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/certificate.nra#L46)
-- **Certificate.CertificateParts** · [`export let subject_unique_id: Optional<BitString> = Optional<BitString>.None`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/certificate.nra#L47)
-- **Certificate.CertificateParts** · [`export let extensions: Extension[list] = new`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/certificate.nra#L48)
-- **Certificate.CertificateParts** · [`export let signature_algorithm: Optional<AlgorithmIdentifier> = Optional<AlgorithmIdentifier>.None`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/certificate.nra#L49)
-- **Certificate.CertificateParts** · [`export let signature: uint8[list] = new`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/certificate.nra#L50)
-- **Certificate.CertificateParts** · [`export let basic_constraints: Optional<BasicConstraints> = Optional<BasicConstraints>.None`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/certificate.nra#L51)
-- **Certificate.CertificateParts** · [`export let key_usage: Optional<KeyUsage> = Optional<KeyUsage>.None`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/certificate.nra#L52)
-- **Certificate.CertificateParts** · [`export let extended_key_usage: Optional<ExtendedKeyUsage> = Optional<ExtendedKeyUsage>.None`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/certificate.nra#L53)
-- **Certificate.CertificateParts** · [`export let subject_alt_names: Optional<GeneralName[list]> = Optional<GeneralName[list]>.None`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/certificate.nra#L54)
-- **Certificate.CertificateParts** · [`export let issuer_alt_names: Optional<GeneralName[list]> = Optional<GeneralName[list]>.None`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/certificate.nra#L55)
-- **Certificate.CertificateParts** · [`export let name_constraints: Optional<NameConstraints> = Optional<NameConstraints>.None`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/certificate.nra#L56)
-- **Certificate.CertificateParts** · [`export let authority_key_identifier: Optional<AuthorityKeyIdentifier> = Optional<AuthorityKeyIdentifier>.None`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/certificate.nra#L57)
-- **Certificate.CertificateParts** · [`export let subject_key_identifier: Optional<uint8[list]> = Optional<uint8[list]>.None`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/certificate.nra#L58)
-- **Certificate.CertificateParts** · [`export let policies: Optional<PolicyInformation[list]> = Optional<PolicyInformation[list]>.None`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/certificate.nra#L59)
-- **Certificate.CertificateParts** · [`export let policy_mappings: Optional<PolicyMapping[list]> = Optional<PolicyMapping[list]>.None`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/certificate.nra#L60)
-- **Certificate.CertificateParts** · [`export let policy_constraints: Optional<PolicyConstraints> = Optional<PolicyConstraints>.None`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/certificate.nra#L61)
-- **Certificate.CertificateParts** · [`export let inhibit_any_policy: Optional<int> = Optional<int>.None`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/certificate.nra#L62)
-- **Certificate.CertificateParts** · [`export let crl_distribution_points: Optional<DistributionPoint[list]> = Optional<DistributionPoint[list]>.None`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/certificate.nra#L63)
-- **Certificate.CertificateParts** · [`export let authority_info_access: Optional<AccessDescription[list]> = Optional<AccessDescription[list]>.None`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/certificate.nra#L64)
-- **Certificate.CertificateParts** · [`export let sct_list: Optional<uint8[list]> = Optional<uint8[list]>.None`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/certificate.nra#L65)
-- **Certificate.CertificateParts** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/certificate.nra#L67)
 - **Certificate** · [`export let Certificate = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/certificate.nra#L72)
   A parsed certificate. Equal certificates have equal DER. Tagged `.Final`. Since 0.3.0.
 - **Certificate.Certificate** · [`export last der_bytes: uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/certificate.nra#L74)
@@ -81,8 +48,6 @@ The following public declarations are taken from the module source; each links t
 - **Certificate.Certificate** · [`export last authority_info_access: Optional<AccessDescription[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/certificate.nra#L107)
 - **Certificate.Certificate** · [`export last sct_list: Optional<uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/certificate.nra#L110)
   The TLS-encoded SignedCertificateTimestampList of RFC 6962 (read it with Std.Crypto.Pki.Transparency).
-- **Certificate.Certificate** · [`export let init = func(p: CertificateParts)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/certificate.nra#L114)
-  Takes the parts a successful `parse` collected.
 - **Certificate.Certificate** · [`export let extension = func(dotted: string) -> Optional<Extension>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/certificate.nra#L147)
   The extension with the dotted OID.
 - **Certificate.Certificate** · [`export let is_self_issued = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/certificate.nra#L157)
@@ -101,8 +66,6 @@ The following public declarations are taken from the module source; each links t
   "Certificate(<subject>, serial <hex>)".
 - **Certificate** · [`export let parse = func(bytes: uint8[list]) -> Result<Certificate>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/certificate.nra#L220)
   Parses a DER certificate. Tagged `.NoDiscard`. Since 0.3.0.
-- **Certificate** · [`export let from_encoding = func(certificate: Certificate) -> Result<Certificate>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/certificate.nra#L237)
-  The certificate as its encoding gives it: `der_bytes` parsed again as `parse` does, or as `parse_amd_milan_ca` does for a certificate only that accepts. Library verdicts about a certificate start from this parse. Tagged `.NoDiscard`.
 - **Certificate** · [`export let parse_pem = func(text: string) -> Result<Certificate[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/certificate.nra#L286)
   Every CERTIFICATE block of PEM text, parsed. Tagged `.NoDiscard`. Since 0.3.0.
 <!-- END SOURCE API -->

@@ -13,9 +13,10 @@ import Std.Reflect.Core.ReflectPolicy as reflect_policy;
 .Since("0.3.1")
 export let Pending = module (
     /// @brief A started host request and, once waited for, its result. It belongs to the task that started the
-    /// request and is not transferable. Only the library makes one: its constructor takes a seal no program can
-    /// import, and reflection keeps only its name (`ReflectPolicy.Strip`), so no program can build one around a
-    /// handle it chose.
+    /// request and is not transferable. Only the library makes one, through the `start_` functions of this module,
+    /// `Std.Net.TcpPending` and `Std.Net.Quic.QuicPending`: its constructor and `of` are internal and take a seal no
+    /// program can import, and reflection keeps only its name (`ReflectPolicy.Strip`), so no program can build one
+    /// around a handle it chose.
     .[Final, NotThreadSafe]
     export let Pending = class<T> implements closeable.Closeable, reflect_policy.Strip (
         let id: uint64;

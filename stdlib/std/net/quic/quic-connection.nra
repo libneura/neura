@@ -43,6 +43,7 @@ export let QuicConnection = module (
     export const StackStreamLimit: int64 = 100;
 
     /// @brief One QUIC connection.
+    /// Made by `connect` of this module and `QuicEndpoint.accept`; its constructor is internal.
     .[Final, Immutable]
     export let QuicConnection = class implements MultiplexedTransport<int64, uint8[list]> (
         /// @brief The provider's connection ID.

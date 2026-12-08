@@ -15,7 +15,6 @@ The following public declarations are taken from the module source; each links t
   The RFC 9497 ciphersuites implemented by this module. The overloads without a suite use Ristretto255Sha512. Since 0.3.0.
 - **Oprf** · [`export let Evaluation = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/oprf.nra#L230)
   The ordered evaluated elements and their encoded DLEQ proof. The proof is empty in base mode. Tagged `.Final`. Since 0.3.0.
-- **Oprf.Evaluation** · [`export let init = func(evaluated: uint8[list][list], encoded_proof: uint8[list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/oprf.nra#L235)
 - **Oprf.Evaluation** · [`export let evaluated_element = func -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/oprf.nra#L243)
   The canonical evaluated element of a single-element response. A batch with multiple elements traps. Tagged `.NoDiscard`. Since 0.3.0.
 - **Oprf.Evaluation** · [`export let evaluated_elements = func -> uint8[list][list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/oprf.nra#L253)
@@ -30,7 +29,6 @@ The following public declarations are taken from the module source; each links t
   The response type without the wire data. Since 0.3.0.
 - **Oprf** · [`export let BlindState = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/oprf.nra#L303)
   One client exchange. The state owns each input and blind until finalization or discard. Tagged `.Final`, `.NotThreadSafe`. Since 0.3.0.
-- **Oprf.BlindState** · [`export let init = func(curve: groups.Group, selected: Mode, private_inputs, nonces: uint8[list][list], metadata: uint8[list], blinded: class [list], verifier_key: class)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/oprf.nra#L313)
 - **Oprf.BlindState** · [`export let blinded_element = func -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/oprf.nra#L331)
   The canonical single-element request. A batch with multiple elements traps. Tagged `.NoDiscard`. Since 0.3.0.
 - **Oprf.BlindState** · [`export let blinded_elements = func -> uint8[list][list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/oprf.nra#L341)

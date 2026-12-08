@@ -71,8 +71,6 @@ The following public declarations are taken from the module source; each links t
   Ends this owner claim. Every alias of this SharedPointer is released with it. When no claim remains, the target expires. A second release traps.
 - **Pointer.SharedPointer** · [`export let close = func -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/pointer.nra#L393)
   Releases this owner claim if it is held, for `using`. Closing again does nothing.
-- **Pointer.SharedPointer** · [`export let group_of = func(claim: Claim) -> SharedGroup<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/pointer.nra#L415)
-  The group of a claim that is still held, for an AtomicPointer of this module. Only this module can name its argument.
 - **Pointer.SharedPointer** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/pointer.nra#L423)
   Names the pointer; the target is not shown.
 - **Pointer** · [`export let WeakPointer = class<T>:ManagedPointer`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/pointer.nra#L430)

@@ -56,6 +56,7 @@ export let TcpStream = module (
     let shutdown_socket = func(socket: int64, how: int) -> DoneOutcome host("neura.net.shutdown", 1);
 
     /// @brief Owns a connected TCP socket with an independently configured read timeout.
+    /// Made by `connect` and `adopt` of this module and by `TcpListener.accept`; its constructor is internal.
     .[Final, NoDiscard(reason: "a stream must be closed"), NotThreadSafe]
     export let TcpStream = class implements Closeable (
         /// @brief Holds the provider handle and the context used in error messages.

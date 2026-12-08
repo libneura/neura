@@ -20,8 +20,6 @@ The following public declarations are taken from the module source; each links t
 
 - **UdpSocket** · [`export let UdpSocket = class implements DatagramSocket<SocketAddr>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/udp-socket.nra#L27)
   One bound UDP socket. Tagged `.Final`, `.NoDiscard(reason: "a socket must be closed")`, `.NotThreadSafe`.
-- **UdpSocket.UdpSocket** · [`export let init = func(opened: int64, address: SocketAddr)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/udp-socket.nra#L39)
-  Use `bind`; the ID comes from the library.
 - **UdpSocket.UdpSocket** · [`export let local_address = func -> Result<SocketAddr>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/udp-socket.nra#L46)
   The bound address; its port is the one the host chose for a bind to port 0. Tagged `.NoDiscard`.
 - **UdpSocket.UdpSocket** · [`export let send_to = func(data: uint8[list], target: SocketAddr) -> Result<int>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/udp-socket.nra#L53)

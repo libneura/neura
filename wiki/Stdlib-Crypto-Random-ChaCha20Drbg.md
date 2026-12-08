@@ -25,8 +25,6 @@ The following public declarations are taken from the module source; each links t
   Mixes more material into the key.
 - **ChaCha20Drbg.ChaCha20Drbg** · [`export let reseed_from_entropy = func -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/random/cha-cha20-drbg.nra#L62)
   Mixes 32 bytes from the operating system into the key. Tagged `.NoDiscard`.
-- **ChaCha20Drbg.ChaCha20Drbg** · [`export let enable_fork_checks = func(initial: uint64)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/random/cha-cha20-drbg.nra#L78)
-  Turns on fork detection: from now on every output first compares Entropy.fork_generation with the value it saw last and reseeds from the operating system when it changed.
 - **ChaCha20Drbg.ChaCha20Drbg** · [`export let fill = func(count: int) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/random/cha-cha20-drbg.nra#L84)
   `count` random bytes. A negative count traps.
 - **ChaCha20Drbg.ChaCha20Drbg** · [`export let next_uint32 = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/random/cha-cha20-drbg.nra#L110)

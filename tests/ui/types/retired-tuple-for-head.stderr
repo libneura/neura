@@ -1,0 +1,23 @@
+error[E0276]: a tuple type in square brackets is retired; write '(A, B)'
+ --> $DIR/retired-tuple-for-head.nra:6:17
+  |
+6 |     for (let t: [int32, int32] = (0, 0); t[0] < 3; t = (t[0] + 1, 0)) {
+  |                 ^^^^^^^^^^^^^^ a tuple is written in parentheses
+  |
+help: write parentheses
+  |
+6 |     for (let t: (int32, int32) = (0, 0); t[0] < 3; t = (t[0] + 1, 0)) {
+  |                 ~            ~
+
+error[E0276]: a tuple type in square brackets is retired; write '(A, B)'
+ --> $DIR/retired-tuple-for-head.nra:9:19
+  |
+9 |     for (const u: [bool] = (true,); false;) { }
+  |                   ^^^^^^ a tuple is written in parentheses
+  |
+help: write parentheses
+  |
+9 |     for (const u: (bool,) = (true,); false;) { }
+  |                   ~    ~~
+
+For more information about this error, try `neura explain E0276`.

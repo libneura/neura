@@ -3255,6 +3255,10 @@ private:
         expect("(");
         if (at("let") || at("const")) {
             const auto start = cursor_;
+            // A header that is not a for-each is read again from `start`,
+            // so what this reading recorded (a retired tuple type, E0276)
+            // is recorded once, by the reading that is kept.
+            const auto recorded = recorded_mark();
             const bool constant = at("const");
             advance();
             if (current().kind == TokenKind::Identifier) {
@@ -3278,6 +3282,7 @@ private:
                     return result;
                 }
             }
+            take_recorded(recorded);
             cursor_ = start;
         }
         result.kind = Statement::Kind::For;

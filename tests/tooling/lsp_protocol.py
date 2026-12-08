@@ -1406,6 +1406,18 @@ class LanguageServerTests(unittest.TestCase):
                              [('E0288', {'line': line, 'character': 25})], order)
             self.assertEqual(self.quick_fixes(literals, diagnostics[0]), [['(', ')']])
 
+    def test_a_retired_type_in_a_for_head_is_published_once(self):
+        # The parser reads a for head as a for-each first and again as a
+        # three-part loop; its tuple type in square brackets is one E0276
+        # with one quick fix.
+        path = self.root / 'loop.nra'
+        self.client.open(path, 'let f = func() {\n'
+                               '    for (let t: [int32, int32] = (0, 0); t[0] < 3; t = (t[0] + 1, 0)) { }\n};\n')
+        diagnostics = self.published(path)
+        self.assertEqual([(d['code'], d['range']['start']) for d in diagnostics],
+                         [('E0276', {'line': 1, 'character': 16})])
+        self.assertEqual(self.quick_fixes(path, diagnostics[0]), [['(', ')']])
+
     def test_an_error_that_ends_lowering_publishes_no_note(self):
         # Without Std.Reflect.Core.TypeInfo, typeof(1) is E0701 and ends
         # lowering on an exit of its own; the retired literal found before

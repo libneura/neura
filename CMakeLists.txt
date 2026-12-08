@@ -2119,6 +2119,11 @@ if(BUILD_TESTING AND NEURA_SDK)
     add_test(NAME app-ui-host-rules COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/apps/ui-ops/host-rules.py")
     set_tests_properties(app-ui-host-rules PROPERTIES TIMEOUT 60)
+    # The attribute cases the browser DOM adapter also runs (tests/apps/ui-ops/attribute-cases.json), through
+    # neura check.
+    add_test(NAME app-ui-attribute-cases COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/apps/ui-ops/attribute-cases.py" --neura "$<TARGET_FILE:neura>")
+    set_tests_properties(app-ui-attribute-cases PROPERTIES TIMEOUT 300)
     add_test(NAME app-ui-model-host-events COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/apps/ui/model-host-events.py" "$<TARGET_FILE:neura>")
     set_tests_properties(app-ui-model-host-events PROPERTIES TIMEOUT 60)
@@ -2154,12 +2159,6 @@ if(BUILD_TESTING AND NEURA_SDK)
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/apps/web/backend-check.py" --neura "$<TARGET_FILE:neura>"
             --wasm "${NEURA_WEB_RUNTIME_DIR}" ${neura_web_browser_args} ${neura_web_require_browsers})
         set_tests_properties(app-web-backend PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77)
-        # The DOM adapter (hosts/web/dom.mjs) on the operation corpus and its own tests
-        # (tests/apps/ui-ops/dom-test.mjs); it needs no runtime, but runs with the browsers of these checks.
-        add_test(NAME app-ui-dom-browser COMMAND "${Python3_EXECUTABLE}"
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/apps/ui-ops/browser.py"
-            ${neura_web_browser_args} ${neura_web_require_browsers})
-        set_tests_properties(app-ui-dom-browser PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77)
         # The reference project's page from `neura build --target web` and from `neura dev` of the installed
         # SDK (the stdlib-install fixture), at a deep path and with a wrong media type for nvm.wasm
         # (tests/project/browser-check.py).
@@ -2169,6 +2168,15 @@ if(BUILD_TESTING AND NEURA_SDK)
             --wasm "${NEURA_WEB_RUNTIME_DIR}" ${neura_web_browser_args} ${neura_web_require_browsers})
         set_tests_properties(project-web-browser PROPERTIES FIXTURES_REQUIRED stdlib)
         set_tests_properties(project-web-browser PROPERTIES TIMEOUT 600 SKIP_RETURN_CODE 77)
+    endif()
+    # The DOM adapter (hosts/web/dom.mjs) on the operation corpus, the attribute cases and its own tests
+    # (tests/apps/ui-ops/dom-test.mjs). It needs no runtime, only the browsers, so it is registered exactly when
+    # NEURA_TEST_BROWSERS names them, and each must be found.
+    if(NEURA_TEST_BROWSERS)
+        add_test(NAME app-ui-dom-browser COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/apps/ui-ops/browser.py"
+            ${neura_web_browser_args} ${neura_web_require_browsers})
+        set_tests_properties(app-ui-dom-browser PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77)
     endif()
 
     # Diagnostics: the core's unit tests, and one UI test per area under

@@ -6,6 +6,7 @@
 app-frozen-storage
 app-html-styles
 app-html-typed
+app-ui-attribute-cases
 app-ui-host-rules
 app-ui-model-host-events
 app-ui-reconcile

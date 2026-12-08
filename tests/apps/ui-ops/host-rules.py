@@ -3,9 +3,12 @@
 The browser host (hosts/web/dom.mjs) refuses the elements, attribute names, URL values, events and DOM properties
 that the template checker refuses, so that an image the compiler did not check gets no further. Both sides hold
 their own copy of the rules; this check reads both and fails when they differ, or when a rule it reads can no
-longer be found on either side. The rules written as code (the URL test, the srcset split, the name and value
-checks) cannot be compared this way; the check keeps a digest of each piece and fails when one changes, so that
-the change is made on both sides. The checker's rules are in src/neura-ir/html_bindings.inc, the srcset and prefix
+longer be found on either side. The rules written as code (the URL tests, the srcset split, the name and value
+checks) cannot be compared this way; the check keeps a digest of each piece, without its comments and diagnostic
+messages, and fails when one changes, so that the change is made on both sides. It also fails when the host's
+write() stops calling the name and value checks on an attribute operation. A rule written outside these pieces is
+covered by the shared cases in attribute-cases.json, which attribute-cases.py runs on the checker and dom-test.mjs
+on the host. The checker's rules are in src/neura-ir/html_bindings.inc, the srcset and prefix
 rules of src/neura-ir/lowering_ui.inc, the attribute spelling rules of src/parser/html_template.cpp and
 src/parser/html_tables.inc, and the scheme list of ui.url in stdlib/std/ui.nra.
 """
@@ -145,7 +148,7 @@ def checker_rules(root):
     rules["srcset_refused_schemes"] = found(r'scheme == "([^"]+)"', srcset, "lowering_ui.inc")
     require = section(lowering, "void require_attribute(", "wrong_name(attribute", "lowering_ui.inc")
     rules["attribute_prefixes"] = found(r'starts_with_name\(name, "([^"]+)"\)', require, "lowering_ui.inc")
-    cased = section(tables, "bool svg_cased_attribute(", "\n}\n", "html_tables.inc")
+    cased = section(tables, "std::string_view svg_cased_spelling(", "\n}\n", "html_tables.inc")
     rules["svg_cased_attributes"] = found(r'"([^"]+)"', cased, "html_tables.inc")
     # The parser's list is exactly the names with a capital in the SVG attribute tables.
     rules["svg_cased_in_tables"] = {name for names in rules["svg_attributes"].values() for name in names
@@ -161,34 +164,54 @@ def checker_rules(root):
     return rules
 
 
-# Rules held in code rather than in tables. Each entry is a piece of code on one side, the digest of its text with
-# whitespace collapsed, and what to compare on the other side when it changes. Update a digest only after making
-# both sides agree again.
+# Rules held in code rather than in tables. Each entry is a piece of code on one side, the digest of its text
+# (comments and diagnostic messages removed, whitespace collapsed; see `normalized`), and the function on the other
+# side to compare with when it changes. Update a digest, shown by --print-digests, only after making both sides agree
+# again. The digests see a change to these pieces only: a rule written elsewhere is caught by the shared cases
+# (attribute-cases.json), which the checker and the host both run.
 CODE = [
+    ("src/neura-ir/html_bindings.inc", "bool contains(", None, "faa74a94a99dcc68", "allowedAttribute in dom.mjs"),
     ("src/neura-ir/html_bindings.inc", "bool allowed_url(", None, "85f1fb92f7f7e8b5", "allowedUrl in dom.mjs"),
-    ("src/parser/html_template.cpp", "std::vector<std::pair<std::size_t, std::size_t>> srcset_urls(", None,
-     "4c2541f7503755c4", "srcsetUrls in dom.mjs"),
-    ("src/parser/html_template.cpp", "TemplateAttribute attribute(bool svg)", None, "8cefcf0af3ad093f",
+    ("src/neura-ir/html_bindings.inc", "bool allowed_presentation(", None, "455ebb07fe108edc", "allowedPresentation in dom.mjs"),
+    ("src/parser/html_template.cpp", "bool lower(char c)", "bool word_char(", "a47c364c367ea599", "allowedAttribute in dom.mjs"),
+    ("src/parser/html_template.cpp", "std::string_view name(bool attribute = false)", None, "03c293668ece1f5e",
      "allowedAttribute in dom.mjs"),
-    ("src/neura-ir/lowering_ui.inc", "void require_attribute(", None, "1ec61e3b5e5b5a3a",
-     "allowedAttribute in dom.mjs"),
-    ("src/neura-ir/lowering_ui.inc", "void static_attribute(", None, "0c16b032077034f1",
-     "allowedAttributeValue in dom.mjs"),
-    ("src/neura-ir/lowering_ui.inc", "} else if (html_bindings::contains(html_bindings::url_attributes, name)) {",
-     "} else if (value.type != string_type", "4d3be89dd1809de0", "allowedAttributeValue in dom.mjs"),
+    ("src/parser/html_template.cpp", "TemplateAttribute attribute(bool svg)", None, "5a106bb43842bf70", "allowedAttribute in dom.mjs"),
+    ("src/parser/html_template.cpp", "std::vector<std::pair<std::size_t, std::size_t>> srcset_urls(", None, "c39c55fc3d18f522",
+     "srcsetUrls in dom.mjs"),
+    ("src/parser/html_tables.inc", "std::string_view svg_cased_spelling(", None, "a5433ed5a1e001b6", "allowedAttribute in dom.mjs"),
+    ("src/parser/html_tables.inc", "bool svg_cased_attribute(", None, "631c16b7129c8f84", "allowedAttribute in dom.mjs"),
+    ("src/neura-ir/lowering_ui.inc", "static bool starts_with_name(", None, "2a4246ffebf10b0a", "allowedAttribute in dom.mjs"),
+    ("src/neura-ir/lowering_ui.inc", "void require_attribute(", None, "1ec61e3b5e5b5a3a", "allowedAttribute in dom.mjs"),
+    ("src/neura-ir/lowering_ui.inc", "void static_attribute(", None, "07fc4c82bc5cb868", "allowedAttributeValue in dom.mjs"),
+    ("src/neura-ir/lowering_ui.inc", "Json bind_attribute(", None, "0588a121e1b021f1",
+     "allowedAttribute and allowedAttributeValue in dom.mjs"),
     ("stdlib/std/ui.nra", "export let url = func(", None, "6e4e5f269630d5c9", "allowedUrl in dom.mjs"),
-    ("hosts/web/dom.mjs", "function allowedUrl(", None, "1aceb2cf058c713e",
-     "allowed_url in html_bindings.inc and url in stdlib/std/ui.nra"),
+    ("hosts/web/dom.mjs", "function allowedUrl(", None, "1aceb2cf058c713e", "allowed_url in html_bindings.inc and url in stdlib/std/ui.nra"),
+    ("hosts/web/dom.mjs", "function allowedPresentation(", None, "84f4b03debedeee0", "allowed_presentation in html_bindings.inc"),
     ("hosts/web/dom.mjs", "function allowedAttribute(", None, "e470fc7a29ba8f66",
      "require_attribute in lowering_ui.inc and attribute in html_template.cpp"),
-    ("hosts/web/dom.mjs", "function allowedAttributeValue(", None, "438798a343617a10",
-     "static_attribute and bind_attribute in lowering_ui.inc"),
-    ("hosts/web/dom.mjs", "function srcsetUrls(", None, "c43db33f2fb788ba", "srcset_urls in html_template.cpp"),
+    ("hosts/web/dom.mjs", "function allowedAttributeValue(", None, "17191fcb8974004f", "static_attribute in lowering_ui.inc"),
+    ("hosts/web/dom.mjs", "function srcsetUrls(", None, "342703c597a3086d", "srcset_urls in html_template.cpp"),
+    ("hosts/web/dom.mjs", "    write(op) {", None, "63634d57c1f7e36e", "bind_attribute in lowering_ui.inc"),
 ]
+# The calls that the host's write() makes for every attribute operation; the digests alone would let a change
+# that drops one of them pass once its digest is updated.
+WRITE_CALLS = ('check(allowedAttribute(record, op.name), ',
+               'if (op.value !== null) check(allowedAttributeValue(record, op.name, op.value), ')
 # The tables of html_bindings.inc. The host has no copy of the value types (boolean and numeric attributes): it
 # cannot tell a static attribute from a dynamic one, and a static value is not typed.
 BINDING_TABLES = {"html_elements", "svg_elements", "global_attributes", "svg_presentation", "boolean_attributes",
                   "numeric_attributes", "url_attributes"}
+
+
+def skip_literal(text, at):
+    """The index after the string or character literal that starts at `at`."""
+    quote = text[at]
+    at += 1
+    while at < len(text) and text[at] != quote:
+        at += 2 if text[at] == "\\" else 1
+    return at + 1
 
 
 def piece(text, start, end, where):
@@ -205,11 +228,9 @@ def piece(text, start, end, where):
     at = text.index("{", begin)
     while at < len(text):
         if text[at] in "'\"":
-            quote = text[at]
-            at += 1
-            while at < len(text) and text[at] != quote:
-                at += 2 if text[at] == "\\" else 1
-        elif text[at] in "{}":
+            at = skip_literal(text, at)
+            continue
+        if text[at] in "{}":
             depth += 1 if text[at] == "{" else -1
             if depth == 0:
                 return text[begin:at + 1]
@@ -217,17 +238,95 @@ def piece(text, start, end, where):
     raise Missing(f"{where}: {start!r} does not end")
 
 
+def without_comments(text):
+    out = []
+    at = 0
+    while at < len(text):
+        if text[at] in "'\"":
+            end = skip_literal(text, at)
+            out.append(text[at:end])
+            at = end
+        elif text.startswith("//", at):
+            at = text.find("\n", at) % (len(text) + 1)
+        elif text.startswith("/*", at):
+            at = text.index("*/", at) + 2
+        else:
+            out.append(text[at])
+            at += 1
+    return "".join(out)
+
+
+def call_arguments(text, open_at):
+    """The top-level arguments of the call whose '(' is at `open_at`, as (begin, end) pairs, and its ')'."""
+    spans = []
+    depth = 0
+    begin = open_at + 1
+    at = open_at + 1
+    while True:
+        c = text[at]
+        if c in "'\"":
+            at = skip_literal(text, at)
+            continue
+        if c in "([{":
+            depth += 1
+        elif c in ")]}":
+            if depth == 0:
+                spans.append((begin, at))
+                return spans, at
+            depth -= 1
+        elif c == "," and depth == 0:
+            spans.append((begin, at))
+            begin = at + 1
+        at += 1
+
+
+def literal(text, span):
+    value = text[span[0]:span[1]].strip()
+    return len(value) >= 2 and value[0] == value[-1] == '"'
+
+
+def normalized(text):
+    """A piece of rule code without its comments and diagnostic messages: the label and help of a C++ Diagnostic,
+    its message, and the message of the host's check()."""
+    text = without_comments(text)
+    for name in (".label(", ".help("):
+        while (at := text.find(name)) >= 0:
+            _, close = call_arguments(text, at + len(name) - 1)
+            text = text[:at] + text[close + 1:]
+    for name, which in (("Diagnostic(", 1), ("check(", -1)):
+        at = 0
+        while (at := text.find(name, at)) >= 0:
+            open_at = at + len(name) - 1
+            at = open_at + 1
+            if at > len(name) and (text[open_at - len(name)].isalnum() or text[open_at - len(name)] == "_"):
+                continue
+            spans, _ = call_arguments(text, open_at)
+            if len(spans) >= 2 and literal(text, spans[which]):
+                begin, end = spans[which]
+                text = text[:begin] + ' ""' + text[end:]
+    return " ".join(text.split())
+
+
 def digest(text):
-    return hashlib.sha256(" ".join(text.split()).encode()).hexdigest()[:16]
+    return hashlib.sha256(normalized(text).encode()).hexdigest()[:16]
 
 
-def code_changes(root):
+def code_changes(root, print_digests=False):
     problems = []
     for path, start, end, expected, counterpart in CODE:
         observed = digest(piece((root / path).read_text(encoding="utf-8"), start, end, path))
+        if print_digests:
+            print(f"{observed}  {path}: {start}")
         if observed != expected:
-            problems.append(f"{path}: {start!r} changed (digest {observed}); make {counterpart} agree, "
-                            "then update its digest in this check")
+            problems.append(f"{path}: {start!r} changed; make {counterpart} agree, then update its digest in this "
+                            "check (--print-digests shows it)")
+    host = (root / "hosts/web/dom.mjs").read_text(encoding="utf-8")
+    write = piece(host, "    write(op) {", None, "hosts/web/dom.mjs")
+    branch = write[write.find('if (op.op === "attribute") {'):]
+    branch = branch[:branch.find("} else if")]
+    for call in WRITE_CALLS:
+        if call not in branch:
+            problems.append(f"hosts/web/dom.mjs: write() no longer calls {call.strip()} on an attribute operation")
     bindings = (root / "src/neura-ir/html_bindings.inc").read_text(encoding="utf-8")
     tables = set(re.findall(r"constexpr std::string_view (\w+) =", bindings))
     if tables != BINDING_TABLES:
@@ -292,11 +391,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[3],
                         help="the repository to read (default: this one)")
+    parser.add_argument("--print-digests", action="store_true", help="print the digest of each piece of rule code")
     arguments = parser.parse_args()
     try:
         checker = checker_rules(arguments.root)
         host = host_rules(arguments.root)
-        problems = compare(checker, host) + code_changes(arguments.root)
+        problems = compare(checker, host) + code_changes(arguments.root, arguments.print_digests)
     except (Missing, IndexError) as error:
         print(f"cannot read a rule: {error}", file=sys.stderr)
         return 1

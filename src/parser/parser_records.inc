@@ -276,7 +276,7 @@ void retired_set_shorthand(const Declaration& owner, const Declaration& construc
     auto error = Diagnostic(keyword, "the constructor shorthand '=> set' is retired").with_code("E0296")
                      .label("retired shorthand")
                      .note("a class header declares the fields and the constructor that stores them: "
-                           "'const Point = class (x: int, y: int) ( ... );'");
+                           "'let Point = class (x: int, y: int) ( ... );'");
     const auto file = SourceMap::global().find(keyword.file);
     if (!file) {
         record(error);

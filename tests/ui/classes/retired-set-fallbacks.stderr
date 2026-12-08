@@ -4,7 +4,7 @@ error[E0296]: the constructor shorthand '=> set' is retired
 9 |     export let init = func(x: int) => set;
   |                                       ^^^ retired shorthand
   |
-  = note: a class header declares the fields and the constructor that stores them: 'const Point = class (x: int, y: int) ( ... );'
+  = note: a class header declares the fields and the constructor that stores them: 'let Point = class (x: int, y: int) ( ... );'
   = note: the explicit 'init' keeps the class as it is: a header has no place for the base constructor's arguments
 help: the class has a base, so no header is offered: write the constructor's assignments
 
@@ -14,7 +14,7 @@ error[E0296]: the constructor shorthand '=> set' is retired
 17 |     export let init = func(x: int) => set;
    |                                       ^^^ retired shorthand
    |
-   = note: a class header declares the fields and the constructor that stores them: 'const Point = class (x: int, y: int) ( ... );'
+   = note: a class header declares the fields and the constructor that stores them: 'let Point = class (x: int, y: int) ( ... );'
    = note: the explicit 'init' keeps the class as it is: a tag before 'class' is the class's and a component's is its field's, so a header has no place for the constructor's tags
 help: the constructor is tagged, so no header is offered: write the constructor's assignments
 
@@ -24,7 +24,7 @@ error[E0296]: the constructor shorthand '=> set' is retired
 24 |     let init = func(x: int) => set;
    |                                ^^^ retired shorthand
    |
-   = note: a class header declares the fields and the constructor that stores them: 'const Point = class (x: int, y: int) ( ... );'
+   = note: a class header declares the fields and the constructor that stores them: 'let Point = class (x: int, y: int) ( ... );'
    = note: the explicit 'init' keeps the class as it is: the constructor is not exported, and a header's constructor is usable wherever the class is
 help: write the constructor's assignments
 
@@ -34,7 +34,7 @@ error[E0296]: the constructor shorthand '=> set' is retired
 31 |     export let init = func(count: int) => set;
    |                                           ^^^ retired shorthand
    |
-   = note: a class header declares the fields and the constructor that stores them: 'const Point = class (x: int, y: int) ( ... );'
+   = note: a class header declares the fields and the constructor that stores them: 'let Point = class (x: int, y: int) ( ... );'
    = note: the explicit 'init' keeps the class as it is: the field 'count' has an initializer, an accessor or no type of its own
 help: write the constructor's assignments
 
@@ -44,7 +44,7 @@ error[E0296]: the constructor shorthand '=> set' is retired
 39 |     export let init = func(x, y: int) => set;
    |                                          ^^^ retired shorthand
    |
-   = note: a class header declares the fields and the constructor that stores them: 'const Point = class (x: int, y: int) ( ... );'
+   = note: a class header declares the fields and the constructor that stores them: 'let Point = class (x: int, y: int) ( ... );'
    = note: the explicit 'init' keeps the class as it is: a header would change the order of the fields
 help: write the constructor's assignments
 
@@ -54,7 +54,7 @@ error[E0296]: the constructor shorthand '=> set' is retired
 47 |     export let init = func(x: int) => set;
    |                                       ^^^ retired shorthand
    |
-   = note: a class header declares the fields and the constructor that stores them: 'const Point = class (x: int, y: int) ( ... );'
+   = note: a class header declares the fields and the constructor that stores them: 'let Point = class (x: int, y: int) ( ... );'
    = note: the explicit 'init' keeps the class as it is: a header would put the constructor before a member written before it
 help: write the constructor's assignments
 

@@ -1,6 +1,5 @@
-let Point = class (
-    export last x: int;
+// A header's constructor assigns its components only, so a 'last' field
+// of the body without an initializer is left unassigned (E0446).
+let Point = class (export x: int) (
     export last y: int;
-
-    export let init = func(x: int) => set;
 );

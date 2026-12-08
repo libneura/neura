@@ -4,7 +4,7 @@ error[E0296]: the constructor shorthand '=> set' is retired
 11 |     export let init = func(x, y: int) => set;
    |                                          ^^^ retired shorthand
    |
-   = note: a class header declares the fields and the constructor that stores them: 'const Point = class (x: int, y: int) ( ... );'
+   = note: a class header declares the fields and the constructor that stores them: 'let Point = class (x: int, y: int) ( ... );'
 help: declare the fields and the constructor in a class header
 
 error[E0234]: the tag '.Final' is retired; declare the class 'const'

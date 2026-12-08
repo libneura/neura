@@ -562,7 +562,13 @@ private:
         return result;
     }
 
-    TypeSyntax type() {
+    // `operand` is set for the type of `as`, `is` and `!is`, where a '?'
+    // after the type may also begin the retired conditional operator
+    // (E0278) or a coalescing `??`: there a '?' or '??' is the type's
+    // optional suffix only when the token after it cannot begin an
+    // expression, or is `[]`. Everywhere else a type is followed by no
+    // expression, so the suffix is always read (`-> C? { ... }`).
+    TypeSyntax type(bool operand = false) {
         const nesting::Level level(current().span);
         const auto start = cursor_;
         const bool reference = match("&");
@@ -614,19 +620,55 @@ private:
                 result.arguments = type_arguments();
             }
         }
-        while (match("[")) {
-            const bool list = current().kind == TokenKind::Identifier && current().text == "list";
-            if (list) {
+        while (true) {
+            if (at("[")) {
+                const auto open = current().span;
                 advance();
+                const bool list = current().kind == TokenKind::Identifier && current().text == "list";
+                if (list) {
+                    advance();
+                }
+                expect("]");
+                result.suffixes.push_back(list ? TypeSuffix::List : TypeSuffix::Array);
+                result.suffix_spans.push_back(through_previous(open));
+            } else if ((at("?") || at("??")) && optional_suffix(operand)) {
+                // Each layer is a node of the type: `T????...` nests as
+                // deeply as it is written (E0809).
+                const auto& mark = advance();
+                const auto layers = mark.text.size();
+                for (std::size_t layer = 0; layer < layers; ++layer) {
+                    nesting::wrap(mark.span);
+                    result.suffixes.push_back(TypeSuffix::Optional);
+                    result.suffix_spans.push_back(mark.span);
+                }
+            } else {
+                break;
             }
-            result.collections.push_back(list ? CollectionKind::List : CollectionKind::Array);
-            expect("]");
         }
         result.span = span_from(start);
         if (reference && result.reference)
             throw Diagnostic(result.span, "a type can have only one reference prefix").with_code("E0206");
         result.reference |= reference;
         return result;
+    }
+
+    // Whether the '?' or '??' at the cursor is the optional suffix of the
+    // type before it (see type()).
+    bool optional_suffix(bool operand) const {
+        if (!operand) return true;
+        const auto& next = tokens_[cursor_ + 1];
+        if (next.kind == TokenKind::Symbol && next.text == "[")
+            return next_is(2, "]") || (next_is_word(2, "list") && next_is(3, "]"));
+        return !begins_expression(next);
+    }
+
+    // The span from the token that `open` begins through the token before
+    // the cursor.
+    Span through_previous(const Span& open) const {
+        auto span = open;
+        const auto& last = tokens_[cursor_ - 1].span;
+        span.length = last.offset + last.length - open.offset;
+        return span;
     }
 
     // Anonymous classes (Types.md, Anonymous classes). In a type
@@ -908,7 +950,7 @@ private:
         }
         result.expression_body = true;
         Statement statement{};
-        statement.kind = result.type->name == "void" && result.type->collections.empty()
+        statement.kind = result.type->name == "void" && result.type->suffixes.empty()
             ? Statement::Kind::Expression : Statement::Kind::Return;
         statement.expressions.push_back(marked_expression(1, true, branch_keyword));
         statement.span = statement.expressions.front().span;
@@ -2854,7 +2896,7 @@ private:
     void destructure_tail(Statement& result) {
         if (match(":")) {
             result.binding_type = type();
-            if (result.binding_type->name != "[tuple]" || !result.binding_type->collections.empty() ||
+            if (result.binding_type->name != "[tuple]" || !result.binding_type->suffixes.empty() ||
                 result.binding_type->reference) {
                 const auto names = result.bindings.size();
                 throw Diagnostic(result.binding_type->span, "a destructuring annotation must be a tuple type")
@@ -4067,7 +4109,7 @@ private:
             }
             const auto name = advance();
             advance();
-            auto target = type();
+            auto target = type(true);
             // E0291 is reported once the type is read, so that a missing
             // type keeps its own error and the fix never leaves one.
             if (is_word) retired_is_not(*is_word, *negation);
@@ -4097,7 +4139,7 @@ private:
                     is_word = word.span;
                 }
             }
-            auto target = type();
+            auto target = type(true);
             if (is_word) retired_is_not(*is_word, *negation);
             auto conversion = make_expression(test ? Expr::Kind::TypeTest : Expr::Kind::Cast, span_from(start));
             conversion.type = std::move(target);

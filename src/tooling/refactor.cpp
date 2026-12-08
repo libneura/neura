@@ -67,7 +67,7 @@ std::string type_source(const TypeSyntax& type, const std::map<std::string, std:
         }
         result += '>';
     }
-    for (const auto kind : type.collections) result += kind == CollectionKind::Array ? "[]" : "[list]";
+    for (const auto suffix : type.suffixes) result += suffix_text(suffix);
     return result;
 }
 

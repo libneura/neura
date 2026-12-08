@@ -608,6 +608,7 @@ private:
     SymbolId library_variant(SymbolId enumeration, std::string_view name, const Span& span) const;
     bool library_enum_type(const IrType& type, std::string_view path, std::string_view module) const;
     IrType generic_enum(SymbolId enumeration, const IrType& argument) const;
+    IrType optional_type(IrType payload, const Span& span, const Context& context);
     IrNode variant_value(SymbolId variant, const IrType& type, std::optional<IrNode> payload, const Span& span);
     IrNode tag_is(const IrNode& value, SymbolId variant, const Span& span);
     SymbolId hidden_local(const std::string& name, const IrType& type, const Span& span, const Context& context);
@@ -1718,11 +1719,20 @@ IrType Lowering::type(const TypeSyntax& syntax, const Context& context) {
         auto replacements = type_arguments(params, syntax.arguments, syntax.span, context);
         result = apply_arguments(symbol(id).type, replacements);
     }
-    for (auto suffix : syntax.collections) {
+    // Each optional layer is one level of the type (E0810), as a written
+    // `Optional<...>` is.
+    std::deque<Nest> layers;
+    for (std::size_t i = 0; i < syntax.suffixes.size(); ++i) {
+        const auto suffix = syntax.suffixes[i];
+        if (suffix == TypeSuffix::Optional) {
+            const auto& at = i < syntax.suffix_spans.size() ? syntax.suffix_spans[i] : syntax.span;
+            layers.emplace_back(*this, at);
+            result = optional_type(std::move(result), at, context);
+            continue;
+        }
         if (result.kind == TypeKind::Void)
             throw Diagnostic(syntax.span, "void is not a collection element type").with_code("E0416");
-        result = collection_type(suffix == CollectionKind::Array ? TypeKind::Array : TypeKind::List,
-                                 result);
+        result = collection_type(suffix == TypeSuffix::Array ? TypeKind::Array : TypeKind::List, result);
     }
     return syntax.reference ? primitive_reference(result, syntax.span) : result;
 }
@@ -2375,11 +2385,11 @@ void Lowering::resolve(SymbolId id) {
             if (symbol(base).kind == SymbolKind::Module && symbol(base).constant)
                 throw Diagnostic(decl.base->span, "cannot inherit a constant module").with_code("E0503");
             if (!symbol(base).generics.empty() || !decl.base->arguments.empty() ||
-                !decl.base->collections.empty())
+                !decl.base->suffixes.empty())
                 throw Diagnostic(decl.base->span, "generic inheritance is not supported").with_code("E0503");
             symbol(id).base = base;
         } else if (class_or_interface(symbol(id).kind)) {
-            if (decl.base && !decl.base->collections.empty())
+            if (decl.base && !decl.base->suffixes.empty())
                 throw Diagnostic(decl.base->span, "a base must be a class type").with_code("E0421");
             symbol(id).base = root_class();
         } else if (decl.base) {
@@ -7043,7 +7053,7 @@ IrProgram Lowering::run(const std::vector<ParsedFile>& files, LinkedImports link
 // ObjectLifecycle.md, Target-typed new).
 
 bool plain_anonymous(const TypeSyntax& syntax) {
-    return syntax.anonymous && syntax.collections.empty() && !syntax.reference;
+    return syntax.anonymous && syntax.suffixes.empty() && !syntax.reference;
 }
 
 // A body whose members are all plain `let` instance fields denotes a

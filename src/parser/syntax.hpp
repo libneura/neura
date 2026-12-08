@@ -11,7 +11,21 @@
 
 namespace neura {
 
-enum class CollectionKind { Array, List };
+// A suffix written after a type, in order: `[]`, `[list]`, or `?` for the
+// optional of the type before it (docs/lang/Types.md, Optional types).
+// `T??` is two Optional suffixes, `string?[]` an array of optionals and
+// `string[]?` an optional array.
+enum class TypeSuffix { Array, List, Optional };
+
+// The suffix as it is written.
+inline const char* suffix_text(TypeSuffix suffix) {
+    switch (suffix) {
+    case TypeSuffix::Array: return "[]";
+    case TypeSuffix::List: return "[list]";
+    case TypeSuffix::Optional: return "?";
+    }
+    return "";
+}
 
 struct Declaration;
 
@@ -19,13 +33,16 @@ struct TypeSyntax {
     Span span;
     std::string name;
     std::vector<TypeSyntax> arguments;
-    std::vector<CollectionKind> collections;
+    std::vector<TypeSuffix> suffixes;
     bool reference{};
     // An anonymous class written in a type position, `class ( members )`:
     // the name is "[anonymous class]" and this is its class declaration.
     // Copies of the type share the declaration, which identifies the
     // occurrence (Types.md, Anonymous classes).
     std::shared_ptr<Declaration> anonymous{};
+    // The token of each suffix, in the order of `suffixes`: both layers of
+    // `??` name its one token.
+    std::vector<Span> suffix_spans{};
 };
 
 struct GenericParameter {

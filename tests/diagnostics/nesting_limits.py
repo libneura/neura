@@ -185,6 +185,16 @@ def cast_chain(n):
     return entry("let a: int = 1; let v = a" + " as int" * n + "; console.print_line(v.to_string());")
 
 
+def optional_type(n):
+    # n optional layers: `int??` is one token of two layers, and each layer is a level.
+    return "import Std.Core.Optional as opt;\nlet f = func(x: int" + "?" * n + ") -> int => 0;\n"
+
+
+def optional_cast_type(n):
+    # The type of `as`, where a '?' is the type's when no expression follows it.
+    return "import Std.Core.Optional as opt;\nlet f = func(x: int) => x as int" + "?" * n + ";\n"
+
+
 def deferred_blocks(n):
     return entry("let v: int = 0; " + "{ defer f(); " * n + "v = 1; " + "} " * n + "console.print_line(v.to_string());",
                  "let f = func() -> void { };\n")
@@ -232,6 +242,8 @@ SHAPES = {
     "while-loops": (while_loops, "E0809", None, 40960),
     "coalesce-chain": (coalesce_chain, "E0809", None, 40960),
     "cast-chain": (cast_chain, "E0809", None, 40960),
+    "optional-type": (optional_type, "E0809", None, 40960),
+    "optional-cast-type": (optional_cast_type, "E0809", None, 40960),
     "deferred-blocks": (deferred_blocks, "E0809", None, 40960),
     "constant-calls": (constant_calls, "E0810", None, 90),
     "alias-chain": (alias_chain, "E0810", None, 31000),

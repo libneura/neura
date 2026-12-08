@@ -206,6 +206,12 @@ private:
         else angle_span(value.span);
         if (value.reference) hints_.prefix.insert(value.span.offset);
         for (const auto& argument : value.arguments) type(argument);
+        // An optional suffix joins the type before it, and so does a
+        // collection suffix after one: `C?`, `C??`, `C?[]`. Other collection
+        // suffixes keep their spacing (`class [list]`).
+        for (std::size_t i = 0; i < value.suffixes.size() && i < value.suffix_spans.size(); ++i)
+            if (value.suffixes[i] == TypeSuffix::Optional || (i > 0 && value.suffixes[i - 1] == TypeSuffix::Optional))
+                hints_.postfix.insert(value.suffix_spans[i].offset);
     }
 
     void types(const std::vector<TypeSyntax>& values) {

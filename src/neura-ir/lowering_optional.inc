@@ -42,6 +42,21 @@ IrType Lowering::generic_enum(SymbolId enumeration, const IrType& argument) cons
     return substitute(item.type, Substitution{{item.generics.front(), argument}});
 }
 
+// `T?` (docs/lang/Types.md, Optional types) is the library's Optional<T>,
+// so `Optional<C>` and `C?` are one type, and `T??` is Optional<Optional<T>>.
+// The payload takes the checks of any type argument.
+IrType Lowering::optional_type(IrType payload, const Span& span, const Context& context) {
+    if (payload.kind == TypeKind::Void)
+        throw Diagnostic(span, "void has no optional type").with_code("E0416");
+    if (is_primitive_reference(payload))
+        throw Diagnostic(span, "a primitive reference has no optional type").with_code("E0428");
+    if (scope_bound(payload))
+        throw Diagnostic(span, "a value of type " + describe(payload) +
+                               " cannot leave its scope: it has no optional type").with_code("E0605");
+    const auto optional = library_enum("std/core/optional.nra", "Optional", "Optional", span, context);
+    return generic_enum(optional, payload);
+}
+
 IrNode Lowering::variant_value(SymbolId variant, const IrType& type, std::optional<IrNode> payload, const Span& span) {
     auto result = node(IrOp::EnumConstruct, span, type);
     result.symbol = variant;

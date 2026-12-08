@@ -154,8 +154,8 @@ std::string syntax_type(const TypeSyntax &type) {
         for (std::size_t i = 0; i < type.arguments.size(); ++i)
             name += (i ? ", " : "") + syntax_type(type.arguments[i]);
         name += type.arguments.size() == 1 ? ",)" : ")";
-        for (auto kind : type.collections)
-            name += kind == CollectionKind::Array ? "[]" : "[list]";
+        for (auto suffix : type.suffixes)
+            name += suffix_text(suffix);
         return name;
     }
     name += type.name;
@@ -168,8 +168,8 @@ std::string syntax_type(const TypeSyntax &type) {
         }
         name += '>';
     }
-    for (auto kind : type.collections)
-        name += kind == CollectionKind::Array ? "[]" : "[list]";
+    for (auto suffix : type.suffixes)
+        name += suffix_text(suffix);
     return name;
 }
 // The documentation index keeps the original Doxygen text. Editor prose is
@@ -1183,8 +1183,11 @@ void AnalysisSession::index_compiler() {
     std::function<void(const TypeSyntax &, const IrType &)> type_references;
     type_references = [&](const TypeSyntax &syntax, const IrType &original) {
         const IrType *type = &original;
-        for (std::size_t count = 0; count < syntax.collections.size(); ++count)
-            if ((type->kind == TypeKind::Array || type->kind == TypeKind::List) && !type->arguments.empty())
+        // Each suffix wraps the type before it: an array, a list or an
+        // Optional enum, whose first argument is the type written before.
+        for (std::size_t count = 0; count < syntax.suffixes.size(); ++count)
+            if ((type->kind == TypeKind::Array || type->kind == TypeKind::List || type->kind == TypeKind::Enum) &&
+                !type->arguments.empty())
                 type = &type->arguments.front();
         const auto found = ids.find(type->symbol);
         const auto doc = documents.find(syntax.span.file);
@@ -2534,7 +2537,7 @@ Json AnalysisSession::completion(const EditorDocument &doc, std::size_t offset, 
                     const auto next = expression_type(item, context, depth + 1);
                     if (!next || syntax_type(next->syntax) != syntax_type(element->syntax)) return {};
                 }
-                element->syntax.collections.push_back(CollectionKind::Array);
+                element->syntax.suffixes.push_back(TypeSuffix::Array);
                 return element;
             }
             default: return {};
@@ -2643,9 +2646,11 @@ Json AnalysisSession::completion(const EditorDocument &doc, std::size_t offset, 
             syntax.name = canonical(std::string(receiver_name));
             type = ValueType{std::move(syntax), false};
         }
-        if (type) {
+        // A member of an optional is read through `?.` or after a test, not
+        // offered on the optional itself.
+        if (type && (type->syntax.suffixes.empty() || type->syntax.suffixes.back() != TypeSuffix::Optional)) {
             const auto name = canonical(type->syntax.name);
-            const bool collection = !type->syntax.collections.empty();
+            const bool collection = !type->syntax.suffixes.empty();
             const auto wrapper = wrappers.find(name);
             if (collection || wrapper != wrappers.end()) {
                 // Composite intrinsic operations are available only when the
@@ -2666,9 +2671,10 @@ Json AnalysisSession::completion(const EditorDocument &doc, std::size_t offset, 
                 }
                 if (collection) {
                     add("length", 10, "length: int32");
-                    if (type->syntax.collections.back() == CollectionKind::List) {
+                    if (type->syntax.suffixes.back() == TypeSuffix::List) {
                         auto element = type->syntax;
-                        element.collections.pop_back();
+                        element.suffixes.pop_back();
+                        if (!element.suffix_spans.empty()) element.suffix_spans.pop_back();
                         add("version", 10, "version: uint64");
                         add("append", 3, "append(value: " + syntax_type(element) + ") -> void");
                         add("remove_at", 3, "remove_at(index: int32) -> void");
@@ -2685,7 +2691,7 @@ Json AnalysisSession::completion(const EditorDocument &doc, std::size_t offset, 
                     for (const auto &candidate : members(companion, 0)) {
                         const auto &method = *candidate.declaration;
                         if (!exported(candidate) || method.kind != Declaration::Kind::Function) continue;
-                        if (type->value && (method.parameters.empty() || !method.parameters.front().type.collections.empty() ||
+                        if (type->value && (method.parameters.empty() || !method.parameters.front().type.suffixes.empty() ||
                             canonical(method.parameters.front().type.name) != name || method.parameters.front().variadic ||
                             method.name == "equals" || method.name == "hash_code" || method.name == "to_string" ||
                             method.name == "to_bits" || method.name == "byte_at" || method.name == "slice")) continue;

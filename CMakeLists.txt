@@ -2215,7 +2215,8 @@ if(BUILD_TESTING AND NEURA_SDK)
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/diagnostics/nesting_limits.py" "$<TARGET_FILE:neura>" --tools)
     set_tests_properties(nesting-limits PROPERTIES TIMEOUT 600)
     # Checks and fixes take time linear in the number of sites: '&' marks,
-    # E0286, E0287 and E0288 fixes, and array literals at 16,000 and 64,000 sites.
+    # E0286, E0287 and E0288 fixes, and array literals at 16,000 and 64,000 sites;
+    # and literals and patterns nested 500 and 2,000 deep, in time quadratic in the depth.
     add_test(NAME diagnostics-fix-scale COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/diagnostics/fix_scale.py" "$<TARGET_FILE:neura>")
     set_tests_properties(diagnostics-fix-scale PROPERTIES TIMEOUT 900)

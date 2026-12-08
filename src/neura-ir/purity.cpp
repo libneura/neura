@@ -44,13 +44,27 @@ bool is_local(const IrProgram& program, SymbolId id) {
            (program.symbols[id].kind == SymbolKind::Local || program.symbols[id].kind == SymbolKind::Parameter);
 }
 
-std::string type_key(const IrType& type) {
-    auto key = std::to_string(static_cast<int>(type.kind)) + ":" + std::to_string(type.symbol) + ":" + type.name;
+// Appends to `key`, so that a type nested d deep takes time in its size,
+// not in d times its size as a key returned from each level would.
+void append_type_key(std::string& key, const IrType& type) {
+    key += std::to_string(static_cast<int>(type.kind));
+    key += ':';
+    key += std::to_string(type.symbol);
+    key += ':';
+    key += type.name;
     if (!type.arguments.empty()) {
-        key += "<";
-        for (const auto& argument : type.arguments) key += type_key(argument) + ",";
-        key += ">";
+        key += '<';
+        for (const auto& argument : type.arguments) {
+            append_type_key(key, argument);
+            key += ',';
+        }
+        key += '>';
     }
+}
+
+std::string type_key(const IrType& type) {
+    std::string key;
+    append_type_key(key, type);
     return key;
 }
 

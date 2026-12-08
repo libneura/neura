@@ -20,6 +20,14 @@ counts. The programs:
   * tuple literals in square brackets (E0288 at each), which `neura check
     --fix` writes in parentheses, and the fixed file checks clean.
 
+It also checks a literal and a pattern nested 500 and 2,000 deep: an
+array, a one-tuple, and a one-tuple pattern that a match takes apart. Each
+level's type holds every level inside it, and the stages copy each node's
+type, so these take time quadratic in the depth: the deeper must take less
+than 32 times as long as the shallower. Sixteen is quadratic, and 64 is
+cubic, as checking each level's type by copying or keying the whole of it
+at each of its own levels was.
+
 Usage: fix_scale.py <neura>
 """
 from __future__ import annotations
@@ -57,6 +65,24 @@ def nested_arrays(n: int) -> str:
 def bracket_tuples(n: int) -> str:
     return ("let run = func() -> int32 {\n" +
             "".join(f"    let a{i}: (int32, int32) = [{i}, 1];\n" for i in range(n)) + "    return 0;\n};\n")
+
+
+def nested_array(n: int) -> str:
+    return "let t = " + "[" * n + "1" + "]" * n + ";\n"
+
+
+def nested_tuple(n: int) -> str:
+    value = "1"
+    for _ in range(n):
+        value = f"({value},)"
+    return f"let t = {value};\n"
+
+
+def nested_pattern(n: int) -> str:
+    pattern, kind, value = "x", "int32", "1"
+    for _ in range(n):
+        pattern, kind, value = f"({pattern},)", f"({kind},)", f"({value},)"
+    return f"let p: {kind} = {value};\nlet r = match (p) {{ {pattern} => 0, }};\n"
 
 
 def timed(arguments: list[str]) -> tuple[int, float]:
@@ -113,6 +139,14 @@ def main() -> int:
         fixed = directory / f"bracket-tuples-fix-{SMALL}-0.nra"
         if fixed.read_text(encoding="utf-8").count(", 1);") != SMALL:
             problems.append("bracket-tuples-fix: the fix did not rewrite every literal")
+        for name, make in (("nested-array", nested_array), ("nested-tuple", nested_tuple),
+                           ("nested-pattern", nested_pattern)):
+            shallow = measure(neura, directory, f"{name}-500", make(500), False, problems)
+            deep = measure(neura, directory, f"{name}-2000", make(2000), False, problems)
+            ratio = deep / max(shallow, 1e-3)
+            print(f"{name}: depth 500 {shallow:.2f} s, depth 2000 {deep:.2f} s, ratio {ratio:.1f}")
+            if ratio >= 32.0:
+                problems.append(f"{name}: depth 2000 takes {ratio:.1f} times as long as depth 500, not about 16")
     for problem in problems:
         print(f"FAIL: {problem}")
     return 1 if problems else 0

@@ -3330,8 +3330,8 @@ private:
         if (top.step_colon)
             throw Diagnostic(operator_span, "a '..=' statement takes no step").with_code("E0262")
                 .label("'..=' as a statement").label(*top.step_colon, "a step is written here")
-                .note("as a statement, 'place ..= text;' appends text to a string; "
-                      "in an expression, 'start ..= stop : step' is an inclusive range")
+                .note("'..=' makes an inclusive range, 'start ..= stop : step'; text is appended with "
+                      "'place += text;'")
                 .help("to make a stepped range, use it as a value: 'let r = start ..= stop : step;'");
         if (const auto* access = optional_access(top.operands.front()))
             throw Diagnostic(*access->operator_span, "malformed optional access: '?.' is not an assignment target")

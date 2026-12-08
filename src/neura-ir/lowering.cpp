@@ -4624,8 +4624,7 @@ IrNode Lowering::concatenation_assignment(const Statement& stmt, Context& contex
                                            describe(destination.type))
             .with_code("E0262").label("'..=' as a statement")
             .label(stmt.expressions[0].span, "this has type " + describe(destination.type))
-            .note("as a statement, 'place ..= text;' appends text to a string; "
-                  "in an expression, 'start ..= stop' is an inclusive range")
+            .note("'..=' makes an inclusive range, 'start ..= stop'; text is appended with 'place += text;'")
             .help("to make an inclusive range, use it as a value: 'let r = start ..= stop;'");
     }
     // As a compound assignment: the place's receiver and index once, the old
@@ -5804,8 +5803,8 @@ IrNode Lowering::statement(const Statement& stmt, Context& context) {
             const auto op = stmt.assignment_operator.substr(0, stmt.assignment_operator.size() - 1);
             auto right = value(stmt.expressions[1], context, is_shift(op) ? nullptr : &destination.type);
             auto source = arithmetic(op, stmt.span, read_place(destination, context), std::move(right));
-            // `place += text` appends as `place ..= text` does: the old
-            // value, then the right operands, then one join.
+            // `place += text` appends: the old value, then the right
+            // operands, then one join.
             if (source.type.kind == TypeKind::String)
                 source = concatenate_text(std::move(source.operands), stmt.span);
             result.body.push_back(store_place(std::move(destination), std::move(source), stmt.span));

@@ -164,4 +164,13 @@ void erase_reference_optionals(IrProgram& program) {
     Eraser(program).run();
 }
 
+std::optional<IrType> library_optional_payload(const IrProgram& program, SymbolId symbol) {
+    for (const auto& instance : program.instances) {
+        if (instance.instance != symbol) continue;
+        if (!is_library_optional(program, instance.generic) || instance.arguments.size() != 1) return std::nullopt;
+        return instance.arguments.front();
+    }
+    return std::nullopt;
+}
+
 } // namespace neura

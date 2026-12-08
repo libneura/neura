@@ -2,6 +2,8 @@
 
 #include "ir.hpp"
 
+#include <optional>
+
 namespace neura {
 
 // The one-word optional (docs/lang/Types.md, Optional types). Lowering and
@@ -15,5 +17,10 @@ namespace neura {
 // one-word C?, and Some(nil) stays distinct from None. Running the pass a
 // second time changes nothing.
 void erase_reference_optionals(IrProgram& program);
+
+// The payload written for `symbol` when it is an instance of the library
+// Optional, before erasure: for C?? that is the instance C?, even after the
+// pass has made its values one word.
+std::optional<IrType> library_optional_payload(const IrProgram& program, SymbolId symbol);
 
 } // namespace neura

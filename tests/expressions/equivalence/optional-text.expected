@@ -1,0 +1,12 @@
+nil 7
+nil Some(nil) 7
+nil Some(nil) Some(Some(nil)) 7
+nil Node(value: 7)
+nil Some(nil) Node(value: 7)
+nil Some(nil) Some(Some(nil)) Node(value: 7)
+nil 7 Some(nil) Some(nil)
+text 7 Some(nil)
+Holder(first: nil, second: Node(value: 7)) Holder(first: 7, second: nil)
+(7, nil, Some(nil))
+Held(nil) Held(7)
+7 Some(nil) nil Some(nil)

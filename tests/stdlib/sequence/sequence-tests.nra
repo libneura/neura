@@ -197,18 +197,18 @@ let SequenceTests = module (
         let plus = func(a: int, b: int) -> int {
             return a * 10 + b;
         };
-        test.assert_equal_string("Some(123)", text(list(new([1, 2, 3])).reduce(plus)));
-        test.assert_equal_string("Some(7)", text(list(new([7])).reduce(plus)));
-        test.assert_equal_string("None", text(sequence.empty<int>().reduce(plus)));
-        test.assert_equal_string("Some(4)", text(list(new([4, 5])).first()));
-        test.assert_equal_string("None", text(sequence.empty<int>().first()));
-        test.assert_equal_string("Some(5)", text(list(new([4, 5])).last()));
-        test.assert_equal_string("None", text(sequence.empty<int>().last()));
-        test.assert_equal_string("Some(4)", text(list(new([3, 4, 6])).find(even)));
-        test.assert_equal_string("None", text(list(new([3, 5])).find(even)));
-        test.assert_equal_string("Some(1)", text(list(new([3, 1, 4, 1])).min(int32.compare)));
-        test.assert_equal_string("Some(4)", text(list(new([3, 1, 4, 1])).max(int32.compare)));
-        test.assert_equal_string("None", text(sequence.empty<int>().max(int32.compare)));
+        test.assert_equal_string("123", text(list(new([1, 2, 3])).reduce(plus)));
+        test.assert_equal_string("7", text(list(new([7])).reduce(plus)));
+        test.assert_equal_string("nil", text(sequence.empty<int>().reduce(plus)));
+        test.assert_equal_string("4", text(list(new([4, 5])).first()));
+        test.assert_equal_string("nil", text(sequence.empty<int>().first()));
+        test.assert_equal_string("5", text(list(new([4, 5])).last()));
+        test.assert_equal_string("nil", text(sequence.empty<int>().last()));
+        test.assert_equal_string("4", text(list(new([3, 4, 6])).find(even)));
+        test.assert_equal_string("nil", text(list(new([3, 5])).find(even)));
+        test.assert_equal_string("1", text(list(new([3, 1, 4, 1])).min(int32.compare)));
+        test.assert_equal_string("4", text(list(new([3, 1, 4, 1])).max(int32.compare)));
+        test.assert_equal_string("nil", text(sequence.empty<int>().max(int32.compare)));
         // The first of several equal extremes.
         let by_first = func(x: (int, string), y: (int, string)) -> ordering.Ordering {
             return int32.compare(x[0], y[0]);

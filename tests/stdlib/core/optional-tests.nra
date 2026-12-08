@@ -82,9 +82,9 @@ let OptionalTests = module (
         test.assert(optional.equals<int>(none(), none()));
         test.assert_equal_int32(0, optional.hash<int>(none()) as int);
         test.assert_equal_uint64(32, optional.hash<int>(some(1)) as uint64);
-        test.assert_equal_string("Some(42)", optional.to_string<int>(some(42)));
-        test.assert_equal_string("None", optional.to_string<int>(none()));
-        test.assert_equal_string("Some(hi)", optional.to_string<string>(optional.Optional<string>.Some("hi")));
+        test.assert_equal_string("42", optional.to_string<int>(some(42)));
+        test.assert_equal_string("nil", optional.to_string<int>(none()));
+        test.assert_equal_string("hi", optional.to_string<string>(optional.Optional<string>.Some("hi")));
     };
 
     // None and Some(nil) are distinct values.

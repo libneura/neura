@@ -109,9 +109,11 @@ export let Optional = module (
         Optional.Some(value) => hashing.combine(1, value.hash_code()),
     };
 
-    /// @brief Formats None or the text of a present payload wrapped in Some.
-    export let to_string = func<T>(o: Optional<T>) -> string => match (o) {
-        Optional.None => "None",
-        Optional.Some(value) => "Some(" + value.to_string() + ")",
-    };
+    /// @brief Formats an optional as every optional prints: nil when absent,
+    /// the payload's text when present, and Some(nil) when present with an
+    /// absent optional payload.
+    export let to_string = func<T>(o: Optional<T>) -> string => text_of<Optional<T>>(o);
+
+    // The built-in text of a value, reached through a type parameter.
+    let text_of = func<V>(value: V) -> string => value.to_string();
 );

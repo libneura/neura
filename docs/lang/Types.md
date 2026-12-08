@@ -689,6 +689,8 @@ let IntOptional = Optional<int>;
 let value: IntOptional = IntOptional.Some(4);
 ```
 
+The library's `Optional<T>`, written `T?`, prints the shortest text that denotes its value: `nil` when it is absent, its payload's text when it is present, and its payload's text inside `Some(...)` when the payload is itself an optional that is absent at its innermost layer. So an `int??` prints `nil`, `Some(nil)` or `7`, and a `Node???` prints `nil`, `Some(nil)`, `Some(Some(nil))` or `Node(value: 7)`. The rule holds for `to_string`, an interpolated hole, `Optional.to_string`, and the derived text of a record, tuple or enum that holds an optional; the variant names stay the patterns and constructors.
+
 An enum can mix unit variants, positional payloads, and named payloads. A
 constructor evaluates its fields in written order, even when named arguments
 are reordered. The payload belongs to the selected variant and is read through

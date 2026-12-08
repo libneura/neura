@@ -3548,6 +3548,8 @@ const Span& character_token(const Expr& expr) {
     return expr.chain_span.length ? expr.chain_span : expr.span;
 }
 
+void decline_character_fix(const Expr& expr, const std::string& reason);
+
 // A retired character literal that lowering typed (E0290): the text that
 // replaces it, `b'A'` for a `byte` and `b'A' as T` for another integer type,
 // in parentheses where an operator or a postfix binds the literal and no
@@ -3561,6 +3563,11 @@ void note_character_typing(const Expr& expr, const IrType& type) {
     if (!sink || !text) return;
     auto fix = byte_literal_spelling(*text);
     if (type.name != uint8_type.name) {
+        if (!expr.character_fits) {
+            decline_character_fix(expr, "written with 'as " + type.name + "', it would nest deeper than the syntax "
+                                        "allows (E0809); give part of the expression a name with 'let' first");
+            return;
+        }
         fix += " as " + type.name;
         if (expr.character_wrapped && !expr.grouped) fix = "(" + fix + ")";
     }

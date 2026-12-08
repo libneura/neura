@@ -459,6 +459,43 @@ def check_chain_fix_boundary(neura, directory, problems):
             problems.append(f"chain fix {label}: no size from 4076 was written out")
 
 
+def check_character_fix_boundary(neura, directory, problems):
+    """Near the syntax limit, a character literal (E0290) whose fix 'check --fix' writes as '(b'A' as int64)' checks
+    clean afterwards, under prefix operators and inside nested calls. A literal past the margin keeps E0290 without a
+    fix, and a fix that adds no 'as' is written at any depth that parses."""
+    shapes = {
+        "prefix": lambda count: f"let a: int64 = {'~' * count}'A';\n",
+        "calls": lambda count: ("let f = func(x: int64) -> int64 => x;\n"
+                                f"let a = {'f(' * count}'A'{')' * count};\n"),
+        "byte": lambda count: f"let a = {'(' * count}'A'{')' * count};\n",
+    }
+    for label, shape in shapes.items():
+        fixed = 0
+        for count in range(4076, 4094):
+            path = directory / f"character-fix-{label}.nra"
+            path.write_text(shape(count))
+            status, _, stderr, _ = run([neura, "check", "--color=never", path.name], directory)
+            before = sorted(set(re.findall(r"error\[(E\d{4})\]", stderr.decode("utf-8", "replace"))))
+            if before != ["E0290"]:
+                path.unlink()
+                continue
+            status, stdout, stderr, _ = run([neura, "check", "--fix", "--color=never", path.name], directory)
+            written = b"applied 0 edits" not in stdout + stderr
+            status, _, stderr, _ = run([neura, "check", "--color=never", path.name], directory)
+            codes = sorted(set(re.findall(r"error\[(E\d{4})\]", stderr.decode("utf-8", "replace"))))
+            if written and status != 0:
+                problems.append(f"character fix {label} at {count}: the fixed text reports {codes}")
+            if not written and codes != ["E0290"]:
+                problems.append(f"character fix {label} at {count}: declined, expected E0290 alone, got {codes}")
+            if label == "byte" and not written:
+                problems.append(f"character fix byte at {count}: 'b'A'' adds no level, but it was declined")
+            fixed += written
+            path.unlink()
+        print(f"character fix {label}: {fixed} of 18 sizes from 4076 written")
+        if fixed == 0:
+            problems.append(f"character fix {label}: no size from 4076 was written")
+
+
 def check_rejected(neura, directory, name, source, code, tools, problems, label):
     path = directory / f"{name}.nra"
     path.write_text(source)
@@ -545,6 +582,8 @@ def main():
         if not only or "comparison-chain" in only:
             check_retired_chain(neura, directory, problems)
             check_chain_fix_boundary(neura, directory, problems)
+        if not only or "character-literal" in only:
+            check_character_fix_boundary(neura, directory, problems)
         if not only or "nir" in only:
             check_nir_boundary(neura, directory, problems)
         if tools and (not only or "images" in only):

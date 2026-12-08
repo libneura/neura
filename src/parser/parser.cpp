@@ -4226,6 +4226,10 @@ private:
         const nesting::Window window;
         const auto start = cursor_;
         auto operand = primary(branch_keyword);
+        // `b'A' as T` in parentheses nests two levels deeper than the
+        // literal; the margin keeps its text under the limit (E0809).
+        constexpr std::size_t fix_margin = 8;
+        if (operand.character) operand.character_fits = nesting::height() + fix_margin <= limits::syntax_nesting;
         // `b'A' as T` binds looser than what follows the literal here.
         if (operand.character && (at(".") || at("?.") || at("[") || at("(") || at("?") || at("++") || at("--")))
             operand.character_wrapped = true;

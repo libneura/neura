@@ -203,6 +203,9 @@ struct Expr {
     // fix `b'A' as T` is written in parentheses (E0290), unless the literal
     // is already in a group of its own.
     bool character_wrapped{};
+    // Whether that fix, a few levels deeper than the literal, stays within
+    // the syntax's nesting limit (E0809); past it the fix is declined.
+    bool character_fits{true};
     // docs/design/Expressions030.md, Ranges with `..=` and String chains. A
     // Range holds two or more bounds and then, when `step_colon` is set, the
     // step written after that colon. `range_operators` are the `..` and `..=`

@@ -38,3 +38,9 @@ let none_inside: int?? = absent;
 let derived: Derived? = new Derived();
 let base: Base? = derived;
 let no_base: Base? = nil;
+
+// An operator's operands are typed against the payload, and its result is
+// lifted once.
+let product = func(a: int, b: int) -> int? => a * b + 1;
+let negated = func(a: int) -> int? => -a;
+let both = func(a: bool, b: bool) -> bool? => a && !b;

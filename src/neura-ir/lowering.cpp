@@ -5182,9 +5182,12 @@ IrNode Lowering::value(const Expr& expr, Context& context, const IrType* expecte
     // Where `T?` is expected, a literal, a collection literal, a lambda or a
     // target-typed `new` takes its type from `T`, and is then lifted.
     const auto* lifted_payload = expected && use == ValueUse::Ordinary ? optional_payload(*expected) : nullptr;
+    // An operator's operands are typed against `T` too: the result is lifted
+    // once, not each operand.
     const bool contextual_payload = lifted_payload &&
         (contextual_number(expr) || expr.kind == ExprKind::Collection || expr.kind == ExprKind::Lambda ||
-         (expr.kind == ExprKind::New && !expr.type));
+         (expr.kind == ExprKind::New && !expr.type) || expr.kind == ExprKind::Binary ||
+         expr.kind == ExprKind::Unary);
     const IrType payload_expected = contextual_payload ? *lifted_payload : IrType{};
     auto result = expression(expr, context, contextual_payload ? &payload_expected : expected, call_argument, use);
     if (expected && is_primitive_reference(*expected))

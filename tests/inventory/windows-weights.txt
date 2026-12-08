@@ -363,6 +363,7 @@ ui-classes 2  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 ui-lists 2  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 ui-parameters 2  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 ui-startup 2  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
+app-ui-host-rules 1  # estimate: reads five source files and runs no compiler; not yet measured on Windows
 backend-heap 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 backend-install 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 backend-x64 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)

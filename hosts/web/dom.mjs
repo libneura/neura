@@ -17,8 +17,58 @@ const SVG_ELEMENTS = new Set((
     "svg g path circle ellipse line polyline polygon rect text tspan title desc defs use symbol " +
     "linearGradient radialGradient stop clipPath mask"
 ).split(" "));
-const URL_ATTRIBUTES = new Set(["href", "src", "poster", "cite", "action", "formaction"]);
-const URL_SCHEMES = new Set(["http", "https", "mailto", "tel"]);
+// The attributes a template may set, as the template checker allows them (src/neura-ir/html_bindings.inc,
+// src/neura-ir/lowering_ui.inc and src/parser/html_template.cpp). tests/apps/ui-ops/host-rules.py fails when
+// these tables and the checker's differ.
+const words = text => new Set(text.split(" "));
+const GLOBAL_ATTRIBUTES = words(
+    "id class title lang dir hidden tabindex role inert autofocus enterkeyhint inputmode spellcheck translate");
+const SVG_PRESENTATION = words(
+    "fill fill-opacity fill-rule stroke stroke-width stroke-opacity stroke-linecap stroke-linejoin " +
+    "stroke-miterlimit stroke-dasharray stroke-dashoffset opacity transform clip-path mask color " +
+    "font-size font-family text-anchor dominant-baseline visibility display");
+const HTML_ATTRIBUTES = new Map([
+    ["a", "href target rel download hreflang type referrerpolicy"],
+    ["audio", "src controls loop muted preload crossorigin"],
+    ["blockquote", "cite"],
+    ["button", "type name value disabled form formaction formenctype formmethod formnovalidate formtarget"],
+    ["col", "span"], ["colgroup", "span"], ["data", "value"], ["del", "cite datetime"], ["details", "open name"],
+    ["dialog", "open"], ["fieldset", "disabled form name"],
+    ["form", "accept-charset action autocomplete enctype method name novalidate rel target"],
+    ["img", "src srcset sizes alt width height loading decoding crossorigin referrerpolicy fetchpriority"],
+    ["input", "type name value placeholder disabled checked readonly required multiple accept alt autocomplete " +
+              "capture dirname form formaction formenctype formmethod formnovalidate formtarget height width " +
+              "list max maxlength min minlength pattern size src step"],
+    ["ins", "cite datetime"], ["label", "for form"], ["li", "value"], ["meter", "value min max low high optimum"],
+    ["ol", "reversed start type"], ["optgroup", "label disabled"], ["option", "value label disabled selected"],
+    ["output", "for form name"], ["progress", "max value"], ["q", "cite"],
+    ["select", "name autocomplete disabled form multiple required size"],
+    ["source", "src srcset sizes media type width height"],
+    ["td", "colspan rowspan headers"],
+    ["textarea", "name value placeholder disabled readonly required maxlength minlength rows cols wrap " +
+                 "autocomplete dirname form"],
+    ["th", "colspan rowspan headers scope abbr"], ["time", "datetime"],
+    ["track", "src kind srclang label default"],
+    ["video", "src poster controls loop muted playsinline preload width height crossorigin"],
+].map(([tag, names]) => [tag, words(names)]));
+const SVG_ATTRIBUTES = new Map([
+    ["svg", "viewBox width height x y"],
+    ["path", "d pathLength"], ["rect", "x y width height rx ry pathLength"],
+    ["circle", "cx cy r pathLength"], ["ellipse", "cx cy rx ry pathLength"],
+    ["line", "x1 y1 x2 y2 pathLength"], ["polygon", "points pathLength"], ["polyline", "points pathLength"],
+    ["text", "x y dx dy rotate"], ["tspan", "x y dx dy rotate"], ["use", "href x y width height"],
+    ["symbol", "viewBox x y width height"],
+    ["linearGradient", "x1 y1 x2 y2 href"], ["radialGradient", "cx cy r fx fy fr href"],
+    ["stop", "offset stop-color stop-opacity"], ["mask", "x y width height"],
+].map(([tag, names]) => [tag, words(names)]));
+// Any name longer than one of these prefixes; such a name may also hold dots.
+const ATTRIBUTE_PREFIXES = ["aria-", "data-"];
+// The only name with a capital letter, on an SVG element. Every other name is lowercase.
+const SVG_CASED_ATTRIBUTES = words("viewBox");
+const URL_ATTRIBUTES = words("href src poster cite action formaction");
+const URL_SCHEMES = words("http https mailto tel");
+// Schemes a srcset candidate may not use, of those URL_SCHEMES allows.
+const SRCSET_REFUSED_SCHEMES = words("mailto tel");
 const CSS_UNITS = new Set(["", "%", "px", "em", "rem", "ch", "vw", "vh", "cm", "mm", "in", "pt", "pc"]);
 const PROPERTIES = new Map([
     ["value", { type: "string", tags: ["input", "textarea", "select"] }],
@@ -69,10 +119,28 @@ function text(value) {
         (value.length <= MAX_TEXT_BYTES / 3 || encoder.encode(value).length <= MAX_TEXT_BYTES);
 }
 
-function allowedUrl(value) {
+// A relative reference, or an absolute URL whose scheme, in ASCII lowercase, is allowed and not refused.
+function allowedUrl(value, refused = null) {
     if (/[\u0000-\u0020\u007f\\]/u.test(value)) return false;
     const match = /^([^/?#:]*):/u.exec(value);
-    return match === null || URL_SCHEMES.has(match[1].toLowerCase());
+    if (match === null) return true;
+    const scheme = match[1].replace(/[A-Z]/gu, letter => letter.toLowerCase());
+    return URL_SCHEMES.has(scheme) && !refused?.has(scheme);
+}
+
+function allowedAttribute(record, name) {
+    if (typeof name !== "string" || !/^[A-Za-z][A-Za-z0-9_.-]*$/u.test(name)) return false;
+    if (/[A-Z]/u.test(name) && !(record.svg && SVG_CASED_ATTRIBUTES.has(name))) return false;
+    if (ATTRIBUTE_PREFIXES.some(prefix => name.length > prefix.length && name.startsWith(prefix))) return true;
+    return GLOBAL_ATTRIBUTES.has(name) || (record.svg && SVG_PRESENTATION.has(name)) ||
+        ((record.svg ? SVG_ATTRIBUTES : HTML_ATTRIBUTES).get(record.tag)?.has(name) ?? false);
+}
+
+function allowedAttributeValue(name, value) {
+    if (URL_ATTRIBUTES.has(name)) return allowedUrl(value);
+    if (name === "srcset")
+        return srcsetUrls(value).every(([begin, end]) => allowedUrl(value.slice(begin, end), SRCSET_REFUSED_SCHEMES));
+    return true;
 }
 
 function variable(value) {
@@ -182,11 +250,9 @@ class BatchValidation {
         }
         check(record.kind === "element", "the write needs an element");
         if (op.op === "attribute") {
-            const validName = typeof op.name === "string" && /^[A-Za-z][A-Za-z0-9_-]*$/u.test(op.name);
-            check(validName && !/^(?:on|style$|srcdoc$|is$)/iu.test(op.name), "attribute name is unavailable");
+            check(allowedAttribute(record, op.name), "attribute name is unavailable");
             check(op.value === null || text(op.value), "invalid attribute value");
-            if (op.value !== null && URL_ATTRIBUTES.has(op.name.toLowerCase()))
-                check(allowedUrl(op.value), "URL scheme is unavailable");
+            if (op.value !== null) check(allowedAttributeValue(op.name, op.value), "URL scheme is unavailable");
         } else if (op.op === "variable") {
             check(typeof op.name === "string" && /^--[A-Za-z0-9_-]+$/u.test(op.name) && variable(op.value),
                   "invalid custom property");

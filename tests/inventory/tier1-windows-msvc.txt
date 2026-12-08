@@ -9,6 +9,7 @@
 app-frozen-storage
 app-html-styles
 app-html-typed
+app-ui-host-rules
 app-ui-model-host-events
 app-ui-reconcile
 app-ui-retained

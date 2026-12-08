@@ -2115,6 +2115,10 @@ if(BUILD_TESTING AND NEURA_SDK)
     add_test(NAME app-ui-trace COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/apps/ui-ops/trace.py" "$<TARGET_FILE:neura>")
     set_tests_properties(app-ui-trace PROPERTIES TIMEOUT 180)
+    # The browser DOM host's copy of the template checker's rules must equal the checker's.
+    add_test(NAME app-ui-host-rules COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/apps/ui-ops/host-rules.py")
+    set_tests_properties(app-ui-host-rules PROPERTIES TIMEOUT 60)
     add_test(NAME app-ui-model-host-events COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/apps/ui/model-host-events.py" "$<TARGET_FILE:neura>")
     set_tests_properties(app-ui-model-host-events PROPERTIES TIMEOUT 60)

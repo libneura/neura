@@ -165,6 +165,109 @@ function validation() {
     });
 }
 
+// The host refuses the attribute names and URL values the template checker refuses, whatever sent them.
+function attributes() {
+    const svg = (id, name, parent) => ({ op: "element", id, name, svg: true, parent, before: null });
+    fixture((root, adapter) => {
+        adapter.apply([
+            element(1, "div"), element(2, "a", 1), element(3, "img", 1), element(4, "video", 1),
+            element(5, "blockquote", 1), element(6, "form", 1), element(7, "button", 6), element(8, "input", 6),
+            element(9, "source", 4), svg(10, "svg", 1), svg(11, "path", 10), svg(12, "use", 10), svg(13, "g", 10),
+            svg(14, "symbol", 10), element(15, "input", 1),
+        ]);
+        const div = root.firstElementChild;
+        const selectors = [":scope > a", "img", "video", "blockquote", "form", "button", "form > input", "source",
+                           "svg", "path", "use", "g", "symbol", ":scope > input"];
+        const node = id => id === 1 ? div : div.querySelector(selectors[id - 2]);
+        const observer = new MutationObserver(() => {});
+        observer.observe(root, { subtree: true, attributes: true, childList: true, characterData: true });
+        const refuse = (operations, label) => {
+            throws(() => adapter.apply(operations), InvalidBatch, label);
+            equal(observer.takeRecords().length, 0, label + ": the refused batch did not mutate the DOM");
+        };
+        const names = [
+            [1, "onclick"], [1, "ONCLICK"], [1, "onfocus"], [1, "style"], [1, "Style"], [1, "srcdoc"], [1, "is"],
+            [2, "ping"], [2, "HREF"], [2, "Href"], [1, "data-FOO"], [1, "data-"], [1, "aria-"], [1, "aria"],
+            [12, "xlink:href"], [10, "xmlns"], [11, "pathLength"], [1, "viewBox"], [1, "viewbox"], [11, "viewBox"],
+            [1, "href"], [1, "src"], [1, "formaction"], [4, "srcset"], [1, "fill"], [1, "id.x"], [1, "background"],
+            [3, "longdesc"], [1, "dataset"], [1, " title"], [1, "title "], [1, "1d"], [1, ""], [1, 7],
+        ];
+        for (const [id, name] of names) {
+            refuse([attr(id, name, "x")], "refuse the attribute name " + JSON.stringify(name));
+            refuse([attr(id, name, null)], "refuse removing the attribute name " + JSON.stringify(name));
+        }
+        // Refused in the batch that creates the element, too.
+        refuse([element(20, "div", 1), attr(20, "onclick", "x")], "refuse a name on a new element");
+        refuse([attr(2, "ping", "/a https://example.org/b /c")], "refuse ping with several URLs");
+
+        const urls = [[2, "href"], [3, "src"], [4, "poster"], [5, "cite"], [6, "action"], [7, "formaction"],
+                      [8, "formaction"], [8, "src"], [9, "src"], [12, "href"]];
+        const refusedUrls = [
+            "javascript:alert(1)", "JaVaScRiPt:alert(1)", "data:text/html,x", "vbscript:x", "blob:x", "file:///x",
+            " https://example.org/", "\thttps://example.org/", "\u0001javascript:x", "java\nscript:x",
+            "java\u0000script:x", "https://example.org/a b", "https:\\\\example.org", "\u007fhttps://example.org/",
+        ];
+        const allowedUrls = ["https://example.org/", "HTTPS://example.org/", "Http://example.org/", "mailto:a@b.c",
+                             "MAILTO:a@b.c", "tel:+15550100", "/relative", "relative/javascript:x", "?q=1", "#part",
+                             "", "\u00e9t\u00e9.png"];
+        for (const [id, name] of urls) {
+            for (const value of refusedUrls) refuse([attr(id, name, value)], "refuse " + name + "=" + JSON.stringify(value));
+            for (const value of allowedUrls) {
+                adapter.apply([attr(id, name, value)]);
+                observer.takeRecords();
+                equal(node(id).getAttribute(name), value, "accept " + name + "=" + JSON.stringify(value));
+            }
+        }
+
+        const srcsets = [
+            ["/a.png 1x, javascript:alert(1) 2x, /c.png 3x", false],
+            ["/a.png 1x, MAILTO:a@b.c 2x", false],
+            ["/a.png 1x,tel:1 2x", false],
+            ["/a.png 1x, data:image/png;base64,AAAA 2x", false],
+            ["/a.png 100w, JAVASCRIPT:x 200w", false],
+            ["/a.png 1x,\u0001x.png 2x", false],
+            ["/a.png 1x, https://example.org/b.png 2x, /c.png 3x", true],
+            ["/a.png 1x,HTTPS://example.org/b.png 2x", true],
+            ["/a.png 1x,, b.png 2x,", true],
+            ["/a.png (calc(1, 2)), b.png 2x", true],
+        ];
+        for (const id of [3, 9]) {
+            for (const [value, allowed] of srcsets) {
+                if (!allowed) {
+                    refuse([attr(id, "srcset", value)], "refuse srcset " + JSON.stringify(value));
+                    continue;
+                }
+                adapter.apply([attr(id, "srcset", value)]);
+                observer.takeRecords();
+                equal(node(id).getAttribute("srcset"), value, "accept srcset " + JSON.stringify(value));
+            }
+        }
+
+        // Names a valid template sets.
+        adapter.apply([
+            attr(1, "data-a.b", "x"), attr(1, "aria-c.d", "y"), attr(1, "data-on", "z"), attr(1, "aria-label", "l"),
+            attr(1, "hidden", ""), attr(6, "accept-charset", "utf-8"), attr(10, "viewBox", "0 0 1 1"),
+            attr(14, "viewBox", "0 0 2 2"), attr(11, "d", "M0 0"), attr(11, "stroke-width", "2"),
+            attr(13, "fill", "red"), attr(13, "data-k", "1"), attr(10, "class", "icon"), attr(15, "type", "file"),
+            attr(15, "accept", "image/*"),
+        ]);
+        observer.takeRecords();
+        equal([div.getAttribute("data-a.b"), div.getAttribute("aria-c.d"), div.getAttribute("data-on"),
+               node(10).getAttribute("viewBox"), node(14).getAttribute("viewBox"), node(13).getAttribute("fill")],
+              ["x", "y", "z", "0 0 1 1", "0 0 2 2", "red"], "accept the names a template sets");
+        adapter.apply([attr(1, "data-a.b", null), attr(10, "viewBox", null)]);
+        observer.takeRecords();
+        assert(!div.hasAttribute("data-a.b") && !node(10).hasAttribute("viewBox"),
+               "remove an accepted attribute");
+
+        for (const name of ["innerHTML", "outerHTML", "srcdoc", "href", "textContent", "Value"])
+            refuse([property(15, name, "x")], "refuse the DOM property " + name);
+        observer.disconnect();
+        adapter.apply([attr(1, "title", "still usable")]);
+        equal(div.getAttribute("title"), "still usable", "a refused batch leaves the root live");
+    });
+}
+
 function handlers() {
     const events = [];
     fixture((root, adapter, parent) => {
@@ -348,7 +451,7 @@ function assets() {
     });
 }
 
-const tests = [batches, validation, handlers, controls, hostFailure, postCommit, assets];
+const tests = [batches, validation, attributes, handlers, controls, hostFailure, postCommit, assets];
 const token = new URL(location.href).searchParams.get("token");
 let report;
 try {

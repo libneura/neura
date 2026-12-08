@@ -48,6 +48,7 @@ export let AcceptedConnection = module (
         /// @brief The kind of stream it becomes.
         export last kind: ConnectionKind;
         /// @brief The host's connection ID, never reused within a run.
+        .Internal
         export last id: int64;
         /// @brief The peer the accept reported, `address:port` with an IPv6 address in brackets, or "" when the
         /// host reported none. The adopted stream's text and error messages use it.

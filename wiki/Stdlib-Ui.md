@@ -369,88 +369,88 @@ The following public declarations are taken from the module source; each links t
   Sets the handler of `RootEvent.InputOverflow`, delivered before the first event accepted after an overflow.
 - **Ui.Root** · [`export let set_queue_limit = func(limit: int)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1217)
   Sets the number of queued events at which the root is overloaded (U-7, default 1,024; at most 65,536).
-- **Ui.Root** · [`export let host_handle = func -> uint64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1225)
+- **Ui.Root** · [`export let host_handle = func -> uint64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1226)
   The host's handle of this root.
-- **Ui.Root** · [`export let component = func -> Component`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1228)
+- **Ui.Root** · [`export let component = func -> Component`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1229)
   The component the root was mounted with.
-- **Ui.Root** · [`export let is_faulted = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1231)
+- **Ui.Root** · [`export let is_faulted = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1232)
   Reports whether the root stopped after a host failure.
-- **Ui.Root** · [`export let is_closed = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1234)
+- **Ui.Root** · [`export let is_closed = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1235)
   Reports whether the root was closed.
-- **Ui.Root** · [`export let is_overloaded = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1237)
+- **Ui.Root** · [`export let is_overloaded = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1238)
   Reports whether events are being dropped because the queue is full.
-- **Ui.Root** · [`export let post = func(listener: uint64, target: Component, coalesce: bool, deliver: func() -> void) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1243)
+- **Ui.Root** · [`export let post = func(listener: uint64, target: Component, coalesce: bool, deliver: func() -> void) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1244)
   Queues an event for `listener` of `target`, called by a host. A coalesced event replaces the queued one of the same listener and keeps its place. Over the queue limit an event that cannot be coalesced is dropped and counted, and false is returned. An event whose component unmounted before its turn is discarded.
-- **Ui.Root** · [`export let post_overflow = func(dropped: uint32)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1278)
+- **Ui.Root** · [`export let post_overflow = func(dropped: uint32)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1279)
   Queues the notice that the host dropped `dropped` events while the root was overloaded. It is delivered to `on_overflow` before the events posted after it. Called by a host that queues events itself.
-- **Ui.Root** · [`export let host_stats = func -> HostStats`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1287)
+- **Ui.Root** · [`export let host_stats = func -> HostStats`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1288)
   The host's counts for this root: nodes, listeners, templates and queued events.
-- **Ui.Root** · [`export let turn = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1290)
+- **Ui.Root** · [`export let turn = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1291)
   Runs one turn. Returns false when the root is closed or faulted, or the host has no more events.
-- **Ui.Root** · [`export let run = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1336)
+- **Ui.Root** · [`export let run = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1337)
   Runs turns until the root is closed or faulted, or the host has no more events. A root whose components run commands is run by `Std.Ui.Commands.run` instead: a command started under `run` traps with `a command needs Std.Ui.Commands.run(root)`.
-- **Ui.Root** · [`export let begin_commands = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1349)
+- **Ui.Root** · [`export let begin_commands = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1350)
   Marks the root as running commands; false when it already is.
-- **Ui.Root** · [`export let next_launch = func -> Ticket`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1359)
+- **Ui.Root** · [`export let next_launch = func -> Ticket`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1360)
   The next run to start under `Std.Ui.Commands.run`, taken off the list, or nil.
-- **Ui.Root** · [`export let is_stopped = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1370)
+- **Ui.Root** · [`export let is_stopped = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1371)
   Reports whether the loop of `Std.Ui.Commands.run` should stop: the root is closed or faulted.
-- **Ui.Root** · [`export let has_queued = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1374)
+- **Ui.Root** · [`export let has_queued = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1375)
   Reports whether an event is queued.
-- **Ui.Root** · [`export let wait_for_events = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1378)
+- **Ui.Root** · [`export let wait_for_events = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1379)
   Waits for host events with `wait`, or with `TaskHost.wait_with` when the host is one.
-- **Ui.Root** · [`export let task_host = func -> TaskHost`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1382)
+- **Ui.Root** · [`export let task_host = func -> TaskHost`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1383)
   The host as a `TaskHost`, or nil.
-- **Ui.Root** · [`export let stop_commands = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1391)
+- **Ui.Root** · [`export let stop_commands = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1392)
   Asks every run in flight to cancel and forgets the runs not started.
-- **Ui.Root** · [`export let end_commands = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1400)
+- **Ui.Root** · [`export let end_commands = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1401)
   After every command task has finished: applies what the remaining runs reported, outside any turn.
-- **Ui.Root** · [`export let set_command_limit = func(limit: int)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1413)
+- **Ui.Root** · [`export let set_command_limit = func(limit: int)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1414)
   Sets the number of commands in flight at which `Std.Ui.Commands.Command.run` is rejected (U-10, default 32; at most 1,024).
-- **Ui.Root** · [`export let commands_in_flight = func -> int32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1421)
+- **Ui.Root** · [`export let commands_in_flight = func -> int32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1422)
   The number of command runs started and not yet finished, the stopped ones included.
-- **Ui.Root** · [`export let stale_completions = func -> uint64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1424)
+- **Ui.Root** · [`export let stale_completions = func -> uint64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1425)
   How many command completions were discarded because their generation was old.
-- **Ui.Root** · [`export let history = func -> HistoryHost`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1427)
+- **Ui.Root** · [`export let history = func -> HistoryHost`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1428)
   The host as a `HistoryHost`, or nil when it keeps no history.
-- **Ui.Root** · [`export let on_navigation = func(listener: func(string) -> void) -> Subscription`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1436)
+- **Ui.Root** · [`export let on_navigation = func(listener: func(string) -> void) -> Subscription`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1437)
   Adds a listener for navigations the program did not make (back, forward, an edited address), which the host reports with `post_navigation`.
-- **Ui.Root** · [`export let post_navigation = func(path: string)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1444)
+- **Ui.Root** · [`export let post_navigation = func(path: string)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1445)
   Queues a navigation to `path`, called by a host. A queued navigation is replaced by a later one, and navigations are never dropped by the queue limit.
-- **Ui.Root** · [`export let listens_for_navigation = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1464)
+- **Ui.Root** · [`export let listens_for_navigation = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1465)
   Reports whether a listener added with `on_navigation` is still open, so that a host waits for the document's navigations only for a root that uses them.
-- **Ui.Root** · [`export let invalidated = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1475)
+- **Ui.Root** · [`export let invalidated = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1476)
   Called by `Component.invalidate`.
-- **Ui.Root** · [`export let render_all_again = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1485)
+- **Ui.Root** · [`export let render_all_again = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1486)
   Renders every component again, as after a reset. Called during a render, the components render again before the turn commits, so the page never shows the first renders. The router calls it when it learns, as it mounts, that links rendered earlier in the turn used another routing form.
-- **Ui.Root** · [`export let request_focus = func(element_id: string)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1494)
+- **Ui.Root** · [`export let request_focus = func(element_id: string)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1495)
   Asks the host to focus the element whose `id` is `element_id` once the current turn has committed. A later request in the same turn replaces it; a host that is not a `FocusHost` ignores it.
-- **Ui.Root** · [`export let navigated = func(path: string)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1499)
-- **Ui.Root** · [`export let can_launch = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1520)
+- **Ui.Root** · [`export let navigated = func(path: string)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1500)
+- **Ui.Root** · [`export let can_launch = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1521)
   Reports whether another command may start: fewer than the limit are in flight.
-- **Ui.Root** · [`export let launch = func(start: func(Launch, channels.Sender<uint64>) -> void, finish: func(uint64) -> bool, stop: func() -> void) -> uint64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1525)
+- **Ui.Root** · [`export let launch = func(start: func(Launch, channels.Sender<uint64>) -> void, finish: func(uint64) -> bool, stop: func() -> void) -> uint64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1526)
   Registers a command run; `launch` starts its task under `Std.Ui.Commands.run`, `finish` applies its completion in a turn, and `stop` asks it to cancel.
-- **Ui.Root** · [`export let stop_ticket = func(id: uint64) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1537)
+- **Ui.Root** · [`export let stop_ticket = func(id: uint64) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1538)
   Asks the run `id` to cancel. A run not started yet is dropped, never completes, and true is returned.
-- **Ui.Root** · [`export let complete = func(id: uint64)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1567)
+- **Ui.Root** · [`export let complete = func(id: uint64)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1568)
   One turn: the completion of the run `id`.
-- **Ui.Root** · [`export let reset = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1581)
+- **Ui.Root** · [`export let reset = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1582)
   Clears a fault: the host empties the root, every component renders again and the root takes events.
-- **Ui.Root** · [`export let close = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1592)
+- **Ui.Root** · [`export let close = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1593)
   Unmounts the component tree and closes the root on the host.
-- **Ui.Root** · [`export let stats = func -> RootStats`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1603)
+- **Ui.Root** · [`export let stats = func -> RootStats`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1604)
   The root's counts.
-- **Ui.Root** · [`export let start = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1611)
-- **Ui.Root** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1759)
+- **Ui.Root** · [`export let start = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1612)
+- **Ui.Root** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1760)
   `Root(handle N)` with its state.
-- **Ui** · [`export let Wake = enum (  Events,  Completed(uint64),   Idle )`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1806)
+- **Ui** · [`export let Wake = enum (  Events,  Completed(uint64),   Idle )`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1807)
   What a root's `TaskHost.wait_with` saw first.
-- **Ui** · [`export let TaskHost = interface`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1823)
+- **Ui** · [`export let TaskHost = interface`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1824)
   A host that can wait for its own events and for command completions together. A root run by `Std.Ui.Commands.run`, with commands in flight and no event queued, calls `wait_with` instead of `wait`. The host returns `Events` after posting events, or `Completed` with a ticket it received from `completions`, whichever comes first; or `Idle` when it will post nothing until a command completes. A host may open a scope of its own for the wait, for example to race a cancellable host request against the channel, as long as every task it starts has finished when `wait_with` returns.
-- **Ui** · [`export let HistoryHost = interface`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1830)
+- **Ui** · [`export let HistoryHost = interface`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1831)
   A host that keeps the history of a document: the router reads and changes the location through it. Paths are absolute (`/parts/7`). The host reports a navigation the program did not make with `root.post_navigation(path)`.
-- **Ui** · [`export let FocusHost = interface`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1842)
+- **Ui** · [`export let FocusHost = interface`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1843)
   A host that can move the keyboard focus to an element of a root, named by its `id`.
-- **Ui** · [`export let mount = func(host: Host, target: string, top: Component) -> result.Result<Root>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1849)
+- **Ui** · [`export let mount = func(host: Host, target: string, top: Component) -> result.Result<Root>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui.nra#L1850)
   Opens a root on `target` of `host`, renders `top` and commits it. `Err` when the host refuses the target (a second root on one element, more than U-9 roots) or `top` is mounted.
 <!-- END SOURCE API -->

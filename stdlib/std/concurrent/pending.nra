@@ -27,7 +27,7 @@ export let Pending = module (
 
         /// @brief A Pending of a request a starting host binding started, whose result `collect` makes from the
         /// request's outcome. Only the library holds the seal; see `of`.
-        .Hidden
+        .[Hidden, Internal]
         export let init = func(seal: started.Seal, request: uint64, collect: func() -> T) {
             id = request;
             finish = collect;
@@ -100,7 +100,7 @@ export let Pending = module (
 
     /// @brief A Pending of a request a starting host binding started, whose result `collect` makes from the
     /// request's outcome. Only the library holds the seal.
-    .Hidden
+    .[Hidden, Internal]
     export let of = func<T>(seal: started.Seal, request: uint64, collect: func() -> T) -> Pending<T> =>
         new Pending<T>(seal, request, collect);
 

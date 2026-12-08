@@ -167,20 +167,20 @@ export let TcpStream = module (
         };
 
         /// @brief The provider's socket ID while the stream is open, for `Std.Net.TcpPending`; -1 once closed.
-        .Hidden
+        .[Hidden, Internal]
         export let started_socket = func -> int64 => if (open_now) handle.id else 0 - 1;
 
         /// @brief The read timeout in nanoseconds, for `Std.Net.TcpPending`.
-        .Hidden
+        .[Hidden, Internal]
         export let started_timeout = func -> int64 => read_timeout_nanos;
 
         /// @brief Whether a write is refused before it is requested: the writing side has ended, or a started write
         /// has not been waited for; for `Std.Net.TcpPending`.
-        .Hidden
+        .[Hidden, Internal]
         export let write_refused = func -> bool => write_end.length > 0 || started_unsettled;
 
         /// @brief The error of a refused write, as `write` returns it; for `Std.Net.TcpPending`.
-        .Hidden
+        .[Hidden, Internal]
         export let write_refusal = func -> Result<Unit> => if (write_end.length > 0) write_end[0] else write_unsettled();
 
         /// @brief Records that `Std.Net.TcpPending` is about to start a write, and returns the write timeout in
@@ -217,24 +217,24 @@ export let TcpStream = module (
         };
 
         /// @brief A read of a closed stream, as `read` returns it; for `Std.Net.TcpPending`.
-        .Hidden
+        .[Hidden, Internal]
         export let read_closed = func -> Result<uint8[list]> =>
             Result<uint8[list]>.Err(bytes.closed("stream", handle.address));
 
         /// @brief A write to a closed stream, as `write` returns it; for `Std.Net.TcpPending`.
-        .Hidden
+        .[Hidden, Internal]
         export let write_closed = func -> Result<Unit> => Result<Unit>.Err(bytes.closed("stream", handle.address));
 
         /// @brief What a read of at most `max` bytes answered, as `read` returns it; for `Std.Net.TcpPending`. An
         /// answer longer than that is an error (`Other`), never trusted.
-        .Hidden
+        .[Hidden, Internal]
         export let read_answered = func(chunk: uint8[list], max: int) -> Result<uint8[list]> => if (chunk.length <= max)
             Result<uint8[list]>.Ok(chunk)
             else Result<uint8[list]>.Err(errors.Error.Io { kind: errors.IoErrorKind.Other, message: "stream read answered "
                 + chunk.length.to_string() + " bytes for at most " + max.to_string(), path: handle.address });
 
         /// @brief The error of a failed read, as `read` returns it; for `Std.Net.TcpPending`.
-        .Hidden
+        .[Hidden, Internal]
         export let read_failed = func(code: uint32) -> Result<uint8[list]> => if (code == 1) read_closed()
             else Result<uint8[list]>.Err(host_error.io(code, "stream read failed", handle.address));
 

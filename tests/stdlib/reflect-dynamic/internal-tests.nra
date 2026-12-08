@@ -8,6 +8,8 @@ import Std.Data.Sql as sql;
 import Std.Test as test;
 import Std.Reflect.Type.TypeDescriptor as types;
 import Std.Ui as ui;
+import Std.Net.TcpListener as tcp_listener;
+import Std.Net.TcpStream as tcp_stream;
 
 let InternalTests = module (
     export let test_an_internal_type_is_not_in_the_universe = func() -> void {
@@ -50,6 +52,20 @@ let InternalTests = module (
         last wire = types.of<sql.Value>().method("wire_text");
         test.assert(!wire.exported);
         test.assert(!wire.invocable);
+    };
+
+    export let test_host_handles_stay_inside_the_library = func() -> void {
+        for (let descriptor in [types.of<tcp_stream.TcpStream>(), types.of<tcp_listener.TcpListener>()]) {
+            last handle = descriptor.field("handle");
+            test.assert(handle.type_ordinal < 0);
+            test.assert(!handle.exported);
+            test.assert(!handle.writable());
+        }
+        for (let name in ["Socket.Handle", "Handle", "HostCalls.Seal", "Seal"]) {
+            test.assert(registry.find_name(name) == nil);
+        }
+        test.assert(!types.of<tcp_listener.TcpListener>().method("accept_answered").exported);
+        test.assert(!types.of<tcp_listener.TcpListener>().method("started_socket").invocable);
     };
 
     export let test_public_members_stay_exported = func() -> void {

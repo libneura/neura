@@ -247,6 +247,102 @@ private:
     }
 };
 
+// The members one library module calls on another ("plumbing") that a program can still reach: each must be
+// tagged .Internal, so a program that names one is E0911. A row is one of
+//
+// - `hidden NAME`: tagged .Hidden, which only leaves it out of the documentation;
+// - `host NAME`: a function bound to a host service, which a program would call directly;
+// - `id-parameter NAME(p)`: a function taking an integer that names a host object (a parameter, or a tuple
+//   element of one, of type int64, uint64 or uint32 whose name says it is an ID, handle, socket or request), or
+//   a host service's name (a string parameter named `service`);
+// - `id-result NAME` and `id-field NAME`: a function result or field of such a type whose name says the same.
+//
+// The rows must equal the allowlist, each entry with its reason, so a new member of any kind fails.
+class PlumbingScan {
+public:
+    explicit PlumbingScan(const IrProgram& program) : program_(program), visibility_(program) {}
+
+    std::vector<std::string> rows;
+
+    void run() {
+        for (SymbolId id = 0; id < program_.symbols.size(); ++id) {
+            const auto& item = symbol(id);
+            if (!library_declaration(program_, id) || item.name.starts_with('$') || hidden(id)) continue;
+            const bool member = item.kind == SymbolKind::Function || item.kind == SymbolKind::Field ||
+                                item.kind == SymbolKind::Global;
+            if (member && !item.exported) continue;
+            const auto name = qualified(id);
+            if (has_tag(item, TagId::Hidden)) rows.push_back("hidden " + name);
+            if (item.kind == SymbolKind::Function) {
+                if (item.host_binding) rows.push_back("host " + name);
+                for (const auto parameter : item.parameters) {
+                    if (!valid(parameter)) continue;
+                    const auto& p = symbol(parameter);
+                    if ((id_name(p.name) && holds_id(p.type)) ||
+                        (p.name == "service" && p.type.kind == TypeKind::String))
+                        rows.push_back("id-parameter " + name + "(" + p.name + ")");
+                }
+                if (id_name(item.name) && holds_id(item.type)) rows.push_back("id-result " + name);
+            } else if (member && id_name(item.name) && holds_id(item.type)) {
+                rows.push_back("id-field " + name);
+            }
+        }
+        std::ranges::sort(rows);
+        rows.erase(std::unique(rows.begin(), rows.end()), rows.end());
+    }
+
+private:
+    const IrProgram& program_;
+    const LibraryVisibility visibility_;
+
+    const IrSymbol& symbol(SymbolId id) const { return program_.symbols[id]; }
+    bool valid(SymbolId id) const { return id < program_.symbols.size(); }
+
+    // Hidden from a program: an `internal` path component, an unexported owner, or .Internal on the declaration
+    // or an enclosing one.
+    bool hidden(SymbolId id) const {
+        if (visibility_.internal(id)) return true;
+        const auto file = source_file(program_, id);
+        for (auto scope = id; valid(scope) && scope != file; scope = symbol(scope).owner) {
+            if (has_tag(symbol(scope), TagId::Internal)) return true;
+            if (symbol(scope).owner == scope) break;
+        }
+        return false;
+    }
+
+    std::string qualified(SymbolId id) const {
+        std::vector<std::string> names;
+        const auto file = source_file(program_, id);
+        for (auto scope = id; valid(scope) && scope != file; scope = symbol(scope).owner) {
+            if (!is_static_scope(symbol(scope))) names.push_back(symbol(scope).name);
+            if (symbol(scope).owner == scope) break;
+        }
+        std::string out;
+        for (auto it = names.rbegin(); it != names.rend(); ++it) out += (out.empty() ? "" : ".") + *it;
+        return out;
+    }
+
+    static bool id_name(std::string_view name) {
+        static constexpr std::string_view words[] = {"id", "handle", "socket", "request", "opened", "descriptor",
+                                                     "fd"};
+        for (const auto word : words) {
+            if (name == word) return true;
+            if (name.size() > word.size() && name.ends_with(word) && name[name.size() - word.size() - 1] == '_')
+                return true;
+            if (name.size() > word.size() && name.starts_with(word) && name[word.size()] == '_') return true;
+        }
+        return false;
+    }
+
+    static bool holds_id(const IrType& type) {
+        if (type.kind == TypeKind::Integer)
+            return type.name == "int64" || type.name == "uint64" || type.name == "uint32";
+        if (type.kind == TypeKind::Tuple)
+            return std::ranges::any_of(type.arguments, [](const IrType& part) { return holds_id(part); });
+        return false;
+    }
+};
+
 // std/core/string-builder.nra is Std.Core.StringBuilder.
 std::string module_name(const std::string& path) {
     std::string out;
@@ -460,6 +556,156 @@ NEURA_TEST(boundary, public_library_members_hand_out_only_the_listed_internal_ty
                    "replay-parameter Sequence.Sequence.init(request): Sequence.Pull",
                },
                "the public standard library");
+}
+
+std::vector<std::string> plumbing(const fs::path& walk, const fs::path& library) {
+    IrProgram program;
+    try {
+        program = lower_sources({walk}, {walk.parent_path()}, fs::canonical(library));
+    } catch (const Diagnostic& error) {
+        fail(std::string("the walk program does not lower: ") + std::string(error.code()) + " " + error.what());
+    }
+    PlumbingScan found(program);
+    found.run();
+    return found.rows;
+}
+
+void check_plumbing(const std::vector<std::string>& found, std::vector<std::string> wanted, std::string_view what) {
+    std::ranges::sort(wanted);
+    check(found == wanted,
+          std::string(what) + ": plumbing rows differ.\n  found:" + listed(found) + "\n  expected:" + listed(wanted));
+}
+
+// One member of each kind, and two the scan leaves out: one tagged .Internal and one not exported.
+constexpr const char* fixture_plumbing = R"(export let Plumbing = module (
+    let IdOutcome = enum (Ok(int64), Error(uint32));
+    export let listen = func(host: string, port: int) -> IdOutcome host("neura.net.listen", 1);
+    .Hidden
+    export let shown = func -> int => 1;
+    .[Hidden, Internal]
+    export let tagged = func(socket: int64) -> int64 => socket;
+
+    export let Holder = class (
+        export last handle: uint32;
+        export let init = func(opened: int64) {
+            handle = 0;
+        };
+        export let socket_id = func -> uint64 => 0;
+        export let ask = func(service: string) -> int => 0;
+        let unexported = func(id: int64) -> int64 => id;
+    );
+);
+)";
+
+NEURA_TEST(boundary, each_kind_of_plumbing_is_found) {
+    const auto directory = scratch("neura-boundary-plumbing-fixture");
+    const auto library = directory / "library";
+    fs::copy(environment.source_dir / "stdlib", library, fs::copy_options::recursive);
+    fs::create_directories(library / "std" / "zz");
+    std::ofstream(library / "std" / "zz" / "plumbing.nra") << fixture_plumbing;
+    const auto walk = write_walk(directory, {"Std.Zz.Plumbing"});
+    auto found = plumbing(walk, library);
+    fs::remove_all(directory);
+    // Only the fixture's rows: the walk imports one module, but the library it loads has rows of its own.
+    std::erase_if(found, [](const std::string& row) { return row.find(" Plumbing.") == std::string::npos; });
+    check_plumbing(found,
+                   {
+                       "hidden Plumbing.shown",
+                       "host Plumbing.listen",
+                       "id-field Plumbing.Holder.handle",
+                       "id-parameter Plumbing.Holder.ask(service)",
+                       "id-parameter Plumbing.Holder.init(opened)",
+                       "id-result Plumbing.Holder.socket_id",
+                   },
+                   "the fixture module");
+}
+
+NEURA_TEST(boundary, plumbing_of_the_public_library_is_internal) {
+    const auto library = environment.source_dir / "stdlib";
+    const auto directory = scratch("neura-boundary-plumbing");
+    const auto walk = write_walk(directory, public_modules(library));
+    const auto found = plumbing(walk, library);
+    fs::remove_all(directory);
+    std::vector<std::string> wanted = {
+        // The members a `select` calls: the statement's lowering calls them from the program's own function, so
+        // they cannot be .Internal until a generated call can be told from a written one. What select_handle
+        // returns is accepted by no program-reachable member (Task's and Pending's constructors are not
+        // exported or take a library seal; a channel State goes back only through constructors that take a
+        // library seal), and each finisher called by hand gives its operation's typed result or traps
+        // (tests/concurrency/select-by-hand.nra).
+        "hidden Channel.Receiver.receive_selected",
+        "hidden Channel.Receiver.select_handle",
+        "hidden Channel.Sender.select_handle",
+        "hidden Channel.Sender.send_selected",
+        "hidden Pending.Pending.select_handle",
+        "hidden Pending.Pending.wait_selected",
+        "hidden Task.Task.join_selected",
+        "hidden Task.Task.select_handle",
+        "hidden Timer.Timer.select_handle",
+        "hidden Timer.Timer.wait_selected",
+        "id-result Pending.Pending.select_handle",
+        "id-result Task.Task.select_handle",
+        // Public desktop API (Stdlib.md, Std.Desktop): a window by its handle, and a call's request ID, which a
+        // program builds a Call around to test its Dispatcher. Replies go through Context.run.
+        "id-field Desktop.Call.id",
+        "id-field Desktop.Window.handle",
+        "id-parameter Desktop.Call.init(call_id)",
+        "id-parameter Desktop.Context.window(handle)",
+        "id-parameter Desktop.Host.window(handle)",
+        // The host checks that the handle is one of this run's and of the stated kind (program or map; a stream
+        // socket); the eBPF group is its own capability; the library's tests build these from made-up numbers.
+        "id-field Ebpf.LoadedMap.handle",
+        "id-field Ebpf.LoadedProgram.handle",
+        "id-parameter Ebpf.LoadedMap.init(host_handle)",
+        "id-parameter Ebpf.LoadedProgram.init(host_handle)",
+        "id-parameter Ebpf.map_update(socket_handle)",
+        // The host refuses a lease number it did not hand out; a library test forges one to check that refusal.
+        "id-parameter Sql.Connection.init(handle_value)",
+        // The QUIC calls of a WebTransport session are stubs that trap: the handle reaches no host object.
+        "id-parameter Session.WebTransportSession.init(handle)",
+        // Protocol stream, session and setting IDs (QUIC, HTTP/2, HTTP/3, WebTransport), not host objects.
+        "id-field H2.FrameHeader.stream_id",
+        "id-field QuicStream.QuicStream.id",
+        "id-field Session.WebTransportSession.session_id",
+        "id-parameter H3.H3Connection.send_frame(stream_id)",
+        "id-parameter H3.Settings.add(id)",
+        "id-parameter H3.Settings.get_or(id)",
+        "id-parameter H3.is_reserved_setting(id)",
+        "id-parameter Session.WebTransportSession.init(id)",
+        "id-parameter StreamId.PeerStreams.receive(id)",
+        "id-parameter StreamId.index_of(id)",
+        "id-parameter StreamId.is_bidirectional(id)",
+        "id-parameter StreamId.is_client_initiated(id)",
+        "id-parameter StreamId.may_receive(id)",
+        "id-parameter StreamId.may_send(id)",
+        "id-parameter StreamId.type_of(id)",
+        "id-parameter Wire.Datagram.init(session_id)",
+        "id-parameter Wire.is_bidirectional(id)",
+        "id-parameter Wire.is_client_initiated(id)",
+        "id-parameter Wire.is_valid_session_id(id)",
+        "id-parameter Wire.stream_type(id)",
+        "id-result StreamId.StreamIdAllocator.opened",
+        "id-result Wire.nth_stream_id",
+        // gRPC and DNS service names, not host service names.
+        "id-parameter Health.HealthService.check(service)",
+        "id-parameter Health.HealthService.clear_status(service)",
+        "id-parameter Health.HealthService.set_status(service)",
+        "id-parameter Health.HealthService.watch(service)",
+        "id-parameter Health.check_remote(service)",
+        "id-parameter Health.encode_request(service)",
+        "id-parameter HealthServer.HealthRegistry.check(service)",
+        "id-parameter HealthServer.HealthRegistry.clear_status(service)",
+        "id-parameter HealthServer.HealthRegistry.set_status(service)",
+        "id-parameter HealthServer.HealthRegistry.subscribe(service)",
+        "id-parameter NaptrLookup.NaptrLookup.follow(service)",
+        "id-parameter NaptrLookup.NaptrRule.offers(service)",
+        "id-parameter NaptrLookup.matching_rules(service)",
+        "id-parameter Reflection.ReflectionRegistry.methods_of(service)",
+        "id-parameter SrvLookup.SrvLookup.lookup(service)",
+        "id-parameter SrvLookup.SrvLookup.socket_addresses(service)",
+        "id-parameter SrvLookup.service_name(service)",
+    };
+    check_plumbing(found, wanted, "the public standard library");
 }
 
 } // namespace neura::testing

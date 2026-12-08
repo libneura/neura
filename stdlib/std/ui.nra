@@ -1222,6 +1222,7 @@ export let Ui = module (
         };
 
         /// @brief The host's handle of this root.
+        .Internal
         export let host_handle = func -> uint64 => handle;
 
         /// @brief The component the root was mounted with.

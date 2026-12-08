@@ -31,31 +31,31 @@ The following public declarations are taken from the module source; each links t
   An accepted connection waiting for the task that will serve it. Tagged `.Final`, `.Immutable`.
 - **AcceptedConnection.AcceptedConnection** · [`export last kind: ConnectionKind`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/accepted-connection.nra#L49)
   The kind of stream it becomes.
-- **AcceptedConnection.AcceptedConnection** · [`export last id: int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/accepted-connection.nra#L51)
+- **AcceptedConnection.AcceptedConnection** · [`export last id: int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/accepted-connection.nra#L52)
   The host's connection ID, never reused within a run.
-- **AcceptedConnection.AcceptedConnection** · [`export last label: string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/accepted-connection.nra#L54)
+- **AcceptedConnection.AcceptedConnection** · [`export last label: string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/accepted-connection.nra#L55)
   The peer the accept reported, `address:port` with an IPv6 address in brackets, or "" when the host reported none. The adopted stream's text and error messages use it.
-- **AcceptedConnection.AcceptedConnection** · [`export last certificate_file: string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/accepted-connection.nra#L57)
+- **AcceptedConnection.AcceptedConnection** · [`export last certificate_file: string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/accepted-connection.nra#L58)
   For TLS, the certificate file of the acceptor's `TlsConfig`; empty for TCP. The TLS fields fix the server handshake that `TlsStream.adopt` runs.
-- **AcceptedConnection.AcceptedConnection** · [`export last key_file: string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/accepted-connection.nra#L59)
+- **AcceptedConnection.AcceptedConnection** · [`export last key_file: string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/accepted-connection.nra#L60)
   For TLS, the private key file; empty for TCP.
-- **AcceptedConnection.AcceptedConnection** · [`export last protocols: string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/accepted-connection.nra#L61)
+- **AcceptedConnection.AcceptedConnection** · [`export last protocols: string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/accepted-connection.nra#L62)
   For TLS, the ALPN protocols, most preferred first, in the library's packed form; empty for TCP.
-- **AcceptedConnection.AcceptedConnection** · [`export last handshake_nanos: int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/accepted-connection.nra#L63)
+- **AcceptedConnection.AcceptedConnection** · [`export last handshake_nanos: int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/accepted-connection.nra#L64)
   For TLS, the handshake deadline in nanoseconds, from the acceptor's `handshake_timeout`; 0 for TCP.
-- **AcceptedConnection.AcceptedConnection** · [`export last lowest_version: int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/accepted-connection.nra#L65)
+- **AcceptedConnection.AcceptedConnection** · [`export last lowest_version: int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/accepted-connection.nra#L66)
   For TLS, the lowest version, 12 or 13; 0 for TCP.
-- **AcceptedConnection.AcceptedConnection** · [`export last highest_version: int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/accepted-connection.nra#L67)
+- **AcceptedConnection.AcceptedConnection** · [`export last highest_version: int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/accepted-connection.nra#L68)
   For TLS, the highest version, 12 or 13; 0 for TCP.
-- **AcceptedConnection.AcceptedConnection** · [`export last client_ca_file: string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/accepted-connection.nra#L69)
+- **AcceptedConnection.AcceptedConnection** · [`export last client_ca_file: string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/accepted-connection.nra#L70)
   For TLS, the client CA file, empty when no client certificate is required.
-- **AcceptedConnection.AcceptedConnection** · [`export last kernel_offload: bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/accepted-connection.nra#L71)
+- **AcceptedConnection.AcceptedConnection** · [`export last kernel_offload: bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/accepted-connection.nra#L72)
   For TLS, whether the handshake requests kernel TLS.
-- **AcceptedConnection.AcceptedConnection** · [`export let init = func(opened: socket.Handle)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/accepted-connection.nra#L74)
+- **AcceptedConnection.AcceptedConnection** · [`export let init = func(opened: socket.Handle)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/accepted-connection.nra#L75)
   A TCP connection. Only the library creates one: its argument comes from an internal module.
-- **AcceptedConnection.AcceptedConnection** · [`export let close = func -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/accepted-connection.nra#L106)
+- **AcceptedConnection.AcceptedConnection** · [`export let close = func -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/accepted-connection.nra#L107)
   Adopts the connection and closes it, for a connection no task will serve. Fails as `adopt` does, and then closes nothing: a connection another task adopted stays that task's. Tagged `.NoDiscard`.
-- **AcceptedConnection.AcceptedConnection** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/accepted-connection.nra#L115)
+- **AcceptedConnection.AcceptedConnection** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/accepted-connection.nra#L116)
   "AcceptedConnection(Tcp, ID)" or "AcceptedConnection(Tls, ID)".
 <!-- END SOURCE API -->
 

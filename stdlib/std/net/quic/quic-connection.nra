@@ -223,20 +223,20 @@ export let QuicConnection = module (
                 label);
 
         /// @brief The provider's connection ID, for `Std.Net.Quic.QuicPending`.
-        .Hidden
+        .[Hidden, Internal]
         export let provider_id = func -> int64 => id;
 
         /// @brief The default timeout in nanoseconds, for `Std.Net.Quic.QuicPending`.
-        .Hidden
+        .[Hidden, Internal]
         export let default_nanos = func -> int64 => timeout_nanos;
 
         /// @brief The stream an accept answered, as `accept` returns it; for `Std.Net.Quic.QuicPending`.
-        .Hidden
+        .[Hidden, Internal]
         export let stream_accepted = func(answer: (int64, bool)) -> Result<QuicStream> =>
             Result<QuicStream>.Ok(accepted_stream(answer));
 
         /// @brief The error of a failed stream accept, as `accept` returns it; for `Std.Net.Quic.QuicPending`.
-        .Hidden
+        .[Hidden, Internal]
         export let stream_accept_failed = func(code: uint32) -> Result<QuicStream> =>
             Result<QuicStream>.Err(host.error_of(code, "QUIC stream accept failed", label));
     );
@@ -392,7 +392,7 @@ export let QuicConnection = module (
     /// @brief A connection handle from the host's [ID, ALPN, resumed, peer address, peer port]. Library use:
     /// `QuicEndpoint.accept` builds its connections with it. `label` names the connection in errors, and
     /// `server_name` is the name a client verified (empty for a server).
-    .Since("0.3.1")
+    .[Internal, Since("0.3.1")]
     export let connection_of = func(seal: host.Seal, opened: (int64, string, bool, string, int), label: string,
         is_client: bool, nanos: int64, server_name: string) -> Result<QuicConnection> {
         let (id, protocol, resumed, peer_host, peer_port) = opened;

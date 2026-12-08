@@ -1,7 +1,0 @@
-error[E1014]: invalid static document structure
- --> $DIR/bad-form-owner-missing.nra:1:57
-  |
-1 | let view = html() { <form id="order"></form><input form="missing" name="qty"> };
-  |                                                         ^^^^^^^^^ no element in this template has the static id 'missing'
-
-For more information about this error, try `neura explain E1014`.

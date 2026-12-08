@@ -127,7 +127,7 @@ The tables are frozen data in `src/parser/html_tables.inc`, generated into the l
 | `on:event={handler}` takes a callable whose type is `func(E) -> void` for the event's record `E` ([Components](Components030.md#events)). The expression is evaluated when the view is built; `on:click={save()}` calls `save` then and binds what it returns. Modifiers are `prevent_default` and `stop_propagation`, each valid on the events that table lists. | proposed |
 | SVG content is static: no hole, directive or control block inside `<svg>`, except `class`, `aria-*` and `var:` on the `svg` element itself. | proposed |
 | An SVG presentation attribute (`fill`, `stroke`, `clip-path`, `mask` and the rest) references only its own document. Its value holds no quote and no backslash, and calls, in any ASCII case, only `rgb`, `rgba`, `hsl`, `hsla`, `hwb`, `lab`, `lch`, `oklab`, `oklch`, `color`, `color-mix`, `matrix`, `translate`, `translateX`, `translateY`, `scale`, `scaleX`, `scaleY`, `rotate`, `skew`, `skewX`, `skewY`, `blur`, `brightness`, `contrast`, `drop-shadow`, `grayscale`, `hue-rotate`, `invert`, `opacity`, `saturate`, `sepia`, `calc`, `min`, `max` and `clamp`, and `url` as `url(#name)`, the name a letter followed by letters, digits, `_` and `-`; anything else is `E1007`, naming the function. A presentation value takes no `var(...)`; colour an SVG from a stylesheet rule or with `currentColor`. | implemented |
-| The `form` attribute of `button`, `input`, `select`, `textarea`, `fieldset`, `output` and `label` is static and names the static `id` of a `<form>` in the same template, as `<label for>` names a static `id`; a missing `id`, the `id` of another element, or a hole is `E1014`. | implemented |
+| No element offers the `form` attribute: a browser gives `form="x"` to the first element of the whole document with the id `x`, which may be the embedding page's form. A control belongs to the form it is inside. `form` is `E1002` like any attribute an element does not offer. A `<label for>` names a static `id` of the template, and an empty `for` is `E1014`. | implemented |
 
 ### Stylesheets
 
@@ -279,7 +279,7 @@ The **model host**, `Std.Ui.ModelHost` in `stdlib/std/ui/model-host.nra`, implem
 | `E1011` | template or stylesheet file cannot be used | The path literal: missing, outside the roots, absolute, not UTF-8, too large | The reason and the roots |
 | `E1012` | not a class of the CSS module | The argument: not a literal, or not exported | The nearest export |
 | `E1013` | stylesheet import or asset cannot be resolved | The reference, in the `.css` or template source: missing, a cycle (listing it), a remote origin not allowed | The path, or the manifest key |
-| `E1014` | invalid static document structure | The second of two equal static `id` values in one template; a `<label for>` that names no static `id` in it; a `form` attribute that is not the static `id` of a `<form>` in it; an `<img>` without `alt` | Rename, or add the attribute |
+| `E1014` | invalid static document structure | The second of two equal static `id` values in one template; a `<label for>` that is empty or names no static `id` in it; an `<img>` without `alt` | Rename, or add the attribute |
 | `E1015` | template or stylesheet exceeds a limit | The body, with the limit's id and both numbers | Split the template, or raise the limit |
 
 The compiler has no warning code assigned for this milestone, so a property or selector that a browser of the matrix does not support is not reported in 0.3.0; it is passed through.

@@ -371,14 +371,6 @@
   {
    "element": "button",
    "svg": false,
-   "name": "form",
-   "value": "case-form",
-   "accept": true,
-   "note": "button form"
-  },
-  {
-   "element": "button",
-   "svg": false,
    "name": "formaction",
    "value": "/a",
    "accept": true,
@@ -515,14 +507,6 @@
    "accept": true,
    "note": "fieldset disabled",
    "bare": true
-  },
-  {
-   "element": "fieldset",
-   "svg": false,
-   "name": "form",
-   "value": "case-form",
-   "accept": true,
-   "note": "fieldset form"
   },
   {
    "element": "fieldset",
@@ -754,14 +738,6 @@
   {
    "element": "input",
    "svg": false,
-   "name": "form",
-   "value": "case-form",
-   "accept": true,
-   "note": "input form"
-  },
-  {
-   "element": "input",
-   "svg": false,
    "name": "formaction",
    "value": "/a",
    "accept": true,
@@ -972,14 +948,6 @@
    "note": "label for"
   },
   {
-   "element": "label",
-   "svg": false,
-   "name": "form",
-   "value": "case-form",
-   "accept": true,
-   "note": "label form"
-  },
-  {
    "element": "li",
    "svg": false,
    "name": "value",
@@ -1122,14 +1090,6 @@
   {
    "element": "output",
    "svg": false,
-   "name": "form",
-   "value": "case-form",
-   "accept": true,
-   "note": "output form"
-  },
-  {
-   "element": "output",
-   "svg": false,
    "name": "name",
    "value": "1",
    "accept": true,
@@ -1175,14 +1135,6 @@
    "accept": true,
    "note": "select disabled",
    "bare": true
-  },
-  {
-   "element": "select",
-   "svg": false,
-   "name": "form",
-   "value": "case-form",
-   "accept": true,
-   "note": "select form"
   },
   {
    "element": "select",
@@ -1330,14 +1282,6 @@
    "accept": true,
    "note": "textarea disabled",
    "bare": true
-  },
-  {
-   "element": "textarea",
-   "svg": false,
-   "name": "form",
-   "value": "case-form",
-   "accept": true,
-   "note": "textarea form"
   },
   {
    "element": "textarea",
@@ -8034,6 +7978,62 @@
    "accept": false,
    "note": "presentation transform: a quote after a value",
    "group": "functions"
+  },
+  {
+   "element": "button",
+   "svg": false,
+   "name": "form",
+   "value": "case-form",
+   "accept": false,
+   "note": "refused name: form on button"
+  },
+  {
+   "element": "fieldset",
+   "svg": false,
+   "name": "form",
+   "value": "case-form",
+   "accept": false,
+   "note": "refused name: form on fieldset"
+  },
+  {
+   "element": "input",
+   "svg": false,
+   "name": "form",
+   "value": "case-form",
+   "accept": false,
+   "note": "refused name: form on input"
+  },
+  {
+   "element": "label",
+   "svg": false,
+   "name": "form",
+   "value": "case-form",
+   "accept": false,
+   "note": "refused name: form on label"
+  },
+  {
+   "element": "output",
+   "svg": false,
+   "name": "form",
+   "value": "case-form",
+   "accept": false,
+   "note": "refused name: form on output"
+  },
+  {
+   "element": "select",
+   "svg": false,
+   "name": "form",
+   "value": "case-form",
+   "accept": false,
+   "note": "refused name: form on select"
+  },
+  {
+   "element": "textarea",
+   "svg": false,
+   "name": "form",
+   "value": "case-form",
+   "accept": false,
+   "note": "refused name: form on textarea"
   }
  ]
 }

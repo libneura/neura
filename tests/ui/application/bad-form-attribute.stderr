@@ -1,0 +1,7 @@
+error[E1002]: unknown attribute, property or event
+ --> $DIR/bad-form-attribute.nra:1:58
+  |
+1 | ...) { <div><form id="login"></form><button form="login" formaction="/next">Go</button></div> };
+  |                                             ^^^^ 'form' cannot bind this element
+
+For more information about this error, try `neura explain E1002`.

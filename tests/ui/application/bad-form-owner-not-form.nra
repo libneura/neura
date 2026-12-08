@@ -1,1 +1,0 @@
-let view = html() { <form id="order"></form><div id="box"></div><select form="box"></select> };

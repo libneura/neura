@@ -31,22 +31,22 @@ const HTML_ATTRIBUTES = new Map([
     ["a", "href target rel download hreflang type referrerpolicy"],
     ["audio", "src controls loop muted preload crossorigin"],
     ["blockquote", "cite"],
-    ["button", "type name value disabled form formaction formenctype formmethod formnovalidate formtarget"],
+    ["button", "type name value disabled formaction formenctype formmethod formnovalidate formtarget"],
     ["col", "span"], ["colgroup", "span"], ["data", "value"], ["del", "cite datetime"], ["details", "open name"],
-    ["dialog", "open"], ["fieldset", "disabled form name"],
+    ["dialog", "open"], ["fieldset", "disabled name"],
     ["form", "accept-charset action autocomplete enctype method name novalidate rel target"],
     ["img", "src srcset sizes alt width height loading decoding crossorigin referrerpolicy fetchpriority"],
     ["input", "type name value placeholder disabled checked readonly required multiple accept alt autocomplete " +
-              "capture dirname form formaction formenctype formmethod formnovalidate formtarget height width " +
+              "capture dirname formaction formenctype formmethod formnovalidate formtarget height width " +
               "list max maxlength min minlength pattern size src step"],
-    ["ins", "cite datetime"], ["label", "for form"], ["li", "value"], ["meter", "value min max low high optimum"],
+    ["ins", "cite datetime"], ["label", "for"], ["li", "value"], ["meter", "value min max low high optimum"],
     ["ol", "reversed start type"], ["optgroup", "label disabled"], ["option", "value label disabled selected"],
-    ["output", "for form name"], ["progress", "max value"], ["q", "cite"],
-    ["select", "name autocomplete disabled form multiple required size"],
+    ["output", "for name"], ["progress", "max value"], ["q", "cite"],
+    ["select", "name autocomplete disabled multiple required size"],
     ["source", "src srcset sizes media type width height"],
     ["td", "colspan rowspan headers"],
     ["textarea", "name value placeholder disabled readonly required maxlength minlength rows cols wrap " +
-                 "autocomplete dirname form"],
+                 "autocomplete dirname"],
     ["th", "colspan rowspan headers scope abbr"], ["time", "datetime"],
     ["track", "src kind srclang label default"],
     ["video", "src poster controls loop muted playsinline preload width height crossorigin"],
@@ -72,6 +72,9 @@ const PRESENTATION_FUNCTIONS = words(
     "scalex scaley rotate skew skewx skewy blur brightness contrast drop-shadow grayscale hue-rotate invert opacity " +
     "saturate sepia calc min max clamp");
 const URL_SCHEMES = words("http https mailto tel");
+// The attributes that set how a submit button sends its form: refused when the root is inside a page's form, whose
+// form the template's controls then join.
+const FORM_SUBMISSION_ATTRIBUTES = words("formaction formenctype formmethod formnovalidate formtarget");
 // Schemes a srcset candidate may not use, of those URL_SCHEMES allows.
 const SRCSET_REFUSED_SCHEMES = words("mailto tel");
 const CSS_UNITS = new Set(["", "%", "px", "em", "rem", "ch", "vw", "vh", "cm", "mm", "in", "pt", "pc"]);
@@ -134,6 +137,10 @@ const dom = Object.freeze({
     insertBefore: method("Node", "insertBefore"),
     removeChild: method("Node", "removeChild"),
     getRootNode: method("Node", "getRootNode"),
+    closest: method("Element", "closest"),
+    labelControl: getter("HTMLLabelElement", "control"),
+    eventTarget: getter("Event", "target"),
+    preventDefault: method("Event", "preventDefault"),
     namespaceURI: getter("Element", "namespaceURI"),
     setAttribute: method("Element", "setAttribute"),
     removeAttribute: method("Element", "removeAttribute"),
@@ -280,8 +287,10 @@ function snapshot(op) {
 // Simulate ownership and topology using only changed records. Validating
 // every operation first keeps a rejected batch from touching the live tree.
 class BatchValidation {
-    constructor(records) {
+    // `insideForm`: the root has a form ancestor (or is a form), so its controls belong to that form.
+    constructor(records, insideForm) {
         this.records = records;
+        this.insideForm = insideForm;
         this.changed = new Map();
         this.count = records.size - 1;
         this.phase = -1;
@@ -377,6 +386,8 @@ class BatchValidation {
             check(allowedAttribute(record, op.name), "attribute name is unavailable");
             check(op.value === null || text(op.value), "invalid attribute value");
             if (op.value !== null) check(allowedAttributeValue(record, op.name, op.value), "URL is unavailable");
+            check(!(this.insideForm && FORM_SUBMISSION_ATTRIBUTES.has(op.name)),
+                  "a form submission attribute inside a page's form");
         } else if (op.op === "variable") {
             check(typeof op.name === "string" && /^--[A-Za-z0-9_-]+$/u.test(op.name) && variable(op.value),
                   "invalid custom property");
@@ -590,8 +601,20 @@ export class DomRoot {
                                   children: new Set() });
         dom.addEventListener(element, "compositionstart", this.#compositionStart, { capture: true });
         dom.addEventListener(element, "compositionend", this.#compositionEnd, { capture: true });
+        dom.addEventListener(element, "click", this.#labelClick, { capture: true });
         ACTIVE_ROOTS.add(element);
     }
+
+    // An id is document-wide, so a template label's `for` can name a control of the page. A click on such a label
+    // would activate that control; it is cancelled. A label whose control is inside the root works as usual.
+    #labelClick = event => {
+        const target = dom.eventTarget(event);
+        if (dom.nodeType(target) !== 1) return;
+        const label = dom.closest(target, "label");
+        if (label === null || !dom.contains(this.#root, label)) return;
+        const control = dom.labelControl(label);
+        if (control !== null && !dom.contains(this.#root, control)) dom.preventDefault(event);
+    };
 
     #compositionStart = event => {
         if (this.#faulted || this.#closed) return;
@@ -735,7 +758,8 @@ export class DomRoot {
 
     apply(operations) {
         if (this.#closed || this.#faulted || this.#applying) throw new RootFault("UI root cannot apply operations");
-        const records = new BatchValidation(this.#records).validate(operations);
+        const insideForm = dom.closest(this.#root, "form") !== null;
+        const records = new BatchValidation(this.#records, insideForm).validate(operations);
         this.#applying = true;
         try {
             for (const op of records) {
@@ -797,6 +821,7 @@ export class DomRoot {
         this.reset();
         dom.removeEventListener(this.#root, "compositionstart", this.#compositionStart, { capture: true });
         dom.removeEventListener(this.#root, "compositionend", this.#compositionEnd, { capture: true });
+        dom.removeEventListener(this.#root, "click", this.#labelClick, { capture: true });
         ACTIVE_ROOTS.delete(this.#root);
         this.#closed = true;
     }

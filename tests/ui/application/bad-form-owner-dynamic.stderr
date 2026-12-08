@@ -1,7 +1,0 @@
-error[E1014]: invalid static document structure
- --> $DIR/bad-form-owner-dynamic.nra:1:73
-  |
-1 | let view = html(owner: string) { <form id="order"></form><textarea form={owner}></textarea> };
-  |                                                                         ^^^^^^^ a form attribute must be a quoted static id of a <form> in this template
-
-For more information about this error, try `neura explain E1014`.

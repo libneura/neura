@@ -216,6 +216,64 @@ async function sharedCases() {
     return cases.length;
 }
 
+// A root inside a page's form: the template's controls join that form, so the host refuses the attributes that set
+// how a submit button sends it. Outside a form they are accepted.
+function formAncestor() {
+    const form = document.createElement("form");
+    form.action = "/never";
+    const secret = document.createElement("input");
+    secret.name = "secret";
+    secret.value = "hunter2";
+    const root = document.createElement("main");
+    form.append(secret, root);
+    document.body.append(form);
+    const adapter = new DomRoot(root, () => {});
+    try {
+        for (const name of ["formaction", "formenctype", "formmethod", "formnovalidate", "formtarget"]) {
+            throws(() => adapter.apply([{ op: "element", id: 1, name: "button", svg: false, parent: 0, before: null },
+                                        attr(1, name, name === "formnovalidate" ? "" : "/probe-exfil")]),
+                   InvalidBatch, "refuse " + name + " inside a page form");
+        }
+        equal(root.childNodes.length, 0, "a refused batch adds nothing");
+        adapter.apply([{ op: "element", id: 1, name: "button", svg: false, parent: 0, before: null },
+                       attr(1, "name", "go")]);
+        equal(root.querySelector("button").form, form, "the template's button belongs to the page form");
+    } finally {
+        adapter.close();
+        form.remove();
+    }
+    fixture((root, adapter) => {
+        adapter.apply([{ op: "element", id: 1, name: "button", svg: false, parent: 0, before: null },
+                       attr(1, "formaction", "/next")]);
+        equal(root.querySelector("button").getAttribute("formaction"), "/next", "formaction outside a form");
+    });
+}
+
+// An id is document-wide: a template label whose for names an id the page also has, ahead of the root, labels the
+// page's control. A click on it is cancelled; a label of a control inside the root works.
+function labelClicks() {
+    const page = document.createElement("input");
+    page.type = "checkbox";
+    page.id = "label-probe";
+    document.body.prepend(page);
+    try {
+        fixture((root, adapter) => {
+            const element = (id, name) => ({ op: "element", id, name, svg: false, parent: 0, before: null });
+            adapter.apply([element(1, "input"), element(2, "label"), element(3, "input"), element(4, "label"),
+                           attr(1, "type", "checkbox"), attr(1, "id", "label-probe"), attr(2, "for", "label-probe"),
+                           attr(3, "type", "checkbox"), attr(3, "id", "label-inner"), attr(4, "for", "label-inner")]);
+            const [outer, inner] = root.querySelectorAll("label");
+            equal(outer.control, page, "the template label names the page's control");
+            outer.click();
+            equal(page.checked, false, "a click on the label leaves the page's control unchanged");
+            inner.click();
+            equal(root.querySelector("#label-inner").checked, true, "a label of a control inside the root works");
+        });
+    } finally {
+        page.remove();
+    }
+}
+
 // Why a presentation value takes no backslash and no var(): written to the DOM directly, a CSS escape that spells
 // url( or image-set(, and var() of a custom property that holds url(), make the browser fetch. The host refuses them.
 async function presentationFetches() {
@@ -680,7 +738,7 @@ function assets() {
     });
 }
 
-const tests = [batches, validation, snapshots, sharedCases, presentationFetches, attributes, namedAccess, namedAccessServices, handlers, controls, hostFailure,
+const tests = [batches, validation, snapshots, sharedCases, presentationFetches, formAncestor, labelClicks, attributes, namedAccess, namedAccessServices, handlers, controls, hostFailure,
                postCommit, assets];
 let report;
 try {

@@ -29,15 +29,6 @@ public:
                 throw Diagnostic(span, "invalid static document structure").with_code("E1014")
                     .label("no element in this template has the static id '" + id + "'");
         }
-        for (const auto& [id, span] : forms_) {
-            if (!ids_.contains(id))
-                throw Diagnostic(span, "invalid static document structure").with_code("E1014")
-                    .label("no element in this template has the static id '" + id + "'");
-            if (!form_ids_.contains(id))
-                throw Diagnostic(span, "invalid static document structure").with_code("E1014")
-                    .label("the element with the static id '" + id + "' is not a <form>")
-                    .label(ids_.find(id)->second, "this id is written here");
-        }
 
         auto literal = node(IrOp::String, syntax.span, string_type);
         Json::Array fragments;
@@ -76,8 +67,6 @@ private:
     std::vector<Fragment> fragments_;
     std::map<std::string, Span, std::less<>> ids_;
     std::vector<std::pair<std::string, Span>> labels_;
-    std::set<std::string, std::less<>> form_ids_;
-    std::vector<std::pair<std::string, Span>> forms_;
     std::size_t node_count_ = 0;
     std::size_t slot_count_ = 0;
 
@@ -324,11 +313,11 @@ private:
             if (!inserted)
                 throw Diagnostic(span, "invalid static document structure").with_code("E1014")
                     .label("this static id is written more than once").label(first->second, "first written here");
-            if (element.name == "form") form_ids_.emplace(value);
         } else if (element.name == "label" && attribute.name == "for") {
+            if (value.empty())
+                throw Diagnostic(span, "invalid static document structure").with_code("E1014")
+                    .label("an empty 'for' names no element");
             labels_.emplace_back(value, span);
-        } else if (attribute.name == "form") {
-            forms_.emplace_back(value, span);
         }
     }
 
@@ -344,9 +333,6 @@ private:
 
         const auto& span = attribute_span(attribute);
         if (attribute.kind == AttributeKind::Attribute) require_attribute(element, attribute);
-        if (expression && attribute.kind == AttributeKind::Attribute && name == "form")
-            throw Diagnostic(span, "invalid static document structure").with_code("E1014")
-                .label("a form attribute must be a quoted static id of a <form> in this template");
         const bool boolean = attribute.kind == AttributeKind::Attribute &&
                              html_bindings::contains(html_bindings::boolean_attributes, name);
         if (!expression) {

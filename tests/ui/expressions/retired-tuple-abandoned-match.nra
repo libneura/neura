@@ -1,0 +1,4 @@
+// The same for the subject of a match (E0288).
+let f = func() -> int32 => match ([1, undefined_name]) {
+    (a, b) => a,
+};

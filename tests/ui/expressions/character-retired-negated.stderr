@@ -1,0 +1,34 @@
+error[E0290]: a character literal is retired; write a byte literal
+ --> $DIR/character-retired-negated.nra:3:21
+  |
+3 | let wider: int16 = -'\x80';
+  |                     ^^^^^^ write (b'\x80' as int16)
+  |
+help: write the byte literal
+  |
+3 | let wider: int16 = -(b'\x80' as int16);
+  |                     ~~~~~~~~~~~~~~~~~~
+
+error[E0290]: a character literal is retired; write a byte literal
+ --> $DIR/character-retired-negated.nra:4:19
+  |
+4 | let near: int8 = -'\x7F';
+  |                   ^^^^^^ write (b'\x7F' as int8)
+  |
+help: write the byte literal
+  |
+4 | let near: int8 = -(b'\x7F' as int8);
+  |                   ~~~~~~~~~~~~~~~~~
+
+error[E0290]: a character literal is retired; write a byte literal
+ --> $DIR/character-retired-negated.nra:5:23
+  |
+5 | let grouped: int8 = -('\x7F');
+  |                       ^^^^^^ write b'\x7F' as int8
+  |
+help: write the byte literal
+  |
+5 | let grouped: int8 = -(b'\x7F' as int8);
+  |                       ~~~~~~~~~~~~~~~
+
+For more information about this error, try `neura explain E0290`.

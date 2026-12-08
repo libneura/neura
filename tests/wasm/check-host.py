@@ -203,10 +203,11 @@ def stop_browser(process):
             continue
 
 
-def run_browser(browser, work, timeout=45, path='/', fallback=False, handler=Handler):
+def run_browser(browser, work, timeout=45, path='/', fallback=False, handler=Handler, chromium_flags=()):
     """Serves `work` and opens `path` in `browser` until the page posts its report. With `fallback`, a path that
     names no file is answered with index.html, as a host serving a history-routed application must. `handler` is a
-    subclass of Handler that serves more, such as a proxy to a backend."""
+    subclass of Handler that serves more, such as a proxy to a backend. `chromium_flags` are added to the command
+    line of a browser that is not Firefox."""
     with ThreadingHTTPServer(('127.0.0.1', 0), partial(handler, directory=work)) as server:
         server.fallback = fallback
         server.reports = Queue()
@@ -226,7 +227,7 @@ def run_browser(browser, work, timeout=45, path='/', fallback=False, handler=Han
                     flags = ['--headless', '--no-remote', '--profile', str(profile)]
                 else:
                     flags = ['--headless', '--disable-gpu', '--disable-background-networking', '--disable-sync',
-                             '--no-first-run', f'--user-data-dir={profile}']
+                             '--no-first-run', f'--user-data-dir={profile}', *chromium_flags]
                 address = f'http://127.0.0.1:{server.server_port}{path}?{server.token}'
                 with log.open('wb') as output:
                     group = ({'creationflags': subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == 'nt'

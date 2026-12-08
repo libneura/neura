@@ -1,10 +1,12 @@
 """Run the decoded UI operation corpus and the DOM adapter tests (dom-test.mjs) in headless browsers.
 
-The browsers are the --browser options, by name on PATH or by path, chromium and firefox by default. A browser that
-is not found is left out, or with --require-all-browsers fails the check. Exits 77 (skipped) when no browser is
-found, as the other web checks do."""
+The browsers are the --browser options, by name on PATH or by path. A browser that is not found is left out, or
+with --require-all-browsers fails the check; the check exits 77 (skipped) when none is found, as the other web
+checks do. Without --browser it runs chromium and firefox, and fails when either is not found. A browser that
+fails, times out or crashes is reported and the next one still runs."""
 
 import argparse
+import os
 from pathlib import Path
 import shutil
 import sys
@@ -39,6 +41,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     host_check.add_browser_arguments(parser, default=("chromium", "firefox"))
     args = parser.parse_args()
+    if not args.browser:
+        args.require_all_browsers = True
     try:
         browsers = host_check.found_browsers(args)
     except host_check.BrowsersMissing as error:
@@ -53,10 +57,19 @@ def main():
         shutil.copy(ROOT / "hosts/web/dom.mjs", directory / "dom.mjs")
         for name in ("dom-test.mjs", "batches.json"):
             shutil.copy(HERE / name, directory / name)
+        # /dev/shm is small in containers, and a browser running as root needs the sandbox off.
+        flags = ["--disable-dev-shm-usage"]
+        if hasattr(os, "geteuid") and os.geteuid() == 0:
+            flags.append("--no-sandbox")
         failed = False
         for browser in browsers:
-            version = host_check.browser_version(browser)
-            report = host_check.run_browser(browser, work, timeout=90, handler=Handler)
+            try:
+                version = host_check.browser_version(browser)
+                report = host_check.run_browser(browser, work, timeout=90, handler=Handler, chromium_flags=flags)
+            except Exception as error:  # a timeout, a crash or a browser that would not start
+                print(f"FAIL {browser}: {type(error).__name__}: {error}", file=sys.stderr)
+                failed = True
+                continue
             if "error" in report:
                 print(f"FAIL {version}: {report['error']}", file=sys.stderr)
                 failed = True

@@ -1,0 +1,10 @@
+// A comment after the retired '.Final' (E0234): the comment stays where it
+// is, so the fix is only a suggestion.
+/// A shape.
+.Final // nothing extends it
+let Shape = class ();
+
+/// A box.
+.Final // nothing extends it
+.NotThreadSafe
+let Box = class ();

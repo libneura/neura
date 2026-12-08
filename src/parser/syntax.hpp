@@ -518,6 +518,10 @@ struct Declaration {
     Kind kind;
     Span span;
     std::string name;
+    // The introducer `let`, `const` or `last` as written. On a class or a
+    // function member, `const` closes it and `let` leaves it open
+    // (CoreLanguage.md, Closed and open declarations).
+    Span introducer{};
     bool constant{};
     // `last`: an assign-once binding. It is also `constant`; without an
     // initializer it is deferred and assigned exactly once later.

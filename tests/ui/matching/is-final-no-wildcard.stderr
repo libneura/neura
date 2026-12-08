@@ -1,14 +1,14 @@
 error[E0410]: non-exhaustive match.is on a value of type Leaf
- --> $DIR/is-final-no-wildcard.nra:6:44
+ --> $DIR/is-final-no-wildcard.nra:5:44
   |
-6 | let classify = func(value: Leaf) -> int => match.is (value) {
+5 | let classify = func(value: Leaf) -> int => match.is (value) {
   |                                            ^^^^^ a value may match no arm
   |
   = note: type patterns never cover a class, an interface, 'class' or 'any', whatever its attributes
   = help: add a final '_' arm
 help: insert the '_' arm before the closing brace
   |
-9 |     _ => <value>,
+8 |     _ => <value>,
   |     +++++++++++++
 
 For more information about this error, try `neura explain E0410`.

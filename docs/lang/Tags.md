@@ -104,7 +104,7 @@ The compiler validates the tags of every declaration while it lowers the program
 | Each argument exists and is in its place; each required argument is given; none is given twice. | `E0902`, `E0903`, `E0904` |
 | Each argument has the type of its parameter. | `E0905` |
 | A tag that does not repeat is given once. | `E0906` |
-| No two tags contradict each other: `Inline` and `NoInline`, `Final` and `sealed`, `Hot` and `Cold`, `Likely` and `Unlikely`, `Stable` and `Experimental`, `ThreadSafe` and `NotThreadSafe`, `Immutable` and `NotThreadSafe`, `synchronized` and `NotThreadSafe`, `Blocking` and `NonBlocking`, `Unroll` and `NoUnroll`, or an `Allow` and a `Deny` of the same warning. | `E0907` |
+| No two tags contradict each other: `Inline` and `NoInline`, `const` and `sealed`, `Hot` and `Cold`, `Likely` and `Unlikely`, `Stable` and `Experimental`, `ThreadSafe` and `NotThreadSafe`, `Immutable` and `NotThreadSafe`, `synchronized` and `NotThreadSafe`, `Blocking` and `NonBlocking`, `Unroll` and `NoUnroll`, or an `Allow` and a `Deny` of the same warning. | `E0907` |
 | The tag is not reserved. | `E0908` |
 | An `Allow` or `Deny` names a warning that exists. | `E0915` |
 
@@ -166,7 +166,7 @@ let save = func() -> void {
 
 ### Final and Sealed
 
-`#Final` on a class forbids every subclass (`E0912`); on a method it forbids every override (`E0913`). The [modifier](CoreLanguage.md#modifiers) `sealed`, written before `let`, on a class or interface allows subclasses and implementations only inside the module that declares it, or inside its file when it is declared at the top of a file (`E0914`), so that every subtype is known where the type is declared. A class cannot be both `#Final` and `sealed`. [Polymorphism](Polymorphism.md) describes inheritance and overriding.
+A class declared `const` forbids every subclass (`E0912`); a method declared `const` forbids every override (`E0913`) ([closed and open declarations](CoreLanguage.md#closed-and-open-declarations)). The tag `.Final` that said this is retired ([E0234](../diagnostics/E0234.md)): `neura check --fix` removes it and writes `const` as the declaration's introducer. The [modifier](CoreLanguage.md#modifiers) `sealed`, written before `let`, on a class or interface allows subclasses and implementations only inside the module that declares it, or inside its file when it is declared at the top of a file (`E0914`), so that every subtype is known where the type is declared. A class cannot be both `const` and `sealed`. [Polymorphism](Polymorphism.md) describes inheritance and overriding.
 
 ### Pure
 
@@ -287,7 +287,7 @@ Each table gives a tag's signature, the declarations it applies to, its status, 
 | Tag | Applies to | Status | Meaning |
 | --- | --- | --- | --- |
 | `.NoDiscard(reason: string = "")` | classes, interfaces, enums, functions, methods | implemented | Discarding the result of a call warns (W0003); on a type, any call that returns it. |
-| `.Final` | classes, methods | implemented | A class that no class may extend, or a method that no method may override. |
+| `.Final` | classes, methods | retired | Written as the introducer `const`; the tag itself is retired ([E0234](../diagnostics/E0234.md)). A class that no class may extend, or a method that no method may override. |
 | `.Sealed` | classes, interfaces | implemented | Written as the [modifier](CoreLanguage.md#modifiers) `sealed`; the tag itself is retired ([E0294](../diagnostics/E0294.md)). Extended or implemented only inside the module or file that declares it. |
 | `.Immutable` | classes | implemented | Every instance field is `last` or `const` of an immutable type, and every base and subclass is `.Immutable` (E0918-E0920); tasks may share the instances. |
 | `.Pure` | functions, methods | implemented | Checked: no observable effect, and the same result or trap for the same arguments and state; may allocate and trap (E0917). |

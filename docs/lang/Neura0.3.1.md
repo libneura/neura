@@ -164,6 +164,21 @@ sealed let Square = class implements Shape (
 
 A word written twice, or a pair that does not combine, is [E0274](../diagnostics/E0274.md). The earlier dot forms, such as `let.override` and `get.virtual`, are [E0273](../diagnostics/E0273.md), and the tags `.Sealed` and `.Synchronized` are [E0294](../diagnostics/E0294.md); `neura check --fix` rewrites both into the words, which changes nothing else in the program. A member that only implements an interface's requirement takes no `override` ([E0591](../diagnostics/E0591.md)).
 
+## Closed and open declarations
+
+On a definition, `const` is closed and `let` open ([Closed and open declarations](CoreLanguage.md#closed-and-open-declarations)). A class declared `const` cannot be extended ([E0912](../diagnostics/E0912.md)), and a method declared `const` cannot be overridden or implemented ([E0913](../diagnostics/E0913.md)); `override const` overrides a method and closes it. The tag `.Final` is retired, as [E0234](../diagnostics/E0234.md); `neura check --fix` removes it and writes `const` as the class's or method's introducer.
+
+<!-- example: check -->
+```neura
+let Shape = class (
+    export let area = func -> int => 0;
+);
+
+const Square = class : Shape (
+    export override const area = func -> int => 4;
+);
+```
+
 ## Import statements
 
 An import is a statement at the top of a file or directly in a module body ([Imports](Modules.md#imports)). It binds the last segment of its path, or the name after `as`; `import * from` and `import { ... } from` promote a module's exports, all of them or the listed ones; and `import extensions from` enables a module's extension functions.

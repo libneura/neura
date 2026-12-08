@@ -332,7 +332,7 @@ let timeout_ms = func(retrying: bool, attempts: int) -> int {
   ```
 - **Tags on public API.** The standard library tags its exported declarations this way, and a library should do the same:
   - `#Since("<version>")` on each module, on each exported type, and on each member added after the module's first release.
-  - `#Final` on a class that is not designed to be extended: value classes, resource handles, and most classes of a library.
+  - `const` on a class that is not designed to be extended: value classes, resource handles, and most classes of a library.
   - `#NoDiscard` on a function whose result must be used: a `Result` or `Optional`, a new value that the call computes, or a resource handle that must be closed. On a class, it covers every call that returns the class; give a `reason` when it is not obvious.
   - `#Deprecated(as_of:, use_instead:, reason:)` before removing a declaration, with `use_instead` naming the replacement so that `neura check --fix` can apply it.
   - `#Internal` on a declaration that the other modules of the library use and its users must not.

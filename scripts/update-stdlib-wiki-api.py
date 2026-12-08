@@ -8,7 +8,7 @@ sections of docs/lang/Stdlib.md with the same number; they are refreshed too, wi
 rewritten as scripts/generate-wiki.py rewrites them (a same-page link points at the
 Stdlib-Design page). Every other part of a page is maintained by hand. Internal modules, members of non-exported classes, and declarations
 tagged `#Hidden` are omitted; `#Deprecated` and `#Since` tags, and the tags that
-constrain callers, such as `#NoDiscard` and `#Final`, are shown in the notes.
+constrain callers, such as `#NoDiscard` and `#Immutable`, are shown in the notes.
 """
 
 import argparse

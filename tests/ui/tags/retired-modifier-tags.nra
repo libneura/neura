@@ -4,7 +4,7 @@
 .Sealed
 export let Shape = class ();
 
-.[Final, Synchronized]
+.[Experimental, Synchronized]
 export let Counter = class (
     let n: int = 0;
     export let bump = func -> int {

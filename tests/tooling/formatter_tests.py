@@ -323,10 +323,9 @@ let other=1;
         self.assertIn('/// This comment is deliberately detached.\n\nlet other', formatted)
 
     def test_class_accessors_tags_and_member_separation(self):
-        source = '''.Final
-let Gauge=class(export let level:int=0;|get:level;|set:{if(value<0){return;}level=value;};export let reset=func(){level=0;};export let read=func()->int=>level;);'''
+        source = '''const Gauge=class(export let level:int=0;|get:level;|set:{if(value<0){return;}level=value;};export let reset=func(){level=0;};export let read=func()->int=>level;);'''
         formatted = self.formatted(source)
-        self.assertIn('.Final\nlet Gauge = class (\n', formatted)
+        self.assertIn('const Gauge = class (\n', formatted)
         self.assertIn('    export let level: int = 0;\n        | get: level;\n        | set: {\n', formatted)
         self.assertIn('        };\n\n    export let reset', formatted)
         self.assertIn('    };\n\n    export let read', formatted)

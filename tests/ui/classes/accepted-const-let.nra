@@ -1,0 +1,34 @@
+// 'const' and 'let' on classes and methods: 'let' leaves a method open,
+// 'override let' keeps it open, 'override const' closes it, and a class
+// declared 'const' is still used through the interfaces it implements.
+let Named = interface (
+    let name = func -> string;
+);
+
+const Fixed = class implements Named (
+    export let name = func -> string => "fixed";
+);
+
+let Shape = class (
+    export let name = func -> string => "shape";
+    export const sides = func -> int => 0;
+    export let corners = func -> int => 0;
+);
+
+let Square = class : Shape (
+    export override let name = func -> string => "square";
+    export override const corners = func -> int => 4;
+);
+
+let Tile = class : Square (
+    export override let name = func -> string => "tile";
+);
+
+let Base = module (
+    export let greet = func -> string => "hello";
+    export const name = func -> string => "base";
+);
+
+let Derived = module : Base (
+    export override let greet = func -> string => "hi";
+);

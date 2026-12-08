@@ -1,0 +1,31 @@
+error[E0234]: the tag '.Final' is retired; declare the class 'const'
+ --> $DIR/retired-final-comment.nra:4:2
+  |
+4 | .Final // nothing extends it
+  |  ^^^^^ retired tag
+  |
+  = note: a class or method declared 'const' is closed: no class extends the class and no method overrides the method
+  = note: a comment follows the tag; check that the declaration keeps its documentation
+help: remove the tag and write 'const' for 'let'
+  |
+4 | .Final // nothing extends it
+  | ------
+5 | const Shape = class ();
+  | ~~~~~
+
+error[E0234]: the tag '.Final' is retired; declare the class 'const'
+  --> $DIR/retired-final-comment.nra:8:2
+   |
+ 8 | .Final // nothing extends it
+   |  ^^^^^ retired tag
+   |
+   = note: a class or method declared 'const' is closed: no class extends the class and no method overrides the method
+   = note: a comment follows the tag; check that the declaration keeps its documentation
+help: remove the tag and write 'const' for 'let'
+   |
+ 8 | .Final // nothing extends it
+   | ------
+10 | const Box = class ();
+   | ~~~~~
+
+For more information about this error, try `neura explain E0234`.

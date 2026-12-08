@@ -1,11 +1,11 @@
-error[E0912]: class 'Point3' extends the final class 'Point'
- --> $DIR/final-class.nra:7:20
+error[E0912]: class 'Point3' extends the class 'Point', which is declared 'const'
+ --> $DIR/final-class.nra:6:20
   |
-2 | .Final
-  | ------ 'Point' is marked .Final here
+2 | const Point = class (
+  | ----- 'Point' is declared 'const' here
 ...
-7 | let Point3 = class:Point (
-  |                    ^^^^^ extends a final class
+6 | let Point3 = class:Point (
+  |                    ^^^^^ extends a class declared 'const'
   |
   = help: extend another class, or hold a 'Point' in a field instead
 

@@ -202,6 +202,45 @@ std::vector<TagSyntax> Lowering::record_tags(const Declaration& decl) const {
     return tags;
 }
 
+// The tags of a declaration, and the final tag that `const` stands for
+// (CoreLanguage.md, Closed and open declarations): a class declared `const`
+// is final, and so is a function member declared `const` of an interface,
+// of a class that is not final itself, or of a module that is not `const`.
+// In a final class or a `const` module the member is closed by its owner,
+// so `const` adds nothing there; a constructor, a destructor and a static
+// function are never overridden, so `const` adds nothing to them either.
+// The tag comes first, where `.Final` was written before the tags it
+// replaces.
+std::vector<TagSyntax> Lowering::declared_tags(const Declaration& decl, SymbolId lexical) const {
+    if (decl.record) return record_tags(decl);
+    if (!decl.constant || decl.last) return decl.tags;
+    const auto owner = symbol(lexical).kind;
+    const bool closes = decl.kind == DeclKind::Class ? !decl.singleton
+        : decl.kind == DeclKind::Function && !decl.static_member && decl.name != "init" && decl.name != "deinit" &&
+              (owner == SymbolKind::Interface || (owner == SymbolKind::Class && !has_tag(symbol(lexical), TagId::Final)) ||
+               (owner == SymbolKind::Module && !symbol(lexical).constant));
+    if (!closes) return decl.tags;
+    std::vector<TagSyntax> tags;
+    tags.reserve(decl.tags.size() + 1);
+    TagSyntax closed{};
+    closed.span = decl.introducer;
+    closed.name_span = decl.introducer;
+    closed.name = "Final";
+    closed.word = true;
+    tags.push_back(std::move(closed));
+    tags.insert(tags.end(), decl.tags.begin(), decl.tags.end());
+    return tags;
+}
+
+// Declarations that must be closed, and interfaces, which are open
+// (CoreLanguage.md, Closed and open declarations). A function at file
+// level, a static function, an extension function, a function member of a
+// final class or of a `const` module (its constructor and destructor
+// included), and an enum, a record or a singleton are written `const`:
+// `let` there is E0582, whose fix writes `const`. An interface is written
+// `let`: `const` there is E0583, whose fix writes `let`. A `let` function of
+// an open class or module stays open, and nothing here closes it. Both are
+// retired forms: lowering goes on, so one run reports every site.
 // Why a field of type `type` cannot be held by a record, or nothing when it
 // can (Records030.md, the record-eligible types). `inner` names the part of
 // the type that fails, when it is not the type itself.

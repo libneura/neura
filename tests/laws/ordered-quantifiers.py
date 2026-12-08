@@ -11,8 +11,7 @@ import tempfile
 NEURA = Path(sys.argv[1]).resolve()
 FLAG = """
 .Immutable
-.Final
-let Flag = class (
+const Flag = class (
     export last enabled: bool = true;
 );
 """

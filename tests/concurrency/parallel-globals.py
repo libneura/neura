@@ -90,8 +90,7 @@ with tempfile.TemporaryDirectory(prefix="neura-parallel-globals-") as scratch:
     good = root / "copy-or-share.nra"
     good.write_text(application(MONITOR + """
 .Immutable
-.Final
-let Fixed = class ( export last value = 7; );
+const Fixed = class ( export last value = 7; );
 const fixed = new Fixed();
 let work = func(n: int) -> int => n + fixed.value;
 """, """let shared_total = 0;

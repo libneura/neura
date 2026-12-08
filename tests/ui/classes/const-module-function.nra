@@ -1,0 +1,11 @@
+// A function declared 'const' in an open module is not overridden by a
+// module that extends it (E0913).
+let Base = module (
+    export let greet = func -> string => "hello";
+    export const name = func -> string => "base";
+);
+
+let Derived = module : Base (
+    export override let greet = func -> string => "hi";
+    export override let name = func -> string => "derived";
+);

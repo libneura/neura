@@ -208,7 +208,7 @@ void Lowering::lower_hooks(SymbolId cls) {
                 .with_code("E0543")
                 .label("a new " + hook_text::quoted(name) + " for every subclass's references")
                 .note("a hook's result must be nil or an object of exactly the class of the reference it handles")
-                .help("mark the class .Final, or return 'instance', 'value', 'nil' or an existing object of the "
+                .help("declare the class 'const', or return 'instance', 'value', 'nil' or an existing object of the "
                       "same class");
         if (!always_returns(instructions))
             throw Diagnostic(clause.close, "this path returns no value").with_code("E0542")

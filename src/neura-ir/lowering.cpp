@@ -862,6 +862,7 @@ private:
 
     void lower_record_members(SymbolId id);
     std::vector<TagSyntax> record_tags(const Declaration& decl) const;
+    std::vector<TagSyntax> declared_tags(const Declaration& decl, SymbolId lexical) const;
     std::optional<std::string> record_ineligible(const IrType& type, IrType& inner, std::vector<IrType> path = {}) const;
     void check_record(SymbolId id);
     void reject_record_destroy(const IrNode& object) const;
@@ -1296,7 +1297,7 @@ SymbolId Lowering::declare(const Declaration& decl, SymbolId owner, SymbolKind k
         else declare_accessors(decl, id);
     }
     if (!decl.hooks.empty() && kind == SymbolKind::Class) declare_hooks(decl, id);
-    attach_tags(program_, id, tag_target(program_, id), decl.record ? record_tags(decl) : decl.tags,
+    attach_tags(program_, id, tag_target(program_, id), declared_tags(decl, lexical),
                 decl.name_span.value_or(decl.span), entries_[id].overloads);
     if (kind == SymbolKind::Law) {
         entries_[id].resolution = Resolution::Resolved;
@@ -2650,7 +2651,7 @@ void Lowering::check_override(SymbolId id, const Declaration& decl) {
     if (inherited == no_symbol) {
         // A member that implements an interface's requirement is linked to
         // it, written with or without `override`: the link carries the
-        // requirement's `.Final`, deprecation and parameter names to the
+        // requirement's closing `const`, deprecation and parameter names to the
         // implementation (docs/lang/Polymorphism.md, Interfaces).
         const bool candidate = decl.override_member ||
                                (!decl.static_member && symbol(id).kind == SymbolKind::Function);

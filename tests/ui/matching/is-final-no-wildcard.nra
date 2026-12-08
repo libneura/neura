@@ -1,8 +1,7 @@
-// Edge case 2: a #Final class subject still needs '_'.
+// Edge case 2: a subject of a class declared 'const' still needs '_'.
 import * from Std.Core.Optional;
 let Shape = class ( export let sides: int = 0; );
-.Final
-let Leaf = class ( export let value: int = 0; );
+const Leaf = class ( export let value: int = 0; );
 let classify = func(value: Leaf) -> int => match.is (value) {
     leaf: Leaf => leaf.value,
     nil => 0,

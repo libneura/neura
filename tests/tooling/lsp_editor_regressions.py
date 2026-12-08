@@ -133,7 +133,7 @@ class EditorRegressionTests(unittest.TestCase):
     def test_class_override_candidates_filter_forbidden_members(self):
         source = ('let View = interface (let required = func -> int;);\n'
                   'let Base = class (\n export let open = func -> int => 1;\n'
-                  ' .Final\n export let closed = func -> int => 1;\n'
+                  ' export const closed = func -> int => 1;\n'
                   ' export let field = 1;\n export let init = func {};\n'
                   ' export static let utility = func -> int => 1;\n'
                   ' export let generic = func<T>(value: T) -> T => value;\n'
@@ -364,10 +364,10 @@ class EditorRegressionTests(unittest.TestCase):
 
     def test_tag_hover_shows_the_dot_sigil_only(self):
         path = self.root / 'tag-hover.nra'
-        self.client.open(path, '.Final\nlet A = class ();\n#Final\nlet B = class ();\n')
+        self.client.open(path, '.Deprecated\nlet A = class ();\n#Deprecated\nlet B = class ();\n')
         hover = self.client.request('textDocument/hover', params(path, 0, 2))['contents']['value']
-        self.assertIn('.Final', hover)
-        self.assertNotIn('#Final', hover)
+        self.assertIn('.Deprecated', hover)
+        self.assertNotIn('#Deprecated', hover)
         # A tag written with the retired '#' is presented only through E0272.
         self.assertIsNone(self.client.request('textDocument/hover', params(path, 2, 2)))
 

@@ -1,0 +1,3 @@
+// A group that begins with a word no header component takes is a body, so
+// a member without its ';' reports the ';' (E0201), not a header's error.
+let Point = class (const x: int = 1;);

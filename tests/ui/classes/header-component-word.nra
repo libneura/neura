@@ -1,2 +1,2 @@
 // A header component takes 'export' and 'let' only (E0202).
-let Point = class (const x: int);
+let Point = class (x: int, const y: int);

@@ -75,16 +75,32 @@ bool semicolon_in_group() const {
     return semicolon_in_group_.at(cursor_);
 }
 
+// The words a header component begins with, after its tags, `offset`
+// tokens ahead: an optional `export`, then an optional `let`. Returns the
+// offset just past them. The header's parser and the test for a header
+// both read a component's start here, so they cannot disagree.
+std::size_t component_words_ahead(std::size_t offset) const {
+    if (next_keyword(offset, "export")) ++offset;
+    if (next_keyword(offset, "let")) ++offset;
+    return offset;
+}
+
+// Whether a header component begins `offset` tokens ahead: its tags, its
+// words, then its name.
+bool at_header_component(std::size_t offset) const {
+    offset = component_words_ahead(skip_tags_ahead(offset));
+    return cursor_ + offset < tokens_.size() && tokens_[cursor_ + offset].kind == TokenKind::Identifier;
+}
+
 // After `class` and its generics, at '(': the group is a header exactly
-// when it is not empty, does not begin with the '|' of a hook clause or
-// the `static scope` of a startup block, and has no ';' at its top level
-// (Types.md, Class headers). A body's members all end with ';', so no body
-// that parses is read as a header; a body that holds only a hook clause or
-// a startup block, neither of which parses there, is still read as a body
-// and reported as one.
+// when it begins as a header component does and has no ';' at its top
+// level (Types.md, Class headers). A body's members all end with ';', so
+// no body that parses is read as a header; an empty group, a hook clause, a
+// startup block, or an unfinished member that begins with a word no
+// component takes (`override`, `const`, `static`, `let.` and the like) is
+// read as a body and reported as one.
 bool header_group() const {
-    return at("(") && !next_is(1, ")") && !next_is(1, "|") &&
-           !(next_is_keyword(1, "static") && next_is_word(2, "scope")) && !semicolon_in_group();
+    return at("(") && at_header_component(1) && !semicolon_in_group();
 }
 
 // `class (components)`: each component declares a field and a parameter of
@@ -118,21 +134,22 @@ void class_header(Declaration& result) {
         field.kind = Declaration::Kind::Binding;
         field.constant = field.last = true;
         std::optional<Span> let_word;
-        while (at_declaration() || modifier_word(0)) {
-            const auto& word = current();
-            if (word.text == "export" && !field.exported && !let_word) {
+        for (const auto words = component_words_ahead(0); cursor_ < component_start + words;) {
+            const auto& word = advance();
+            if (word.text == "export") {
                 field.exported = true;
-            } else if (word.text == "let" && !let_word) {
+            } else {
                 let_word = word.span;
                 field.constant = field.last = false;
-            } else {
-                // The component is read on as if the word were not written.
-                record(Diagnostic(word.span, "a header component takes no '" + word.text + "'").with_code("E0202")
-                           .label("not a component's word")
-                           .help("a component is 'name: Type', 'let name: Type' for one that can be assigned, and "
-                                 "'export' before either to export its field"));
             }
-            advance();
+        }
+        while (at_declaration() || modifier_word(0)) {
+            // The component is read on as if the word were not written.
+            const auto& word = advance();
+            record(Diagnostic(word.span, "a header component takes no '" + word.text + "'").with_code("E0202")
+                       .label("not a component's word")
+                       .help("a component is 'name: Type', 'let name: Type' for one that can be assigned, and "
+                             "'export' before either to export its field"));
         }
         const auto& name = declared_name();
         if (!at(":")) {

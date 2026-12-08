@@ -1,8 +1,13 @@
 // The members a `select` calls (select_handle and <member>_selected) are exported for the select statement and
-// left out of the documentation; a program that calls one itself gets what the member's own operation gives or a
-// trap, never a value it did not send. Chosen by the first argument:
+// left out of the documentation. A finisher turns the outcome code of an operation the select committed into its
+// result. Called by hand, a finisher whose result carries a value takes it from the operation or traps, never
+// giving a value that was not sent; one whose result is only an outcome (send_selected, Timer.wait_selected)
+// answers for the code it is given, so code 0 reads Sent on a closed channel and Fired on a timer that has not
+// fired. A select itself reports both correctly (`honest`). Chosen by the first argument:
 // `typed`: the finishers that turn an outcome code into a result, with codes 0, 1 and the largest uint32, on an
 // open and a closed channel, a timer, and a started request that has not completed (status 0);
+// `honest`: a select with a send arm on a channel closed before it and while it waits, and with a timer arm
+// before the timer fires, beside a default arm and beside a ready receive (status 0);
 // `join-unfinished`, `join-finished`, `join-cancelled`: Task.join_selected on a task still running, after a join,
 // and in a cancelled scope (132, nothing to take);
 // `receive-empty`, `receive-after`, `receive-closed`: Receiver.receive_selected(0) with nothing sent, after a
@@ -67,6 +72,62 @@ let typed = func -> void {
     }
 };
 
+let close_later = func(closer: channels.Closer<int>, gate: channels.Receiver<int>) {
+    gate.receive();
+    closer.close();
+};
+
+let honest = func -> void {
+    let (out, incoming, closer) = channels.open<int>(1);
+    closer.close();
+    select {
+        let sent = out.send(1) => {
+            console.print_line("send arm, closed before: " + sent.to_string());
+        },
+    }
+    let (full, held, shut) = channels.open<int>(1);
+    full.send(1);
+    let (go, gate, gate_closer) = channels.open<int>(1);
+    scope {
+        spawn close_later(shut, gate);
+        go.send(0);
+        select {
+            let sent = full.send(2) => {
+                console.print_line("send arm, closed while waiting: " + sent.to_string());
+            },
+        }
+    }
+    match (timers.after(durations.of_seconds(600))) {
+        result.Result.Ok(timer) => {
+            for (let round = 0; round < 2; round++) {
+                select {
+                    let fired = timer.wait() => {
+                        console.print_line("timer arm: " + fired.to_string());
+                    },
+                    _ => {
+                        console.print_line("timer arm not ready: default");
+                    },
+                }
+            }
+            let (ready, inbox, ready_closer) = channels.open<int>(2);
+            for (let round = 0; round < 2; round++) {
+                ready.send(round);
+                select {
+                    let fired = timer.wait() => {
+                        console.print_line("timer arm: " + fired.to_string());
+                    },
+                    let got = inbox.receive() => {
+                        console.print_line("timer arm not ready: " + received(got));
+                    },
+                }
+            }
+        },
+        result.Result.Err(_) => {
+            console.print_line("no clock");
+        },
+    }
+};
+
 export let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         last mode = if (args.length > 0) args[0] else "typed";
@@ -102,6 +163,8 @@ export let Main = module:program.Entry (
             let (out, incoming, closer) = channels.open<int>(1);
             closer.close();
             console.print_line(received(incoming.receive_selected(0)));
+        } else if (mode == "honest") {
+            honest();
         } else {
             typed();
         }

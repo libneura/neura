@@ -831,7 +831,9 @@ endforeach()
 
 # The members a select calls, called by hand (select-by-hand.nra): each
 # finisher gives its operation's typed result for a code, and one that would
-# take a value nothing delivered traps (132); the same in every tier.
+# take a value nothing delivered traps (132); a select reports a send to a
+# closed channel and a timer that has not fired as such; the same in every
+# tier.
 must("select-by-hand" build "${SOURCE_DIR}/tests/concurrency/select-by-hand.nra" -o select-by-hand.nvr)
 set(by_hand_typed "send_selected(0): Sent
 send_selected(1): Closed
@@ -849,6 +851,13 @@ timer wait_selected(4294967295): Cancelled
 pending wait_selected(0): ok
 pending wait_selected(4294967295): ok
 ")
+set(by_hand_honest "send arm, closed before: Closed
+send arm, closed while waiting: Closed
+timer arm not ready: default
+timer arm not ready: default
+timer arm not ready: value 0
+timer arm not ready: value 1
+")
 set(by_hand_take "invalid task operation: no received value of the slot's type to take")
 set(by_hand_join-finished_stdout "7\n")
 set(by_hand_receive-after_stdout "value 5\n")
@@ -857,6 +866,10 @@ foreach(tier IN LISTS timer_tiers)
     neura(by_hand run --allow-clock --virtual-time ${tier_options} select-by-hand.nvr -- typed)
     if(NOT by_hand_status STREQUAL "0" OR NOT by_hand_stdout STREQUAL "${by_hand_typed}" OR NOT by_hand_stderr STREQUAL "")
         message(FATAL_ERROR "select-by-hand typed ${tier}: status ${by_hand_status}\n${by_hand_stdout}\n${by_hand_stderr}")
+    endif()
+    neura(by_hand run --allow-clock --virtual-time ${tier_options} select-by-hand.nvr -- honest)
+    if(NOT by_hand_status STREQUAL "0" OR NOT by_hand_stdout STREQUAL "${by_hand_honest}" OR NOT by_hand_stderr STREQUAL "")
+        message(FATAL_ERROR "select-by-hand honest ${tier}: status ${by_hand_status}\n${by_hand_stdout}\n${by_hand_stderr}")
     endif()
     foreach(mode IN ITEMS join-unfinished join-finished join-cancelled receive-empty receive-after receive-closed)
         neura(by_hand run --allow-clock --virtual-time ${tier_options} select-by-hand.nvr -- ${mode})

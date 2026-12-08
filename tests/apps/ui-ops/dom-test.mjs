@@ -248,7 +248,8 @@ function formAncestor() {
 }
 
 // An id is document-wide: a template label whose for names an id the page also has, ahead of the root, labels the
-// page's control. A click on it is cancelled; a label of a control inside the root works.
+// page's control. Such a label is inert, its children included, and so it is when the template has a control with
+// that id of its own. A label of a control inside the root works.
 function labelClicks() {
     const page = document.createElement("input");
     page.type = "checkbox";
@@ -256,14 +257,24 @@ function labelClicks() {
     document.body.prepend(page);
     try {
         fixture((root, adapter) => {
-            const element = (id, name) => ({ op: "element", id, name, svg: false, parent: 0, before: null });
-            adapter.apply([element(1, "input"), element(2, "label"), element(3, "input"), element(4, "label"),
+            adapter.apply([element(1, "input"), element(2, "label"), text(5, "text", 2), element(6, "span", 2),
+                           text(7, "child", 6), element(3, "input"), element(4, "label"), element(8, "label"),
+                           element(9, "input", 8),
                            attr(1, "type", "checkbox"), attr(1, "id", "label-probe"), attr(2, "for", "label-probe"),
-                           attr(3, "type", "checkbox"), attr(3, "id", "label-inner"), attr(4, "for", "label-inner")]);
-            const [outer, inner] = root.querySelectorAll("label");
+                           attr(3, "type", "checkbox"), attr(3, "id", "label-inner"), attr(4, "for", "label-inner"),
+                           attr(8, "for", "label-probe"), attr(9, "type", "checkbox")]);
+            const [outer, inner, wrapping] = root.querySelectorAll("label");
+            const own = root.querySelector("#label-probe");
             equal(outer.control, page, "the template label names the page's control");
             outer.click();
-            equal(page.checked, false, "a click on the label leaves the page's control unchanged");
+            equal([page.checked, own.checked], [false, false],
+                  "a click on the label changes neither the page's control nor the template's own");
+            outer.querySelector("span").click();
+            equal([page.checked, own.checked], [false, false], "nor does a click on the label's child");
+            const wrapped = wrapping.querySelector("input");
+            equal(wrapping.control, page, "a for naming a page id wins over the wrapped control");
+            wrapped.click();
+            equal([page.checked, wrapped.checked], [false, false], "the control inside such a label is inert too");
             inner.click();
             equal(root.querySelector("#label-inner").checked, true, "a label of a control inside the root works");
         });

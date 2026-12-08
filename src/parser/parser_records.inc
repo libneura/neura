@@ -76,10 +76,16 @@ bool semicolon_in_group() const {
 }
 
 // After `class` and its generics, at '(': the group is a header exactly
-// when it is not empty and has no ';' at its top level (Types.md, Class
-// headers). A body's members all end with ';', so no body that parses is
-// read as a header.
-bool header_group() const { return at("(") && !next_is(1, ")") && !semicolon_in_group(); }
+// when it is not empty, does not begin with the '|' of a hook clause or
+// the `static scope` of a startup block, and has no ';' at its top level
+// (Types.md, Class headers). A body's members all end with ';', so no body
+// that parses is read as a header; a body that holds only a hook clause or
+// a startup block, neither of which parses there, is still read as a body
+// and reported as one.
+bool header_group() const {
+    return at("(") && !next_is(1, ")") && !next_is(1, "|") &&
+           !(next_is_keyword(1, "static") && next_is_word(2, "scope")) && !semicolon_in_group();
+}
 
 // `class (components)`: each component declares a field and a parameter of
 // the class's one constructor, in order. The fields come first among the
@@ -270,7 +276,7 @@ void retired_set_shorthand(const Declaration& owner, const Declaration& construc
     auto error = Diagnostic(keyword, "the constructor shorthand '=> set' is retired").with_code("E0296")
                      .label("retired shorthand")
                      .note("a class header declares the fields and the constructor that stores them: "
-                           "'let Point = class (x: int, y: int) ( ... );'");
+                           "'const Point = class (x: int, y: int) ( ... );'");
     const auto file = SourceMap::global().find(keyword.file);
     if (!file) {
         record(error);
@@ -289,6 +295,14 @@ void retired_set_shorthand(const Declaration& owner, const Declaration& construc
             return;
         }
         fields.push_back(&*found);
+    }
+    // A parameter named `instance` hides the receiver in the constructor's
+    // block, so no assignment written there reaches the field.
+    const auto receiver = [](const auto& parameter) { return parameter.name == "instance"; };
+    if (std::ranges::any_of(constructor.parameters, receiver)) {
+        error.note("no fix: the parameter 'instance' hides the receiver, so no assignment can reach the field");
+        record(error);
+        return;
     }
     // The explicit `init`: `=> set` becomes a block of one assignment per
     // parameter, after `super.init()` in a class with a base.

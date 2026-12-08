@@ -450,10 +450,10 @@ private:
     void check_override(SymbolId id, const Declaration& decl);
     void check_interfaces(SymbolId id);
     void check_constructor(SymbolId id, const Declaration& decl);
-    // The base constructor that a class without one, or `=> set`, calls with
-    // no arguments, or no_symbol when no base declares one: E0506 when it
-    // takes arguments. Its tags are checked by the class directly below its
-    // owner (check_implicit_base_use, or the `=> set` path), not here.
+    // The base constructor that a class without one calls with no
+    // arguments, or no_symbol when no base declares one: E0506 when it takes
+    // arguments. Its tags are checked by the class directly below its owner
+    // (check_implicit_base_use), not here.
     SymbolId require_implicit_constructor(SymbolId cls, const Span& span);
     void check_implicit_base_use(SymbolId id, const Declaration& decl);
 

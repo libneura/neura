@@ -1,0 +1,10 @@
+error[E0296]: the constructor shorthand '=> set' is retired
+ --> $DIR/retired-set-instance-parameter.nra:6:46
+  |
+6 |     export let init = func(instance: int) => set;
+  |                                              ^^^ retired shorthand
+  |
+  = note: a class header declares the fields and the constructor that stores them: 'const Point = class (x: int, y: int) ( ... );'
+  = note: no fix: the parameter 'instance' hides the receiver, so no assignment can reach the field
+
+For more information about this error, try `neura explain E0296`.

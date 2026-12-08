@@ -236,7 +236,7 @@ let origin = new Point(0, 0);
 | A class with a base has no header. | Its constructor is an explicit `init` that calls `super.init(...)` first ([E0202](../diagnostics/E0202.md)). |
 | A default is a literal constant. | As for a function's parameter, a default names no binding and no other component in this revision ([E0485](../diagnostics/E0485.md)). It is evaluated at the call. |
 
-After `class` and its generics, the first `(` group is a header exactly when it is not empty and has no `;` at its top level; otherwise it is the body. So `class ()` is an empty body, and `class (let x: int = 1)` is a header with one `let` component. A `;` inside a string, an island or a nested block is not at the top level.
+After `class` and its generics, the first `(` group is a header exactly when it is not empty, does not begin with the `|` of a hook clause or the `static scope` of a startup block, and has no `;` at its top level; otherwise it is the body. So `class ()` is an empty body, and `class (let x: int = 1)` is a header with one `let` component. A `;` inside a string, an island or a nested block is not at the top level. A body whose members all end with `;` is never read as a header, and neither is one that holds only a hook clause or a startup block, so their errors are reported as a body's.
 
 A header is the short form for the plain case: its constructor has the class's visibility, carries no tags and calls no base constructor. A class whose constructor needs a tag, such as `.Internal`, `.Deprecated` or `.Experimental`, or that has a base writes `init`. A tag before `class` is the class's and a tag on a component is its field's, so a header has no position for its constructor's tags; and a header has no place for the base constructor's arguments.
 

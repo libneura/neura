@@ -61,14 +61,18 @@ CASES = [
     ("lambda default with a block", "let K = class (f: func() -> int = func() -> int { let x = 1; return x; });\n",
      "E0485"),
     ("html island default",
-     "import Std.Ui as ui;\nlet K = class (view: ui.Html = html { <p>a; b</p> });\n", "E0485"),
-    ("css island default", "let K = class (sheet: string = css { p { color: red; } });\n", "E0485"),
+     "import Std.Ui as ui;\nlet K = class (view: ui.Html = html() { <p>a; b</p> });\n", "E0485"),
+    # A stylesheet is the whole initializer of a module-level 'const' (E0255),
+    # which a component's default is not: the component is still read.
+    ("css island default", "let K = class (sheet: string = css { p { color: red; } });\n", "E0255"),
     ("nested class in a body", "let Outer = class (\n    let Inner = class (export x: int);\n);\n", None),
     ("header then body then nested header",
      "let Outer = class (export x: int) (\n    let Inner = class (export y: int) (\n        export let z = func -> int => y;\n    );\n);\n",
      None),
     ("header then implements", "let I = interface ();\nlet K = class (export x: int) implements I;\n", None),
     ("base then header", "let B = class ();\nlet K = class : B (x: int);\n", "E0202"),
+    ("hook clause only is a body", "let K = class ( | );\n", "E0215"),
+    ("startup block only is a body", "let K = class (\n    static scope { }\n);\n", "E0218"),
 ]
 
 for name, source, expected in CASES:

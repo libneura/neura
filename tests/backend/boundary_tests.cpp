@@ -252,22 +252,34 @@ private:
 //
 // - `hidden NAME`: tagged .Hidden, which only leaves it out of the documentation;
 // - `host NAME`: a function bound to a host service, which a program would call directly;
-// - `id-parameter NAME(p)`: a function taking an integer that names a host object (a parameter, or a tuple
-//   element of one, of type int64, uint64 or uint32 whose name says it is an ID, handle, socket or request), or
-//   a host service's name (a string parameter named `service`);
-// - `id-result NAME` and `id-field NAME`: a function result or field of such a type whose name says the same.
+// - `id-parameter NAME(p)`: a function parameter named and typed like a host ID, or a host service's name (a
+//   string parameter named `service`);
+// - `id-result NAME` and `id-field NAME`: a function result, or a field or global that is not a constant (a
+//   class's static constant, a module's `const` or `last`), named and typed like a host ID (a result by its
+//   function's name);
+// - `id-payload NAME(i)`: a variant payload, by its name when it has one, else by type alone (a 64-bit integer, or
+//   a type that holds one);
+// - `id-callable NAME`: a field or global holding a function whose parameters or result hold a 64-bit integer.
+//
+// Named like a host ID: a word of the name (split at '_' and at a capital after a lower-case letter) is id, ids,
+// handle, handles, socket, sock, request, opened, descriptor, fd, stream, connection or lease. Typed like one: an
+// integer of any width, or a type that holds one (a tuple, an array or list, a variadic parameter, an Optional
+// or other generic instance, a function value), except a byte string (a list or array of uint8). This is a name-and-type check: an integer under a name that says
+// nothing of an ID is out of its reach (the fixture lists those shapes).
 //
 // The rows must equal the allowlist, each entry with its reason, so a new member of any kind fails.
 class PlumbingScan {
 public:
-    explicit PlumbingScan(const IrProgram& program) : program_(program), visibility_(program) {}
+    explicit PlumbingScan(const IrProgram& program) : program_(program), visibility_(program) {
+        for (const auto& constant : program.static_constants) constants_.insert(constant.field);
+    }
 
     std::vector<std::string> rows;
 
     void run() {
         for (SymbolId id = 0; id < program_.symbols.size(); ++id) {
             const auto& item = symbol(id);
-            if (!library_declaration(program_, id) || item.name.starts_with('$') || hidden(id)) continue;
+            if (!library_declaration(program_, id) || item.name.find('$') != std::string::npos || hidden(id)) continue;
             const bool member = item.kind == SymbolKind::Function || item.kind == SymbolKind::Field ||
                                 item.kind == SymbolKind::Global;
             if (member && !item.exported) continue;
@@ -282,9 +294,19 @@ public:
                         (p.name == "service" && p.type.kind == TypeKind::String))
                         rows.push_back("id-parameter " + name + "(" + p.name + ")");
                 }
-                if (id_name(item.name) && holds_id(item.type)) rows.push_back("id-result " + name);
-            } else if (member && id_name(item.name) && holds_id(item.type)) {
+                if (holds_id(item.type) && id_name(item.name)) rows.push_back("id-result " + name);
+            } else if (member && is_function_value(item.type)) {
+                if (std::ranges::any_of(item.type.arguments, [](const IrType& part) { return wide_id(part); }))
+                    rows.push_back("id-callable " + name);
+            } else if (member && !static_constant(id) && id_name(item.name) && holds_id(item.type)) {
                 rows.push_back("id-field " + name);
+            } else if (item.kind == SymbolKind::Variant) {
+                for (std::size_t i = 0; i < item.payload_types.size(); ++i) {
+                    const bool named = i < item.payload_names.size() && !item.payload_names[i].empty();
+                    if (named ? id_name(item.payload_names[i]) && holds_id(item.payload_types[i])
+                              : wide_id(item.payload_types[i]))
+                        rows.push_back("id-payload " + name + "(" + std::to_string(i) + ")");
+                }
             }
         }
         std::ranges::sort(rows);
@@ -294,9 +316,16 @@ public:
 private:
     const IrProgram& program_;
     const LibraryVisibility visibility_;
+    std::set<SymbolId> constants_;
 
     const IrSymbol& symbol(SymbolId id) const { return program_.symbols[id]; }
     bool valid(SymbolId id) const { return id < program_.symbols.size(); }
+
+    // A constant: a static constant of a class, or a module's `const` or `last` binding (which NeuraIR does not tell
+    // apart), fixed when the module starts. Every such integer of the library is a protocol or format number.
+    bool static_constant(SymbolId id) const {
+        return constants_.contains(id) || (symbol(id).kind == SymbolKind::Global && symbol(id).constant);
+    }
 
     // Hidden from a program: an `internal` path component, an unexported owner, or .Internal on the declaration
     // or an enclosing one.
@@ -322,24 +351,50 @@ private:
         return out;
     }
 
-    static bool id_name(std::string_view name) {
-        static constexpr std::string_view words[] = {"id", "handle", "socket", "request", "opened", "descriptor",
-                                                     "fd"};
-        for (const auto word : words) {
-            if (name == word) return true;
-            if (name.size() > word.size() && name.ends_with(word) && name[name.size() - word.size() - 1] == '_')
-                return true;
-            if (name.size() > word.size() && name.starts_with(word) && name[word.size()] == '_') return true;
+    // The words of a name, split at '_' and before a capital after a lower-case letter, in lower case.
+    static std::vector<std::string> words(std::string_view name) {
+        std::vector<std::string> out(1);
+        for (std::size_t i = 0; i < name.size(); ++i) {
+            const char c = name[i];
+            if (c == '_') {
+                if (!out.back().empty()) out.emplace_back();
+                continue;
+            }
+            const bool upper = c >= 'A' && c <= 'Z';
+            if (upper && i > 0 && name[i - 1] >= 'a' && name[i - 1] <= 'z' && !out.back().empty()) out.emplace_back();
+            out.back() += upper ? static_cast<char>(c - 'A' + 'a') : c;
         }
-        return false;
+        if (out.back().empty()) out.pop_back();
+        return out;
     }
 
+    // A name with a word that says it is an ID or a host object.
+    static bool id_name(std::string_view name) {
+        static const std::set<std::string> said = {"id",     "ids",        "handle", "handles",    "socket",
+                                                   "sock",   "request",    "opened", "descriptor", "fd",
+                                                   "stream", "connection", "lease"};
+        return std::ranges::any_of(words(name), [](const std::string& word) { return said.contains(word); });
+    }
+
+    // An integer of any width, or a type that holds one: a tuple, an array or list (a variadic parameter is a
+    // list), an Optional or another generic instance, or a function value's parameter or result.
     static bool holds_id(const IrType& type) {
-        if (type.kind == TypeKind::Integer)
-            return type.name == "int64" || type.name == "uint64" || type.name == "uint32";
-        if (type.kind == TypeKind::Tuple)
-            return std::ranges::any_of(type.arguments, [](const IrType& part) { return holds_id(part); });
-        return false;
+        if (type.kind == TypeKind::Integer) return true;
+        if (bytes(type)) return false;
+        return std::ranges::any_of(type.arguments, [](const IrType& part) { return holds_id(part); });
+    }
+
+    // A byte string (a list or array of uint8): encoded data, never a host ID.
+    static bool bytes(const IrType& type) {
+        return (type.kind == TypeKind::List || type.kind == TypeKind::Array) && type.arguments.size() == 1 &&
+               type.arguments[0].kind == TypeKind::Integer && type.arguments[0].name == "uint8";
+    }
+
+    // A place with no name of its own (a result, an unnamed variant payload, a function value's parameter), judged by
+    // type alone: a 64-bit integer, the width of every host ID, or a type that holds one.
+    static bool wide_id(const IrType& type) {
+        if (type.kind == TypeKind::Integer) return type.name == "int64" || type.name == "uint64";
+        return std::ranges::any_of(type.arguments, [](const IrType& part) { return wide_id(part); });
     }
 };
 
@@ -576,8 +631,17 @@ void check_plumbing(const std::vector<std::string>& found, std::vector<std::stri
           std::string(what) + ": plumbing rows differ.\n  found:" + listed(found) + "\n  expected:" + listed(wanted));
 }
 
-// One member of each kind, and two the scan leaves out: one tagged .Internal and one not exported.
-constexpr const char* fixture_plumbing = R"(export let Plumbing = module (
+// One member of each kind, two the scan leaves out (one tagged .Internal, one not exported), and the shapes of a
+// host ID written to slip past a name-and-type check. Every member whose name starts with `out_` is out of reach:
+// the check judges a value by the name that holds it, so an integer whose name does not say it is an ID (a
+// parameter, field, global or tuple named otherwise, a function's result named otherwise) gives no row, and
+// neither does a module constant, whatever its name, or a byte string. `out_root` is the shape of the `root: uint64`
+// parameters of `Std.Ui.Host` and its implementations (`ModelHost`, the web host): "root" is not an ID word, since
+// that number is one the host implementer chooses, not a host ID. The test
+// lists them as giving none, so that a change in what the scan sees changes this statement too.
+constexpr const char* fixture_plumbing = R"(import Std.Core.Optional as optional;
+
+export let Plumbing = module (
     let IdOutcome = enum (Ok(int64), Error(uint32));
     export let listen = func(host: string, port: int) -> IdOutcome host("neura.net.listen", 1);
     .Hidden
@@ -585,11 +649,51 @@ constexpr const char* fixture_plumbing = R"(export let Plumbing = module (
     .[Hidden, Internal]
     export let tagged = func(socket: int64) -> int64 => socket;
 
+    export let Event = enum (Accepted(int64), Closed);
+    export let Rec = record (handle: int64, label: string);
+
+    export let plain = func(handle: int64) -> int => 0;
+    export let defaulted = func(handle: int64 = 3) -> int => 0;
+    export let tuple = func(handle_pair: (int64, string)) -> int => 0;
+    export let by_abbreviation = func(sock: int64) -> int => 0;
+    export let by_link = func(connection: int64) -> int => 0;
+    export let by_flow = func(stream: int64) -> int => 0;
+    export let by_loan = func(lease: int64) -> int => 0;
+    export let by_number = func(descriptor: int32) -> int => 0;
+    export let plural = func(handles: int64[list]) -> int => 0;
+    export let variadic = func(ids: ...int64) -> int => 0;
+    export let camel = func(socketId: int64) -> int => 0;
+    export let narrow = func(handle: int32) -> int => 0;
+    export let word = func(handle: int) -> int => 0;
+    export let short = func(handle: uint16) -> int => 0;
+    export let maybe = func(handle: optional.Optional<int64>) -> int => 0;
+    export let listed = func(handle: int64[list]) -> int => 0;
+    export let array = func(handle: int64[]) -> int => 0;
+    export let fd_result = func -> optional.Optional<int64> => optional.Optional<int64>.None;
+    export let out_bytes = func(request: uint8[list]) -> int => 0;
+    export let out_root = func(root: uint64) -> int => 0;
+    export let stream_pair = func -> (int64, string) => (0, "");
+    export let callback: func(int64) -> int = func(handle: int64) -> int => 0;
+
+    export let out_tuple = func(pair: (int64, string)) -> int => 0;
+    export let out_result = func -> int64 => 0;
+    export let out_result_tuple = func -> (int64, string) => (0, "");
+    export let out_result_optional = func -> optional.Optional<int64> => optional.Optional<int64>.None;
+    export let out_global: int64 = 0;
+    export const OutConstantStream: int64 = 3;
+    export last out_last_handle: int64 = 4;
+
     export let Holder = class (
         export last handle: uint32;
+        export last handles: int64[list];
+        export last out_number: int64;
         export let init = func(opened: int64) {
             handle = 0;
+            handles = new;
+            out_number = opened;
         };
+        export static let make = func(sock: int64) -> Holder => new Holder(sock);
+        export static let make_sock = func(fd_number: int64) -> Holder => new Holder(fd_number);
         export let socket_id = func -> uint64 => 0;
         export let ask = func(service: string) -> int => 0;
         let unexported = func(id: int64) -> int64 => id;
@@ -612,10 +716,36 @@ NEURA_TEST(boundary, each_kind_of_plumbing_is_found) {
                    {
                        "hidden Plumbing.shown",
                        "host Plumbing.listen",
+                       "id-callable Plumbing.callback",
                        "id-field Plumbing.Holder.handle",
+                       "id-field Plumbing.Holder.handles",
+                       "id-field Plumbing.Rec.handle",
                        "id-parameter Plumbing.Holder.ask(service)",
                        "id-parameter Plumbing.Holder.init(opened)",
+                       "id-parameter Plumbing.Holder.make(sock)",
+                       "id-parameter Plumbing.Holder.make_sock(fd_number)",
+                       "id-parameter Plumbing.Rec.init(handle)",
+                       "id-parameter Plumbing.array(handle)",
+                       "id-parameter Plumbing.by_abbreviation(sock)",
+                       "id-parameter Plumbing.by_flow(stream)",
+                       "id-parameter Plumbing.by_link(connection)",
+                       "id-parameter Plumbing.by_loan(lease)",
+                       "id-parameter Plumbing.by_number(descriptor)",
+                       "id-parameter Plumbing.camel(socketId)",
+                       "id-parameter Plumbing.defaulted(handle)",
+                       "id-parameter Plumbing.listed(handle)",
+                       "id-parameter Plumbing.maybe(handle)",
+                       "id-parameter Plumbing.narrow(handle)",
+                       "id-parameter Plumbing.plain(handle)",
+                       "id-parameter Plumbing.plural(handles)",
+                       "id-parameter Plumbing.short(handle)",
+                       "id-parameter Plumbing.tuple(handle_pair)",
+                       "id-parameter Plumbing.variadic(ids)",
+                       "id-parameter Plumbing.word(handle)",
+                       "id-payload Plumbing.Event.Accepted(0)",
                        "id-result Plumbing.Holder.socket_id",
+                       "id-result Plumbing.fd_result",
+                       "id-result Plumbing.stream_pair",
                    },
                    "the fixture module");
 }
@@ -631,8 +761,10 @@ NEURA_TEST(boundary, plumbing_of_the_public_library_is_internal) {
         // they cannot be .Internal until a generated call can be told from a written one. What select_handle
         // returns is accepted by no program-reachable member (Task's and Pending's constructors are not
         // exported or take a library seal; a channel State goes back only through constructors that take a
-        // library seal), and each finisher called by hand gives its operation's typed result or traps
-        // (tests/concurrency/select-by-hand.nra).
+        // library seal). Called by hand, a finisher whose result carries a value takes it from the operation or
+        // traps; send_selected and Timer.wait_selected only translate the code, so code 0 reads Sent on a closed
+        // channel and Fired on a timer that has not fired, an answer outside the select protocol that a select
+        // itself never gives (tests/concurrency/select-by-hand.nra, `typed` and `honest`).
         "hidden Channel.Receiver.receive_selected",
         "hidden Channel.Receiver.select_handle",
         "hidden Channel.Sender.select_handle",
@@ -646,7 +778,9 @@ NEURA_TEST(boundary, plumbing_of_the_public_library_is_internal) {
         "id-result Pending.Pending.select_handle",
         "id-result Task.Task.select_handle",
         // Public desktop API (Stdlib.md, Std.Desktop): a window by its handle, and a call's request ID, which a
-        // program builds a Call around to test its Dispatcher. Replies go through Context.run.
+        // program builds a Call around to test its Dispatcher. Replies go through Context.run. The window host
+        // refuses a window number it never handed out or whose window is closed, and drops a reply to a call ID
+        // it never sent (tests/desktop/bridge_test.js).
         "id-field Desktop.Call.id",
         "id-field Desktop.Window.handle",
         "id-parameter Desktop.Call.init(call_id)",
@@ -659,10 +793,6 @@ NEURA_TEST(boundary, plumbing_of_the_public_library_is_internal) {
         "id-parameter Ebpf.LoadedMap.init(host_handle)",
         "id-parameter Ebpf.LoadedProgram.init(host_handle)",
         "id-parameter Ebpf.map_update(socket_handle)",
-        // The host refuses a lease number it did not hand out; a library test forges one to check that refusal.
-        "id-parameter Sql.Connection.init(handle_value)",
-        // The QUIC calls of a WebTransport session are stubs that trap: the handle reaches no host object.
-        "id-parameter Session.WebTransportSession.init(handle)",
         // Protocol stream, session and setting IDs (QUIC, HTTP/2, HTTP/3, WebTransport), not host objects.
         "id-field H2.FrameHeader.stream_id",
         "id-field QuicStream.QuicStream.id",
@@ -671,7 +801,6 @@ NEURA_TEST(boundary, plumbing_of_the_public_library_is_internal) {
         "id-parameter H3.Settings.add(id)",
         "id-parameter H3.Settings.get_or(id)",
         "id-parameter H3.is_reserved_setting(id)",
-        "id-parameter Session.WebTransportSession.init(id)",
         "id-parameter StreamId.PeerStreams.receive(id)",
         "id-parameter StreamId.index_of(id)",
         "id-parameter StreamId.is_bidirectional(id)",
@@ -704,6 +833,64 @@ NEURA_TEST(boundary, plumbing_of_the_public_library_is_internal) {
         "id-parameter SrvLookup.SrvLookup.lookup(service)",
         "id-parameter SrvLookup.SrvLookup.socket_addresses(service)",
         "id-parameter SrvLookup.service_name(service)",
+        // QUIC stream numbers inside the connection the object holds: the host looks a stream up in that
+        // connection's own table, and a number that is a live stream of another connection is InvalidInput there
+        // (tests/host-standalone/quic-provider.cpp). The numbers a connection returns are its own streams.
+        "id-parameter QuicConnection.QuicConnection.finish_stream(stream)",
+        "id-parameter QuicConnection.QuicConnection.receive_on(stream)",
+        "id-parameter QuicConnection.QuicConnection.send_on(stream)",
+        "id-result QuicConnection.QuicConnection.accept_stream",
+        "id-result QuicConnection.QuicConnection.open_stream",
+        // The same calls of a WebTransport session: its constructor is .Internal and no library function makes
+        // one, so a program holds none; its QUIC calls are stubs that trap.
+        "id-parameter Session.WebTransportSession.finish_stream(stream)",
+        "id-parameter Session.WebTransportSession.receive_on(stream)",
+        "id-parameter Session.WebTransportSession.send_on(stream)",
+        "id-result Session.WebTransportSession.accept_stream",
+        "id-result Session.WebTransportSession.open_stream",
+        // Protocol numbers: HTTP/2 stream IDs, settings and window sizes, HTTP/3 setting IDs, a DNS message ID,
+        // HPKE algorithm IDs and the stream type a WebTransport stream header carries.
+        "id-field H2.H2Settings.connection_buffer",
+        "id-field H2.H2Settings.stream_window",
+        "id-field H2.Settings.ids",
+        "id-field H3.Settings.ids",
+        "id-field Message.Header.id",
+        "id-parameter H2.FrameHeader.init(stream)",
+        "id-parameter H2.Settings.add(id)",
+        "id-parameter H2.Settings.get_or(id)",
+        "id-parameter Message.query(id)",
+        "id-result H2.H2ServerStream.id",
+        "id-result H2.H2Stream.id",
+        "id-result Hpke.aead_id",
+        "id-result Hpke.kdf_id",
+        "id-result Hpke.kem_id",
+        "id-result Wire.read_stream_header",
+        // Plain values: integers a Biscuit fact, a foreign call or a variadic argument carries, a date, cache
+        // lifetimes in seconds and a body length.
+        "id-payload BiscuitExternals.ExternalMapKey.Integer(0)",
+        "id-payload BiscuitExternals.ExternalValue.Date(0)",
+        "id-payload BiscuitExternals.ExternalValue.Integer(0)",
+        "id-payload Cache.Lifetime.Expires(0)",
+        "id-payload Cache.Lifetime.Heuristic(0)",
+        "id-payload Cache.Lifetime.MaxAge(0)",
+        "id-payload Cache.Lifetime.SharedMaxAge(0)",
+        "id-payload ForeignValue.ForeignValue.Int64(0)",
+        "id-payload ForeignValue.ForeignValue.UInt64(0)",
+        "id-payload Variadic.Argument.Signed(0)",
+        "id-payload Variadic.Argument.Unsigned(0)",
+        "id-payload Wire.BodyFraming.Length(0)",
+        // Counters the program owns: health watcher numbers that a HealthService or HealthRegistry hands out and
+        // looks up in its own table.
+        "id-field Health.Watcher.id",
+        "id-parameter Health.HealthService.cancel_watch(id)",
+        "id-parameter HealthServer.HealthRegistry.unsubscribe(id)",
+        "id-parameter Health.Watcher.init(watcher_id)",
+        // A command ticket: a Root's own counter, consumed by Root.complete through Commands.run, which looks it up
+        // in that root's tickets. No host service takes a ticket. A program's TaskHost that reports one that has
+        // not completed drops that run: its command forgets the ticket and stays Running.
+        "id-payload Ui.Wake.Completed(0)",
+        // A test transport's next message ID.
+        "id-field DnsTransport.MemoryTransport.wrong_id_next",
     };
     check_plumbing(found, wanted, "the public standard library");
 }

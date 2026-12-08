@@ -265,9 +265,16 @@ public:
                    << " synthetic=" << (synthetic(slot.symbol) ? 1 : 0)
                    << " path=";
             print_quoted(output, owner_path(slot.symbol));
+            // A generic function's instance carries its arguments in its
+            // name; its result's template is the generic itself.
+            auto template_id = no_symbol;
             if (const auto found = templates.find(std::tuple{item.span.file, item.span.offset, item.kind, item.name});
-                found != templates.end()) {
-                const auto& written = symbol(found->second).type;
+                found != templates.end())
+                template_id = found->second;
+            else if (const auto function = function_instances_.find(slot.symbol); function != function_instances_.end())
+                template_id = function->second->generic;
+            if (valid(template_id)) {
+                const auto& written = symbol(template_id).type;
                 const auto* written_element = reference_element(written);
                 const auto* template_element =
                     (written.kind == TypeKind::Array || written.kind == TypeKind::List) && written.arguments.size() == 1

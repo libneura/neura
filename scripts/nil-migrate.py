@@ -333,6 +333,10 @@ def declared_type_place(text, slot):
                 start = next(stream, None)
                 return ("written", start[2]) if start else None
             if following[1] in (b"=", b";", b")", b",", b"in"):
+                # A binding that no declaration keyword introduces (a match
+                # pattern, a loop variable) has no place for a type.
+                if slot.kind != "parameter" and (previous is None or previous[1] not in MODIFIERS):
+                    return ("binding", end)
                 return ("inferred", end)
             return None
         if kind == "punct" and value in (b"{", b"}", b";"):
@@ -568,7 +572,11 @@ class Migration:
         def mark(key, reason, origin, site):
             if key in self.marked:
                 return
-            if key in self.cut:
+            # A slot typed by a type parameter keeps its `T`; a nil reaching
+            # it through an instance belongs to the type argument the client
+            # writes, not to the generic's author.
+            node = nodes.get(key)
+            if key in self.cut and not (node is not None and node.tparam and key not in self.template_marked):
                 self.blocked[key].add((origin, reason, site))
                 return
             self.marked[key] = (reason, origin, site)
@@ -845,11 +853,15 @@ def plan(migration):
             report["refused"].append((node.file, node.offset, "declaration text not found", node.label()))
             continue
         how, offset = place
+        if how == "binding":
+            report["refused"].append((node.file, node.offset, "a pattern or loop binding takes the type of what it "
+                                      "binds; that declaration is not optional", node.label()))
+            continue
         if how == "inferred":
             if reason == "initializer" or (node.kind == "result" and reason == "return"):
                 report["inferred"].append((node, reason))
                 continue
-            spelling = spell(spellings, node.type, node.file, sources)
+            spelling = spell(spellings, written_canon(node), node.file, sources)
             if spelling is None or node.elem:
                 report["refused"].append((node.file, node.offset, "no written type and no spelling of "
                                           + short(node.type) + " in the file", node.label()))
@@ -919,7 +931,7 @@ def plan(migration):
         if node.tparam and key in migration.marked and key not in migration.template_marked:
             tparam_targ[key] = True
     receiver_sites = {}
-    for slot, kind, canon, narrowed, cast, read, site in sorted(migration.uses):
+    for slot, kind, canon, narrowed, cast, read, site in sorted(migration.uses, key=repr):
         if not absent(slot, narrowed) or not kept(site[0]):
             continue
         node = nodes.get(slot)
@@ -948,7 +960,9 @@ def plan(migration):
         if not balanced(expression) or not following.startswith((b".", b"[")) or following.startswith(b".."):
             report["refused-use"].append((site, "receiver: expression extent not exact", nodes.get(slot), canon))
             continue
-        spelling = spell(spellings, canon, file, sources)
+        owner = nodes.get(slot)
+        spelling = spell(spellings, written_canon(owner) if owner is not None and canon == owner.type else canon, file,
+                         sources)
         if spelling is None:
             report["refused-use"].append((site, "receiver: no spelling of " + short(canon) + " in the file",
                                           nodes.get(slot), canon))
@@ -1100,6 +1114,14 @@ def template_extent(sources, parameter):
     return extent
 
 
+def written_canon(node):
+    """The type to spell for a declaration: in an instance of a generic, the
+    type its template writes (`Node<K, V>`, not `Node<Code, int>`)."""
+    if node.instance and node.template and not node.tparam:
+        return node.template
+    return node.type
+
+
 def in_template_text(sources, node, site):
     """Whether a use lies in the text of the generic whose type parameter
     the slot has; uses in client code take a receiver cast instead."""
@@ -1116,6 +1138,48 @@ def short(canon):
 # ---------------------------------------------------------------------------
 # Report
 
+def write_marks(out, migration, report):
+    """Every marked declaration of a kept file, one per line, with what the
+    rewrite did with it and its chain back to the seed: the list to read
+    against another inference."""
+    nodes = migration.nodes
+    disposition = {}
+    for node, reason, written in report["declarations"]:
+        disposition.setdefault(node.key, "rewritten" if written != "added" else "rewritten (type added)")
+    for node, reason in report["inferred"]:
+        disposition.setdefault(node.key, "type follows from the initializer")
+    for node, reason in report["through-type-argument"]:
+        disposition.setdefault(node.key, "through a type argument (the template keeps T)")
+    for node, reason in report["synthetic"]:
+        disposition.setdefault(node.key, "compiler-made, no text")
+    for key in report["author"]:
+        disposition.setdefault(key, "author row")
+    refused = {}
+    for file, offset, why, label in report["refused"]:
+        refused.setdefault(label, why)
+    rows = []
+    for key in migration.marked:
+        if key[0] == "targ" or not migration.kept(nodes[key]):
+            continue
+        node = nodes[key]
+        what = disposition.get(key) or ("refused: " + refused[node.label()] if node.label() in refused else "other")
+        chain = " <- ".join(reason if step == key else f"{step_label(nodes, step)} ({reason})"
+                            for step, reason, site in migration.chain(key))
+        rows.append((node.file, node.offset, node.kind, node.name, node.elem, node.instance or "",
+                     f"{node.label()}{' in ' + short(node.instance) if node.instance else ''} ; {what} ; {chain}\n"))
+    for row in sorted(rows):
+        out.write(row[-1])
+
+
+def step_label(nodes, key):
+    if key is None:
+        return "-"
+    if key[0] == "targ":
+        return f"type argument {short(key[2])} of {short(key[1])}"
+    node = nodes.get(key)
+    return node.label() + (f" in {short(node.instance)}" if node.instance else "") if node else str(key)
+
+
 def write_report(out, migration, edits, report, applied):
     nodes = migration.nodes
     marked = [k for k in migration.marked if k[0] != "targ" and migration.kept(nodes[k])]
@@ -1127,6 +1191,9 @@ def write_report(out, migration, edits, report, applied):
     seeds = sum(1 for k in marked if migration.marked[k][0] in SEED_REASONS)
     w(f"marked declarations: {len(marked)} (seeds {seeds}, through a flow {len(marked) - seeds}; "
       f"elements {sum(1 for k in marked if k[4])})\n")
+    texts = {k[:5] for k in marked}
+    w(f"  in the source text (each instance of a generic counted once): {len(texts)} "
+      f"(exported {sum(1 for t in texts if any(nodes[k].export for k in marked if k[:5] == t))})\n")
     reasons = collections.Counter(migration.marked[k][0] for k in marked)
     w("  by reason: " + ", ".join(f"{r} {c}" for r, c in sorted(reasons.items())) + "\n")
     w(f"  exported: {sum(1 for k in marked if nodes[k].export)} "
@@ -1349,6 +1416,7 @@ def main(argv=None):
     parser.add_argument("--old-valid-only", action="store_true",
                         help="apply only the edits the old typing accepts ('as C' around receivers, added types "
                              "without '?'), to check their spellings with the old compiler")
+    parser.add_argument("--marks", help="write every marked declaration with what the rewrite did with it here")
     parser.add_argument("--keep-graphs", help="also write each program's graph into this directory, for --graph")
     parser.add_argument("--report", help="write the report here instead of standard output")
     action = parser.add_mutually_exclusive_group()
@@ -1404,6 +1472,9 @@ def main(argv=None):
     finally:
         if args.report:
             out.close()
+    if args.marks:
+        with open(args.marks, "w", encoding="utf-8") as handle:
+            write_marks(handle, migration, report)
     if args.write:
         for file, text in sorted(changed.items()):
             with open(os.path.join(sources.root, file), "wb") as handle:

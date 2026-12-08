@@ -632,10 +632,13 @@ export let Model = module (
         if (ordinal < 0 || ordinal >= table.length) {
             trap_with_message("reflection: no type has ordinal " + ordinal.to_string());
         }
-        if (cache[ordinal] == nil) {
-            cache[ordinal] = new TypeDescriptor(ordinal, table[ordinal]);
+        let found = cache[ordinal];
+        if (found != nil) {
+            return found;
         }
-        return cache[ordinal];
+        last made = new TypeDescriptor(ordinal, table[ordinal]);
+        cache[ordinal] = made;
+        return made;
     };
 
     let name_of = func(ordinal: int) -> string {

@@ -125,4 +125,23 @@ bool allowed_url(std::string_view value) {
     return contains("http https mailto tel", scheme);
 }
 
+// An SVG presentation value with no backslash, whose every url( in any ASCII case is url(#name), the name
+// matching [A-Za-z][A-Za-z0-9_-]*.
+bool allowed_presentation(std::string_view value) {
+    if (value.find('\\') != std::string_view::npos) return false;
+    const auto lower = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; };
+    const auto letter = [](char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); };
+    const auto name_char = [&](char c) { return letter(c) || (c >= '0' && c <= '9') || c == '_' || c == '-'; };
+    for (std::size_t i = 0; i + 4 <= value.size(); ++i) {
+        if (lower(value[i]) != 'u' || lower(value[i + 1]) != 'r' || lower(value[i + 2]) != 'l' || value[i + 3] != '(')
+            continue;
+        auto end = i + 4;
+        if (end + 1 >= value.size() || value[end] != '#' || !letter(value[end + 1])) return false;
+        end += 2;
+        while (end < value.size() && name_char(value[end])) ++end;
+        if (end >= value.size() || value[end] != ')') return false;
+    }
+    return true;
+}
+
 } // namespace html_bindings

@@ -290,6 +290,10 @@ private:
         if (html_bindings::contains(html_bindings::url_attributes, attribute.name) && !html_bindings::allowed_url(value))
             throw Diagnostic(span, "URL not allowed").with_code("E1007")
                 .label("use a relative URL or the https, http, mailto or tel scheme");
+        if (element.svg && html_bindings::contains(html_bindings::svg_presentation, attribute.name) &&
+            !html_bindings::allowed_presentation(value))
+            throw Diagnostic(span, "URL not allowed").with_code("E1007")
+                .label("a presentation attribute takes url() only as url(#name), and no backslash");
         if (attribute.name == "srcset") {
             for (const auto& [begin, end] : srcset_urls(value)) {
                 const auto candidate = value.substr(begin, end - begin);

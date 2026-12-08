@@ -214,7 +214,18 @@ function allowedAttribute(record, name) {
         ((record.svg ? SVG_ATTRIBUTES : HTML_ATTRIBUTES).get(record.tag)?.has(name) ?? false);
 }
 
-function allowedAttributeValue(name, value) {
+// An SVG presentation value with no backslash, whose every url( in any ASCII case is url(#name), the name
+// matching [A-Za-z][A-Za-z0-9_-]*.
+function allowedPresentation(value) {
+    if (value.includes("\\")) return false;
+    for (const match of value.matchAll(/[Uu][Rr][Ll]\(/gu)) {
+        if (!/^[Uu][Rr][Ll]\(#[A-Za-z][A-Za-z0-9_-]*\)/u.test(value.slice(match.index))) return false;
+    }
+    return true;
+}
+
+function allowedAttributeValue(record, name, value) {
+    if (record.svg && SVG_PRESENTATION.has(name) && !allowedPresentation(value)) return false;
     if (URL_ATTRIBUTES.has(name)) return allowedUrl(value);
     if (name === "srcset")
         return srcsetUrls(value).every(([begin, end]) => allowedUrl(value.slice(begin, end), SRCSET_REFUSED_SCHEMES));
@@ -355,7 +366,7 @@ class BatchValidation {
         if (op.op === "attribute") {
             check(allowedAttribute(record, op.name), "attribute name is unavailable");
             check(op.value === null || text(op.value), "invalid attribute value");
-            if (op.value !== null) check(allowedAttributeValue(op.name, op.value), "URL scheme is unavailable");
+            if (op.value !== null) check(allowedAttributeValue(record, op.name, op.value), "URL is unavailable");
         } else if (op.op === "variable") {
             check(typeof op.name === "string" && /^--[A-Za-z0-9_-]+$/u.test(op.name) && variable(op.value),
                   "invalid custom property");

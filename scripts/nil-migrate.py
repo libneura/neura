@@ -36,8 +36,10 @@ What it decides
   `Cell<Builder?>` at every place the instance is written), and every
   declaration of type `T` in that instance follows. One that the generic's
   own code makes absent (a `nil` in its body) is rewritten `T?`.
-- Author rows: an exported declaration of a public library module (not
-  under `internal/`) is never rewritten unless the decisions file says so;
+- Author rows: a declaration of a public library module (not under
+  `internal/`) that is reachable from outside its file (it and every
+  declaration enclosing it exported; a parameter through its function) is
+  never rewritten unless the decisions file says so;
   it stops the propagation, and the report lists the flows into it and the
   marks that depend on it. `--no-cuts` follows them as if decided optional,
   for comparison with the plain inference.
@@ -72,13 +74,14 @@ on any machine: paths are relative to --root and every list is sorted.
 Graph format (`neura emit-ir --nil-graph`; this script is its only reader).
 Places are `"file":offset:length` in bytes.
   slot ID KIND "NAME" sym=N elem=0|1 type="T" at PLACE:LINE:COL export=0|1
-       synthetic=0|1 path="A.B.name" [template="T"] [instance="G<..>"]
+       public=0|1 synthetic=0|1 path="A.B.name" [template="T"] [instance="G<..>"]
   edge FROM TO KIND narrowed=plain|kept|lost [cast=C] [read=OP] at PLACE
   seed TO REASON at PLACE
   use SLOT KIND type="T" narrowed=... [cast=C] [read=OP] [generated] at PLACE
   cast C type="T" [generated] at PLACE
   equals operator|written|generated slots=ID:narrowed,... at PLACE
   foreign null_segment|is_null at PLACE [receiver=OFFSET:LENGTH]
+  generic "NAME" at PLACE:LINE:COL instances=N
   type "T" [parameter="T"] at PLACE
 followed by the constructor table of `--nil-table`.
 """
@@ -86,6 +89,7 @@ followed by the constructor table of `--nil-table`.
 from __future__ import annotations
 
 import argparse
+import shlex
 import collections
 import concurrent.futures
 import difflib
@@ -102,7 +106,7 @@ QUOTED = r'"((?:[^"\\]|\\.)*)"'
 PLACE = r'at ' + QUOTED + r':(\d+):(\d+)'
 
 SLOT = re.compile(r'^  slot (\d+) (\w+) ' + QUOTED + r' sym=(\d+) elem=([01]) type=' + QUOTED + r' ' + PLACE +
-                  r':(\d+):(\d+) export=([01]) synthetic=([01]) path=' + QUOTED +
+                  r':(\d+):(\d+) export=([01]) public=([01]) synthetic=([01]) path=' + QUOTED +
                   r'(?: template=' + QUOTED + r')?(?: instance=' + QUOTED + r')?$')
 EDGE = re.compile(r'^  edge (\d+) (\d+) (\w+) narrowed=(\w+)(?: cast=(\d+))?(?: read=(\w+))? ' + PLACE + '$')
 SEED = re.compile(r'^  seed (\d+) (\S+) (\S+) ' + PLACE + '$')
@@ -111,6 +115,7 @@ USE = re.compile(r'^  use (\d+) (\S+) type=' + QUOTED + r' narrowed=(\w+)(?: cas
 CAST = re.compile(r'^  cast (\d+) type=' + QUOTED + r'( generated)? ' + PLACE + '$')
 EQUALS = re.compile(r'^  equals (\w+) slots=(\S+) ' + PLACE + '$')
 FOREIGN = re.compile(r'^  foreign (\w+) ' + PLACE + r'(?: receiver=(\d+):(\d+))?$')
+GENERIC = re.compile(r'^  generic ' + QUOTED + r' ' + PLACE + r':(\d+):(\d+) instances=(\d+)$')
 TYPE = re.compile(r'^  type ' + QUOTED + r'(?: parameter=' + QUOTED + r')? ' + PLACE + '$')
 INIT = re.compile(r'^  init %(\d+) of %(\d+) ' + QUOTED + r' (open|final)(.*?)(?: at ' + QUOTED + r':(\d+):(\d+))?$')
 NOINIT = re.compile(r'^  class %(\d+) ' + QUOTED + r' (open|final) no-init(.*?)(?: at ' + QUOTED + r':(\d+):(\d+))?$')
@@ -141,6 +146,7 @@ class Program:
         self.equals = []
         self.foreign = []
         self.types = []
+        self.generics = []
         self.inits = []
         self.no_inits = []
         self.init_uses = []
@@ -161,8 +167,8 @@ def parse_graph(name, text):
                 program.slots[int(m[1])] = {
                     "kind": m[2], "name": unquote(m[3]), "sym": int(m[4]), "elem": m[5] == "1", "type": unquote(m[6]),
                     "file": unquote(m[7]), "offset": int(m[8]), "length": int(m[9]), "line": int(m[10]),
-                    "column": int(m[11]), "export": m[12] == "1", "synthetic": m[13] == "1", "path": unquote(m[14]),
-                    "template": unquote(m[15]), "instance": unquote(m[16]) or ""}
+                    "column": int(m[11]), "export": m[12] == "1", "public": m[13] == "1", "synthetic": m[14] == "1",
+                    "path": unquote(m[15]), "template": unquote(m[16]), "instance": unquote(m[17]) or ""}
             elif m := EDGE.match(line):
                 program.edges.append({"from": int(m[1]), "to": int(m[2]), "kind": m[3], "narrowed": m[4],
                                       "cast": int(m[5]) if m[5] else None, "read": m[6], "file": unquote(m[7]),
@@ -184,6 +190,9 @@ def parse_graph(name, text):
             elif m := FOREIGN.match(line):
                 program.foreign.append({"kind": m[1], "file": unquote(m[2]), "offset": int(m[3]), "length": int(m[4]),
                                         "receiver": (int(m[5]), int(m[6])) if m[5] else None})
+            elif m := GENERIC.match(line):
+                program.generics.append({"name": unquote(m[1]), "file": unquote(m[2]), "offset": int(m[3]),
+                                         "line": int(m[5]), "column": int(m[6]), "instances": int(m[7])})
             elif m := TYPE.match(line):
                 program.types.append({"type": unquote(m[1]), "parameter": unquote(m[2]), "file": unquote(m[3]),
                                       "offset": int(m[4]), "length": int(m[5])})
@@ -383,6 +392,7 @@ class Migration:
         self.equals = set()
         self.foreign = set()
         self.types = {}                             # (file, offset, length) -> (type, parameter)
+        self.generics = {}                          # (file, offset) -> [name, line, column, instances]
         self.unassigned = {}                        # field key -> set of (class, init place, kind, helper)
         self.no_init = {}
         self.init_uses = set()
@@ -412,7 +422,7 @@ class Migration:
             node.template = canonical_paths(row["template"], self.sources) if row["template"] else None
             node.instance = key[5]
             node.tparam = bool(node.template and node.template.startswith("$") and "<" not in node.template)
-            node.public = (node.export and file.startswith("stdlib/") and "/internal/" not in file)
+            node.public = (row["public"] and file.startswith("stdlib/") and "/internal/" not in file)
             node.programs = 1
             self.nodes[key] = node
         for edge in program.edges:
@@ -460,6 +470,10 @@ class Migration:
             self.equals.add((self.site(call["file"], call["offset"], call["length"]), slots))
         for row in program.foreign:
             self.foreign.add((row["kind"], self.site(row["file"], row["offset"], row["length"]), row["receiver"]))
+        for row in program.generics:
+            file = self.sources.relative(row["file"])
+            entry = self.generics.setdefault((file, row["offset"]), [row["name"], row["line"], row["column"], 0])
+            entry[3] += row["instances"]
         for row in program.types:
             if not row["file"]:
                 continue
@@ -1137,6 +1151,10 @@ def write_report(out, migration, edits, report, applied):
       f"{len(report['helper'])}, value fields unassigned {len(report['value-unassigned'])}, classes without init "
       f"{len(report['no-init'])}, uses of a partial instance {len(report['instance'])}\n")
     w(f"files changed: {len(applied)}\n")
+    unreached = sorted((file, entry[1], entry[2], entry[0]) for (file, offset), entry in migration.generics.items()
+                       if entry[3] == 0 and not os.path.isabs(file) and
+                       (not migration.only or any(file == p or file.startswith(p + "/") for p in migration.only)))
+    w(f"generics no program instantiates (bodies not analyzed): {len(unreached)}\n")
 
     def place(site):
         file, offset, length = site
@@ -1246,6 +1264,9 @@ def write_report(out, migration, edits, report, applied):
     w("\ncompiler-made declarations that are marked (no text to rewrite):\n")
     for node, reason in sorted(report["synthetic"], key=lambda r: r[0].key):
         w(f"  {node.label()} ; {chain(node.key)}\n")
+    w("\ngenerics no program instantiates (their bodies were not analyzed; add a program that uses them):\n")
+    for file, line, column, name in unreached:
+        w(f"  {file}:{line}:{column} {name}\n")
 
 
 # ---------------------------------------------------------------------------
@@ -1278,9 +1299,18 @@ def library_program(root, directory):
     return paths
 
 
+def program_arguments(program):
+    """The emit-ir arguments of a program line: files joined by `+` compile
+    together, and options such as `-I DIR` pass through."""
+    arguments = []
+    for word in shlex.split(program):
+        arguments += [word] if word.startswith("-") or (arguments and arguments[-1] == "-I") else word.split("+")
+    return arguments
+
+
 def run_graph(neura, program, cwd):
-    files = program.split("+")
-    result = subprocess.run([neura, "emit-ir", "--nil-graph", *files], capture_output=True, text=True, cwd=cwd)
+    result = subprocess.run([neura, "emit-ir", "--nil-graph", *program_arguments(program)], capture_output=True,
+                            text=True, cwd=cwd)
     if result.returncode != 0:
         return program, None, result.stderr
     return program, result.stdout, None
@@ -1310,14 +1340,16 @@ def main(argv=None):
     parser.add_argument("--root", default=".", help="the tree to rewrite (default: the working directory)")
     parser.add_argument("--jobs", type=int, default=1)
     parser.add_argument("--library", action="store_true", help="add a program that imports the whole library")
-    parser.add_argument("--programs", help="a file listing programs, one per line ('a.nra+b.nra' compiles together)")
+    parser.add_argument("--programs", help="a file listing programs, one per line ('a.nra+b.nra' compiles together; "
+                        "'-I DIR' adds a source root)")
     parser.add_argument("--graph", action="append", default=[], help="a graph written by emit-ir --nil-graph")
     parser.add_argument("--decisions", help="author decisions: 'FILE PATH KIND[[]] optional|present [LINE]' per line")
     parser.add_argument("--only", action="append", default=[], help="rewrite and report only files under this path")
     parser.add_argument("--no-cuts", action="store_true", help="follow author rows as if decided optional")
     parser.add_argument("--old-valid-only", action="store_true",
-                        help="apply only the edits the old typing accepts ('as C' around receivers), to check "
-                             "their spellings with the old compiler")
+                        help="apply only the edits the old typing accepts ('as C' around receivers, added types "
+                             "without '?'), to check their spellings with the old compiler")
+    parser.add_argument("--keep-graphs", help="also write each program's graph into this directory, for --graph")
     parser.add_argument("--report", help="write the report here instead of standard output")
     action = parser.add_mutually_exclusive_group()
     action.add_argument("--write", action="store_true", help="rewrite the files in place")
@@ -1343,7 +1375,12 @@ def main(argv=None):
             neura = os.path.abspath(args.neura)
             with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
                 results = list(pool.map(lambda p: run_graph(neura, p, sources.root), sorted(set(programs))))
-            for program, text, error in results:
+            if args.keep_graphs:
+                os.makedirs(args.keep_graphs, exist_ok=True)
+            for number, (program, text, error) in enumerate(results):
+                if args.keep_graphs and text is not None:
+                    with open(os.path.join(args.keep_graphs, f"{number:05d}.graph"), "w", encoding="utf-8") as handle:
+                        handle.write(text)
                 if text is None:
                     migration.failed.append(sources.relative(program) if os.path.exists(program) else program)
                 else:
@@ -1352,7 +1389,13 @@ def main(argv=None):
     edits, report = plan(migration)
     if args.old_valid_only:
         for file in list(edits.by_file):
-            edits.by_file[file] = [e for e in edits.by_file[file] if e[4].startswith("receiver")]
+            # The receivers' casts, and each added type without its `?`, so
+            # the typing before the change checks their spellings.
+            edits.by_file[file] = [e if e[4].startswith("receiver") else
+                                   (e[0], e[1], e[2].replace(b"? ", b" ") if e[2].endswith(b"? ") else e[2][:-1],
+                                    e[3], e[4])
+                                   for e in edits.by_file[file]
+                                   if e[4].startswith("receiver") or e[4] in ("type added", "result type added")]
     applied = edits.apply(sources)
     changed = {f: t for f, t in applied.items() if t != sources.text(f)}
     out = open(args.report, "w", encoding="utf-8") if args.report else sys.stdout

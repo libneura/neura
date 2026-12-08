@@ -243,6 +243,33 @@ let f = func() -> int => take(nil);
 """, path="stdlib/std/demo.nra",
      contains=["author rows (exported from a public library module, not rewritten): 1", "in: nil at stdlib/std/demo.nra:4:31"])
 
+# An exported member of a class its module does not export is not reachable
+# from outside the file, so it is rewritten like any other declaration.
+case("private-class-member", """
+export let Holder = module (
+    let Inner = class ( export let item: Box = nil; );
+    export let make = func() -> int => 0;
+);
+""", """
+export let Holder = module (
+    let Inner = class ( export let item: Box? = nil; );
+    export let make = func() -> int => 0;
+);
+""", path="stdlib/std/demo.nra", contains=["author rows (exported from a public library module, not rewritten): 0"])
+
+# A program that imports the library: the library's own files lie outside
+# the root and stay as they are, whatever the program's flows say.
+with tempfile.TemporaryDirectory(prefix="nil-migrate-") as temporary:
+    root = Path(temporary)
+    library = Path(SCRIPT).parents[1] / "stdlib/std/core/optional.nra"
+    before = library.read_bytes()
+    program = root / "main.nra"
+    program.write_text(OPTIONAL + PRELUDE + "let f = func() -> Optional<Box> => Optional<Box>.None;\n",
+                       encoding="utf-8")
+    migrate(root, [program])
+    assert library.read_bytes() == before, "a library file outside the root was rewritten"
+    assert "-> Box? =>" in program.read_text(encoding="utf-8"), program.read_text(encoding="utf-8")
+
 # The same program, decided optional by the author.
 with tempfile.TemporaryDirectory(prefix="nil-migrate-") as temporary:
     root = Path(temporary)

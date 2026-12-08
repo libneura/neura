@@ -261,7 +261,8 @@ public:
             output << ':' << item.span.line << ':' << item.span.column;
             // A parameter is part of its function's exported signature.
             const auto& owner = item.kind == SymbolKind::Parameter && valid(item.owner) ? symbol(item.owner) : item;
-            output << " export=" << (item.exported || owner.exported ? 1 : 0) << " synthetic=" << (synthetic(slot.symbol) ? 1 : 0)
+            output << " export=" << (item.exported || owner.exported ? 1 : 0) << " public=" << (visible(slot.symbol) ? 1 : 0)
+                   << " synthetic=" << (synthetic(slot.symbol) ? 1 : 0)
                    << " path=";
             print_quoted(output, owner_path(slot.symbol));
             if (const auto found = templates.find(std::tuple{item.span.file, item.span.offset, item.kind, item.name});
@@ -330,6 +331,20 @@ public:
             if (foreign.receiver_end > foreign.receiver_begin)
                 output << " receiver=" << foreign.receiver_begin << ':' << foreign.receiver_end - foreign.receiver_begin;
             output << '\n';
+        }
+        // Each generic declaration with the number of its instances: the
+        // graph holds no slots for the body of a generic this program never
+        // instantiates, and the migrator reports those it never saw.
+        std::map<SymbolId, std::size_t> instance_counts;
+        for (const auto& [instance, record] : instances_) ++instance_counts[record->generic];
+        for (const auto& [instance, record] : function_instances_) ++instance_counts[record->generic];
+        for (SymbolId id = 0; id < program_.symbols.size(); ++id) {
+            const auto& item = symbol(id);
+            if (item.generics.empty() || item.span.file.empty()) continue;
+            output << "  generic ";
+            print_quoted(output, item.name);
+            print_extent(output, item.span.file, item.span.offset, item.span.offset + item.span.length);
+            output << ':' << item.span.line << ':' << item.span.column << " instances=" << instance_counts[id] << '\n';
         }
         // Each written type once, in the order lowering met them.
         std::set<std::tuple<std::string, std::size_t, std::size_t>> seen;
@@ -456,6 +471,24 @@ private:
 
     // The names of the declarations that hold `id`, outermost first, ending
     // with its own: a key that does not change when lines move.
+    // Whether a declaration is reachable from outside its file: it and every
+    // declaration that encloses it, up to the file, is exported (a parameter
+    // through its function). An instance counts as its generic declaration.
+    bool visible(SymbolId id) const {
+        if (symbol(id).kind == SymbolKind::Parameter) id = symbol(id).owner;
+        for (auto scope = id; valid(scope); scope = symbol(scope).owner) {
+            const auto& item = symbol(scope);
+            if (item.kind == SymbolKind::File) return true;
+            auto declared = scope;
+            if (const auto found = instances_.find(scope); found != instances_.end() && valid(found->second->generic))
+                declared = found->second->generic;
+            else if (const auto function = function_instances_.find(scope); function != function_instances_.end())
+                declared = function->second->generic;
+            if (!symbol(declared).exported) return false;
+        }
+        return false;
+    }
+
     std::string owner_path(SymbolId id) const {
         std::vector<std::string> names;
         for (auto scope = id; valid(scope); scope = symbol(scope).owner) {

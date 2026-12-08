@@ -1,0 +1,2 @@
+// A form attribute names the static id of a <form> in the same template.
+let view = html() { <form id="order"></form><input form="order" name="qty"><button form="order">Send</button> };

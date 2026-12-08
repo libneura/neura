@@ -1,0 +1,8 @@
+error[E1014]: invalid static document structure
+ --> $DIR/bad-form-owner-not-form.nra:1:78
+  |
+1 | let view = html() { <form id="order"></form><div id="box"></div><select form="box"></select> };
+  |                                                                              ^^^^^ the element with the static id 'box' is not a <form>
+  |                                                     ----- this id is written here
+
+For more information about this error, try `neura explain E1014`.

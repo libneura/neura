@@ -1,0 +1,11 @@
+// A character literal in parentheses gets the fix of the literal itself
+// (E0290): the group already holds `b'A' as T`, so no second pair of
+// parentheses is written.
+let negated: int32 = -(b'A' as int32);
+let grouped: int32 = (b'A' as int32);
+let added: int64 = 1 + (b'A' as int64);
+let nested: int64 = (((b'B' as int64)));
+let member = (b'C').to_string();
+let deep: int16 = -((b'D' as int16));
+let converted = ((b'E') as int32);
+let plain = (b'F');

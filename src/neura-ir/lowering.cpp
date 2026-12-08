@@ -3542,21 +3542,29 @@ IrNode Lowering::allocate(const Expr& expr, Context& context, const IrType* targ
     return finish_call(std::move(result));
 }
 
+// The token of a character literal, which a group around it does not
+// widen (E0290).
+const Span& character_token(const Expr& expr) {
+    return expr.chain_span.length ? expr.chain_span : expr.span;
+}
+
 // A retired character literal that lowering typed (E0290): the text that
 // replaces it, `b'A'` for a `byte` and `b'A' as T` for another integer type,
-// in parentheses where an operator or a postfix binds the literal. It is a
-// note in the sink, so a path that lowering abandons drops it; lower()
-// gathers the notes into one fix per literal.
+// in parentheses where an operator or a postfix binds the literal and no
+// group of its own holds it. It is a note in the sink, so a path that
+// lowering abandons drops it; lower() gathers the notes into one fix per
+// literal.
 void note_character_typing(const Expr& expr, const IrType& type) {
     auto* sink = DiagnosticSink::current();
-    const auto text = source_text(expr.span);
+    const auto& token = character_token(expr);
+    const auto text = source_text(token);
     if (!sink || !text) return;
     auto fix = byte_literal_spelling(*text);
     if (type.name != uint8_type.name) {
         fix += " as " + type.name;
-        if (expr.character_wrapped) fix = "(" + fix + ")";
+        if (expr.character_wrapped && !expr.grouped) fix = "(" + fix + ")";
     }
-    auto typing = Diagnostic(expr.span, "the character literal is written " + fix).with_code("E0290");
+    auto typing = Diagnostic(token, "the character literal is written " + fix).with_code("E0290");
     typing.arg("fix", fix);
     typing.edit().severity = Severity::Note;
     sink->report(std::move(typing));
@@ -3567,7 +3575,7 @@ void note_character_typing(const Expr& expr, const IrType& type) {
 void decline_character_fix(const Expr& expr, const std::string& reason) {
     auto* sink = DiagnosticSink::current();
     if (!sink) return;
-    auto declined = Diagnostic(expr.span, "the character literal has no fix here").with_code("E0290");
+    auto declined = Diagnostic(character_token(expr), "the character literal has no fix here").with_code("E0290");
     declined.arg("declined", reason);
     declined.edit().severity = Severity::Note;
     sink->report(std::move(declined));

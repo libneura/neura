@@ -140,7 +140,8 @@ struct Expr {
     // between ',' and ',', or beside its own connector).
     std::vector<Span> chain_connectors{};
     bool chain_bare{};
-    // The chain's own tokens, which a group around it does not widen.
+    // The chain's own tokens, or a character literal's, which a group
+    // around it does not widen (E0292, E0290).
     Span chain_span{};
     // Whether its comparisons written out, or a string chain's operands
     // joined with '+', stay within the syntax's nesting limit (E0809); a
@@ -199,7 +200,8 @@ struct Expr {
     bool byte_literal{};
     // A character literal that a prefix operator applies to, or that a
     // member access, index, call, `?` or postfix update follows: its typed
-    // fix `b'A' as T` is written in parentheses (E0290).
+    // fix `b'A' as T` is written in parentheses (E0290), unless the literal
+    // is already in a group of its own.
     bool character_wrapped{};
     // docs/design/Expressions030.md, Ranges with `..=` and String chains. A
     // Range holds two or more bounds and then, when `step_colon` is set, the

@@ -1299,6 +1299,187 @@ let App = module:program.Entry (
         self.client.request('continue')
         self.assertEqual(self.client.event('exited')['exitCode'], 134)
 
+    SCOPE_LOOP = """import Std.Io.Console as console;
+import Std.Program as program;
+let work = func(n: int) -> int => n + 1;
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let total = 0;
+        while (true) {
+            scope {
+                last task = spawn work(total);
+                total = task.join();
+                if (total == 3) {
+                    break;
+                }
+            }
+        }
+        let n = 0;
+        while (n < 3) { scope {
+            last other = spawn work(n);
+            n = other.join();
+        } }
+        console.print_line(total.to_string());
+        return program.ExitCode.Ok;
+    };
+);
+"""
+
+    EVENT_LOOP = """import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Concurrent.Channel as channels;
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let total = 0;
+        let (out, incoming, closer) = channels.open<int>(32);
+        for (let k in 0 .. 6) {
+            let _ = out.send(1);
+        }
+        while (true) {
+            select {
+                let v = incoming.receive() => { total = total + 1; if (total == 3) { break; } },
+            }
+        }
+        while (total < 6) {
+            let _ = out.send(1);
+            select {
+                let v = incoming.receive() => {
+                    total = total + 1;
+                },
+            }
+        }
+        for (let i in 0 .. 3) { select { let v = incoming.receive() => { total = total + 1; }, } }
+        console.print_line(total.to_string());
+        return program.ExitCode.Ok;
+    };
+);
+"""
+
+    def next_lines(self, path, start, count):
+        # Stops on `start`, then the lines of `count` steps over.
+        self.launch(path)
+        self.client.request('setBreakpoints', {'source': {'path': str(path)}, 'breakpoints': [{'line': start}]})
+        self.client.request('configurationDone')
+        stopped = self.client.event('stopped')
+        self.assertEqual(stopped['reason'], 'breakpoint')
+        self.client.request('setBreakpoints', {'source': {'path': str(path)}, 'breakpoints': []})
+        lines = []
+        for _ in range(count):
+            self.client.request('next', {'threadId': stopped['threadId']})
+            stopped = self.client.event('stopped')
+            self.assertEqual(stopped['reason'], 'step')
+            lines.append(self.frame()['line'])
+        self.client.request('continue')
+        self.assertEqual(self.client.event('exited')['exitCode'], 0)
+        return lines
+
+    def test_a_loop_around_a_scope_or_select_stops_each_iteration(self):
+        # The statement a scope's or a select's wait continues ends when the
+        # statement runs again: a loop around it stops on its lines once per
+        # iteration, also when no other line runs between two iterations
+        # (`while (true)`, or the loop's and the statement's headers on one
+        # line), for breakpoints and for steps over.
+        scopes = self.source('scopes.nra', self.SCOPE_LOOP)
+        self.assertEqual(self.stop_lines(scopes, [8, 10, 11, 17, 19]),
+                         [8, 10, 11] * 3 + [17, 19] * 3 + [17])
+        self.client.close()
+        self.client = Client()
+        self.client.request('initialize', {'adapterID': 'neura', 'linesStartAt1': True, 'columnsStartAt1': True})
+        self.assertEqual(self.next_lines(scopes, 10, 11), [11, 8, 9, 10, 11, 8, 9, 10, 11, 12, 16])
+        self.client.close()
+        self.client = Client()
+        self.client.request('initialize', {'adapterID': 'neura', 'linesStartAt1': True, 'columnsStartAt1': True})
+        events = self.source('events.nra', self.EVENT_LOOP)
+        self.assertEqual(self.stop_lines(events, [12, 13, 16, 17, 18, 19, 20, 24]),
+                         [12, 13] * 3 + [16, 17, 18, 19, 20] * 3 + [16] + [24] * 4)
+        outputs = ''.join(e['body']['output'] for e in self.client.events if e.get('event') == 'output')
+        self.assertIn('9\n', outputs)
+        self.client.close()
+        self.client = Client()
+        self.client.request('initialize', {'adapterID': 'neura', 'linesStartAt1': True, 'columnsStartAt1': True})
+        self.assertEqual(self.next_lines(events, 12, 6), [13, 12, 13, 12, 13, 16])
+
+    SPIN = """import Std.Io.Console as console;
+import Std.Program as program;
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let i = 0;
+        while (true) {
+            let parts = [i, 1];
+            i = i + parts[1];
+            if (i == -1) {
+                console.print_line("never");
+            }
+        }
+        return program.ExitCode.Ok;
+    };
+);
+"""
+
+    def test_a_frame_in_a_block_without_a_position_shows_its_last_line(self):
+        # In the debugger's build the release of the loop body's storage and
+        # the join after the `if` have no position. A step-limit trap, at
+        # each of the steps of one iteration, and a pause after each step,
+        # show main at the last line it ran there: never line 0, never its
+        # caller's line.
+        path = self.source('spin.nra', self.SPIN)
+        loop = range(6, 12)
+        for steps in range(12, 26):
+            with self.subTest(steps=steps):
+                self.client.close()
+                self.client = Client()
+                self.client.request('initialize', {'adapterID': 'neura', 'linesStartAt1': True, 'columnsStartAt1': True})
+                self.launch(path, maxSteps=steps)
+                self.client.request('configurationDone')
+                stopped = self.client.event('stopped')
+                self.assertEqual(stopped['reason'], 'exception')
+                description = self.client.request('exceptionInfo', {'threadId': stopped['threadId']})['description']
+                self.assertRegex(description, r'^step limit exceeded: .* at spin\.nra:(\d+):\d+$')
+                self.assertIn(int(description.rsplit(':', 2)[1]), loop)
+                frame = self.frame()
+                self.assertEqual((frame['name'], frame['source']['name']), ('App.main', 'spin.nra'))
+                self.assertIn(frame['line'], loop)
+                self.client.request('continue')
+                self.assertEqual(self.client.event('exited')['exitCode'], 152)
+        # A pause asked for while the program is stopped stops at the next
+        # block it runs, whatever its position: twenty in a row cover more
+        # than an iteration.
+        self.client.close()
+        self.client = Client()
+        self.client.request('initialize', {'adapterID': 'neura', 'linesStartAt1': True, 'columnsStartAt1': True})
+        self.launch(path)
+        self.client.request('setBreakpoints', {'source': {'path': str(path)}, 'breakpoints': [{'line': 8}]})
+        self.client.request('configurationDone')
+        stopped = self.client.event('stopped')
+        self.client.request('setBreakpoints', {'source': {'path': str(path)}, 'breakpoints': []})
+        lines = []
+        for _ in range(20):
+            self.client.request('pause', {'threadId': stopped['threadId']})
+            self.client.request('continue')
+            stopped = self.client.event('stopped')
+            self.assertEqual(stopped['reason'], 'pause')
+            frame = self.frame()
+            self.assertEqual((frame['name'], frame['source']['name']), ('App.main', 'spin.nra'))
+            lines.append(frame['line'])
+        self.assertTrue(set(lines) <= set(loop), lines)
+        self.assertGreater(len(set(lines)), 2, lines)
+
+    def test_an_ordinary_image_keeps_the_positions_of_block_ends(self):
+        # Only the debugger's build drops the positions of a block's end: a
+        # step-limit trap of `neura run` in the loop's storage release, at
+        # the end of a body that ends in an `if`, names the loop's own line.
+        path = self.source('spin.nra', self.SPIN)
+        image = self.root / 'spin.nvr'
+        subprocess.run([str(NEURA), 'build', str(path), '-o', str(image)], check=True, capture_output=True)
+        seen = set()
+        for steps in range(1000, 1030):
+            result = subprocess.run([str(NEURA), 'run', '--max-steps', str(steps), str(image)],
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, 152)
+            self.assertNotIn('called from', result.stderr)
+            seen.update(line for line in range(6, 12) if f' at spin.nra:{line}:' in result.stderr)
+        self.assertIn(6, seen)
+
     def test_trap_inspection_and_no_reverse_debug_claim(self):
         path = self.source('trap.nra', '''import Std.Program as program;
 let App = module:program.Entry (

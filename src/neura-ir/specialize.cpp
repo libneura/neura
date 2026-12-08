@@ -1588,7 +1588,7 @@ void specialize(IrProgram& program, const SpecializationLimits& limits) {
     take_unit_as_void(program);
     // C? is one word from here on (optional_layout.hpp), before anything
     // below reads a type's layout or name.
-    erase_reference_optionals(program);
+    if (limits.one_word_optionals) erase_reference_optionals(program);
     guard_managed_pointers_in_native_packing(program);
     // typeof (docs/design/Expressions030.md) needs the concrete types and
     // the program's classes, which exist only now.

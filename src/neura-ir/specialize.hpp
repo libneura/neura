@@ -20,6 +20,9 @@ struct SpecializationLimits {
     // E<T> holding E<[T, T]> or E<W<[T, T]>>, stops here before its types
     // grow exponentially.
     std::size_t max_type_size = 4096;
+    // Make C? one word (optional_layout.hpp). Off only for the nil-state
+    // table, which reports each declaration's optionality as written.
+    bool one_word_optionals = true;
 };
 
 // Generic specialization (monomorphization). Every generic class and

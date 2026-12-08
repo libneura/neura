@@ -262,7 +262,11 @@ int emit_ir(const Options& options) {
     // default listing is what conversion receives: specialized and optimized.
     if (options.optimize) {
         neura::require_valid_lowered_ir(program, "before specialization");
-        neura::specialize(program);
+        // The table reports optionality as written, so its listing keeps
+        // C? as the enum it is before it becomes one word.
+        neura::SpecializationLimits limits;
+        limits.one_word_optionals = !options.nil_table;
+        neura::specialize(program, limits);
         if (options.nil_table) neura::print_nil_table(nil_table, program);
         neura::check_using_results(program);
         neura::check_storage(program, neura::StorageStage::Specialized);

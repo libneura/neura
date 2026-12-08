@@ -194,6 +194,14 @@ function removeNode(node) {
 export { dom as domMembers, focus as focusElement };
 
 export class InvalidBatch extends Error {}
+
+// The checks DomRoot.apply makes before it changes the DOM, on a batch for an empty root, without a DOM: the frozen
+// operations it would apply, or an InvalidBatch. `svg` is the root's namespace; `insideForm` stands for a root
+// with a form ancestor. The tests run it in Node.
+export function validateBatch(operations, { svg = false, insideForm = false } = {}) {
+    const records = new Map([[ROOT, { node: null, kind: "element", svg, children: new Set() }]]);
+    return new BatchValidation(records, insideForm).validate(operations);
+}
 export class RootFault extends Error {}
 
 function check(condition, message) {
@@ -231,11 +239,13 @@ function allowedAttribute(record, name) {
 // [A-Za-z][A-Za-z0-9_-]*.
 function allowedPresentation(value) {
     if (/[\u0022\u0027\\]/u.test(value)) return false;
-    for (const match of value.matchAll(/([A-Za-z0-9_\-\u{80}-\u{10FFFF}]*)\(/gu)) {
-        if (match[1] === "") continue;
-        const name = match[1].replace(/[A-Z]/gu, letter => letter.toLowerCase());
+    const nameChar = c => /[A-Za-z0-9_-]/u.test(c) || c.codePointAt(0) >= 0x80;
+    for (let open = value.indexOf("("); open >= 0; open = value.indexOf("(", open + 1)) {
+        let begin = open;
+        while (begin > 0 && nameChar(value[begin - 1])) --begin;
+        if (begin === open) continue;
+        const name = value.slice(begin, open).replace(/[A-Z]/gu, letter => letter.toLowerCase());
         if (!PRESENTATION_FUNCTIONS.has(name)) return false;
-        const open = match.index + match[1].length;
         if (name === "url" && !/^\(#[A-Za-z][A-Za-z0-9_-]*\)/u.test(value.slice(open))) return false;
     }
     return true;

@@ -1,6 +1,7 @@
 import { DomRoot, InvalidBatch, RootFault } from "/dom.mjs";
 import { HistoryHost, UiHost } from "/ui.mjs";
 import { encodeCommit } from "/ui-wire.mjs";
+import { expandCases } from "/attribute-cases.mjs";
 
 function equal(actual, expected, label) {
     if (JSON.stringify(actual) !== JSON.stringify(expected)) {
@@ -170,28 +171,6 @@ function validation() {
 // The cases of attribute-cases.json, which attribute-cases.py also runs through the template checker. A srcset
 // entry marks its candidate URLs with [[ and ]]: the value is accepted as written (unless "accept" is false) and
 // refused with any one of them replaced by data:x.
-function expandCases(document) {
-    const cases = [...(document.cases ?? [])];
-    for (const entry of document.srcset ?? []) {
-        const spans = [];
-        let plain = "";
-        let last = 0;
-        for (const match of entry.value.matchAll(/\[\[(.*?)\]\]/gsu)) {
-            plain += entry.value.slice(last, match.index);
-            spans.push([plain.length, plain.length + match[1].length]);
-            plain += match[1];
-            last = match.index + match[0].length;
-        }
-        plain += entry.value.slice(last);
-        cases.push({ element: "img", svg: false, name: "srcset", value: plain, accept: entry.accept ?? true });
-        for (const [begin, end] of spans) {
-            cases.push({ element: "img", svg: false, name: "srcset", accept: false,
-                         value: plain.slice(0, begin) + "data:x" + plain.slice(end) });
-        }
-    }
-    return cases;
-}
-
 async function sharedCases() {
     const cases = expandCases(await fetch("/attribute-cases.json").then(response => response.json()));
     fixture((root, adapter) => {

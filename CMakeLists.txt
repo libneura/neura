@@ -2124,6 +2124,14 @@ if(BUILD_TESTING AND NEURA_SDK)
     add_test(NAME app-ui-attribute-cases COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/apps/ui-ops/attribute-cases.py" --neura "$<TARGET_FILE:neura>")
     set_tests_properties(app-ui-attribute-cases PROPERTIES TIMEOUT 300)
+    # The browser DOM adapter's batch validation in Node, on the same cases and its own checks
+    # (tests/apps/ui-ops/host-node-test.mjs); registered wherever Node is found.
+    find_program(NEURA_TEST_NODE node)
+    if(NEURA_TEST_NODE)
+        add_test(NAME app-ui-host-node COMMAND "${NEURA_TEST_NODE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/apps/ui-ops/host-node-test.mjs")
+        set_tests_properties(app-ui-host-node PROPERTIES TIMEOUT 120)
+    endif()
     add_test(NAME app-ui-model-host-events COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/apps/ui/model-host-events.py" "$<TARGET_FILE:neura>")
     set_tests_properties(app-ui-model-host-events PROPERTIES TIMEOUT 60)

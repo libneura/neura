@@ -7,8 +7,9 @@ longer be found on either side. The rules written as code (the URL tests, the sr
 checks) cannot be compared this way; the check keeps a digest of each piece, without its comments and diagnostic
 messages, and fails when one changes, so that the change is made on both sides. It also fails when the host's
 write() stops calling the name and value checks on an attribute operation. A rule written outside these pieces is
-covered by the shared cases in attribute-cases.json, which attribute-cases.py runs on the checker and dom-test.mjs
-on the host. The checker's rules are in src/neura-ir/html_bindings.inc, the srcset and prefix
+covered by the shared cases in attribute-cases.json, which attribute-cases.py runs on the checker, and
+host-node-test.mjs (in Node) and dom-test.mjs (in browsers) on the host. This check reads source; it runs neither
+side. The checker's rules are in src/neura-ir/html_bindings.inc, the srcset and prefix
 rules of src/neura-ir/lowering_ui.inc, the attribute spelling rules of src/parser/html_template.cpp and
 src/parser/html_tables.inc, and the scheme list of ui.url in stdlib/std/ui.nra.
 """
@@ -184,17 +185,17 @@ CODE = [
     ("src/parser/html_tables.inc", "bool svg_cased_attribute(", None, "631c16b7129c8f84", "allowedAttribute in dom.mjs"),
     ("src/neura-ir/lowering_ui.inc", "static bool starts_with_name(", None, "2a4246ffebf10b0a", "allowedAttribute in dom.mjs"),
     ("src/neura-ir/lowering_ui.inc", "void require_attribute(", None, "1ec61e3b5e5b5a3a", "allowedAttribute in dom.mjs"),
-    ("src/neura-ir/lowering_ui.inc", "void static_attribute(", None, "4e2fa06a85435ad1", "allowedAttributeValue in dom.mjs"),
-    ("src/neura-ir/lowering_ui.inc", "Json bind_attribute(", None, "0588a121e1b021f1",
+    ("src/neura-ir/lowering_ui.inc", "void static_attribute(", None, "e378a5d6b4ea702a", "allowedAttributeValue in dom.mjs"),
+    ("src/neura-ir/lowering_ui.inc", "Json bind_attribute(", None, "1cc9f6104c2c1d46",
      "allowedAttribute and allowedAttributeValue in dom.mjs"),
     ("stdlib/std/ui.nra", "export let url = func(", None, "6e4e5f269630d5c9", "allowedUrl in dom.mjs"),
     ("hosts/web/dom.mjs", "function allowedUrl(", None, "1aceb2cf058c713e", "allowed_url in html_bindings.inc and url in stdlib/std/ui.nra"),
-    ("hosts/web/dom.mjs", "function allowedPresentation(", None, "04afb3010ffb41c4", "refused_presentation in html_bindings.inc"),
+    ("hosts/web/dom.mjs", "function allowedPresentation(", None, "653f97fbb3620ebb", "refused_presentation in html_bindings.inc"),
     ("hosts/web/dom.mjs", "function allowedAttribute(", None, "e470fc7a29ba8f66",
      "require_attribute in lowering_ui.inc and attribute in html_template.cpp"),
     ("hosts/web/dom.mjs", "function allowedAttributeValue(", None, "17191fcb8974004f", "static_attribute in lowering_ui.inc"),
     ("hosts/web/dom.mjs", "function srcsetUrls(", None, "342703c597a3086d", "srcset_urls in html_template.cpp"),
-    ("hosts/web/dom.mjs", "    write(op) {", None, "63634d57c1f7e36e", "bind_attribute in lowering_ui.inc"),
+    ("hosts/web/dom.mjs", "    write(op) {", None, "ff8d34f8ae6749d0", "bind_attribute in lowering_ui.inc"),
 ]
 # The calls that the host's write() makes for every attribute operation; the digests alone would let a change
 # that drops one of them pass once its digest is updated.

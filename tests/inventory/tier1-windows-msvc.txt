@@ -10,6 +10,7 @@ app-frozen-storage
 app-html-styles
 app-html-typed
 app-ui-attribute-cases
+app-ui-host-node
 app-ui-host-rules
 app-ui-dom-browser
 app-ui-model-host-events

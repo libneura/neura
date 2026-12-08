@@ -156,8 +156,11 @@ let App = module:program.Entry (
         self.assertIn("write the byte literal b'\\\\x02'", json.dumps(retired))
         self.client.request('evaluate', {'frameId': frame['id'], 'expression': "'ab'"}, success=False)
         # So is a byte literal (docs/lang/CoreLanguage.md, Byte literals).
-        self.assertEqual(self.client.request('evaluate', {'frameId': frame['id'], 'expression': "b'A'"})['result'], '65')
-        self.assertEqual(self.client.request('evaluate', {'frameId': frame['id'], 'expression': "counter < b'\\x02' && b'\\n' == 10"})['result'], 'true')
+        byte = self.client.request('evaluate', {'frameId': frame['id'], 'expression': "b'A'"})
+        self.assertEqual((byte['result'], byte['type']), ('65', 'uint8'))
+        # The evaluator compares integer values whatever their types, so
+        # only comparisons that the language accepts are asserted here.
+        self.assertEqual(self.client.request('evaluate', {'frameId': frame['id'], 'expression': "b'\\x01' < b'\\x02' && b'\\n' == 10"})['result'], 'true')
         self.client.request('evaluate', {'frameId': frame['id'], 'expression': "b'\\u{41}'"}, success=False)
         self.client.request('evaluate', {'frameId': frame['id'], 'expression': 'false && (counter = 9)'}, success=False)
         self.client.request('evaluate', {'frameId': frame['id'], 'expression': 'counter = 9'}, success=False)

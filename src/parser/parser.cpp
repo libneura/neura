@@ -456,15 +456,28 @@ private:
                text == "continue" || text == "destroy";
     }
 
+    // Whether a ';' inserted after the previous token plainly ends what it
+    // ends: the next token is on a later line, closes a block, or is the
+    // end of the file. Between two things on one line, as in `var n = 0;`,
+    // a missing ';' is one guess among others, so the insertion is offered
+    // but `neura check --fix` does not apply it.
+    Applicability semicolon_applicability(const Span& after) const {
+        const auto& next = current();
+        const bool ended = next.kind == TokenKind::End || (next.kind == TokenKind::Symbol && next.text == "}") ||
+                           next.span.line > after.line;
+        return ended ? Applicability::MachineApplicable : Applicability::MaybeIncorrect;
+    }
+
     // A missing ';' is reported where it belongs, immediately after the
-    // previous token, with an insertion that `neura check --fix` applies.
+    // previous token, with an insertion that `neura check --fix` applies
+    // where the statement plainly ended there.
     [[noreturn]] void missing_semicolon(std::string_view note = {}) const {
         const auto after = after_previous();
         const auto& next = current();
         auto error = Diagnostic(after, "expected ';'").with_code("E0201").label("expected ';' here");
         if (next.span.offset != after.offset)
             error.label(next.span, next.kind == TokenKind::End ? "found the end of the file" : "found '" + next.text + "'");
-        error.suggest("add the missing ';'", after, ";", Applicability::MachineApplicable);
+        error.suggest("add the missing ';'", after, ";", semicolon_applicability(after));
         if (!note.empty()) error.note(std::string(note));
         throw error;
     }
@@ -2447,7 +2460,7 @@ private:
                                   "a class hook clause ends with ';'")
                        .label(current().kind == TokenKind::End ? "expected ';' before the end of the file"
                                                                : "expected ';', " + found_text(current()))
-                       .suggest("add the missing ';'", after, ";", Applicability::MachineApplicable));
+                       .suggest("add the missing ';'", after, ";", semicolon_applicability(after)));
         } else {
             advance();
         }
@@ -4232,8 +4245,14 @@ private:
         const nesting::Window window;
         const auto start = cursor_;
         auto operand = primary(branch_keyword);
-        // `b'A' as T` binds looser than what follows the literal here.
-        if (operand.character && (at(".") || at("?.") || at("[") || at("(") || at("?") || at("++") || at("--")))
+        // `b'A' as T` in parentheses nests two levels deeper than the
+        // literal; the margin keeps its text under the limit (E0809).
+        constexpr std::size_t fix_margin = 8;
+        if (operand.character) operand.character_fits = nesting::height() + fix_margin <= limits::syntax_nesting;
+        // `b'A' as T` binds looser than what follows the literal here, and
+        // a `<` after it would open the type's arguments: `b'A' as T < x`.
+        if (operand.character &&
+            (at(".") || at("?.") || at("[") || at("(") || at("?") || at("++") || at("--") || at("<")))
             operand.character_wrapped = true;
         return propagation(start, postfix_tail(start, std::move(operand)));
     }
@@ -4528,6 +4547,8 @@ private:
             // group's replaces (E0288).
             if (result.kind == Expr::Kind::Collection && !result.parenthesized_tuple && !result.grouped)
                 result.brackets = result.span;
+            // A character literal's fix replaces its own token (E0290).
+            if (result.character && !result.grouped) result.chain_span = result.span;
             result.span = span_from(start);
             result.grouped = true;
             return result;

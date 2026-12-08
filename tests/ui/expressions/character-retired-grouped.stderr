@@ -1,0 +1,89 @@
+error[E0290]: a character literal is retired; write a byte literal
+ --> $DIR/character-retired-grouped.nra:4:24
+  |
+4 | let negated: int32 = -('A');
+  |                        ^^^ write b'A' as int32
+  |
+help: write the byte literal
+  |
+4 | let negated: int32 = -(b'A' as int32);
+  |                        ~~~~~~~~~~~~~
+
+error[E0290]: a character literal is retired; write a byte literal
+ --> $DIR/character-retired-grouped.nra:5:23
+  |
+5 | let grouped: int32 = ('A');
+  |                       ^^^ write b'A' as int32
+  |
+help: write the byte literal
+  |
+5 | let grouped: int32 = (b'A' as int32);
+  |                       ~~~~~~~~~~~~~
+
+error[E0290]: a character literal is retired; write a byte literal
+ --> $DIR/character-retired-grouped.nra:6:25
+  |
+6 | let added: int64 = 1 + ('A');
+  |                         ^^^ write b'A' as int64
+  |
+help: write the byte literal
+  |
+6 | let added: int64 = 1 + (b'A' as int64);
+  |                         ~~~~~~~~~~~~~
+
+error[E0290]: a character literal is retired; write a byte literal
+ --> $DIR/character-retired-grouped.nra:7:24
+  |
+7 | let nested: int64 = ((('B')));
+  |                        ^^^ write b'B' as int64
+  |
+help: write the byte literal
+  |
+7 | let nested: int64 = (((b'B' as int64)));
+  |                        ~~~~~~~~~~~~~
+
+error[E0290]: a character literal is retired; write a byte literal
+ --> $DIR/character-retired-grouped.nra:8:15
+  |
+8 | let member = ('C').to_string();
+  |               ^^^ write b'C'
+  |
+help: write the byte literal
+  |
+8 | let member = (b'C').to_string();
+  |               ~~~~
+
+error[E0290]: a character literal is retired; write a byte literal
+ --> $DIR/character-retired-grouped.nra:9:22
+  |
+9 | let deep: int16 = -(('D'));
+  |                      ^^^ write b'D' as int16
+  |
+help: write the byte literal
+  |
+9 | let deep: int16 = -((b'D' as int16));
+  |                      ~~~~~~~~~~~~~
+
+error[E0290]: a character literal is retired; write a byte literal
+  --> $DIR/character-retired-grouped.nra:10:19
+   |
+10 | let converted = (('E') as int32);
+   |                   ^^^ write b'E'
+   |
+help: write the byte literal
+   |
+10 | let converted = ((b'E') as int32);
+   |                   ~~~~
+
+error[E0290]: a character literal is retired; write a byte literal
+  --> $DIR/character-retired-grouped.nra:11:14
+   |
+11 | let plain = ('F');
+   |              ^^^ write b'F'
+   |
+help: write the byte literal
+   |
+11 | let plain = (b'F');
+   |              ~~~~
+
+For more information about this error, try `neura explain E0290`.

@@ -1,0 +1,5 @@
+// A negated character literal whose magnitude its type holds keeps its
+// value with `as` (E0290): -128 in int16, -127 in int8, in a group too.
+let wider: int16 = -'\x80';
+let near: int8 = -'\x7F';
+let grouped: int8 = -('\x7F');

@@ -1,0 +1,7 @@
+error[E0403]: expected int32, got string
+ --> $DIR/concatenation-abandoned.nra:5:20
+  |
+5 |     let t: int32 = (a .. a) + 1;
+  |                    ^^^^^^^^ expected int32, found string
+
+For more information about this error, try `neura explain E0403`.

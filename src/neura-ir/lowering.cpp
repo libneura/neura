@@ -3781,8 +3781,10 @@ SymbolId Lowering::select_overload(SymbolId group, const Expr& expr, std::size_t
                     is_primitive_reference(argument.operands.front().type);
                 if (is_primitive_reference(expected)) {
                     if (!can_bind_reference(argument, expected)) break;
-                    // '&' selects a '&T' overload (DESIGN-surface 10).
-                    rank = read_alias || input.reference_mark ? Rank::Exact : Rank::ReferenceBinding;
+                    // '&' selects a '&T' overload; without it a by-value
+                    // overload takes the argument, a reference already held
+                    // included, by reading it.
+                    rank = input.reference_mark ? Rank::Exact : Rank::ReferenceBinding;
                 } else if (argument.type == expected) {
                     rank = read_alias ? Rank::Assignable : Rank::Exact;
                 } else if (assignable(argument.type, expected)) {

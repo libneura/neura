@@ -2,8 +2,9 @@
 // an argument (with a label, after a comment, and a reference already held),
 // a '&T' initializer and field, a value returned from a '&T' function in a
 // 'return' and an arrow body, and in an interpolated and a template hole. A
-// plain argument that a by-value overload takes, and a reference that a call
-// returns, are not places bound here and need none.
+// plain argument that a by-value overload takes, a reference already held
+// included, and a reference that a call returns, are not places bound here
+// and need none.
 import Std.Ui as ui;
 let total: int = 3;
 let increment = func(value: &int) {

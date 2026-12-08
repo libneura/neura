@@ -354,7 +354,7 @@ let LogEntry = class (
 );
 
 let entry: class = new LogEntry();
-let missing: LogEntry = nil;
+let missing: LogEntry? = nil;
 
 if (entry is LogEntry) {
     let exact = entry as LogEntry;
@@ -362,11 +362,27 @@ if (entry is LogEntry) {
 }
 ```
 
-- `nil` is an explicit absent reference for class and interface types, including type parameters bounded by them. With no contextual type, it has type `class`. An instance field without an initializer starts uninitialized. Use `= nil` to initialize it to absence.
+- A class or interface type is never absent; its optional `C?` may be, and `nil` is its absent value ([Optional types](#optional-types)). An instance field without an initializer starts uninitialized. Use `= nil` to initialize an optional field to absence.
 - `==` and `!=` compare references by identity. Two nil references compare equal. Use `is` to test a live reference against a class or interface. A nil reference gives false. A checked reference cast with `as` preserves nil and traps for an incompatible instance.
 - Reading or writing a field, invoking an instance method, or explicitly destroying a nil reference traps. It has no heap allocation and tracing skips it.
 - `class` supplies `equals(other: class = nil) -> bool`, `hash_code() -> uint32`, and `to_string() -> string`. A class can override those signatures. The defaults use identity and a qualified class name with an identity number, such as `Acme.Shapes.Circle#3`. The runtime assigns that number at first use by default hashing or formatting. An equality override inherits the nil default. It must agree with its hash and return false for nil.
 - The built-in value members of scalars, tuples, arrays, and lists use value semantics. Generic and aggregate value operations treat nil as a distinct value with hash zero and text `nil`. A tuple's text is written as the source writes a tuple, `(1, a)`, and `(7,)` for one element; an array's and a list's in brackets, `[1, 2]`. `typeof` and reflection name a tuple type the same way, `(int32, string)` and `(int32,)`. A direct method call on a nil class reference follows the receiver trap rule.
+
+### Optional types
+
+`T?` is the optional of `T`, the library's `Std.Core.Optional<T>`: it holds a `T` or is absent. `?` applies to the type directly before it, and the layers compose, so `T??` is an optional of a `T?`. A type written without `?` is never absent.
+
+A `T` is accepted where `T?` is expected, and is wrapped in exactly one layer: in the initializer of a binding or field, an assignment, an argument, a `return` value or a result written with `=>`, an element of a collection literal, a payload or record field in a construction, and each arm of an `if` or `match` expression whose expected type is `T?`. A `T?` where `T??` is expected gains one layer, and a `D?` where `B?` is expected, with `D` a subclass of `B`, keeps its absence. A `T` is never lifted to `T??` ([E0403](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0403.md)).
+
+`nil` has no type of its own. In the same places, where an optional type is expected, it is that type's absent value; anywhere else it is [E0425](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0425.md).
+
+<!-- example: check -->
+```neura
+let take = func(value: int?) -> int? => value;
+let given = take(7);
+let missing: string? = nil;
+let items: int?[] = [1, nil, 3];
+```
 
 ### Object casts
 
@@ -969,4 +985,4 @@ An initialized binding without an annotation takes the initializer's type: `let 
 
 There are no implicit numeric conversions: operands of an operation have the same type, and `expression as Type` converts explicitly with the checked rules of [Numbers](Numbers#conversions). Floating-point equality follows IEEE 754. String equality compares bytes. `==` and `!=` on class and interface references compare identity; `equals` is a separate method ([Umbrella class and nil](#umbrella-class-and-nil)). A fieldless enum supports `==`; an enum with payloads has no built-in equality. Basic scalar comparisons are illustrated in [core.nra](https://github.com/Kayyo321/neura/blob/main/examples/guide/core.nra).
 
-Absence of a class or interface reference is `nil`. Absence of any other value is `Std.Core.Optional<T>`, and an expected failure is `Std.Core.Result<T>` ([Errors](Errors)). Generic syntax and its limitations are described in [Polymorphism](Polymorphism).
+Absence is the optional type `T?` ([Optional types](#optional-types)), whose absent value is `nil`, and an expected failure is `Std.Core.Result<T>` ([Errors](Errors)). Generic syntax and its limitations are described in [Polymorphism](Polymorphism).

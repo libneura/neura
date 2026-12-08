@@ -161,7 +161,7 @@ Errors about types, values, calls, and statements.
 | [E0422](E0422.md) | expected a value |
 | [E0423](E0423.md) | expression is not callable |
 | [E0424](E0424.md) | literal out of range |
-| [E0425](E0425.md) | nil requires a class reference type |
+| [E0425](E0425.md) | nil requires an optional type |
 | [E0426](E0426.md) | tuple arity mismatch |
 | [E0427](E0427.md) | invalid enum variant use |
 | [E0428](E0428.md) | invalid primitive reference |

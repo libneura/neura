@@ -164,7 +164,7 @@ Errors about types, values, calls, and statements.
 | [E0422](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0422.md) | expected a value |
 | [E0423](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0423.md) | expression is not callable |
 | [E0424](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0424.md) | literal out of range |
-| [E0425](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0425.md) | nil requires a class reference type |
+| [E0425](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0425.md) | nil requires an optional type |
 | [E0426](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0426.md) | tuple arity mismatch |
 | [E0427](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0427.md) | invalid enum variant use |
 | [E0428](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0428.md) | invalid primitive reference |

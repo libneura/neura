@@ -676,6 +676,11 @@ private:
     bool library_enum_type(const IrType& type, std::string_view path, std::string_view module) const;
     IrType generic_enum(SymbolId enumeration, const IrType& argument) const;
     IrType optional_type(IrType payload, const Span& span, const Context& context);
+    const IrType* optional_payload(const IrType& type) const;
+    IrNode absent_value(const IrType& optional, const Span& span);
+    IrNode lift(IrNode value, const IrType& optional, const Span& span);
+    IrNode fit_optional(IrNode value, const IrType& expected, const Span& span, Context& context);
+    IrNode presence_test(IrNode optional, const Span& span, bool absent);
     IrNode variant_value(SymbolId variant, const IrType& type, std::optional<IrNode> payload, const Span& span);
     IrNode tag_is(const IrNode& value, SymbolId variant, const Span& span);
     SymbolId hidden_local(const std::string& name, const IrType& type, const Span& span, const Context& context);
@@ -4899,11 +4904,16 @@ IrNode Lowering::expression_node(const Expr& expr, Context& context, const IrTyp
         return result;
     }
     case ExprKind::Nil: {
+        // `nil` has no type of its own: it is the absent value of the
+        // optional type the context expects (docs/lang/Types.md).
         if (use != ValueUse::Ordinary) expected = nullptr;
-        if (expected && !class_reference(*expected))
-            throw Diagnostic(expr.span, "nil requires a class reference type").with_code("E0425");
-        const auto target = expected ? *expected : symbol(root_class()).type;
-        return node(IrOp::Nil, expr.span, target);
+        if (!expected || !optional_payload(*expected)) {
+            auto error = Diagnostic(expr.span, "nil requires an optional type").with_code("E0425");
+            if (expected) error.label("expected " + describe(*expected) + ", which is never absent");
+            else error.label("no optional type is expected here");
+            throw error;
+        }
+        return absent_value(*expected, expr.span);
     }
     case ExprKind::Boolean: {
         auto result = node(IrOp::Boolean, expr.span, bool_type);
@@ -5116,7 +5126,14 @@ IrNode Lowering::value(const Expr& expr, Context& context, const IrType* expecte
             throw reference_mark_not_place(expr).note(error.what());
         }
     }
-    auto result = expression(expr, context, expected, call_argument, use);
+    // Where `T?` is expected, a literal, a collection literal, a lambda or a
+    // target-typed `new` takes its type from `T`, and is then lifted.
+    const auto* lifted_payload = expected && use == ValueUse::Ordinary ? optional_payload(*expected) : nullptr;
+    const bool contextual_payload = lifted_payload &&
+        (contextual_number(expr) || expr.kind == ExprKind::Collection || expr.kind == ExprKind::Lambda ||
+         (expr.kind == ExprKind::New && !expr.type));
+    const IrType payload_expected = contextual_payload ? *lifted_payload : IrType{};
+    auto result = expression(expr, context, contextual_payload ? &payload_expected : expected, call_argument, use);
     if (expected && is_primitive_reference(*expected))
         return bind_written_reference(expr, std::move(result), *expected);
     if (result.op == IrOp::Reference && result.symbol != no_symbol &&
@@ -5161,6 +5178,7 @@ IrNode Lowering::value(const Expr& expr, Context& context, const IrType* expecte
             throw;
         }
     }
+    if (lifted_payload) result = fit_optional(std::move(result), *expected, expr.span, context);
     if (expected) require_type(result.type, *expected, expr.span, origin ? &*origin : nullptr);
     return result;
 }

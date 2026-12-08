@@ -57,6 +57,73 @@ IrType Lowering::optional_type(IrType payload, const Span& span, const Context& 
     return generic_enum(optional, payload);
 }
 
+// The payload type of an optional type `T?`, or null for any other type.
+const IrType* Lowering::optional_payload(const IrType& type) const {
+    if (!library_enum_type(type, "std/core/optional.nra", "Optional") || type.arguments.size() != 1) return nullptr;
+    return &type.arguments.front();
+}
+
+// `nil` where the optional type `optional` is expected: its absent value.
+IrNode Lowering::absent_value(const IrType& optional, const Span& span) {
+    const auto none = library_variant(optional.symbol, "None", span);
+    return variant_value(none, optional, std::nullopt, span);
+}
+
+// A value of the payload type where its optional is expected: one layer.
+IrNode Lowering::lift(IrNode value, const IrType& optional, const Span& span) {
+    const auto some = library_variant(optional.symbol, "Some", span);
+    return variant_value(some, optional, std::move(value), span);
+}
+
+// Where `T?` is expected (docs/lang/Types.md, Optional types), a `T` is
+// lifted into exactly one layer, and a `D?` where `B?` is expected, with `D`
+// a subclass of `B`, keeps its absence and upcasts a present value. Any
+// other value is returned unchanged for the caller's type check.
+IrNode Lowering::fit_optional(IrNode value, const IrType& expected, const Span& span, Context& context) {
+    const auto* payload = optional_payload(expected);
+    if (!payload || value.type == expected) return value;
+    // A `T?` where `T??` is expected gains its one layer.
+    if (value.type == *payload) return lift(std::move(value), expected, span);
+    if (const auto* inner = optional_payload(value.type)) {
+        if (*inner == *payload || !assignable(*inner, *payload) || optional_payload(*payload) ||
+            optional_payload(*inner))
+            return value;
+        // B? from D?: a present value is upcast, an absent one stays absent.
+        const auto actual = value.type;
+        const auto saved = hidden_local("$optional", actual, span, context);
+        auto load = node(IrOp::Load, span, actual);
+        load.symbol = saved;
+        auto project = node(IrOp::EnumProject, span, *inner);
+        project.symbol = library_variant(actual.symbol, "Some", span);
+        project.text = "0";
+        project.operands.push_back(load);
+        auto select = node(IrOp::SelectValue, span, expected);
+        select.operands.push_back(presence_test(load, span, true));
+        select.body.push_back(absent_value(expected, span));
+        select.alternative.push_back(lift(std::move(project), expected, span));
+        auto scoped = node(IrOp::ScopedValue, span, expected);
+        auto save = node(IrOp::Initialize, span);
+        save.symbol = saved;
+        save.operands.push_back(std::move(value));
+        scoped.body.push_back(std::move(save));
+        scoped.body.push_back(std::move(select));
+        return scoped;
+    }
+    if (!assignable(value.type, *payload)) return value;
+    return lift(std::move(value), expected, span);
+}
+
+// Whether an optional value is absent (or, with `absent` false, present).
+IrNode Lowering::presence_test(IrNode optional, const Span& span, bool absent) {
+    const auto none = library_variant(optional.type.symbol, "None", span);
+    auto test = tag_is(optional, none, span);
+    if (absent) return test;
+    auto negated = node(IrOp::Unary, span, bool_type);
+    negated.text = "!";
+    negated.operands.push_back(std::move(test));
+    return negated;
+}
+
 IrNode Lowering::variant_value(SymbolId variant, const IrType& type, std::optional<IrNode> payload, const Span& span) {
     auto result = node(IrOp::EnumConstruct, span, type);
     result.symbol = variant;

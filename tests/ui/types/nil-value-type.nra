@@ -1,2 +1,2 @@
-// nil fits only a class or interface reference.
+// nil is the absent value of an optional type: an int is never absent.
 let count: int = nil;

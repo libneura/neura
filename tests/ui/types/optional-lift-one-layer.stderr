@@ -1,0 +1,8 @@
+error[E0403]: expected int32??, got int32
+ --> $DIR/optional-lift-one-layer.nra:2:20
+  |
+2 | let twice: int?? = 5;
+  |                    ^ expected int32??, found int32
+  |            ----- expected because of this type
+
+For more information about this error, try `neura explain E0403`.

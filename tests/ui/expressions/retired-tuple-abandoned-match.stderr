@@ -1,0 +1,17 @@
+error[E0304]: unknown name 'undefined_name'
+ --> $DIR/retired-tuple-abandoned-match.nra:2:39
+  |
+2 | let f = func() -> int32 => match ([1, undefined_name]) {
+  |                                       ^^^^^^^^^^^^^^ not found in this scope
+
+error[E0288]: a tuple literal in square brackets is retired; write parentheses
+ --> $DIR/retired-tuple-abandoned-match.nra:2:35
+  |
+2 | let f = func() -> int32 => match ([1, undefined_name]) {
+  |                                   ^^^^^^^^^^^^^^^^^^^ this literal is a tuple
+  |
+  = note: no fix: the statement that holds it has another error, so the types that its fix depends on are not final
+  = help: write it in parentheses, as in '(a, b)', or '(a,)' for one element
+
+Some errors have detailed explanations: E0288, E0304.
+For more information about an error, try `neura explain E0288`.

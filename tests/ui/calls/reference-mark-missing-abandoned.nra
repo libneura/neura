@@ -1,0 +1,10 @@
+// A place bound as a reference in a statement that lowering leaves at an
+// error has no fix (E0286): the binding is not final there.
+let bump = func(value: &int) -> int {
+    ++value;
+    return value;
+};
+let run = func() {
+    let count = 1;
+    let r: string = bump(count);
+};

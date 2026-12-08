@@ -1,0 +1,4 @@
+// A statement that lowering leaves at an error offers no typed fix for the
+// character literal it holds (E0290): the literal's type is not final there.
+let s = "x";
+let m = 'A' == s;

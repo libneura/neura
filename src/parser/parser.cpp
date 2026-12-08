@@ -653,12 +653,18 @@ private:
     }
 
     // Whether the '?' or '??' at the cursor is the optional suffix of the
-    // type before it (see type()).
+    // type before it (see type()). After a cast or a type test it is unless
+    // the next token can begin an expression; `[]` and `[list]` are suffixes.
+    // A '{' counts as not beginning an expression here, so that a block or
+    // an arm that follows a test, `x is C? { ... }`, stays a suffix position
+    // whatever a brace may begin in an expression: a later brace literal
+    // must not change what this text means.
     bool optional_suffix(bool operand) const {
         if (!operand) return true;
         const auto& next = tokens_[cursor_ + 1];
-        if (next.kind == TokenKind::Symbol && next.text == "[")
-            return next_is(2, "]") || (next_is_word(2, "list") && next_is(3, "]"));
+        if (next.kind != TokenKind::Symbol) return !begins_expression(next);
+        if (next.text == "[") return next_is(2, "]") || (next_is_word(2, "list") && next_is(3, "]"));
+        if (next.text == "{") return true;
         return !begins_expression(next);
     }
 
@@ -3401,6 +3407,32 @@ private:
         return true;
     }
 
+    // `x as int? - 1`: after a cast or a type test, a '?' that a token
+    // beginning an expression follows is read as the conditional operator's
+    // (see optional_suffix()), so a cast to an optional type that an
+    // operator, a call or an index continues needs parentheses. When the
+    // cast is the whole left operand the help shows them; the edit is not
+    // applied by `check --fix`, since an optional is not an operand of
+    // arithmetic, a call or an index either.
+    bool optional_cast_operand(Diagnostic& error, const Expr& left, const Span& question) const {
+        const Expr* cast = &left;
+        if (cast->kind == Expr::Kind::Unary && cast->is_not && !cast->operands.empty()) cast = &cast->operands.front();
+        if (cast->kind != Expr::Kind::Cast && cast->kind != Expr::Kind::TypeTest) return false;
+        if (left.span.offset + left.span.length != question.offset) return false;
+        const auto operand = source_text(left.span);
+        const std::string word = cast->kind == Expr::Kind::Cast ? "as" : "is";
+        error.help("for an optional type after '" + word + "', put the operand in parentheses: '(" +
+                   operand.value_or("x " + word + " T") + "?)'");
+        if (!operand) return true;
+        if (left.grouped) return true;
+        const auto end = question.offset + question.length;
+        const auto open = source_span(question.file, left.span.offset, 0);
+        const auto close = source_span(question.file, end, 0);
+        if (open && close)
+            error.suggest("put the cast in parentheses", {{*open, "("}, {*close, ")"}}, Applicability::MaybeIncorrect);
+        return true;
+    }
+
     // The retired conditional operator `c ? a : b` (E0278). The fix writes
     // `if (` before the condition (`if ` when the condition is already in
     // parentheses), `)` for the '?' and `else` for the ':', and puts an arm
@@ -3876,10 +3908,12 @@ private:
                          (after.text == "-" || after.text == "(" || after.text == "[" || after.text == "{" ||
                           after.text == "++" || after.text == "--" || after.text == "!" || after.text == "~")) ||
                         (after.kind == TokenKind::Keyword && after.text == "not")) {
-                        const auto operand = source_text(left.span);
-                        const auto rest = source_text(when_true.span);
-                        error.help("to return an error here, write '(" + operand.value_or("r") + "?) " +
-                                   rest.value_or("") + "'");
+                        if (!optional_cast_operand(error, left, question)) {
+                            const auto operand = source_text(left.span);
+                            const auto rest = source_text(when_true.span);
+                            error.help("to return an error here, write '(" + operand.value_or("r") + "?) " +
+                                       rest.value_or("") + "'");
+                        }
                     }
                     throw;
                 }

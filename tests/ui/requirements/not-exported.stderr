@@ -1,4 +1,4 @@
-error[E0504]: 'Money' must declare 'static let zero = func() -> Money'
+error[E0504]: 'Money' must declare 'static const zero = func() -> Money'
  --> $DIR/not-exported.nra:6:5
   |
 3 |     static let zero = func() -> T;

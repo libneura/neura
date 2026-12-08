@@ -111,6 +111,23 @@ class RefactorTests(unittest.TestCase):
         self.assertIn('x = _initial_x;', updated)
         self.assertIn('initial_x = initial_initial_x;', updated)
 
+    def test_constructor_generation_closes_in_a_const_class(self):
+        # The constructor of a `const` class is closed (E0582).
+        source = 'const Point = class (\n    export last x: int;\n);\n'
+        actions = self.actions(source, 'Point', 'refactor.rewrite')
+        action = next(item for item in actions if item['title'].startswith('Generate constructor'))
+        updated = self.assert_compiles_after(source, action)
+        self.assertIn('export const init = func(initial_x: int)', updated)
+
+    def test_implement_interface_closes_in_a_const_class(self):
+        # A method of a `const` class is closed (E0582).
+        source = ('let Reader = interface (\n    export let read = func() -> int;\n);\n'
+                  'const Memory = class implements Reader (\n);\n')
+        actions = self.actions(source, 'Memory', 'refactor.rewrite')
+        action = next(item for item in actions if item['title'].startswith('Implement interface'))
+        updated = self.assert_compiles_after(source, action)
+        self.assertIn('export const read = func() -> int', updated)
+
     def test_implement_missing_interface(self):
         source = ('let Reader = interface (\n    export let read = func() -> int;\n);\n'
                   'let Memory = class implements Reader (\n);\n')

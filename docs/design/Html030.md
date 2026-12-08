@@ -243,7 +243,7 @@ All are version 1, in a new capability group `ui` that the web and desktop hosts
 
 Handles are per-execution numbers the host checks against the root and generation that issued them; none is a pointer. The operation encoding and the event record encoding are fixed with their test vectors in `docs/runtime/Providers.md` at step 5.
 
-The **model host**, `src/nvm/ui_provider.cpp`, implements these services over an in-memory tree with the same checks, takes scripted events from a file, and prints the tree as canonical HTML. It is what `neura test` and CTest run, and it makes commits replayable. The adapter `hosts/web/nvm.js` and the model host run one shared corpus of operation batches with expected trees (`tests/apps/ui-ops/`).
+The **model host**, `Std.Ui.ModelHost` in `stdlib/std/ui/model-host.nra`, implements these services in memory for tests: it takes scripted events, records each commit, and, once a test calls `reconcile_commits()`, reconciles each commit as the browser host does and refuses an invalid tree with the reconciler's diagnostic. It checks no attribute name or value. The browser DOM adapter, `hosts/web/dom.mjs`, checks each batch before it changes the DOM: the elements, attribute names and values, events and properties the template checker allows, and the phase and topology rules of its README. It refuses what the checker refuses of those, but not the rules that need the whole template ([Browser host](../../hosts/web/README.md#dom-adapter)). The adapter and an independent model of it (`tests/apps/ui-ops/reconcile.py`) run one shared corpus of operation batches with expected trees (`tests/apps/ui-ops/`).
 
 ## Diagnostics
 

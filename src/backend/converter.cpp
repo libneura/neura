@@ -2113,7 +2113,9 @@ void FunctionCompiler::assign(std::uint32_t slot, Operand operand) {
 }
 
 void FunctionCompiler::operation_at(const Span& span) {
-    current().operation_span = span;
+    // An operation without a position (a fall-through region release)
+    // leaves the block's position to its other operations.
+    if (!span.file.empty()) current().operation_span = span;
 }
 
 lift::ExpressionPtr FunctionCompiler::form_of(const Operand& original) {
@@ -2516,10 +2518,14 @@ void FunctionCompiler::region(const std::vector<IrNode>& statements) {
         if (c_.debug_statements() && open()) {
             // Commit this statement's assignments before exposing the next
             // source stop. A state operation can leave an open resume block
-            // whose graph still holds the assignment of its result.
+            // whose graph still holds the assignment of its result. The new
+            // block takes its position from what it runs: the next
+            // statement, or none when the region ends, since after a block
+            // statement (a select, an if, a scope) the header's position
+            // would be a second visit of the header's line.
             const auto next = new_block();
             jump(next);
-            begin(next, item.span);
+            begin(next, Span{});
         }
     }
     // The Cleanup statements of the block run when it falls off its end.
@@ -2785,7 +2791,10 @@ void FunctionCompiler::branch_statement(const IrNode& node) {
             jump(join);
         }
     }
-    begin(join, node.span);
+    // The join runs nothing of the statement's own: a following statement
+    // gives it a position, and at the end of a region it has none, so that
+    // the header's line is not visited again after the body.
+    begin(join, Span{});
 }
 
 void FunctionCompiler::loop(const IrNode& node) {
@@ -4778,7 +4787,13 @@ void FunctionCompiler::compile_function() {
     function_.parameter_count = static_cast<std::uint32_t>(function_.frame_types.size());
     function_.result_type = results.front();
     function_.more_results.assign(results.begin() + 1, results.end());
-    begin(new_block(), function.span);
+    // The locked copy of a synchronized method runs the method's body for
+    // the method, which has taken the guard on the declaration's line in
+    // its caller's frame below. Its entry, such as entering the body's
+    // storage region, has no position, so the line is not visited twice in
+    // one call: the copy's first position is its body's.
+    const auto entry = function.name.starts_with("$locked.") ? Span{} : function.span;
+    begin(new_block(), entry);
     if (hook_owner(function) != no_symbol) {
         const auto kind = function.parameters.size() == 3 ? HookKind::Set : HookKind::Get;
         const auto text = c_.scalar(nvr::TypeKind::Text);
@@ -4789,7 +4804,7 @@ void FunctionCompiler::compile_function() {
     }
     static_initializer_ = is_static_initializer(function);
     resume_chain();
-    lexical_region(c_.body(origin_.symbol), function.span);
+    lexical_region(c_.body(origin_.symbol), entry);
     finish();
 }
 

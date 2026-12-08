@@ -951,6 +951,28 @@ void Adapter::execute() {
             std::uint32_t function = nvr::absent;
             std::string location;
             std::set<std::uint32_t> blocks;
+            // When the frame's last visit of each line began, in visits of
+            // this frame; and, after a select or a scope's end, the lines
+            // the statement ran on, which continue it (see below).
+            std::uint64_t visits = 0;
+            std::map<std::string, std::uint64_t> began;
+            std::map<std::uint64_t, std::string> lines;
+            std::set<std::string> continuing;
+        };
+        // A block that ends in a select, or in the end of a scope, carries
+        // the position of the statement's header, which the frame visited
+        // when the statement began: a select first evaluates its arms'
+        // operands on their own lines, then waits, binds the committed
+        // arm's result and runs its body; a scope runs its body, then
+        // waits for its tasks.
+        const auto ends_statement = [&](const nvm::DebugPosition& position) {
+            if (position.function >= image_->functions.size()) return false;
+            const auto& blocks = image_->functions[position.function].blocks;
+            if (position.block >= blocks.size()) return false;
+            return std::ranges::any_of(blocks[position.block].exits, [](const nvr::Exit& exit) {
+                return exit.kind == nvr::ExitKind::Scheduler &&
+                       (exit.scheduler == nvr::SchedulerOp::Select || exit.scheduler == nvr::SchedulerOp::ScopeExit);
+            });
         };
         std::map<std::pair<std::uint64_t, std::size_t>, Visit> visits;
         const auto deliver = [&](std::vector<nvm::PendingRequests::Done> done) {
@@ -971,7 +993,11 @@ void Adapter::execute() {
                 // lowered blocks of one statement, the calls it makes and the
                 // returns to it are the same visit. A block with no source
                 // location (a generated value member) is no visit and leaves
-                // the frames' visits as they are.
+                // the frames' visits as they are. The wait of a select or a
+                // scope, on the header's line, continues the statement the
+                // frame began there: it and the blocks after it on the lines
+                // the frame visited since then (a select's arms) are no new
+                // visit, until the frame reaches another line.
                 bool visit = false, returned = false;
                 if (!key.empty()) {
                     const auto frame = std::pair{position.task, position.depth};
@@ -981,12 +1007,28 @@ void Adapter::execute() {
                         returned = true;
                     }
                     auto& current = visits[frame];
-                    const bool changed = current.function != position.function || current.location != key;
-                    visit = changed || current.blocks.contains(position.block);
-                    if (visit) {
-                        current.function = position.function;
+                    if (current.function != position.function) current = Visit{.function = position.function};
+                    const bool changed = current.location != key;
+                    const auto began = current.began.find(key);
+                    if (began != current.began.end() && ends_statement(position)) {
+                        // The lines whose last visit began since then, in
+                        // time proportional to their number.
+                        current.continuing.clear();
+                        for (auto line = current.lines.find(began->second); line != current.lines.end(); ++line)
+                            current.continuing.insert(line->second);
+                    } else if (!current.continuing.contains(key)) {
+                        current.continuing.clear();
+                        visit = changed || current.blocks.contains(position.block);
+                    }
+                    if (visit || changed) {
                         current.location = key;
                         current.blocks.clear();
+                    }
+                    if (visit) {
+                        auto& order = current.began[key];
+                        if (order != 0) current.lines.erase(order);
+                        order = ++current.visits;
+                        current.lines.emplace(order, key);
                     }
                     current.blocks.insert(position.block);
                 }

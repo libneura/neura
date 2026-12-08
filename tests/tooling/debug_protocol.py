@@ -1045,6 +1045,257 @@ let App = module:program.Entry (
                 self.client.request('continue')
                 self.assertEqual(self.client.event('exited')['exitCode'], 0)
 
+    @staticmethod
+    def lines_of(source, *texts):
+        # The one-based line of each text, which occurs on exactly one line.
+        rows = source.split('\n')
+        found = []
+        for text in texts:
+            matches = [number for number, row in enumerate(rows, 1) if text in row]
+            assert len(matches) == 1, (text, matches)
+            found.append(matches[0])
+        return found
+
+    SELECTS = """import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Time.Duration as durations;
+import Std.Concurrent.Pending as pending;
+import Std.Concurrent.Channel as channels;
+import Std.Concurrent.Timer as timers;
+import * from Std.Core.Result;
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let got = 0;
+        last sleeping = pending.start_sleep(durations.of_millis(1));
+        select {
+            let slept = sleeping.wait() => {
+                got = got + 1;
+            },
+        }
+        scope {
+            let (out, incoming, closer) = channels.open<int>(1);
+            let _ = out.send(7);
+            select {
+                let value = incoming.receive() => {
+                    got = got + 10;
+                },
+            }
+        }
+        match (timers.after(durations.of_millis(1))) {
+            Result.Ok(timer) => {
+                select {
+                    timer.wait() => {
+                        got = got + 100;
+                    },
+                }
+            },
+            Result.Err(_) => {},
+        }
+        scope {
+            let (quiet, silent, quiet_closer) = channels.open<int>(1);
+            let (busy, ready, busy_closer) = channels.open<int>(1);
+            let _ = busy.send(3);
+            select {
+                let first = silent.receive() => {
+                    got = got + 1000;
+                },
+                let second = ready.receive() => {
+                    got = got + 10000;
+                },
+            }
+        }
+        for (let i in 0 .. 2) {
+            last short = pending.start_sleep(durations.of_millis(1));
+            select {
+                let _ = short.wait() => {
+                    got = got + 100000;
+                },
+            }
+        }
+        console.print_line(got.to_string());
+        return program.ExitCode.Ok;
+    };
+);
+"""
+
+    def test_a_select_stops_once_per_visit(self):
+        # A select evaluates its arms' operands on their lines, waits on the
+        # `select` line, binds the committed arm's result on the arm's line
+        # and runs its body. Breakpoints on the select's line S, an arm's line
+        # A and its body B stop S, A, B: the wait and the binding continue
+        # the statement and are no new visits of S and A. So for a started
+        # request, a channel receive and a timer wait; with two arms, each
+        # arm's operand line once and then the committed arm's body; and once
+        # per iteration in a loop.
+        source = self.SELECTS
+        request = self.lines_of(source, 'let slept', 'got = got + 1;')
+        request = [request[0] - 1] + request
+        channel = self.lines_of(source, 'let value = incoming', 'got = got + 10;')
+        channel = [channel[0] - 1] + channel
+        timer = self.lines_of(source, 'timer.wait()', 'got = got + 100;')
+        timer = [timer[0] - 1] + timer
+        two = self.lines_of(source, 'let first', 'got = got + 1000;', 'let second', 'got = got + 10000;')
+        two = [two[0] - 1] + two
+        loop = self.lines_of(source, 'let _ = short.wait()', 'got = got + 100000;')
+        loop = [loop[0] - 1] + loop
+        path = self.source('selects.nra', source)
+        lines = request + channel + timer + two + loop
+        self.assertEqual(self.stop_lines(path, lines),
+                         request + channel + timer + [two[0], two[1], two[3], two[4]] + loop + loop)
+        outputs = ''.join(e['body']['output'] for e in self.client.events if e.get('event') == 'output')
+        self.assertIn('210111\n', outputs)
+
+    def test_a_call_whose_arguments_stand_on_their_own_lines_stops_once_per_line(self):
+        # The arguments run first, each on its line, then the call on the
+        # call's line: each line once, and the return to the call's line is
+        # no new visit.
+        source = """import Std.Io.Console as console;
+import Std.Program as program;
+let first = func(n: int) -> int => n * 2;
+let add = func(a: int, b: int) -> int => a + b;
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let total = add(
+            first(1),
+            first(2)
+        );
+        console.print_line(
+            total.to_string()
+        );
+        return program.ExitCode.Ok;
+    };
+);
+"""
+        path = self.source('call.nra', source)
+        self.assertEqual(self.stop_lines(path, [7, 8, 9, 11, 12, 14]), [8, 9, 7, 12, 11, 14])
+        outputs = ''.join(e['body']['output'] for e in self.client.events if e.get('event') == 'output')
+        self.assertIn('6\n', outputs)
+
+    def test_a_block_statement_stops_once_on_its_header(self):
+        # The end of a block statement whose body allocates (a block, an if,
+        # a match arm, a loop body, a select arm, `using`, a synchronized
+        # method) and the end of a scope, which waits for its tasks, are no
+        # new visits of the header's line: each header below stops once per
+        # visit, the loop's once per iteration and once more when it ends.
+        source = """import Std.Io.Console as console;
+import Std.Io.Closeable as closeable;
+import Std.Program as program;
+import Std.Concurrent.Channel as channels;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+let Resource = class implements closeable.Closeable (
+    export let close = func -> Result<Unit> => Result<Unit>.Ok(Unit.Value);
+);
+let Shape = enum (Dot, Line(int));
+synchronized let Tally = class (
+    let count: int = 0;
+    export let bump = func -> int {
+        let parts = [count, 1];
+        count = parts[0] + parts[1];
+        return count;
+    };
+);
+let work = func(n: int) -> int => n + 1;
+let used = func() -> Result<int> {
+    using (const source = new Resource()) {
+        let words = ["a", "b"];
+        console.print_line(words[1]);
+    }
+    return Result<int>.Ok(1);
+};
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let total = 0;
+        {
+            let items = [1, 2, 3];
+            total = total + items[0];
+        }
+        if (total > 0) {
+            let more = [4, 5];
+            total = total + more[1];
+        }
+        match (Shape.Line(3)) {
+            Shape.Dot => {
+                total = total + 1;
+            },
+            Shape.Line(n) => {
+                let parts = [n, 2];
+                total = total + parts[1];
+            },
+        }
+        for (let i in 0 .. 2) {
+            let extra = [i];
+            total = total + extra[0];
+        }
+        scope {
+            last task = spawn work(4);
+            total = total + task.join();
+        }
+        scope {
+            let (out, incoming, closer) = channels.open<int>(1);
+            let _ = out.send(5);
+            select {
+                let value = incoming.receive() => {
+                    let held = [1, 2];
+                    total = total + held[0];
+                },
+            }
+        }
+        let tally: Tally = new;
+        total = total + tally.bump();
+        let outcome = used();
+        console.print_line(total.to_string());
+        return program.ExitCode.Ok;
+    };
+);
+"""
+        items, branch, match, arm, loop, task, send, receive, bump, using = self.lines_of(
+            source, 'let items', 'if (total > 0)', 'match (Shape', 'Shape.Line(n) =>', 'for (let i', 'last task',
+            'let _ = out.send', 'let value = incoming', 'export let bump', 'using (')
+        block, tasks, channel, select = items - 1, task - 1, send - 2, send + 1
+        path = self.source('blocks.nra', source)
+        lines = [block, branch, match, arm, loop, tasks, channel, select, receive, bump, using]
+        self.assertEqual(self.stop_lines(path, lines),
+                         [block, branch, match, arm, loop, loop, loop, tasks, channel, select, receive, bump, using])
+        outputs = ''.join(e['body']['output'] for e in self.client.events if e.get('event') == 'output')
+        self.assertIn('b\n16\n', outputs)
+
+    def test_a_parked_select_and_its_trap_name_the_select(self):
+        # A task parked in a select is shown on the select's line, and the
+        # trap that ends a run with every task parked names that position.
+        source = """import Std.Program as program;
+import Std.Concurrent.Channel as channels;
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let got = 0;
+        scope {
+            let (out, incoming, closer) = channels.open<int>(1);
+            select {
+                let value = incoming.receive() => {
+                    got = 1;
+                },
+            }
+            let _ = out.send(got);
+        }
+        return program.ExitCode.Ok;
+    };
+);
+"""
+        path = self.source('parked.nra', source)
+        self.launch(path)
+        self.client.request('configurationDone')
+        stopped = self.client.event('stopped')
+        self.assertEqual(stopped['reason'], 'exception')
+        description = self.client.request('exceptionInfo', {'threadId': stopped['threadId']})['description']
+        self.assertTrue(description.startswith('deadlock: all tasks are parked'), description)
+        self.assertIn('parked: select of receive', description)
+        self.assertIn('App.main at parked.nra:8:13\n', description)
+        frame = self.frame()
+        self.assertEqual((frame['name'], frame['source']['name'], frame['line'], frame['column']),
+                         ('App.main', 'parked.nra', 8, 13))
+        self.client.request('continue')
+        self.assertEqual(self.client.event('exited')['exitCode'], 134)
+
     def test_trap_inspection_and_no_reverse_debug_claim(self):
         path = self.source('trap.nra', '''import Std.Program as program;
 let App = module:program.Entry (

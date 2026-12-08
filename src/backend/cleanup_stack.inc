@@ -127,7 +127,10 @@ void FunctionCompiler::leave_scopes(std::size_t depth, const Span& span, ExitEdg
 void FunctionCompiler::exit_work(const ExitWork& entry, const Span& span, ExitEdge edge) {
     switch (entry.kind) {
     case ExitWorkKind::Region:
-        release_region(entry, span);
+        // Releasing the storage of a block that falls off its end is no
+        // source operation: it gets no position, rather than the header of
+        // the block statement, whose line the frame would visit again.
+        release_region(entry, edge == ExitEdge::Fall ? Span{} : span);
         return;
     case ExitWorkKind::TaskScope:
         scheduler(nvr::SchedulerOp::ScopeExit, 0, {}, c_.scalar(nvr::TypeKind::Void), span);

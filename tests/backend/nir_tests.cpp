@@ -414,6 +414,32 @@ NEURA_TEST(nir, corrupt_files_are_rejected) {
     expect_nir_error(std::vector<std::uint8_t>(deeper.begin(), deeper.end()), "nesting exceeds 1024 levels");
 }
 
+NEURA_TEST(nir, refuses_a_retired_object_cast) {
+    // Bit 2 of a symbol's source linkage marked a 'let.as' cast, which
+    // Convertible conformances replace in 0.3.1: no writer sets it, and the
+    // reader refuses a file that does, with the reason to rebuild it. The
+    // bit is set on a function's linkage byte, found as the one byte that
+    // the function's variadic kind changes.
+    const auto program = lower_files({backend_dir(environment) / "nir-versions" / "attributes.nra"});
+    const auto bytes = write_nir(program);
+    check(bytes[6] >= 6, "the fixture's format has source linkage");
+    auto marked = program;
+    const auto function = std::ranges::find_if(marked.symbols, [](const IrSymbol& item) {
+        return item.kind == SymbolKind::Function && item.name == "get_x";
+    });
+    check(function != marked.symbols.end(), "the fixture declares get_x");
+    function->variadic = VariadicKind::Typed;
+    const auto changed = write_nir(marked);
+    check_equal(changed.size(), bytes.size(), "the variadic kind changes no length");
+    const auto [differs, ignored] = std::ranges::mismatch(bytes, changed);
+    check(differs != bytes.end() && (*differs ^ changed[differs - bytes.begin()]) == 1,
+          "one linkage byte differs, in the variadic bits");
+    auto old = bytes;
+    old[differs - bytes.begin()] |= 4;
+    expect_nir_error(old, "a user-defined object cast ('let.as') is no longer supported; rebuild the library");
+    (void)read_nir(bytes, "test.nir");
+}
+
 NEURA_TEST(nir, minor_version_follows_the_features_used) {
     // Programs without 1.1 operations or loop latches are written as 1.0,
     // so their files are unchanged; for loops and conversions need 1.1.

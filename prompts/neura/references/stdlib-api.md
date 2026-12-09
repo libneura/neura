@@ -1253,7 +1253,7 @@ export let of = func<T>(value: T) -> Cell<T>
 ## `Std.Core.Character`
 
 ```text
-.Since("0.3.0") export let Character = module implements Ordered<char> (
+.Since("0.3.0") export let Character = module (
 export const MinCodePoint: uint32 = 0
 export const MaxCodePoint: uint32 = 1114111
 export const MinSupplementaryCodePoint: uint32 = 65536
@@ -1268,56 +1268,71 @@ export const MaxRadix: int = 36
 export const UnicodeVersion: string = "17.0.0"
 export let GeneralCategory = enum (UppercaseLetter, LowercaseLetter, TitlecaseLetter, ModifierLetter, OtherLetter, NonspacingMark, SpacingMark, EnclosingMark, DecimalNumber, LetterNumber, OtherNumber, ConnectorPunctuation, DashPunctuation, OpenPunctuation, ClosePunctuation, InitialPunctuation, FinalPunctuation, OtherPunctuation, MathSymbol, CurrencySymbol, ModifierSymbol, OtherSymbol, SpaceSeparator, LineSeparator, ParagraphSeparator, Control, Format, Surrogate, PrivateUse, Unassigned)
 export let BidiClass = enum (LeftToRight, RightToLeft, ArabicLetter, EuropeanNumber, EuropeanSeparator, EuropeanTerminator, ArabicNumber, CommonSeparator, NonspacingMark, BoundaryNeutral, ParagraphSeparator, SegmentSeparator, WhiteSpace, OtherNeutral, LeftToRightEmbedding, LeftToRightOverride, RightToLeftEmbedding, RightToLeftOverride, PopDirectionalFormat, LeftToRightIsolate, RightToLeftIsolate, FirstStrongIsolate, PopDirectionalIsolate, Undefined)
-.[NoDiscard, Pure, ThreadSafe] export let of = func(code_point: uint32) -> char
-.[NoDiscard, Pure, ThreadSafe] export let try_of = func(code_point: uint32) -> Optional<char>
-.[NoDiscard, Pure, ThreadSafe] export let from_text = func(text: string) -> Optional<char>
+.[Final, NoDiscard, Immutable, ThreadSafe] export let Character = class implements Comparable<Character> (
+  export last code_point: uint32
+  export let init = func(value: uint32)
+  .Pure export override let to_string = func -> string
+  export override let equals = func(other: class) -> bool
+  .Pure export override let hash_code = func -> uint32
+  .Pure export let compare_to = func(other: Character) -> Ordering
+  .Pure export let get_type = func -> GeneralCategory
+  .Pure export let get_directionality = func -> BidiClass
+  .Pure export let is_upper = func -> bool
+  .Pure export let is_lower = func -> bool
+  .Pure export let is_title_case = func -> bool
+  .Pure export let is_letter = func -> bool
+  .Pure export let is_digit = func -> bool
+  .Pure export let is_letter_or_digit = func -> bool
+  .Pure export let is_alphabetic = func -> bool
+  .Pure export let is_alpha = func -> bool
+  .Pure export let is_numeric = func -> bool
+  .Pure export let is_alpha_numeric = func -> bool
+  .Pure export let is_whitespace = func -> bool
+  .Pure export let is_space_char = func -> bool
+  .Pure export let is_space = func -> bool
+  .Pure export let is_iso_control = func -> bool
+  .Pure export let is_defined = func -> bool
+  .Pure export let is_ideographic = func -> bool
+  .Pure export let is_mirrored = func -> bool
+  .Pure export let is_bmp = func -> bool
+  .Pure export let is_supplementary = func -> bool
+  .Pure export let to_upper = func -> Character
+  .Pure export let to_lower = func -> Character
+  .Pure export let to_title = func -> Character
+  .Pure export let to_upper_string = func -> string
+  .Pure export let to_lower_string = func -> string
+  .Pure export let digit = func(radix: int) -> int
+  .Pure export let numeric_value = func -> int
+  .Pure export let char_count = func -> int
+  .Pure export let utf8_length = func -> int
+.[NoDiscard, Pure, ThreadSafe] export let of = func(code_point: uint32) -> Character
+.[NoDiscard, Pure, ThreadSafe] export let try_of = func(code_point: uint32) -> Optional<Character>
+.[NoDiscard, Pure, ThreadSafe] export let from_text = func(text: string) -> Optional<Character>
 .[Pure, ThreadSafe] export let to_string = func(code_point: uint32) -> string
-  or func(c: char) -> string
 .[Pure, ThreadSafe] export let hash = func(code_point: uint32) -> uint32
-  or func(c: char) -> uint32
-.[Pure, ThreadSafe] export let compare = func(a: char, b: char) -> Ordering
-.[Pure, ThreadSafe] export let compare_to = func(c: char, other: char) -> Ordering
+.[Pure, ThreadSafe] export let compare = func(left: uint32, right: uint32) -> Ordering
 .[Pure, ThreadSafe] export let get_type = func(code_point: uint32) -> GeneralCategory
-  or func(c: char) -> GeneralCategory
 .[Pure, ThreadSafe] export let category_code = func(category: GeneralCategory) -> string
 .[Pure, ThreadSafe] export let get_directionality = func(code_point: uint32) -> BidiClass
-  or func(c: char) -> BidiClass
 .[Pure, ThreadSafe] export let bidi_class = func(code_point: uint32) -> BidiClass
 .[Pure, ThreadSafe] export let bidi_code = func(bidi: BidiClass) -> string
 .[Pure, ThreadSafe] export let is_upper = func(code_point: uint32) -> bool
-  or func(c: char) -> bool
 .[Pure, ThreadSafe] export let is_lower = func(code_point: uint32) -> bool
-  or func(c: char) -> bool
 .[Pure, ThreadSafe] export let is_title_case = func(code_point: uint32) -> bool
-  or func(c: char) -> bool
 .[Pure, ThreadSafe] export let is_letter = func(code_point: uint32) -> bool
-  or func(c: char) -> bool
 .[Pure, ThreadSafe] export let is_digit = func(code_point: uint32) -> bool
-  or func(c: char) -> bool
 .[Pure, ThreadSafe] export let is_letter_or_digit = func(code_point: uint32) -> bool
-  or func(c: char) -> bool
 .[Pure, ThreadSafe] export let is_alphabetic = func(code_point: uint32) -> bool
-  or func(c: char) -> bool
 .[Pure, ThreadSafe] export let is_alpha = func(code_point: uint32) -> bool
-  or func(c: char) -> bool
 .[Pure, ThreadSafe] export let is_numeric = func(code_point: uint32) -> bool
-  or func(c: char) -> bool
 .[Pure, ThreadSafe] export let is_alpha_numeric = func(code_point: uint32) -> bool
-  or func(c: char) -> bool
 .[Pure, ThreadSafe] export let is_whitespace = func(code_point: uint32) -> bool
-  or func(c: char) -> bool
 .[Pure, ThreadSafe] export let is_space_char = func(code_point: uint32) -> bool
-  or func(c: char) -> bool
 .[Pure, ThreadSafe] export let is_space = func(code_point: uint32) -> bool
-  or func(c: char) -> bool
 .[Pure, ThreadSafe] export let is_iso_control = func(code_point: uint32) -> bool
-  or func(c: char) -> bool
 .[Pure, ThreadSafe] export let is_defined = func(code_point: uint32) -> bool
-  or func(c: char) -> bool
 .[Pure, ThreadSafe] export let is_ideographic = func(code_point: uint32) -> bool
-  or func(c: char) -> bool
 .[Pure, ThreadSafe] export let is_mirrored = func(code_point: uint32) -> bool
-  or func(c: char) -> bool
 .[Pure, ThreadSafe] export let is_identifier_start = func(code_point: uint32) -> bool
 .[Pure, ThreadSafe] export let is_identifier_part = func(code_point: uint32) -> bool
 .[Pure, ThreadSafe] export let is_identifier_ignorable = func(code_point: uint32) -> bool
@@ -1330,22 +1345,15 @@ export let BidiClass = enum (LeftToRight, RightToLeft, ArabicLetter, EuropeanNum
 .[Pure, ThreadSafe] export let is_emoji_component = func(code_point: uint32) -> bool
 .[Pure, ThreadSafe] export let is_extended_pictographic = func(code_point: uint32) -> bool
 .[Pure, ThreadSafe] export let to_upper = func(code_point: uint32) -> uint32
-  or func(c: char) -> char
 .[Pure, ThreadSafe] export let to_lower = func(code_point: uint32) -> uint32
-  or func(c: char) -> char
 .[Pure, ThreadSafe] export let to_title = func(code_point: uint32) -> uint32
-  or func(c: char) -> char
 .[Pure, ThreadSafe] export let to_upper_string = func(code_point: uint32) -> string
   or func(code_point: uint32, language_tag: string) -> string
-  or func(c: char) -> string
 .[Pure, ThreadSafe] export let to_lower_string = func(code_point: uint32) -> string
   or func(code_point: uint32, language_tag: string) -> string
-  or func(c: char) -> string
 .[Pure, ThreadSafe] export let digit = func(code_point: uint32, radix: int) -> int
-  or func(c: char, radix: int) -> int
 .[Pure, ThreadSafe] export let for_digit = func(value: int, radix: int) -> uint32
 .[Pure, ThreadSafe] export let numeric_value = func(code_point: uint32) -> int
-  or func(c: char) -> int
 .[Pure, ThreadSafe] export let numeric_value_text = func(code_point: uint32) -> Optional<string>
 .[Pure, ThreadSafe] export let get_name = func(code_point: uint32) -> Optional<string>
 .[Pure, ThreadSafe] export let unicode_name = func(code_point: uint32) -> Optional<string>
@@ -1354,9 +1362,7 @@ export let BidiClass = enum (LeftToRight, RightToLeft, ArabicLetter, EuropeanNum
 .[Pure, ThreadSafe] export let is_valid_code_point = func(code_point: uint32) -> bool
 .[Pure, ThreadSafe] export let is_scalar_value = func(code_point: uint32) -> bool
 .[Pure, ThreadSafe] export let is_bmp = func(code_point: uint32) -> bool
-  or func(c: char) -> bool
 .[Pure, ThreadSafe] export let is_supplementary = func(code_point: uint32) -> bool
-  or func(c: char) -> bool
 .[Pure, ThreadSafe] export let is_surrogate = func(unit: uint32) -> bool
 .[Pure, ThreadSafe] export let is_high_surrogate = func(unit: uint32) -> bool
 .[Pure, ThreadSafe] export let is_low_surrogate = func(unit: uint32) -> bool
@@ -1365,10 +1371,8 @@ export let BidiClass = enum (LeftToRight, RightToLeft, ArabicLetter, EuropeanNum
 .[Pure, ThreadSafe] export let high_surrogate = func(code_point: uint32) -> uint16
 .[Pure, ThreadSafe] export let low_surrogate = func(code_point: uint32) -> uint16
 .[Pure, ThreadSafe] export let char_count = func(code_point: uint32) -> int
-  or func(c: char) -> int
 .[NoDiscard, Pure, ThreadSafe] export let to_chars = func(code_point: uint32) -> uint16[list]
 .[Pure, ThreadSafe] export let utf8_length = func(code_point: uint32) -> int
-or func(c: char) -> int
 .[Pure, ThreadSafe] export let utf16_length = func(code_point: uint32) -> int
 .[NoDiscard, Pure, ThreadSafe] export let to_utf8 = func(code_point: uint32) -> uint8[list]
 .[Pure, ThreadSafe] export let code_point_at = func(units: uint16[list], index: int) -> uint32
@@ -1959,8 +1963,6 @@ export let region_matches_ignore_case = func(s: string, start: int, other: strin
 .[Pure, ThreadSafe] export let code_point_before = func(s: string, offset: int) -> uint32
 .[Pure, ThreadSafe] export let code_point_count = func(s: string, start: int, end: int) -> int
 .[Pure, ThreadSafe] export let code_points = func(s: string) -> uint32[list]
-.[Pure, ThreadSafe, Since("0.3.1")] export let characters = func(s: string) -> char[list]
-.[Pure, ThreadSafe, Since("0.3.1")] export let character_at = func(s: string, offset: int) -> char
 export let get_bytes = func(s: string) -> uint8[list]
   or func(s: string, charset: Charset) -> uint8[list]
   or func(s: string, charset_name: string) -> uint8[list]
@@ -11615,7 +11617,7 @@ export let Process = module (
 
 ```text
 .Since("0.3.0") export let TypeKind = module (
-.Since("0.3.0") export let TypeKind = enum (Nil, Bool, Integer, Float, String, Class, Interface, Record, Enum, Tuple, Array, List, Function, Any, TypeParameter, Other, Char)
+.Since("0.3.0") export let TypeKind = enum (Nil, Bool, Integer, Float, String, Class, Interface, Record, Enum, Tuple, Array, List, Function, Any, TypeParameter, Other)
 .[Pure, ThreadSafe, Since("0.3.0")] export let of_ordinal = func(ordinal: int) -> TypeKind
 ```
 

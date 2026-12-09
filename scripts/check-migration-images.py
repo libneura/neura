@@ -73,12 +73,6 @@ that the added symbol does not rename the others, an import without a name
 of its own is named after the module it imports, and a descriptor global,
 which the compiler names after the number of symbols before it, is compared
 without that number, as the linker reads it.
---expect-byte-casts adds the sites of the char-literal category's typed
-fixes: where a hunk of the commit removed a character literal and added a
-line that converts a byte literal, `b'A' as T` for an integer type T, the
-listing holds a `convert` of the `uint8` literal where the old one had an
-integer of type T (the image is the same), and the script takes those added
-lines from the diff.
 
 Sites. A site is a line of a `.nra` file that the commit changed, from `git
 diff BASE TIP`. A site is in an image when the declaration around it (the
@@ -110,7 +104,7 @@ Usage:
   check-migration-images.py BASE TIP --neura BIN [--neura-base BIN]
       [--jobs N] [--shard K/N] [--exact-source-map] [--ignore-section TAG]
       [--include-stdlib] [--scratch DIR] [--paths PREFIX...]
-      [--expected FILE] [--expect-split-imports] [--expect-byte-casts]
+      [--expected FILE] [--expect-split-imports]
       [--library-modules PREFIX...]
       [--no-library-program]
 
@@ -1024,48 +1018,6 @@ def split_imports(text: str) -> set[tuple[str, int]]:
     return result
 
 
-CHARACTER_LITERAL = re.compile(r"(?<![\w'])'(?:\\u\{[0-9A-Fa-f]+\}|\\x[0-9A-Fa-f]{2}|\\[^\n]|[^'\\\n])'")
-BYTE_CAST = re.compile(r"(?<![\w'])b'(?:\\x[0-9A-Fa-f]{2}|\\[^\n]|[^'\\\n])' as u?int(?:8|16|32|64)?\b")
-
-
-def byte_casts(text: str) -> set[tuple[str, int]]:
-    """The TIP lines of `git diff -U0` output that convert a byte literal,
-    `b'A' as T`, in a hunk that removed a character literal: the typed fixes
-    of the char-literal category."""
-    result = set()
-    path = None
-    line = 0
-    removed = False
-    added: list[tuple[str, int]] = []
-
-    def close() -> None:
-        if removed:
-            result.update(added)
-
-    for raw in text.splitlines():
-        if raw.startswith("+++ "):
-            close()
-            removed, added = False, []
-            path = None if raw[4:] == "/dev/null" else raw[4:].removeprefix("b/")
-            continue
-        hunk = HUNK.match(raw)
-        if hunk:
-            close()
-            removed, added = False, []
-            line = int(hunk.group(3))
-            continue
-        if path is None or raw.startswith("--- "):
-            continue
-        if raw.startswith("-"):
-            removed = removed or CHARACTER_LITERAL.search(raw[1:]) is not None
-        elif raw.startswith("+"):
-            if BYTE_CAST.search(raw[1:]):
-                added.append((path, line))
-            line += 1
-    close()
-    return result
-
-
 def read_expected(path: Path | None) -> set[tuple[str, int]]:
     result = set()
     if path is None:
@@ -1097,8 +1049,6 @@ def main() -> int:
     parser.add_argument("--expected", type=Path, help="TIP sites where a listing may differ, `path:line` per line")
     parser.add_argument("--expect-split-imports", action="store_true",
                         help="expect a difference at the second statement of each import the commit wrote as two")
-    parser.add_argument("--expect-byte-casts", action="store_true",
-                        help="expect a difference where the commit wrote a character literal as b'A' as T")
     parser.add_argument("--library-modules", nargs="*", default=[],
                         help="keep only these module prefixes in the whole-library program")
     parser.add_argument("--no-library-program", action="store_true")
@@ -1128,10 +1078,6 @@ def main() -> int:
         splits = split_imports(diff)
         expected |= splits
         print(f"{len(splits)} imports written as two statements; a listing may differ at the second")
-    if options.expect_byte_casts:
-        casts = byte_casts(diff)
-        expected |= casts
-        print(f"{len(casts)} lines convert a byte literal that was a character literal; a listing may differ there")
     sites = sites_of(hunks)
     maps = {path: LineMap(entries) for path, entries in hunks.items()}
     site_files = {path for path, _line in sites}

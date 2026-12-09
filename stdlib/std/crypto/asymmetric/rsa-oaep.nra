@@ -98,15 +98,18 @@ export let RsaOaep = module (
             last core = key.core;
             core.require_live();
             last public_core = core.public_core;
+            // The blinding factor is drawn first, so an entropy failure does not depend on the ciphertext.
+            let factor = blinding.sample_factor(public_core, random_bytes)?;
             last failure = Result<uint8[list]>.Err(error.custom("crypto.decryption", "decryption failed"));
             if (ciphertext.length != public_core.k || public_core.k < 2 * asym_hash.output_length(hash) + 2) {
+                blinding.wipe_limbs(factor);
                 return failure;
             }
             last c = rsa_core.os2ip_below(public_core, ciphertext);
             if (c.length == 0) {
+                blinding.wipe_limbs(factor);
                 return failure;
             }
-            let factor = blinding.sample_factor(public_core, random_bytes)?;
             last encoded = match (blinding.apply(core, c, factor)) {
                 Result.Ok(bytes) => bytes,
                 Result.Err(_) => new,

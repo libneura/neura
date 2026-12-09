@@ -4,6 +4,7 @@ import Std.Core.Error as error;
 import Std.Encoding.Hex as hex;
 import Std.Crypto.Token.Jwe as jwe;
 import Std.Crypto.Asymmetric.Rsa as rsa;
+import Std.Crypto.Asymmetric.RsaOaep as rsa_oaep;
 import Std.Test as test;
 import JweRsaVectors as vectors;
 
@@ -52,5 +53,15 @@ let JweEntropyTests = module (
         last corrupted = error.message(test.assert_err(jwe.open(opener, row[14])));
         test.assert_equal_string(valid, corrupted);
         test.assert_with(valid != "JWE authentication failed", valid);
+        // RsaOaep.decrypt itself: the entropy error, whatever the ciphertext, before any length or range check.
+        last oaep = new rsa_oaep.RsaOaep();
+        last good_length: uint8[list] = new;
+        for (let i = 0; i < 256; i++) {
+            good_length.append(1);
+        }
+        last short_text = error.message(test.assert_err(oaep.decrypt(private_key, new([1, 2, 3]), new)));
+        last full_text = error.message(test.assert_err(oaep.decrypt(private_key, good_length, new)));
+        test.assert_equal_string(short_text, full_text);
+        test.assert_with(short_text != "decryption failed", short_text);
     };
 );

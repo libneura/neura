@@ -8,6 +8,7 @@
 #include "cli/source_loader.hpp"
 #include "lexer/lexer.hpp"
 #include "neura-ir/any.hpp"
+#include "neura-ir/attributes.hpp"
 #include "neura-ir/class_hooks.hpp"
 #include "neura-ir/inline_limit.hpp"
 #include "neura-ir/reference_storage.hpp"
@@ -240,6 +241,9 @@ private:
 struct InspectedValue {
     nvm::DebugValue raw;
     bool any = false;
+    // The elements of a tuple written in a debug expression, which an
+    // index reads.
+    std::vector<InspectedValue> elements;
 };
 
 using DebugWords = std::span<const nvm::DebugValue>;
@@ -289,6 +293,10 @@ private:
     std::unique_ptr<ProgramInput> program_input_;
     std::optional<nvr::Image> image_;
     std::optional<nvr::Names> names_;
+    // The fields read through a getter, as `Layout.field` with the layout
+    // named as the image's NAME section names it, from the lowered program
+    // of a source launch.
+    std::set<std::string> getters_;
     fs::path cwd_;
     std::map<std::string, Source> sources_;
     std::map<std::pair<std::uint32_t, std::uint32_t>, const nvr::SourceLocation*> locations_;
@@ -367,6 +375,14 @@ int Adapter::run() {
     for (;;) {
         std::optional<Json> message;
         try { message = read_message(input_); }
+        catch (const InvalidMessage& error) {
+            // A frame read whole whose body is not JSON, such as one that
+            // escapes a lone surrogate: the stream is still in step, so the
+            // request is answered as failed, with no sequence of its own,
+            // and the next one is read.
+            response(Json{{"seq", 0}, {"command", ""}}, {}, std::string("invalid request: ") + error.what());
+            continue;
+        }
         catch (const std::exception& error) {
             event("output", Json{{"category", "stderr"}, {"output", std::string(error.what()) + "\n"}});
             terminate();
@@ -654,6 +670,30 @@ void Adapter::launch(const Json& arguments) {
         auto program = lower_sources(inputs, roots, library);
         if (!program.native_units.empty())
             throw std::runtime_error("source debugging of C imports needs a prebuilt .nvr image");
+        {
+            const auto& symbols = program.symbols;
+            const auto qualified = [&](SymbolId id) {
+                std::string name = symbols[id].name;
+                for (auto owner = symbols[id].owner; owner < symbols.size() && symbols[owner].kind != SymbolKind::File;
+                     owner = symbols[owner].owner)
+                    if (!is_static_scope(symbols[owner])) name = symbols[owner].name + "." + name;
+                return name;
+            };
+            for (SymbolId field = 0; field < symbols.size(); ++field) {
+                if (symbols[field].kind != SymbolKind::Field || symbols[field].owner >= symbols.size() ||
+                    !find_attribute(symbols[field], AttributeId::AccessorGet))
+                    continue;
+                // A class reads an inherited field through its base's getter.
+                for (SymbolId type = 0; type < symbols.size(); ++type) {
+                    unsigned depth = 0;
+                    for (auto scope = type; scope < symbols.size() && depth++ < 64; scope = symbols[scope].base)
+                        if (scope == symbols[field].owner) {
+                            getters_.insert(qualified(type) + "." + symbols[field].name);
+                            break;
+                        }
+                }
+            }
+        }
         for (const auto& file : source_map.files()) {
             const auto label = backend::source_label(program, file->name());
             sources_.emplace(label, Source{file->name(), file, source_sequence_++, source_checksum(*file)});
@@ -1230,12 +1270,12 @@ InspectedValue Adapter::expression(std::string_view text, const FrameRef& select
             return text + '"';
         }
         // The bytes of a text that `quoted` shows whole; nothing for one it
-        // shows shortened (or that may be: a text that ends in `…` reads the
-        // same), or with the mark of a storage region.
-        static std::optional<std::string> unquoted(std::string_view text) {
-            if (text.size() < 2 || text.front() != '"' || text.back() != '"') return std::nullopt;
+        // shows shortened, as its flag says, or with the mark of a storage
+        // region.
+        static std::optional<std::string> unquoted(const nvm::DebugValue& value) {
+            std::string_view text = value.text;
+            if (value.shortened || text.size() < 2 || text.front() != '"' || text.back() != '"') return std::nullopt;
             text = text.substr(1, text.size() - 2);
-            if (text.ends_with("…")) return std::nullopt;
             std::string bytes;
             for (std::size_t i = 0; i < text.size(); ++i) {
                 if (text[i] != '\\') { bytes += text[i]; continue; }
@@ -1260,7 +1300,9 @@ InspectedValue Adapter::expression(std::string_view text, const FrameRef& select
             return bytes;
         }
         InspectedValue text(std::string bytes) const {
-            return {{type(nvr::TypeKind::Text), 0, true, quoted(bytes), 0}};
+            InspectedValue value{{type(nvr::TypeKind::Text), 0, true, quoted(bytes), 0}};
+            value.raw.shortened = bytes.size() > 512;
+            return value;
         }
         std::string name() {
             space();
@@ -1293,6 +1335,16 @@ InspectedValue Adapter::expression(std::string_view text, const FrameRef& select
             if (raw.layout == nvr::absent || !adapter.names_ || raw.layout >= adapter.names_->fields.size())
                 throw std::runtime_error("only direct object storage can be inspected; getters are not evaluated");
             const WordNames names = adapter.names_->fields[raw.layout];
+            // A getter runs program code, which the evaluator never does;
+            // the storage behind it is not the field's value.
+            if (raw.layout < adapter.names_->layouts.size()) {
+                const auto& layout = adapter.names_->layouts[raw.layout];
+                if (adapter.getters_.contains(layout + "." + field) ||
+                    std::ranges::find(adapter.names_->functions, layout + ".$get_" + field) !=
+                        adapter.names_->functions.end())
+                    throw std::runtime_error("the field '" + field + "' is read through its getter, which a debug "
+                                             "expression does not call");
+            }
             auto found = std::ranges::find(names, field);
             const bool marked = found == names.end();
             if (marked) found = std::ranges::find(names, field + std::string(any_marker));
@@ -1373,24 +1425,24 @@ InspectedValue Adapter::expression(std::string_view text, const FrameRef& select
             InspectedValue result;
             // A tuple written in parentheses (docs/lang/Types.md, Tuples):
             // its elements, which an index reads.
-            std::optional<std::vector<InspectedValue>> tuple;
             if (take("(")) {
                 if (take(")")) throw std::runtime_error("'()' is not a value");
                 result = expression();
                 if (take(",")) {
-                    tuple.emplace(1, result);
+                    std::vector<InspectedValue> elements{std::move(result)};
                     while (!take(")")) {
-                        tuple->push_back(expression());
+                        elements.push_back(expression());
                         if (!take(",")) {
                             if (!take(")")) throw std::runtime_error("expected ')'");
                             break;
                         }
                     }
                     std::string shown = "(";
-                    for (std::size_t i = 0; i < tuple->size(); ++i)
-                        shown += (i ? ", " : "") + (*tuple)[i].raw.text;
-                    shown += tuple->size() == 1 ? ",)" : ")";
+                    for (std::size_t i = 0; i < elements.size(); ++i)
+                        shown += (i ? ", " : "") + elements[i].raw.text;
+                    shown += elements.size() == 1 ? ",)" : ")";
                     result = {{type(nvr::TypeKind::Aggregate), 0, true, std::move(shown), 0}};
+                    result.elements = std::move(elements);
                 } else if (!take(")")) throw std::runtime_error("expected ')'");
             } else if (keyword("if")) {
                 // The value `if (c) a else b` (docs/lang/CoreLanguage.md,
@@ -1408,6 +1460,8 @@ InspectedValue Adapter::expression(std::string_view text, const FrameRef& select
                 auto other = expression();
                 evaluating = parent;
                 result = !parent ? boolean(false) : chosen ? std::move(taken) : std::move(other);
+            } else if (space(), input.substr(position, 2) == "$\"") {
+                throw std::runtime_error("an interpolated string is not evaluated in a debug expression");
             } else if (space(), position < input.size() && input[position] == '"') {
                 // A string literal; an interpolated one would evaluate its holes.
                 auto close = position + 1;
@@ -1479,6 +1533,7 @@ InspectedValue Adapter::expression(std::string_view text, const FrameRef& select
             }
             for (;;) {
                 if (at_operator("..")) break;
+                const bool tuple = !result.elements.empty();
                 if (tuple && take(".")) throw std::runtime_error("a tuple has no fields; index it, as in t[0]");
                 if (tuple && take("[")) {
                     const auto index_value = expression();
@@ -1487,10 +1542,11 @@ InspectedValue Adapter::expression(std::string_view text, const FrameRef& select
                     const auto& index_text = index_value.raw.text;
                     const auto [end, error] = std::from_chars(index_text.data(), index_text.data() + index_text.size(), index);
                     if (evaluating && (error != std::errc{} || end != index_text.data() + index_text.size() ||
-                                       index >= tuple->size()))
+                                       index >= result.elements.size()))
                         throw std::runtime_error("debug index is out of bounds");
-                    result = evaluating ? (*tuple)[static_cast<std::size_t>(index)] : boolean(false);
-                    tuple.reset();
+                    // An element keeps its own elements, so that a tuple
+                    // inside a tuple is indexed in turn.
+                    result = evaluating ? InspectedValue(result.elements[static_cast<std::size_t>(index)]) : boolean(false);
                 } else if (take(".")) {
                     const auto field = name();
                     if (!evaluating) continue;
@@ -1553,7 +1609,7 @@ InspectedValue Adapter::expression(std::string_view text, const FrameRef& select
                     throw std::runtime_error(is_text(result) || is_text(right)
                         ? "'+' joins a string only with a string"
                         : "arithmetic is not evaluated in a debug expression");
-                const auto left_bytes = unquoted(result.raw.text), right_bytes = unquoted(right.raw.text);
+                const auto left_bytes = unquoted(result.raw), right_bytes = unquoted(right.raw);
                 if (!left_bytes || !right_bytes)
                     throw std::runtime_error("a string shown shortened, or held in a storage region, is not joined "
                                              "in a debug expression");

@@ -119,6 +119,9 @@ class AnalysisSession {
     std::filesystem::path root, library;
     std::vector<std::filesystem::path> source_roots;
     bool trusted{};
+    // Files the analysis treats as absent, such as the old path of a module
+    // a rename moves.
+    std::set<std::string> hidden;
     std::map<std::string, EditorDocument, std::less<>> documents;
     std::vector<EditorSymbol> symbols;
     std::vector<EditorReference> references;

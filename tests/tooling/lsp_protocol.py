@@ -134,6 +134,20 @@ class LanguageServerTests(unittest.TestCase):
         symbols = self.client.request('textDocument/documentSymbol', {'textDocument': {'uri': path.as_uri()}})
         self.assertIsInstance(symbols, list)
 
+    def test_a_lone_surrogate_escape_is_answered_and_the_server_keeps_serving(self):
+        # `\udcff` escapes half of a UTF-16 pair, which no text holds: the message is answered, as one that is
+        # not JSON is, and the next message is served.
+        for body in (b'{"jsonrpc":"2.0","id":97,"method":"textDocument/hover","params":{"x":"\\udcff"}}',
+                     b'{"jsonrpc":"2.0","id":96,"method":"initialize\\udcff","params":{}}'):
+            self.send_raw(body)
+            message = self.next_reply()
+            self.assertIn(message['id'], (None, 96, 97))
+            self.assertIn(message['error']['code'], (-32700, -32600, -32601))
+        path = self.root / 'after.nra'
+        self.client.open(path, 'let value = 1;\n')
+        symbols = self.client.request('textDocument/documentSymbol', {'textDocument': {'uri': path.as_uri()}})
+        self.assertIsInstance(symbols, list)
+
     def send_raw(self, body):
         self.client.process.stdin.write(f'Content-Length: {len(body)}\r\n\r\n'.encode() + body)
         self.client.process.stdin.flush()

@@ -1310,6 +1310,74 @@ let App = module:program.Entry (
         self.assertEqual(evaluate('ready && ready')['result'], 'true')
         self.assertIn("'c ? a : b' is retired", refused('ready ? 1 : 2'))
 
+    def test_expressions_of_nested_tuples_shown_strings_and_getters(self):
+        # A tuple inside a tuple is indexed in turn; a string is joined unless
+        # the runtime showed it shortened, whatever it ends with; an
+        # interpolated string and a field read through a getter are refused.
+        source = '''import Std.Program as program;
+let Box = class (
+    export let size: int32 = 4;
+    export let doubled: int32 = 0;
+        | get: {
+            return size * 2;
+        };
+);
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let name: string = "Ada";
+        let box = new Box();
+        let tricky = "ends with …";
+        let long = "''' + 'x' * 600 + '''";
+        return program.ExitCode.Ok;
+    };
+);
+'''
+        path = self.source('shown.nra', source)
+        self.launch(path)
+        self.client.request('setBreakpoints', {'source': {'path': str(path)}, 'breakpoints': [{'line': 15}]})
+        self.client.request('configurationDone')
+        self.assertEqual(self.client.event('stopped')['reason'], 'breakpoint')
+        frame = self.frame()
+
+        def evaluate(expression):
+            return self.client.request('evaluate', {'frameId': frame['id'], 'expression': expression})
+
+        def refused(expression):
+            return self.client.request('evaluate', {'frameId': frame['id'], 'expression': expression},
+                                       success=False)['message']
+
+        self.assertEqual(evaluate('((1, 2), 3)[0][1]')['result'], '2')
+        self.assertEqual(evaluate('((1, (name, 5)), 3)[0][1][0]')['result'], '"Ada"')
+        self.assertEqual(evaluate('((1, 2), 3)[0]')['result'], '(1, 2)')
+        self.assertIn('out of bounds', refused('((1, 2), 3)[0][2]'))
+        self.assertEqual(evaluate('tricky + "y"')['result'], '"ends with …y"')
+        self.assertIn('shown shortened', refused('long + "y"'))
+        self.assertIn('shown shortened', refused('"' + 'x' * 600 + '" + "y"'))
+        self.assertIn('interpolated string', refused('$"{name}"'))
+        self.assertEqual(evaluate('box.size')['result'], '4')
+        self.assertIn('getter', refused('box.doubled'))
+
+    def test_a_request_that_is_not_json_is_answered_and_the_adapter_keeps_serving(self):
+        # `\udcff` escapes half of a UTF-16 pair, which no text holds: each
+        # such request, of whatever command, is answered as failed, and the
+        # next request is served.
+        bodies = [b'{"seq": 50, "type": "request", "command": "source", "arguments": {"source": {"path": "\\udcff"}}}',
+                  b'{"seq": 51, "type": "request", "command": "evaluate", "arguments": {"expression": "name\\udcff"}}',
+                  b'{"seq": 52, "type": "request", "command": "threads\\udcff"}',
+                  b'{"seq": 53, "type": "request", ']
+        for body in bodies:
+            with self.subTest(body=body):
+                self.client.process.stdin.write(b'Content-Length: ' + str(len(body)).encode() + b'\r\n\r\n' + body)
+                self.client.process.stdin.flush()
+                answer = self.client.next()
+                while answer.get('type') != 'response':
+                    self.client.events.append(answer)
+                    answer = self.client.next()
+                self.assertFalse(answer['success'])
+                self.assertIn('invalid request', answer['message'])
+        self.assertIn('threads', self.client.request('threads'))
+        self.assertIsNone(self.client.process.poll())
+
     def test_http_client_scope(self):
         path = self.source('http-scope.nra', """import Std.Program as program;
 let App = module:program.Entry (

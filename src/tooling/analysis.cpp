@@ -777,7 +777,7 @@ void AnalysisSession::analyze(std::string_view uri) {
     for (const auto &[path, doc] : documents)
         if (doc.open)
             overlays[path] = doc.source;
-    const SourceOverlayScope overlay_scope(overlays, trusted);
+    const SourceOverlayScope overlay_scope(overlays, trusted, hidden.empty() ? nullptr : &hidden);
     DiagnosticSink warnings;
     const DiagnosticSinkScope warning_scope(warnings);
     try {
@@ -980,6 +980,13 @@ void AnalysisSession::index_syntax(EditorDocument &doc) {
                 mods |= modifier("readonly");
         }
         auto selected = d.name_span ? *d.name_span : named_span(doc, d.span, d.name);
+        // An overload after `or` (`let f = func(...) or func(...)`) writes no
+        // name: it is selected as an empty span where it begins, so that a
+        // rename of the group edits only the name its first declaration
+        // writes.
+        if (doc.source.compare(selected.offset, selected.length, d.name) != 0) {
+            selected = Span{doc.path, d.span.line, d.span.column, d.span.offset, 0};
+        }
         // An import statement that binds no name writes none: its `_` is
         // selected as an empty span at the keyword, which is not a token.
         if (d.import_form == Declaration::ImportForm::All || d.import_form == Declaration::ImportForm::Items ||
@@ -1321,6 +1328,11 @@ void AnalysisSession::index_compiler() {
     const auto reference = [&](const IrNode &node, bool write) {
         SymbolId symbol = node.symbol;
         int type = -1;
+        // `new C(...)` refers to the class C; its node's symbol is the
+        // constructor it chose, whose name is not written.
+        const bool allocation = node.op == IrOp::Allocate && node.type.symbol < program->symbols.size();
+        if (allocation)
+            symbol = node.type.symbol;
         if (symbol == no_symbol || symbol >= program->symbols.size())
             return;
         if (const auto *a = find_attribute(program->symbols[symbol], AttributeId::AccessorOf);
@@ -1350,6 +1362,8 @@ void AnalysisSession::index_compiler() {
             if (token.text == s.name) {
                 selection = token.span;
                 hit = true;
+                if (allocation)
+                    break;
                 if (program->symbols[symbol].kind == SymbolKind::Function) {
                     const auto after =
                         doc->second.source.find_first_not_of(" \t\r\n", token.span.offset + token.span.length);

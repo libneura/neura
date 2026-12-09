@@ -258,6 +258,44 @@ if(NOT CMAKE_HOST_WIN32)
         endif()
     endif()
 endif()
+
+# A null result is the absent MemorySegment?, and a null result of a
+# function declared _Nonnull traps at the call (ForeignInterop.md, C imports).
+if(NOT CMAKE_HOST_WIN32)
+    file(WRITE "${TEST_DIR}/results.h" "void * _Nonnull never_null(int give);\nvoid *maybe(int give);\n")
+    file(WRITE "${TEST_DIR}/results.c"
+         "#include <stddef.h>\nstatic int cell;\nvoid *never_null(int give) { return give ? (void *)&cell : NULL; }\n"
+         "void *maybe(int give) { return give ? (void *)&cell : NULL; }\n")
+    execute_process(COMMAND "${C_COMPILER}" -c -fPIC -O1 results.c -o results.o WORKING_DIRECTORY "${TEST_DIR}"
+                    RESULT_VARIABLE compiled)
+    execute_process(COMMAND "${CMAKE_AR}" rcs libresults.a results.o WORKING_DIRECTORY "${TEST_DIR}"
+                    RESULT_VARIABLE archived)
+    if(NOT compiled STREQUAL "0" OR NOT archived STREQUAL "0")
+        message(FATAL_ERROR "building libresults.a failed")
+    endif()
+    string(CONCAT results_head "import Std.Io.Console as console;\nimport Std.Program as program;\n"
+                     "import c(\"results.h\", \"libresults.a\") as r;\n"
+                     "export let Main = module : program.Entry (\n"
+                     "    export override let main = func(args: string[]) -> program.ExitCode {\n")
+    set(results_tail "        return program.ExitCode.Ok;\n    };\n);\n")
+    file(WRITE "${TEST_DIR}/results.nra" "${results_head}"
+         "        console.print_line((r.maybe(1) != nil).to_string() + \" \" + (r.maybe(0) != nil).to_string() + \" \"\n"
+         "                           + (r.never_null(1).address() != 0).to_string());\n${results_tail}")
+    file(WRITE "${TEST_DIR}/null-result.nra" "${results_head}"
+         "        console.print_line(r.never_null(0).address().to_string());\n${results_tail}")
+    expect_ok(results_build build results.nra -o results.nvr)
+    expect_ok(results_build_null build null-result.nra -o null-result.nvr)
+    foreach(tier 0 1 2)
+        neura(results run --tier=${tier} --allow-native results.nvr)
+        if(NOT results_status STREQUAL "0" OR NOT results_stdout STREQUAL "true false true\n")
+            message(FATAL_ERROR "a null result should be absent at tier ${tier}:\n${results_stdout}${results_stderr}")
+        endif()
+        neura(null_result run --tier=${tier} --allow-native null-result.nvr)
+        if(null_result_status STREQUAL "0" OR NOT null_result_stderr MATCHES "trap: nil class reference")
+            message(FATAL_ERROR "a null _Nonnull result should trap at tier ${tier}:\n${null_result_stderr}")
+        endif()
+    endforeach()
+endif()
 execute_process(COMMAND "${CMAKE_COMMAND}" -E env NEURA_LIBCLANG=/no/such/libclang.so "${NEURA}" check c-import.nra
                 WORKING_DIRECTORY "${TEST_DIR}" RESULT_VARIABLE status ERROR_VARIABLE stderr)
 if(status STREQUAL "0" OR NOT stderr MATCHES "C imports need libclang")

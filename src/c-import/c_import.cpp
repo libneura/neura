@@ -1033,11 +1033,14 @@ private:
         }
     }
 
-    static std::string result_of(const Mapped& type, const std::string& value) {
-        // A null result of a _Nonnull function traps at the boundary.
-        if (type.kind == Mapped::Kind::Pointer)
-            return type.nonnull ? "(c_value.as_segment(" + value + ") as c_segment.MemorySegment)"
-                                : "c_value.as_segment(" + value + ")";
+    std::string result_of(const Mapped& type, const std::string& value) {
+        // The call gives the null pointer as a segment at address 0: it is
+        // absent, and a _Nonnull result that is null traps at the boundary.
+        if (type.kind == Mapped::Kind::Pointer) {
+            pointer_results_ = true;
+            return type.nonnull ? "(neura_pointer(" + value + ") as c_segment.MemorySegment)"
+                                : "neura_pointer(" + value + ")";
+        }
         const auto& t = type.scalar.type;
         if (t == "bool") return "c_value.as_bool(" + value + ")";
         if (t == "int32") return "c_value.as_int32(" + value + ")";
@@ -1286,7 +1289,7 @@ private:
         return "c_variadic.Argument.Signed(" + value + " as int64)";
     }
 
-    static void body(std::ostringstream& out, const std::string& name,
+    void body(std::ostringstream& out, const std::string& name,
                      const std::vector<std::pair<std::string, Mapped>>& parameters, const Mapped& result,
                      bool strings = false) {
         const bool structs = result.kind == Mapped::Kind::Struct ||
@@ -1500,6 +1503,10 @@ private:
         out << "        let neura_found = neura_lookup ?? "
             << (embedded ? "c_lookup.embedded().or_else(c_lookup.default_lookup())" : "c_lookup.default_lookup()")
             << ";\n        neura_lookup = neura_found;\n        return neura_found;\n    };\n\n";
+        if (pointer_results_)
+            out << "    let neura_pointer = func(value: c_value.ForeignValue) -> c_segment.MemorySegment? {\n"
+                   "        let neura_segment = c_value.as_segment(value) as c_segment.MemorySegment;\n"
+                   "        return if (neura_segment.address() == 0) nil else neura_segment;\n    };\n\n";
         out << constants_.str() << (constants_.str().empty() ? "" : "\n");
         out << records_source_;
         out << functions_.str();
@@ -1511,6 +1518,8 @@ private:
     }
 
     NeuraLibclang& lib_;
+    // Whether a function returns a pointer, which needs neura_pointer.
+    bool pointer_results_ = false;
     fs::path header_;
     bool linked_;
     std::string module_name_;

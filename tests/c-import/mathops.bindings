@@ -23,6 +23,11 @@ export let Mathops = module (
         return neura_found;
     };
 
+    let neura_pointer = func(value: c_value.ForeignValue) -> c_segment.MemorySegment? {
+        let neura_segment = c_value.as_segment(value) as c_segment.MemorySegment;
+        return if (neura_segment.address() == 0) nil else neura_segment;
+    };
+
     /// @brief The C enumerator MATHOPS_RED.
     export const MATHOPS_RED: int32 = 1;
     /// @brief The C enumerator MATHOPS_GREEN.
@@ -291,7 +296,7 @@ export let Mathops = module (
     };
     /// @brief Calls the C function greeting.
     export let greeting = func() -> c_segment.MemorySegment? {
-        return c_value.as_segment(neura_call_greeting().invoke());
+        return neura_pointer(neura_call_greeting().invoke());
     };
 
     /// @brief Calls the variadic C function sum_ints. Each further argument is an int when it fits, a long long otherwise, a double, an int for a bool, or an address.

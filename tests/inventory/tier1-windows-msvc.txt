@@ -364,6 +364,12 @@ stdlib-net
 stdlib-net-contracts
 stdlib-net-core
 stdlib-net-dns
+stdlib-net-fuzz
+stdlib-net-fuzz-grpc
+stdlib-net-fuzz-h2
+stdlib-net-fuzz-multipart
+stdlib-net-fuzz-sse
+stdlib-net-fuzz-ws
 stdlib-net-http
 stdlib-net-http-app
 stdlib-net-http-cache

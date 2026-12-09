@@ -2874,6 +2874,10 @@ if(BUILD_TESTING AND NEURA_SDK)
         if(area STREQUAL "net-http-proto")
             set(split_files hpack-tests)
         endif()
+        # One entry per protocol family of the mutation fuzzing; stdlib-net-fuzz itself runs HTTP/1.
+        if(area STREQUAL "net-fuzz")
+            set(split_files h2-tests ws-tests sse-tests grpc-tests multipart-tests)
+        endif()
         string(REPLACE ";" "," skipped "${split_files}")
         if(area STREQUAL "net-http-proto" AND NOT TARGET neura_nghttp2)
             # The native codec test covers typed Unsupported in this configuration.

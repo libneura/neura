@@ -21,7 +21,7 @@ let JweRsaTests = module (
         last row = vectors.rsa256;
         last private_key = test.assert_ok(rsa.parse_private_key(bytes(row[0]), bytes(row[1]), bytes(row[2]), bytes(row[3]),
             bytes(row[4]), bytes(row[5]), bytes(row[6]), bytes(row[7])));
-        last opener = new jwe.RsaUnwrappingKey(jwe.ContentEncryption.A256Gcm, private_key);
+        last opener = new jwe.RsaUnwrappingKey(jwe.ContentEncryption.A256Gcm, private_key, new drbg.ChaCha20Drbg(bytes(row[10])));
         last wrapper = new jwe.RsaWrappingKey(jwe.ContentEncryption.A256Gcm, private_key.public_key);
 
         test.assert_equal_string(row[11], hex.encode(test.assert_ok(jwe.open(opener, row[13]))));
@@ -40,7 +40,6 @@ let JweRsaTests = module (
         segments[0] = base64.encode_url_unpadded(utf8.encode("{\"alg\":\"RSA-OAEP\",\"enc\":\"A256GCM\"}"));
         test.assert_equal_string("crypto.invalid_jwe", code(test.assert_err(jwe.open(opener, strings.join(segments, ".")))));
 
-        let _ = test.assert_err(jwe.seal(wrapper, new));
         last token = test.assert_ok(jwe.seal(wrapper, bytes(row[11]), new drbg.ChaCha20Drbg(bytes(row[10]))));
         test.assert_equal_string(row[11], hex.encode(test.assert_ok(jwe.open(opener, token))));
     };

@@ -45,6 +45,14 @@ export let RsaBlinding = module (
         return Result<uint8[list]>.Ok(rsa_core.i2osp(public, output));
     };
 
+    /// @brief `apply` with a factor drawn from `random`: the blinded private operation every RSA private-key
+    /// operation of the library goes through.
+    export let apply_drawn = func(private: rsa_core.PrivateCore, input: uint32[list],
+        random: func(int) -> Result<uint8[list]>) -> Result<uint8[list]> {
+        private.require_live();
+        return apply(private, input, sample_factor(private.public_core, random)?);
+    };
+
     export let sample_factor = func(key: rsa_core.PublicCore, random: func(int) -> Result<uint8[list]>)
         -> Result<uint32[list]> {
         last mask = (255 >> (key.k * 8 - key.bits)) as uint8;

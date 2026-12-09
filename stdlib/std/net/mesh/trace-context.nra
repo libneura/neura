@@ -1,7 +1,7 @@
 import Std.Net.Mesh.Baggage as baggages;
 import * from Std.Core.Optional;
 import Std.Net.Mesh.TraceParent as parents;
-import * from Std.Random.Random;
+import * from Std.Random.RandomSource;
 import * from Std.Core.Result;
 import Std.Net.Mesh.TraceState as states;
 
@@ -9,13 +9,15 @@ import Std.Net.Mesh.TraceState as states;
 /// from and injection into any request type through two header functions.
 ///
 /// `extract` reads the three headers through `get_header(request, name)`, which must return the field value with
-/// several fields of one name combined by commas (RFC 9110 section 5.3; `Std.Net.Http.Headers.joined` does this
-/// for HTTP). An invalid `traceparent` leaves the context without a parent and, as the spec requires, `tracestate`
-/// is then not parsed at all. An invalid `tracestate` or `baggage` is dropped without affecting the other headers.
-/// `next_hop` continues the trace with a new span id from an injected random source, or starts a new trace when
-/// there is no parent. `inject` writes the headers back through `with_header(request, name, value)`, which must
-/// replace any earlier field of that name and return the request to send; an empty value means "remove the field",
-/// so a stale `tracestate` or an invalid `baggage` the request arrived with is not passed on.
+/// several fields of one name combined by commas (RFC 9110 section 5.3; `Std.Net.Http.Headers.joined` does this for
+/// HTTP). An invalid `traceparent` leaves the context without a parent and, as the spec requires, `tracestate` is then
+/// not parsed at all. An invalid `tracestate` or `baggage` is dropped without affecting the other headers. `next_hop`
+/// continues the trace with a new span id from an injected random source, or starts a new trace when there is no
+/// parent. The IDs reach peers: pass `SecureRandom.create()` in production; a seeded `Random` makes them, and the
+/// generator's other output, predictable (see `TraceParent.start`). `inject` writes the headers back through
+/// `with_header(request, name, value)`, which must replace any earlier field of that name and return the request to
+/// send; an empty value means "remove the field", so a stale `tracestate` or an invalid `baggage` the request arrived
+/// with is not passed on.
 /// @see [Std.Net.Mesh.TraceContext](https://github.com/libneura/neura/wiki/Stdlib-Net-Mesh-TraceContext)
 .Since("0.3.0")
 export let TraceContext = module (
@@ -55,7 +57,7 @@ export let TraceContext = module (
         /// the state kept; without one, a new trace (sampled when `sample_new`) with an empty state. The baggage is
         /// kept either way.
         .NoDiscard
-        export let next_hop = func(random: Random, sample_new: bool) -> TraceContext => match (parent) {
+        export let next_hop = func(random: RandomSource, sample_new: bool) -> TraceContext => match (parent) {
             Optional.Some(p) => new TraceContext(Optional<parents.TraceParent>.Some(
                 p.child(parents.random_id(random, parents.ParentIdBytes))), state, baggage),
             Optional.None => new TraceContext(Optional<parents.TraceParent>.Some(parents.start(random, sample_new)),

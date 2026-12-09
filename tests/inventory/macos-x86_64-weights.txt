@@ -75,6 +75,7 @@ stdlib-net-quic-loopback 100
 lift-overflow 96
 stdlib-net-rpc-deadline 94
 stdlib-net-dns 93
+stdlib-net-dns-deadline 40
 ir-optimization-concurrency 92
 lifecycle-bootstrap 91
 stdlib-big-integer 91
@@ -141,6 +142,7 @@ benchmarks 35
 stdlib-net-uri 35
 stdlib-net-socket 34
 stdlib-random 34
+stdlib-random-prediction 40
 lift-execute 34
 stdlib-net-http-h2-loopback 34
 stdlib-host 33
@@ -193,6 +195,7 @@ nir-link 16
 ui-ownership 16
 app-html-typed 15
 stdlib-sql 15
+stdlib-crypto-fuzz 15
 stdlib-local-date-time 14
 app-ui-retained 14
 expressions-returned-conditionals 14

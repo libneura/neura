@@ -1420,9 +1420,9 @@ StandardServices::StandardServices(ConsoleSink& output, ConsoleSink& error, Cons
         add_overlapping(std::move(signature), std::move(handler), std::move(begin));
     };
     add_net_services(adder, overlap, *tables_, capabilities_);
-    add_socket_services(adder, overlap, *tables_, capabilities_);
+    add_socket_services(adder, overlap, *tables_, capabilities_, prefixes_);
     add_handoff_services(adder, *tables_, capabilities_);
-    add_ebpf_services(adder, *tables_, capabilities_);
+    add_ebpf_services(adder, *tables_, capabilities_, prefixes_);
     // A service added as it is given, overlapping and cancellable at its own
     // version: the fetch and TLS services, and new services such as the
     // seqpacket ones, which never had a form without cancellation.
@@ -1431,7 +1431,7 @@ StandardServices::StandardServices(ConsoleSink& output, ConsoleSink& error, Cons
         services_.push_back(std::make_unique<FunctionService>(std::move(signature), std::move(handler),
                                                             std::move(begin), true));
     };
-    add_seqpacket_services(adder, fetch_adder, *tables_, capabilities_);
+    add_seqpacket_services(adder, fetch_adder, *tables_, capabilities_, prefixes_);
     add_tls_services(adder, fetch_adder, *tables_, capabilities_, prefixes_);
     const QuicAdder quic_adder = [this](HostSignature signature, FunctionService::Handler handler,
                                         BackgroundWork* work) {

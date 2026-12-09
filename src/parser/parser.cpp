@@ -1866,7 +1866,7 @@ private:
             if (!import_scan_->edits) return std::nullopt;
             return import_scan_->edits;
         }
-        import_scan_ = ImportScan{site.file};
+        import_scan_ = ImportScan{site.file, std::nullopt, {}};
         auto& scan = *import_scan_;
         const auto result = convertible_import_scan(site, text, statement, scan.reason);
         scan.edits = result;

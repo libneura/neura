@@ -2144,8 +2144,10 @@ namespace {
 // no statement may reach, and calls by lease.
 class SqliteFilePool {
 public:
-    explicit SqliteFilePool(std::string_view name)
-        : directory_(name), engine_({sql::parse_pool_option("main=sqlite:" + (directory_ / "inside.db"))}),
+    explicit SqliteFilePool(std::string_view name, bool memory = false)
+        : directory_(name),
+          engine_({sql::parse_pool_option(memory ? std::string("main=sqlite::memory:")
+                                                 : "main=sqlite:" + (directory_ / "inside.db"))}),
           session_(engine_) {
         fs::create_directories(directory_.path() / "outside");
     }
@@ -2163,6 +2165,17 @@ public:
     }
     nvm::SqlAnswer execute(std::int64_t lease, std::string statement) {
         return session_.call(nvm::SqlOperation::Execute, arguments(lease, std::move(statement)));
+    }
+    // A statement with one text parameter, $1.
+    nvm::SqlAnswer execute(std::int64_t lease, std::string statement, std::string parameter) {
+        HostValue bits;
+        bits.elements.push_back(HostValue{0, {}, {}});
+        HostValue texts;
+        texts.elements.push_back(text(std::move(parameter)));
+        return session_.call(nvm::SqlOperation::Execute,
+                             {i64(lease), text(std::move(statement)),
+                              HostValue{0, std::string(1, static_cast<char>(nvm::sql_kind::text)), {}},
+                              std::move(bits), std::move(texts), HostValue{}});
     }
     void run(std::int64_t lease, const std::string& statement) {
         const auto answer = execute(lease, statement);
@@ -2291,14 +2304,58 @@ NEURA_TEST(host, sql_sqlite_refuses_detach) {
 }
 
 // SQLite runs VACUUM INTO, and VACUUM itself, as an ATTACH of the target.
+// VACUUM INTO is refused however it is written, and so is ATTACH of the
+// transient '' that plain VACUUM attaches.
 NEURA_TEST(host, sql_sqlite_refuses_vacuum_into) {
     SqliteFilePool pool("sql-vacuum");
     const auto lease = pool.acquire();
     pool.run(lease, "CREATE TABLE t(a)");
-    pool.refused(lease, "VACUUM INTO '" + pool.outside("vacuumed.db") + "'");
-    pool.refused(lease, "VACUUM main INTO '" + pool.outside("vacuumed.db") + "'");
-    pool.refused(lease, "VACUUM");
-    check(!fs::exists(pool.outside("vacuumed.db")), "no file was written");
+    const auto target = pool.outside("vacuumed.db");
+    for (const std::string statement :
+         {"VACUUM INTO '" + target + "'", "VACUUM main INTO '" + target + "'", "vacuum Main into '" + target + "'",
+          "/* plain */ VACUUM -- x\n INTO '" + target + "'", "VACUUM \"main\" INTO '" + target + "'",
+          std::string("VACUUM INTO ''"), std::string("ATTACH '' AS x"), std::string("ATTACH DATABASE '' AS vacuum_x"),
+          "VACUUM; ATTACH '" + target + "' AS x"}) {
+        if (statement.find("; ATTACH") != std::string::npos) {
+            const auto answer = pool.execute(lease, statement);
+            check(!answer.completion.success, statement + ": refused");
+        } else {
+            pool.refused(lease, statement);
+        }
+    }
+    for (const std::string parameter : {target, std::string()}) {
+        const auto prepared = pool.execute(lease, "VACUUM INTO $1", parameter);
+        expect_error(prepared.completion, host_error::permission_denied, "VACUUM INTO $1 with '" + parameter + "'");
+        const auto attach = pool.execute(lease, "ATTACH $1 AS x", parameter);
+        expect_error(attach.completion, host_error::permission_denied, "ATTACH $1 with '" + parameter + "'");
+    }
+    check(!fs::exists(target), "no file was written");
+    pool.release(lease);
+}
+
+// Plain VACUUM, with or without the schema name, rebuilds the pool's own
+// database: the freed pages are given back, the connection stays in the
+// pool, and ATTACH is refused again afterwards.
+NEURA_TEST(host, sql_sqlite_plain_vacuum_shrinks_the_database) {
+    SqliteFilePool pool("sql-vacuum-plain");
+    auto lease = pool.acquire();
+    pool.run(lease, "CREATE TABLE t(a)");
+    for (const std::string statement : {"VACUUM", "vacuum main", "/* c */ VaCuUm \"main\" -- c", "VACUUM;"}) {
+        pool.run(lease, "INSERT INTO t WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 2000) "
+                        "SELECT zeroblob(1000) FROM n");
+        pool.run(lease, "DELETE FROM t");
+        const auto before = pool.number(lease, "PRAGMA page_count");
+        check(pool.number(lease, "PRAGMA freelist_count") > 400, statement + ": pages were freed");
+        pool.run(lease, statement);
+        const auto after = pool.number(lease, "PRAGMA page_count");
+        check(after < before / 10, statement + ": " + std::to_string(before) + " pages became " + std::to_string(after));
+        check_equal(pool.number(lease, "PRAGMA freelist_count"), std::int64_t{0}, statement + ": no free page");
+        pool.refused(lease, "ATTACH '' AS x");
+        pool.refused(lease, "VACUUM INTO '" + pool.outside("after.db") + "'");
+        pool.release(lease);
+        check_equal(pool.open_connections(), std::size_t{1}, statement + ": the connection is kept");
+        lease = pool.acquire();
+    }
     pool.release(lease);
 }
 
@@ -2381,6 +2438,43 @@ NEURA_TEST(host, sql_sqlite_session_state_is_not_lent_again) {
         pool.release(lease);
         check_equal(pool.open_connections(), std::size_t{1}, change + ": the fresh connection is kept");
     }
+}
+
+// A sqlite::memory: pool has one connection, and its database lives as long
+// as that connection: a statement that would leave session state is refused
+// with Unsupported, naming the reason, and the data stays. Plain VACUUM works.
+NEURA_TEST(host, sql_sqlite_memory_pool_keeps_its_database) {
+    SqliteFilePool pool("sql-memory", true);
+    auto lease = pool.acquire();
+    pool.run(lease, "CREATE TABLE t(a)");
+    pool.run(lease, "INSERT INTO t VALUES (1)");
+    pool.release(lease);
+    for (const std::string change : {"PRAGMA foreign_keys = OFF", "PRAGMA main.cache_size = 10",
+                                     "CREATE TEMP TABLE scratch(a)", "CREATE TABLE temp.scratch(a)",
+                                     "CREATE TEMP VIEW v AS SELECT 1",
+                                     "CREATE TEMP TRIGGER spy AFTER INSERT ON main.t BEGIN SELECT 1; END"}) {
+        lease = pool.acquire();
+        const auto answer = pool.execute(lease, change);
+        expect_error(answer.completion, host_error::unsupported, change);
+        check(answer.detail.find("sqlite::memory:") != std::string::npos &&
+                  answer.detail.find("session state") != std::string::npos,
+              change + ": the detail names the reason: " + answer.detail);
+        pool.release(lease);
+        check_equal(pool.open_connections(), std::size_t{1}, change + ": the connection is kept");
+        lease = pool.acquire();
+        check_equal(pool.number(lease, "SELECT count(*) FROM t"), std::int64_t{1}, change + ": the data is there");
+        check_equal(pool.number(lease, "PRAGMA foreign_keys"), std::int64_t{1}, change + ": foreign keys on");
+        pool.release(lease);
+    }
+    lease = pool.acquire();
+    pool.run(lease, "PRAGMA table_info(t)");
+    pool.run(lease, "VACUUM");
+    pool.refused(lease, "ATTACH '' AS x");
+    pool.release(lease);
+    lease = pool.acquire();
+    check_equal(pool.number(lease, "SELECT count(*) FROM t"), std::int64_t{1}, "VACUUM kept the data");
+    pool.release(lease);
+    check_equal(pool.open_connections(), std::size_t{1}, "one connection throughout");
 }
 #endif
 

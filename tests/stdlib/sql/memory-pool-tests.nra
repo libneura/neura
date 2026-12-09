@@ -1,0 +1,34 @@
+// test-options: --deny-all --sql-pool main=sqlite::memory:
+import Std.Data.Sql as sql;
+import Std.Text.Strings as strings;
+import Std.Test as test;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+
+// Std.Data.Sql against a sqlite::memory: pool, whose database lives only in its one connection: a statement
+// that would leave session state is refused with Unsupported, and the database stays.
+let MemoryPoolTests = module (
+    /// @brief The pool of the test run.
+    let main = func -> sql.Pool => test.assert_ok<sql.Pool>(sql.pool("main"));
+
+    /// @brief The number in the first column of the first row of `statement`.
+    let count = func(statement: string) -> int64 {
+        last row = test.assert_ok<sql.Row>(main().query_one(statement));
+        return test.assert_ok<int64>(row.int64("n"));
+    };
+
+    export let test_session_state_is_refused_and_the_data_stays = func() -> void {
+        last pool = main();
+        test.assert_ok<int64>(pool.execute("CREATE TABLE IF NOT EXISTS kept(a)"));
+        test.assert_ok<int64>(pool.execute("DELETE FROM kept"));
+        test.assert_ok<int64>(pool.execute("INSERT INTO kept VALUES (1)"));
+        for (let statement in ["PRAGMA foreign_keys = OFF", "CREATE TEMP TABLE scratch(a)"]) {
+            last problem = test.assert_err<int64>(pool.execute(statement));
+            test.assert(test.assert_some<sql.ErrorKind>(sql.kind_of(problem)) == sql.ErrorKind.Unsupported);
+            test.assert(strings.contains(problem.to_string(), "session state"));
+            test.assert_equal<int64>(1, count("SELECT count(*) AS n FROM kept"));
+        }
+        test.assert_ok<int64>(pool.execute("VACUUM"));
+        test.assert_equal<int64>(1, count("SELECT count(*) AS n FROM kept"));
+    };
+);

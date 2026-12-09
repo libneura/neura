@@ -145,7 +145,8 @@ A handle is a number valid in one execution; a number the session did not hand o
 
 An SQLite pool reaches one file: the database its URL names, with its `-wal` and `-shm` files beside it. A statement cannot open, create or write any other file, whatever capabilities the program has, because the `sql` group grants a database and not the file system:
 
-- `ATTACH` and `DETACH` are refused, and so is `VACUUM` in both forms, because SQLite runs `VACUUM` and `VACUUM INTO` as an `ATTACH` of their target. Vacuum a database with the `sqlite3` tool while no host uses it.
+- `ATTACH`, `DETACH` and `VACUUM INTO` are refused, however they are written: with comments, in any case, with a schema name, or with the target as a parameter.
+- Plain `VACUUM`, with or without a schema name (`VACUUM;`, `VACUUM main;`), rebuilds the pool's own database and returns its free pages. SQLite runs it as an `ATTACH` of a transient database, which the host allows only while a statement it has compiled as a plain `VACUUM` runs. Run it as a statement of its own, outside a transaction; inside a migration it is refused.
 - The pragmas that name a directory or a file (`temp_store_directory`, `data_store_directory`, `lock_proxy_file`) are refused, also when they only read.
 - Each connection runs in defensive mode (`SQLITE_DBCONFIG_DEFENSIVE`: no `writable_schema` edits of the schema table), with `trusted_schema` off and extension loading off; the build has no `load_extension` at all.
 - The pool opens its own URL as a plain file name: a `file:` URI with query parameters is not interpreted.
@@ -154,7 +155,7 @@ A refused statement fails with `PermissionDenied` and SQLite's text, `not author
 
 A connection is lent to one lease at a time, and a lease must not leave state behind for the next. A statement that changes session state marks its connection: a pragma that writes (such as `PRAGMA foreign_keys = OFF`; the pragmas that take an argument only to read, `table_info`, `table_xinfo`, `table_list`, `index_info`, `index_xinfo`, `index_list`, `foreign_key_list`, `foreign_key_check`, `integrity_check` and `quick_check`, do not), or a temporary table, index, view, trigger or virtual table. When the lease ends, the pool closes a marked connection instead of keeping it, and the next lease gets a fresh one with WAL mode and `foreign_keys` on. A statement is marked when it is prepared, so one that then fails marks its connection too. Migrations run on the same connections under the same rules.
 
-`sqlite::memory:` is a database that exists only in its one connection, so closing that connection discards the database: on such a pool, a lease that changes session state leaves an empty database to the next lease. Use a file for data that must outlive such a lease.
+`sqlite::memory:` is a database that exists only in its one connection, so closing that connection would discard the database. On such a pool, a statement that would change session state is refused instead: it fails with `Unsupported`, and its detail says that a `sqlite::memory:` pool cannot keep session state. The database and the connection stay as they were.
 
 ## Migrations
 

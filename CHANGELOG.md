@@ -302,6 +302,7 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 - `Std.Crypto.Kdf.Phc.parse` and `verify_password` accept only canonical PHC strings: a repeated parameter, a version or cost with a sign or a leading zero, parameters other than the function's own in its order (Argon2id `m`, `t`, `p`; scrypt `ln`, `r`, `p`), and Base64 with padding or non-zero unused bits are refused; Argon2's `keyid` and `data` are `crypto.unsupported`.
 - `Std.Crypto.Kdf.Scrypt.derive` refuses a B array (128·r·p bytes) above 1 GiB before allocating, and `Argon2Params` refuses memory of 16 GiB or more, with "invalid argument" traps instead of arithmetic traps.
 - `Std.Crypto.Random.ChaCha20Drbg`: a wiped generator stays wiped. `reseed`, `reseed_from_entropy`, `fill` and the `next_*` members trap with "invalid state: generator wiped" after `wipe`, as its documentation says.
+- `Std.Crypto.Symmetric.OnlineCipher` has a keyed form (`keyed_encryptor`, `keyed_encryptor_with`, `keyed_decryptor`, `seal_segments_keyed`, `open_segments_keyed`) that derives a fresh key for every stream from the caller's key and a random salt sent in a 33-byte header, so callers no longer choose nonce prefixes; the documentation now states how few streams a random 7-byte prefix allows per key.
 
 ### Known limitations
 

@@ -284,6 +284,7 @@ stdlib-crypto-core
 stdlib-crypto-core-generic-lock | not run: macOS has no locked-buffer provider with the dump and fork exclusions, so tests/stdlib/crypto-core/locked-supported.py skips it
 stdlib-crypto-core-lock | not run: macOS has no locked-buffer provider with the dump and fork exclusions, so tests/stdlib/crypto-core/locked-supported.py skips it
 stdlib-crypto-enclave
+stdlib-crypto-fuzz
 stdlib-crypto-hash
 stdlib-crypto-hybrid
 stdlib-crypto-kdf
@@ -340,6 +341,7 @@ stdlib-net
 stdlib-net-contracts
 stdlib-net-core
 stdlib-net-dns
+stdlib-net-dns-deadline
 stdlib-net-dns-doq-loopback
 stdlib-net-dtls-loopback
 stdlib-net-http
@@ -377,6 +379,7 @@ stdlib-priority-queue
 stdlib-process
 stdlib-program
 stdlib-random
+stdlib-random-prediction
 stdlib-reflect
 stdlib-reflect-codec
 stdlib-reflect-core

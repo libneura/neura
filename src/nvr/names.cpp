@@ -103,6 +103,39 @@ std::optional<Names> decode_names(const Image& image) {
     return names;
 }
 
+std::optional<std::vector<FieldWord>> decode_getter_reads(const Image& image) {
+    const auto section = std::find_if(image.other_sections.begin(), image.other_sections.end(),
+                                      [](const RawSection& s) { return s.tag == getter_reads_tag; });
+    if (section == image.other_sections.end()) return std::nullopt;
+    Reader in(section->data);
+    const auto version = in.number(4);
+    const auto count = in.number(4);
+    if (version != getter_reads_version || !count) return std::nullopt;
+    std::vector<FieldWord> fields;
+    for (std::uint64_t i = 0; i < *count; ++i) {
+        const auto layout = in.number(4);
+        const auto field = in.number(4);
+        if (!layout || !field) return std::nullopt;
+        fields.push_back({static_cast<std::uint32_t>(*layout), static_cast<std::uint32_t>(*field)});
+    }
+    if (!in.done()) return std::nullopt;
+    return fields;
+}
+
+RawSection encode_getter_reads(const std::vector<FieldWord>& fields) {
+    std::vector<std::uint8_t> bytes;
+    const auto put = [&](std::uint32_t value) {
+        for (int i = 0; i < 4; ++i) bytes.push_back(static_cast<std::uint8_t>(value >> (8 * i)));
+    };
+    put(getter_reads_version);
+    put(static_cast<std::uint32_t>(fields.size()));
+    for (const auto& field : fields) {
+        put(field.layout);
+        put(field.field);
+    }
+    return {getter_reads_tag, std::move(bytes)};
+}
+
 RawSection encode_names(const Names& names) {
     std::vector<std::uint8_t> bytes;
     const auto put = [&](std::uint64_t value, int width) {

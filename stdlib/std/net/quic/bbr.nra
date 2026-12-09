@@ -13,6 +13,7 @@ import * from Std.Core.Result;
 export let Bbr = module (
     /// @brief A BBRv3 controller for a path with this maximum datagram size: always `Err` with
     /// `IoErrorKind.Unsupported`, naming the two reasons. Before 0.3.1 it trapped.
+    /// @stub the pinned QUIC stack exposes no congestion-control hook, and BBRv3 is still an IETF draft
     .NoDiscard
     export let bbr3 = func(max_datagram_size: int64) -> Result<CongestionController> =>
         Result<CongestionController>.Err(errors.Error.Io { kind: errors.IoErrorKind.Unsupported,

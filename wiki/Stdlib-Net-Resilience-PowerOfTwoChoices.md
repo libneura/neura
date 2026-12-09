@@ -18,21 +18,21 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **PowerOfTwoChoices** · [`export let PowerOfTwoChoices = class<Endpoint> implements balancers.LoadBalancer<Endpoint>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/power-of-two-choices.nra#L20)
+- **PowerOfTwoChoices** · [`export let PowerOfTwoChoices = class<Endpoint> implements balancers.LoadBalancer<Endpoint>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/power-of-two-choices.nra#L24)
   Least pending of two random endpoints. Tagged `.Final`, `.NotThreadSafe`.
-- **PowerOfTwoChoices.PowerOfTwoChoices** · [`export let init = func(targets: Endpoint[list], source: randoms.Random)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/power-of-two-choices.nra#L29)
+- **PowerOfTwoChoices.PowerOfTwoChoices** · [`export let init = func(targets: Endpoint[list], source: RandomSource)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/power-of-two-choices.nra#L33)
   A balancer over a copy of `targets` drawing from `source`.
-- **PowerOfTwoChoices.PowerOfTwoChoices** · [`export let pick = func -> Result<balancers.Selection<Endpoint>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/power-of-two-choices.nra#L38)
+- **PowerOfTwoChoices.PowerOfTwoChoices** · [`export let pick = func -> Result<balancers.Selection<Endpoint>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/power-of-two-choices.nra#L42)
   The less loaded of two random distinct endpoints.
-- **PowerOfTwoChoices.PowerOfTwoChoices** · [`export let report = func(selection: balancers.Selection<Endpoint>, latency: durations.Duration, success: bool) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/power-of-two-choices.nra#L58)
+- **PowerOfTwoChoices.PowerOfTwoChoices** · [`export let report = func(selection: balancers.Selection<Endpoint>, latency: durations.Duration, success: bool) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/power-of-two-choices.nra#L62)
   Ends the pending request.
-- **PowerOfTwoChoices.PowerOfTwoChoices** · [`export let size = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/power-of-two-choices.nra#L67)
+- **PowerOfTwoChoices.PowerOfTwoChoices** · [`export let size = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/power-of-two-choices.nra#L71)
   The number of endpoints.
-- **PowerOfTwoChoices.PowerOfTwoChoices** · [`export let pending = func(index: int) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/power-of-two-choices.nra#L70)
+- **PowerOfTwoChoices.PowerOfTwoChoices** · [`export let pending = func(index: int) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/power-of-two-choices.nra#L74)
   The pending requests of endpoint `index`.
-- **PowerOfTwoChoices.PowerOfTwoChoices** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/power-of-two-choices.nra#L73)
+- **PowerOfTwoChoices.PowerOfTwoChoices** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/power-of-two-choices.nra#L77)
   Text such as "PowerOfTwoChoices(3 endpoints)".
-- **PowerOfTwoChoices** · [`export let of = func<Endpoint>(endpoints: Endpoint[list], random: randoms.Random) -> PowerOfTwoChoices<Endpoint>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/power-of-two-choices.nra#L79)
+- **PowerOfTwoChoices** · [`export let of = func<Endpoint>(endpoints: Endpoint[list], random: RandomSource) -> PowerOfTwoChoices<Endpoint>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/power-of-two-choices.nra#L83)
   A P2C balancer over a copy of `endpoints`. Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 

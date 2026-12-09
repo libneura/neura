@@ -1,3 +1,4 @@
+import Std.Concurrent.Parallel as parallel;
 import Std.Random.Random as randoms;
 import Std.Test as test;
 
@@ -170,4 +171,27 @@ let RandomTests = module (
         }
         test.assert(same && differs);
     };
+
+    // A seeded Random makes no host request, so a parallel map worker may use one (it would be E0601 otherwise):
+    // each item seeds its own generator, draws, shuffles and fills, and gives what a sequential run gives.
+    let simulate = func(seed: uint64) -> uint64 {
+        last r = randoms.seeded(seed);
+        let items: int[list] = new([1, 2, 3, 4, 5, 6, 7, 8]);
+        r.shuffle<int>(items);
+        let digest = r.next_uint64() ^ (r.next_int_below(1000) as uint64) ^ ((r.next_float64() * 1024.0) as uint64);
+        for (let b in r.fill_bytes(5)) {
+            digest = (digest << 1) ^ (b as uint64);
+        }
+        return digest ^ (items[0] as uint64);
+    };
+
+    export let test_seeded_inside_parallel_map = func() -> void {
+        last seeds: uint64[] = [1, 2, 3, 42, 7777];
+        last results = parallel.map<uint64, uint64>(seeds, simulate, parallel.limits(1000000, 100000));
+        test.assert_equal<int>(seeds.length, results.length);
+        for (let i = 0; i < seeds.length; i++) {
+            test.assert_equal_uint64(simulate(seeds[i]), results[i]);
+        }
+    };
+
 );

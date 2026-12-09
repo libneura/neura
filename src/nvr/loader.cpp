@@ -1,6 +1,7 @@
 #include "format.hpp"
 
 #include "kernel_binding.hpp"
+#include "names.hpp"
 
 #include <algorithm>
 #include <array>
@@ -2284,6 +2285,9 @@ Image load(std::span<const std::uint8_t> bytes, const LoadLimits& limits) {
         const bool opaque = (name == "NILP" && minor < 2) || (name == "TRNS" && minor < 5) ||
                             (name == "KERN" && minor < 6);
         const auto* section = opaque && !required ? nullptr : known(entry.tag);
+        if (entry.tag == getter_reads_tag && required) {
+            fail(Kind::Malformed, "directory: section " + name + " has the wrong required flag");
+        }
         if (section == nullptr) {
             if (required) {
                 fail(Kind::Unsupported, "directory: unknown required section " + name);
@@ -2448,6 +2452,25 @@ Image load(std::span<const std::uint8_t> bytes, const LoadLimits& limits) {
                 return location;
             });
         });
+    }
+
+    // The getter reads are written for tools, but a record that names no
+    // field of the image is refused like any other malformed section. A
+    // section of another version stays opaque.
+    for (const auto& raw : image.other_sections) {
+        if (raw.tag != getter_reads_tag) continue;
+        Reader in(raw.data, "GETR", limits);
+        if (in.u32() != getter_reads_version) continue;
+        const auto fields = in.vector(8, "getter reads", [](Reader& r) { return std::array{r.u32(), r.u32()}; });
+        in.finish();
+        if (fields.empty() || !std::ranges::is_sorted(fields) || std::ranges::adjacent_find(fields) != fields.end()) {
+            fail(Kind::Malformed, "GETR: getter reads must be nonempty and strictly ascending");
+        }
+        for (const auto& [layout, field] : fields) {
+            if (layout >= image.layouts.size() || field >= image.layouts[layout].fields.size()) {
+                fail(Kind::Malformed, "GETR: a getter read names no field of the image");
+            }
+        }
     }
 
     const auto required_minor = required_minor_version(image);

@@ -264,7 +264,7 @@ let DiscoveryTests = module (
         test.assert(terminal.is_terminal());
         test.assert_equal_string("_sip._udp.next.example.com.", terminal.replacement.to_string());
         // A regexp-only rule is reported, not evaluated.
-        test.assert_equal_string("only regexp rules match; REGEXP is not evaluated in Neura 0.3.0",
+        test.assert_equal_string("only regexp rules match; REGEXP is not evaluated in Neura 0.3.1",
             errors.message(test.assert_err<naptr.NaptrRule>(lookup.follow("regex.example.com.", "E2U+sip"))));
     };
 

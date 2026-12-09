@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """Real compiler/LSP contract checks, including unsaved cross-file source."""
+import concurrent.futures
 import json
 import os
 import pathlib
 import queue
+import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -129,6 +132,20 @@ class LanguageServerTests(unittest.TestCase):
             self.assertNotIsInstance(message, BaseException)
             self.assertIsNone(message['id'])
             self.assertEqual(message['error']['code'], -32700)
+        path = self.root / 'after.nra'
+        self.client.open(path, 'let value = 1;\n')
+        symbols = self.client.request('textDocument/documentSymbol', {'textDocument': {'uri': path.as_uri()}})
+        self.assertIsInstance(symbols, list)
+
+    def test_a_lone_surrogate_escape_is_answered_and_the_server_keeps_serving(self):
+        # `\udcff` escapes half of a UTF-16 pair, which no text holds: the message is answered, as one that is
+        # not JSON is, and the next message is served.
+        for body in (b'{"jsonrpc":"2.0","id":97,"method":"textDocument/hover","params":{"x":"\\udcff"}}',
+                     b'{"jsonrpc":"2.0","id":96,"method":"initialize\\udcff","params":{}}'):
+            self.send_raw(body)
+            message = self.next_reply()
+            self.assertIn(message['id'], (None, 96, 97))
+            self.assertIn(message['error']['code'], (-32700, -32600, -32601))
         path = self.root / 'after.nra'
         self.client.open(path, 'let value = 1;\n')
         symbols = self.client.request('textDocument/documentSymbol', {'textDocument': {'uri': path.as_uri()}})
@@ -516,6 +533,468 @@ class LanguageServerTests(unittest.TestCase):
         self.assertIn({'range': {'start': {'line': 0, 'character': 11}, 'end': {'line': 0, 'character': 11}},
                        'newText': ' as m'}, edits[main.as_uri()])
         self.assertEqual(sorted(edit['newText'] for edit in edits[main.as_uri()]), [' as m', 'm'])
+
+    # docs/lang/Modules.md, Imports: `import { A, B as C } from M;` lists
+    # names. A listed name is a reference to the export; the name after
+    # `as` is a binding of the file, whose uses refer to it.
+    LISTED_WORDS = ('let Words = module (\n'
+                    '    /// Says hello.\n'
+                    '    export let hello = func() -> string => "hi";\n'
+                    '    export let bye = func() -> string => "bye";\n'
+                    '    export let later = func() -> string => "later";\n'
+                    ');\n')
+    LISTED_MAIN = ('import { hello as greet, bye } from Words;\n'
+                   'import { print_line } from Std.Io.Console;\n'
+                   'let use = func() -> string => greet() + bye();\n'
+                   'let say = func() { print_line(greet()); };\n'
+                   'let more = func() -> string => bye();\n')
+
+    @staticmethod
+    def at(source, line, word, nth=0):
+        text = source.split('\n')[line]
+        column = -1
+        for _ in range(nth + 1):
+            column = text.index(word, column + 1)
+        return line, column
+
+    def open_listed(self):
+        words, main = self.root / 'words.nra', self.root / 'main.nra'
+        self.client.open(words, self.LISTED_WORDS)
+        self.client.open(main, self.LISTED_MAIN)
+        return words, main
+
+    def test_listed_import_names_navigate_hover_and_highlight(self):
+        words, main = self.open_listed()
+        source = self.LISTED_MAIN
+        position = lambda line, column: {'line': line, 'character': column}
+
+        def definition(line, word, nth=0, path=main):
+            found = self.client.request('textDocument/definition', params(path, *self.at(source, line, word, nth)))
+            self.assertIsNotNone(found, (line, word, nth))
+            return found['uri'], found['range']['start']
+
+        alias = position(*self.at(source, 0, 'greet'))
+        hello = position(*self.at(self.LISTED_WORDS, 2, 'hello'))
+        bye = position(*self.at(self.LISTED_WORDS, 3, 'bye'))
+        # A use of an alias is defined at the alias; the alias and the listed
+        # names at the export.
+        self.assertEqual(definition(2, 'greet'), (main.as_uri(), alias))
+        self.assertEqual(definition(3, 'greet'), (main.as_uri(), alias))
+        self.assertEqual(definition(0, 'greet'), (words.as_uri(), hello))
+        self.assertEqual(definition(0, 'hello'), (words.as_uri(), hello))
+        self.assertEqual(definition(0, 'bye'), (words.as_uri(), bye))
+        self.assertEqual(definition(2, 'bye'), (words.as_uri(), bye))
+        library = definition(1, 'print_line')
+        self.assertTrue(library[0].endswith('/std/io/console.nra'), library)
+        self.assertEqual(definition(3, 'print_line'), library)
+
+        def hover(line, word):
+            return self.client.request('textDocument/hover', params(main, *self.at(source, line, word)))['contents']['value']
+
+        for line, word in ((2, 'greet'), (0, 'greet')):
+            text = hover(line, word)
+            self.assertIn('hello() -> string', text)
+            self.assertIn('Says hello.', text)
+            self.assertIn('`greet` is `hello`, imported from `Words`', text)
+        self.assertIn('hello() -> string', hover(0, 'hello'))
+        self.assertIn('bye() -> string', hover(0, 'bye'))
+        self.assertIn('print_line(s: string)', hover(1, 'print_line'))
+
+        def references(line, word):
+            found = self.client.request('textDocument/references', {
+                **params(main, *self.at(source, line, word)), 'context': {'includeDeclaration': True}})
+            return sorted((pathlib.Path(item['uri']).name if item['uri'].startswith('file:') else item['uri'],
+                           item['range']['start']['line'], item['range']['start']['character']) for item in found)
+
+        uses = [('main.nra', 0, 18), ('main.nra', 2, 30), ('main.nra', 3, 30)]
+        self.assertEqual(references(0, 'greet'), uses)
+        self.assertEqual(references(3, 'greet'), uses)
+        self.assertEqual(references(0, 'hello'), [('main.nra', 0, 9), ('words.nra', 2, 15)])
+        self.assertEqual(references(4, 'bye'), [('main.nra', 0, 25), ('main.nra', 2, 40), ('main.nra', 4, 31),
+                                                ('words.nra', 3, 15)])
+
+        def highlights(line, word):
+            found = self.client.request('textDocument/documentHighlight', params(main, *self.at(source, line, word)))
+            return sorted((item['range']['start']['line'], item['range']['start']['character']) for item in found)
+
+        self.assertEqual(highlights(2, 'greet'), [(0, 18), (2, 30), (3, 30)])
+        self.assertEqual(highlights(0, 'greet'), [(0, 18), (2, 30), (3, 30)])
+        self.assertEqual(highlights(0, 'hello'), [(0, 9)])
+        self.assertEqual(highlights(0, 'bye'), [(0, 25), (2, 40), (4, 31)])
+        self.assertEqual(highlights(1, 'print_line'), [(1, 9), (3, 19)])
+        # The alias, the listed names and their uses are the export's kind of
+        # token: function (11); nothing in the file is published as an error.
+        data = self.client.request('textDocument/semanticTokens/full', params(main))['data']
+        line = column = 0
+        tokens = {}
+        for index in range(0, len(data), 5):
+            line += data[index]
+            column = data[index + 1] if data[index] else column + data[index + 1]
+            tokens[(line, column)] = data[index + 3]
+        for place in ((0, 9), (0, 18), (0, 25), (1, 9), (2, 30), (2, 40), (3, 19), (3, 30)):
+            self.assertEqual(tokens.get(place), 11, place)
+        self.assertEqual(self.published(main), [])
+        # Signature help on a call through an alias is the export's.
+        help = self.client.request('textDocument/signatureHelp', params(main, 3, 36))
+        self.assertEqual(help['signatures'][0]['label'], 'hello() -> string')
+
+    def test_listed_import_names_in_completion(self):
+        words, main = self.open_listed()
+        labels = lambda path, line, column: [item['label'] for item in self.client.request(
+            'textDocument/completion', params(path, line, column))['items']]
+        # In a body: the alias and the names listed without one, never the
+        # export an alias renames or one the list leaves out.
+        offered = labels(main, *self.at(self.LISTED_MAIN, 4, 'bye'))
+        for name in ('greet', 'bye', 'print_line'):
+            self.assertIn(name, offered)
+        self.assertNotIn('hello', offered)
+        self.assertNotIn('later', offered)
+        self.assertIn('bye', labels(main, 4, 32))
+        # In the braces: the exports of the module that the list does not
+        # name yet; after `as`, or without the path after the braces, nothing.
+        cases = (('import { h } from Words;\n', 10, ['hello']),
+                 ('import {  } from Words;\n', 9, ['bye', 'hello', 'later']),
+                 ('import { hello as greet,  } from Words;\n', 25, ['bye', 'later']),
+                 ('import { hello, b } from Words;\n', 17, ['bye']),
+                 ('import { pr } from Std.Io.Console;\n', 11, ['print', 'print_line', 'println']),
+                 ('import { hello as g } from Words;\n', 19, []),
+                 ('import { he', 11, []),
+                 ('import { he }', 11, []))
+        for index, (text, column, expected) in enumerate(cases):
+            with self.subTest(text=text):
+                path = self.root / f'braces{index}.nra'
+                self.client.open(path, text)
+                self.assertEqual(sorted(labels(path, 0, column)), expected)
+
+    def test_rename_of_listed_import_names(self):
+        words, main = self.open_listed()
+        source = self.LISTED_MAIN
+
+        def rename(line, word, name):
+            result = self.client.request('textDocument/rename', {**params(main, *self.at(source, line, word)),
+                                                                 'newName': name})
+            return sorted((pathlib.Path(change['textDocument']['uri']).name, edit['range']['start']['line'],
+                           edit['range']['start']['character'], edit['newText'])
+                          for change in result['documentChanges'] for edit in change['edits'])
+
+        # An alias renames with its uses, and nothing of the module.
+        self.assertEqual(rename(2, 'greet', 'salute'), [('main.nra', 0, 18, 'salute'), ('main.nra', 2, 30, 'salute'),
+                                                         ('main.nra', 3, 30, 'salute')])
+        self.assertEqual(rename(0, 'greet', 'salute'), rename(3, 'greet', 'salute'))
+        # The name an alias renames is the export's: the declaration and the
+        # listed name are renamed, the alias and its uses are not.
+        self.assertEqual(rename(0, 'hello', 'hi'), [('main.nra', 0, 9, 'hi'), ('words.nra', 2, 15, 'hi')])
+        # A name listed without `as` binds no name of its own: renaming it
+        # renames the export, the listed name and every use, as from the
+        # declaration.
+        expected = [('main.nra', 0, 25, 'farewell'), ('main.nra', 2, 40, 'farewell'),
+                    ('main.nra', 4, 31, 'farewell'), ('words.nra', 3, 15, 'farewell')]
+        self.assertEqual(rename(0, 'bye', 'farewell'), expected)
+        self.assertEqual(rename(4, 'bye', 'farewell'), expected)
+        prepared = self.client.request('textDocument/prepareRename', params(main, *self.at(source, 2, 'greet')))
+        self.assertEqual(prepared['placeholder'], 'greet')
+        # A library name stays where it is, at the listed name and at a use.
+        for line in (1, 3):
+            with self.subTest(line=line):
+                with self.assertRaises(AssertionError) as raised:
+                    rename(line, 'print_line', 'show')
+                self.assertIn("is declared in the standard library, which a rename does not edit", str(raised.exception))
+        # `import { hello as hello }`: the uses are the alias's.
+        same = self.root / 'same.nra'
+        self.client.open(same, 'import { hello as hello } from Words;\nlet one = func() -> string => hello();\n')
+        found = self.client.request('textDocument/definition', params(same, 1, 31))
+        self.assertEqual((found['uri'], found['range']['start']), (same.as_uri(), {'line': 0, 'character': 18}))
+        result = self.client.request('textDocument/rename', {**params(same, 1, 31), 'newName': 'hey'})
+        self.assertEqual(sorted((edit['range']['start']['line'], edit['range']['start']['character'])
+                                for change in result['documentChanges'] for edit in change['edits']),
+                         [(0, 18), (1, 30)])
+
+    def test_command_line_rename_of_listed_import_names(self):
+        # `neura rename` does what the editor's rename does: an alias with its
+        # uses, a name listed without `as` with its export, and a library
+        # name not at all.
+        (self.root / 'words.nra').write_text(self.LISTED_WORDS)
+        main = self.root / 'main.nra'
+        main.write_text(self.LISTED_MAIN)
+        rename = lambda *arguments: subprocess.run([BINARY, 'rename', *arguments], capture_output=True, text=True,
+                                                   cwd=self.root)
+        result = rename('main.nra', '3:31', 'salute')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('applied 3 edits to 1 file', result.stderr)
+        self.assertEqual(main.read_text(), self.LISTED_MAIN.replace('greet', 'salute'))
+        self.assertEqual((self.root / 'words.nra').read_text(), self.LISTED_WORDS)
+        result = rename('main.nra', '1:27', 'farewell')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('applied 4 edits to 2 files', result.stderr)
+        self.assertIn('export let farewell = func', (self.root / 'words.nra').read_text())
+        self.assertIn('import { hello as salute, farewell } from Words;', main.read_text())
+        before = main.read_text()
+        result = rename('main.nra', '2:10', 'show')
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("is declared in the standard library, which a rename does not edit", result.stderr)
+        self.assertEqual(main.read_text(), before)
+        check = subprocess.run([BINARY, 'check', '-I', '.', 'main.nra'], capture_output=True, text=True, cwd=self.root)
+        self.assertEqual(check.returncode, 0, check.stderr)
+
+    SHAPES = ('let Shapes = module (\n'
+              '    export let Point = record (x: int, y: int);\n'
+              '    export let Colour = enum (Red, Green, Blue);\n'
+              '    export let Box = class<T> (\n'
+              '        export let value: T;\n'
+              '    );\n'
+              '    export let Thing = class (\n'
+              '        export let size: int = 0;\n'
+              '    );\n'
+              '    export let write = func(text: string) -> int {\n'
+              '        return 1;\n'
+              '    } or func(text: string, count: int) -> int {\n'
+              '        return count;\n'
+              '    };\n'
+              ');\n')
+    SHAPES_USER = ('import { Point, Colour as Hue, Box, Thing as Item, write } from Shapes;\n'
+                   'let Tint = enum (Red, Green, Blue);\n'
+                   'let hue = func(c: Hue) -> int {\n'
+                   '    return match (c) {\n'
+                   '        Hue.Red => 1,\n'
+                   '        Hue.Green => 2,\n'
+                   '        Hue.Blue => 3,\n'
+                   '    };\n'
+                   '};\n'
+                   'let mk = func() -> int {\n'
+                   '    let p = new Point(1, 2);\n'
+                   '    let i = new Item();\n'
+                   '    let q: Box<Hue> = nil;\n'
+                   '    return write("a") + write("b", 2) + p.x + i.size;\n'
+                   '};\n')
+
+    def rename_edits(self, path, source, line, word, name, nth=0, client=None):
+        client = client or self.client
+        result = client.request('textDocument/rename', {**params(path, *self.at(source, line, word, nth)),
+                                                        'newName': name})
+        return sorted((pathlib.Path(change['textDocument']['uri']).name, edit['range']['start']['line'],
+                       edit['range']['start']['character'], edit['newText'])
+                      for change in result['documentChanges'] for edit in change['edits'])
+
+    def rename_refusal(self, path, source, line, word, name, nth=0):
+        with self.assertRaises(AssertionError) as raised:
+            self.rename_edits(path, source, line, word, name, nth)
+        return str(raised.exception)
+
+    def test_an_alias_is_one_symbol_in_type_and_value_positions(self):
+        shapes, user = self.root / 'shapes.nra', self.root / 'user.nra'
+        self.client.open(shapes, self.SHAPES)
+        self.client.open(user, self.SHAPES_USER)
+        source = self.SHAPES_USER
+        self.assertEqual(self.published(user), [])
+        hue = [('user.nra', 0, 26), ('user.nra', 2, 18), ('user.nra', 4, 8), ('user.nra', 5, 8), ('user.nra', 6, 8),
+               ('user.nra', 12, 15)]
+
+        def references(line, word, nth=0, path=user, text=source):
+            found = self.client.request('textDocument/references', {
+                **params(path, *self.at(text, line, word, nth)), 'context': {'includeDeclaration': True}})
+            return sorted((pathlib.Path(item['uri']).name, item['range']['start']['line'],
+                           item['range']['start']['character']) for item in found)
+
+        # The alias in a parameter type, a type argument and a match arm is
+        # the alias; the export is reached only through the listed name.
+        for line, word in ((0, 'Hue'), (2, 'Hue'), (4, 'Hue'), (12, 'Hue')):
+            self.assertEqual(references(line, word), hue, (line, word))
+        self.assertEqual(references(0, 'Colour'), [('shapes.nra', 2, 15), ('user.nra', 0, 16)])
+        found = self.client.request('textDocument/definition', params(user, *self.at(source, 2, 'Hue')))
+        self.assertEqual((found['uri'], found['range']['start']), (user.as_uri(), {'line': 0, 'character': 26}))
+        found = self.client.request('textDocument/definition', params(user, *self.at(source, 12, 'Hue')))
+        self.assertEqual((found['uri'], found['range']['start']), (user.as_uri(), {'line': 0, 'character': 26}))
+        # Renaming the alias edits every position; renaming the export leaves
+        # the alias's uses, which a declaration of the new name does not
+        # capture, as they are.
+        self.assertEqual(self.rename_edits(user, source, 2, 'Hue', 'Shade'),
+                         [(file, line, column, 'Shade') for file, line, column in hue])
+        self.assertEqual(self.rename_edits(user, source, 0, 'Colour', 'Tint'),
+                         [('shapes.nra', 2, 15, 'Tint'), ('user.nra', 0, 16, 'Tint')])
+        self.assertEqual(self.rename_edits(shapes, self.SHAPES, 2, 'Colour', 'Tint'),
+                         [('shapes.nra', 2, 15, 'Tint'), ('user.nra', 0, 16, 'Tint')])
+        # `new` refers to the class: a listed name and an alias rename with it.
+        self.assertEqual(self.rename_edits(user, source, 10, 'Point', 'Spot'),
+                         [('shapes.nra', 1, 15, 'Spot'), ('user.nra', 0, 9, 'Spot'), ('user.nra', 10, 16, 'Spot')])
+        self.assertEqual(self.rename_edits(user, source, 11, 'Item', 'Object'),
+                         [('user.nra', 0, 45, 'Object'), ('user.nra', 11, 16, 'Object')])
+        # A call of the overload after `or` refers to the group: renaming at
+        # either call edits the name the group writes and both calls.
+        write = [('shapes.nra', 9, 15, 'put'), ('user.nra', 0, 51, 'put'), ('user.nra', 13, 11, 'put'),
+                 ('user.nra', 13, 24, 'put')]
+        self.assertEqual(self.rename_edits(user, source, 13, 'write', 'put', 1), write)
+        self.assertEqual(self.rename_edits(user, source, 13, 'write', 'put'), write)
+        self.assertEqual(self.rename_edits(shapes, self.SHAPES, 9, 'write', 'put'), write)
+        found = self.client.request('textDocument/definition', params(user, *self.at(source, 13, 'write', 1)))
+        self.assertEqual(found['uri'], shapes.as_uri())
+        self.assertEqual(found['range']['start']['line'], 11)
+
+    def test_overload_and_new_under_import_all(self):
+        shapes, star = self.root / 'shapes.nra', self.root / 'star.nra'
+        source = ('import * from Shapes;\n'
+                  'let P2 = record (x: int);\n'
+                  'let w2 = func(t: string) -> int => 1 or func(t: string, n: int) -> int => n;\n'
+                  'let mk = func() -> int {\n'
+                  '    let p = new Point(1, 2);\n'
+                  '    let q = new P2(1);\n'
+                  '    return write("x", 2) + w2("a", 1) + w2("b") + p.x + q.x;\n'
+                  '};\n')
+        self.client.open(shapes, self.SHAPES)
+        self.client.open(star, source)
+        self.assertEqual(self.published(star), [])
+        self.assertEqual(self.rename_edits(star, source, 6, 'write', 'put'),
+                         [('shapes.nra', 9, 15, 'put'), ('star.nra', 6, 11, 'put')])
+        self.assertEqual(self.rename_edits(star, source, 6, 'w2', 'w3'),
+                         [('star.nra', 2, 4, 'w3'), ('star.nra', 6, 27, 'w3'), ('star.nra', 6, 40, 'w3')])
+        self.assertEqual(self.rename_edits(star, source, 4, 'Point', 'Spot'),
+                         [('shapes.nra', 1, 15, 'Spot'), ('star.nra', 4, 16, 'Spot')])
+        self.assertEqual(self.rename_edits(star, source, 5, 'P2', 'Q2'),
+                         [('star.nra', 1, 4, 'Q2'), ('star.nra', 5, 16, 'Q2')])
+
+    def test_rename_is_refused_when_a_name_would_resolve_differently(self):
+        words, main = self.root / 'words.nra', self.root / 'main.nra'
+        source = ('import { hello as greet, bye } from Words;\n'
+                  'let top = func() -> string => "top";\n'
+                  'let b = func() -> string {\n'
+                  '    let tmp = func() -> string => "local";\n'
+                  '    return tmp() + greet() + top() + bye();\n'
+                  '};\n')
+        self.client.open(words, self.LISTED_WORDS)
+        self.client.open(main, source)
+        self.assertEqual(self.published(main), [])
+        # An alias renamed to a name the file declares, or that a local
+        # nearer a use declares, would make a use mean that declaration.
+        for line, word, name in ((0, 'greet', 'top'), (0, 'greet', 'tmp'), (4, 'greet', 'tmp'), (1, 'top', 'tmp')):
+            with self.subTest(word=word, name=name):
+                self.assertIn('would change what the name at', self.rename_refusal(main, source, line, word, name))
+        # An export renamed from its module to a name that the importing file
+        # declares: the listed name would no longer be used by `bye()`.
+        message = self.rename_refusal(words, self.LISTED_WORDS, 3, 'bye', 'top')
+        self.assertIn('would change what the name at', message)
+        self.assertIn('main.nra:5:38', message)
+        # The same renames to free names succeed.
+        self.assertEqual(self.rename_edits(main, source, 0, 'greet', 'later'),
+                         [('main.nra', 0, 18, 'later'), ('main.nra', 4, 19, 'later')])
+        self.assertEqual(self.rename_edits(words, self.LISTED_WORDS, 3, 'bye', 'farewell'),
+                         [('main.nra', 0, 25, 'farewell'), ('main.nra', 4, 37, 'farewell'),
+                          ('words.nra', 3, 15, 'farewell')])
+        # `neura rename` refuses the same renames and changes nothing.
+        for path, text in ((words, self.LISTED_WORDS), (main, source)):
+            path.write_text(text)
+        for file, place, name in (('main.nra', '1:19', 'top'), ('main.nra', '5:20', 'tmp'), ('words.nra', '4:16', 'top')):
+            with self.subTest(file=file, name=name):
+                result = subprocess.run([BINARY, 'rename', file, place, name], capture_output=True, text=True,
+                                        cwd=self.root)
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn('would change what the name at', result.stderr)
+                self.assertEqual(words.read_text(), self.LISTED_WORDS)
+                self.assertEqual(main.read_text(), source)
+
+    def test_rename_is_refused_when_a_type_or_an_unedited_file_would_change(self):
+        # An alias renamed to a type the file declares would make `c: Hue`
+        # name that type; an export renamed to a name another module of an
+        # `import *` gives would make a file the rename does not edit stop
+        # compiling.
+        files = {'shapes.nra': 'let Shapes = module (\n    export let Colour = enum (Red, Green, Blue);\n);\n',
+                 'user.nra': ('import { Colour as Hue } from Shapes;\nlet Tint = enum (Red, Green, Blue);\n'
+                              'let f = func(c: Hue) -> int => 1;\n'),
+                 'words.nra': 'let Words = module (\n    export let hello = func() -> int => 1;\n);\n',
+                 'other.nra': 'let Other = module (\n    export let hi = func() -> int => 2;\n);\n',
+                 'star.nra': 'import * from Words;\nimport * from Other;\nlet g = func() -> int => hi();\n'}
+        for name, text in files.items():
+            (self.root / name).write_text(text)
+        for name in ('shapes.nra', 'user.nra', 'words.nra'):
+            self.client.open(self.root / name, files[name])
+        user, words = self.root / 'user.nra', self.root / 'words.nra'
+        for line in (0, 2):
+            self.assertIn("would change what the name at", self.rename_refusal(user, files['user.nra'], line, 'Hue', 'Tint'))
+        self.assertIn("ambiguous promoted name 'hi'", self.rename_refusal(words, files['words.nra'], 1, 'hello', 'hi'))
+        for file, place, name, reason in (('user.nra', '1:20', 'Tint', 'would change what the name at'),
+                                          ('words.nra', '2:16', 'hi', "ambiguous promoted name 'hi'")):
+            with self.subTest(file=file):
+                result = subprocess.run([BINARY, 'rename', file, place, name], capture_output=True, text=True,
+                                        cwd=self.root)
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn(reason, result.stderr)
+        for name, text in files.items():
+            self.assertEqual((self.root / name).read_text(), text)
+
+    def test_a_library_inside_the_workspace_is_not_workspace_source(self):
+        # The standard library inside the workspace, as in the repository,
+        # and outside it: user renames edit only user files, nothing of the
+        # library is renamed, and references, definition and hover resolve
+        # inside the library and from user files into it.
+        outside = pathlib.Path(tempfile.mkdtemp(prefix='neura-lsp-library-'))
+        try:
+            for layout, library in (('inside', self.root / 'stdlib'), ('outside', outside / 'stdlib')):
+                with self.subTest(layout=layout):
+                    self.check_library_layout(library)
+        finally:
+            shutil.rmtree(outside, ignore_errors=True)
+
+    def check_library_layout(self, library):
+        shutil.copytree(REPOSITORY / 'stdlib', library)
+        client = Client(self.root, stdlib=library)
+        try:
+            path = self.root / 'm.nra'
+            source = ('import { print_line, print as say } from Std.Io.Console;\n'
+                      'import { Duration as D, of_seconds } from Std.Time.Duration;\n'
+                      'let f = func(d: D) -> D => of_seconds(1);\n'
+                      'let g = func() { print_line("x"); say("y"); };\n')
+            client.open(path, source)
+            self.assertEqual(self.rename_edits(path, source, 2, 'D', 'Span', client=client),
+                             [('m.nra', 1, 21, 'Span'), ('m.nra', 2, 16, 'Span'), ('m.nra', 2, 22, 'Span')])
+            self.assertEqual(self.rename_edits(path, source, 3, 'say', 'emit', client=client),
+                             [('m.nra', 0, 30, 'emit'), ('m.nra', 3, 34, 'emit')])
+            for line, word in ((0, 'print_line'), (1, 'Duration'), (2, 'of_seconds')):
+                with self.subTest(word=word):
+                    with self.assertRaises(AssertionError) as raised:
+                        self.rename_edits(path, source, line, word, 'zz', client=client)
+                    self.assertIn(f"'{word}' is declared in the standard library, which a rename does not edit",
+                                  str(raised.exception))
+            # A library function's references inside the library: the
+            # declaration of `append_bytes` in strings.nra and its eight uses.
+            strings = library / 'std/text/strings.nra'
+            text = strings.read_text()
+            client.open(strings, text)
+            lines = text.split('\n')
+            declared = next(i for i, line in enumerate(lines) if 'let append_bytes = func' in line)
+            uses = [i for i, line in enumerate(lines) if re.search(r'\bappend_bytes\(bytes', line)]
+            self.assertEqual(len(uses), 8)
+            column = lines[declared].index('append_bytes')
+            found = client.request('textDocument/references', {**params(strings, declared, column),
+                                                                'context': {'includeDeclaration': True}})
+            self.assertEqual(sorted((pathlib.Path(item['uri']).name, item['range']['start']['line']) for item in found),
+                             sorted([('strings.nra', declared)] + [('strings.nra', i) for i in uses]))
+            definition = client.request('textDocument/definition',
+                                        params(strings, uses[0], lines[uses[0]].index('append_bytes')))
+            definition = definition[0] if isinstance(definition, list) else definition
+            self.assertEqual((pathlib.Path(definition['uri']).name, definition['range']['start']['line']),
+                             ('strings.nra', declared))
+            hover = client.request('textDocument/hover', params(strings, uses[0], lines[uses[0]].index('append_bytes')))
+            self.assertIn('append_bytes', json.dumps(hover))
+            # Nothing of the library is renamed, a local of one of its files
+            # included, with the same answer.
+            local = next(i for i, line in enumerate(lines) if line.strip() == 'let k = 0;')
+            for line, word in ((declared, 'append_bytes'), (local, 'k')):
+                with self.assertRaises(AssertionError) as raised:
+                    client.request('textDocument/rename', {**params(strings, line, lines[line].index(word)),
+                                                           'newName': 'renamed'})
+                self.assertIn(f"'{word}' is declared in the standard library, which a rename does not edit",
+                              str(raised.exception))
+            # From a user file into the library: an export's references
+            # include its declaration and its uses in library files.
+            found = client.request('textDocument/references', {**params(path, 1, source.split('\n')[1].index('of_seconds')),
+                                                               'context': {'includeDeclaration': True}})
+            files = {pathlib.Path(item['uri']).name for item in found}
+            self.assertLessEqual({'m.nra', 'duration.nra'}, files)
+            self.assertTrue(files - {'m.nra', 'duration.nra'}, files)
+            definition = client.request('textDocument/definition',
+                                        params(path, 2, source.split('\n')[2].index('of_seconds')))
+            definition = definition[0] if isinstance(definition, list) else definition
+            self.assertEqual(pathlib.Path(definition['uri']).name, 'duration.nra')
+        finally:
+            client.close()
 
     def test_record_field_rename_pins_each_derived_wire_name(self):
         path = self.root / 'model.nra'
@@ -1405,6 +1884,279 @@ class LanguageServerTests(unittest.TestCase):
             self.assertEqual([(d['code'], d['range']['start']) for d in diagnostics],
                              [('E0288', {'line': line, 'character': 25})], order)
             self.assertEqual(self.quick_fixes(literals, diagnostics[0]), [['(', ')']])
+
+    RESOURCE = ('import Std.Io.Closeable as closeable;\n'
+                'import * from Std.Core.Result;\n'
+                'import * from Std.Core.Unit;\n'
+                'let Resource = class implements closeable.Closeable (\n'
+                '    export let close = func -> Result<Unit> => Result<Unit>.Ok(Unit.Value);\n'
+                ');\n')
+    # One small program for each retired form whose diagnostic carries a
+    # machine-applicable fix (docs/lang/Neura0.3.1.md).
+    RETIRED_FORMS = (
+        ('E0220', RESOURCE + 'let work = func() -> Result<Unit> {\n'
+                             '    using (let source = new Resource()) {\n    }\n'
+                             '    return Result<Unit>.Ok(Unit.Value);\n};\n'),
+        ('E0272', '#Note("Initial count")\nlet count = 1;\n'),
+        ('E0273', 'let Shape = class (\n    export let name = func -> string => "shape";\n);\n'
+                  'let Square = class : Shape (\n    export let.override name = func -> string => "square";\n);\n'),
+        ('E0275', 'let console = import:Std.Io.Console;\nlet greet = func {\n    console.print_line("hello");\n};\n'),
+        ('E0276', 'let q: [int32, bool] = (2, true);\n'),
+        ('E0277', 'let ready = func(done: bool) -> bool => not done;\n'),
+        ('E0278', 'let larger = func(a: int32, b: int32) -> int32 => a > b ? a : b;\n'),
+        ('E0279', 'let pick = func(ready: bool) -> string {\n    return if (ready) -> "go"; else -> "wait";\n};\n'),
+        ('E0280', 'let first = func(items: int[]) -> int {\n    return 0 unless items.length > 0;\n'
+                  '    return items[0];\n};\n'),
+        ('E0281', 'let first = func(n: int) -> int {\n    let i = 0;\n    do {\n        i += 1;\n'
+                  '        if (i * i >= n) {\n            return i;\n        }\n    }\n};\n'),
+        ('E0282', RESOURCE + 'let work = func() -> Result<Unit> {\n'
+                             '    using (source = new Resource()) {\n    }\n'
+                             '    return Result<Unit>.Ok(Unit.Value);\n};\n'),
+        ('E0283', 'let User = record (id: int64, name: string);\nlet user = new User(7, "Ada");\n'
+                  'let renamed = new with(user) { name: "Grace" };\n'),
+        ('E0284', 'let total = func(record: int) -> int => record + 1;\n'),
+        ('E0286', 'let increment = func(value: &int) {\n    ++value;\n};\n'
+                  'let run = func {\n    let count = 1;\n    increment(count);\n};\n'),
+        ('E0287', 'let greet = func(name: string) -> string => "Hello, " .. name;\n'),
+        ('E0288', 'let p: (int32, string) = [1, "a"];\n'),
+        ('E0290', "let letter: byte = 'A';\n"),
+        ('E0291', 'let Shape = class (\n    export let sides: int = 0;\n);\n'
+                  'let Circle = class : Shape (\n    export let radius: int = 1;\n);\n'
+                  'let plain = func(shape: Shape) -> bool => shape is not Circle;\n'),
+        ('E0292', 'let small = func(x: int) -> bool => x == 1 or 2;\n'),
+        ('E0293', 'let shown = func(value: int) -> string => value.to_string();\n'
+                  'let run = func {\n    let count = 1;\n    let text = shown(&count);\n};\n'),
+        ('E0294', '.Sealed\nlet Shape = class ();\n'),
+    )
+
+    @staticmethod
+    def applied(source, edits):
+        lines = source.split('\n')
+        starts = [0]
+        for line in lines:
+            starts.append(starts[-1] + len(line) + 1)
+        offset = lambda position: starts[position['line']] + position['character']
+        for edit in sorted(edits, key=lambda e: offset(e['range']['start']), reverse=True):
+            source = (source[:offset(edit['range']['start'])] + edit['newText'] +
+                      source[offset(edit['range']['end']):])
+        return source
+
+    def test_each_retired_form_is_published_once_with_a_preferred_fix(self):
+        # The fix of each retired form is published once, as a preferred
+        # quick fix and in the fix-all action, and the program it writes has
+        # no diagnostic.
+        for code, source in self.RETIRED_FORMS:
+            with self.subTest(code=code):
+                path = self.root / f'retired-{code}.nra'
+                self.client.open(path, source)
+                diagnostics = self.published(path)
+                self.assertEqual([d['code'] for d in diagnostics], [code])
+                actions = self.client.request('textDocument/codeAction', {
+                    **params(path), 'range': diagnostics[0]['range'], 'context': {'diagnostics': diagnostics}})
+                fixes = [action for action in actions if action['kind'] == 'quickfix' and 'edit' in action]
+                self.assertEqual(len(fixes), 1, actions)
+                self.assertTrue(fixes[0]['isPreferred'])
+                edits = [edit for change in fixes[0]['edit']['documentChanges'] for edit in change['edits']]
+                fix_all = [action for action in actions if action['kind'] == 'source.fixAll.neura']
+                place = lambda edit: (edit['range']['start']['line'], edit['range']['start']['character'])
+                self.assertEqual(sorted((edit for action in fix_all for change in action['edit']['documentChanges']
+                                         for edit in change['edits']), key=place), sorted(edits, key=place))
+                self.client.notify('textDocument/didChange', {
+                    'textDocument': {'uri': path.as_uri(), 'version': 2},
+                    'contentChanges': [{'text': self.applied(source, edits)}]})
+                self.assertEqual(self.published(path), [])
+
+    def test_retired_forms_without_a_fix_and_fixes_that_may_be_wrong(self):
+        # A retired form whose fix is not certain has no quick fix edit.
+        cases = (('E0274', 'let Shape = class (\n    export let size = func -> int => 1;\n);\n'
+                           'let Square = class : Shape (\n'
+                           '    export override override let size = func -> int => 2;\n);\n'),
+                 ('E0289', 'let size = func(c: bool) -> int32 => if (c) { 1 } else 2;\n'))
+        for code, source in cases:
+            with self.subTest(code=code):
+                path = self.root / f'unfixed-{code}.nra'
+                self.client.open(path, source)
+                diagnostics = self.published(path)
+                self.assertEqual([d['code'] for d in diagnostics], [code])
+                self.assertEqual(self.quick_fixes(path, diagnostics[0]), [])
+        # A suggestion marked MaybeIncorrect, such as the nearest tag name at
+        # an edit distance over two, is offered as a quick fix that is not
+        # preferred and is left out of the fix-all action; one marked
+        # MachineApplicable is preferred.
+        for name, preferred in (('Deprecatd', True), ('Deprecatedxyz', False)):
+            with self.subTest(tag=name):
+                path = self.root / f'tag-{name}.nra'
+                self.client.open(path, f'.{name}("old")\nlet count = 1;\n')
+                diagnostics = self.published(path)
+                self.assertEqual([d['code'] for d in diagnostics], ['E0900'])
+                actions = self.client.request('textDocument/codeAction', {
+                    **params(path), 'range': diagnostics[0]['range'], 'context': {'diagnostics': diagnostics}})
+                fixes = [action for action in actions if action['kind'] == 'quickfix' and 'edit' in action]
+                self.assertEqual([(action['isPreferred'], [edit['newText'] for change in action['edit']['documentChanges']
+                                                           for edit in change['edits']]) for action in fixes],
+                                 [(preferred, ['Deprecated'])])
+                self.assertEqual(any(action['kind'] == 'source.fixAll.neura' for action in actions), preferred)
+
+    # A program for each word that completion may offer: the word written as
+    # a statement or declaration, and as a value.
+    WORD_STATEMENTS = {
+        'let': 'let z = 1;', 'const': 'const z = 1;', 'last': 'last z = 1;', 'if': 'if (true) { }',
+        'while': 'while (true) { }', 'loop': 'loop { break; }', 'do': 'do { } while (false);',
+        'for': 'for (let i = 0; i < 1; i++) { }', 'return': 'return;', 'match': 'match (E.A) { E.A => { }, E.B => { } }',
+        'scope': 'scope { }', 'spawn': 'spawn work();', 'select': 'select { let v = inbox().receive() => { } }',
+        'defer': 'defer work();',
+        'using': 'using (const r = new Resource()) { }', 'yield': 'yield 1;', 'new': 'new P(1);',
+        'with': 'with (new P(1)) { x: 2 };', 'typeof': 'typeof(1);', 'nameof': 'nameof(work);',
+        'export': 'export let z = 1;', 'static': 'static let z = func() -> int => 1;',
+        'override': 'export override let value = func() -> bool => true;', 'sealed': 'sealed let Z = class ( );',
+        'synchronized': 'synchronized let Z = class ( );',
+        'extension': 'extension let z = func(x: int) -> int => x;', 'proof': 'proof let AlwaysTrue: {==};',
+        'import': 'import Std.Io.Console;', 'break': 'break;', 'continue': 'continue;', 'else': 'else { }',
+    }
+    WORD_VALUES = {
+        'if': 'if (true) 1 else 2', 'match': 'match (E.A) { E.A => 1, E.B => 2 }', 'new': 'new P(1)',
+        'with': 'with (new P(1)) { x: 2 }', 'typeof': 'typeof(1)', 'nameof': 'nameof(work)', 'nil': 'nil',
+        'true': 'true', 'false': 'false', 'func': 'func() -> int => 1', 'iterator': 'iterator() -> int { yield 1; }',
+        'spawn': 'spawn make()', 'class': 'class ( )', 'interface': 'interface ( )', 'module': 'module ( )',
+        'enum': 'enum (A)', 'record': 'record (x: int)', 'singleton': 'singleton ( )',
+        'derive': 'derive json.Codec<P>', 'law': 'law (\n    claim: { true == true : bool };\n)',
+        'unless': 'unless (false) 1', 'else': 'else 2',
+    }
+    # Typed places: what the word is written as there.
+    WORD_IN_CONDITION = {
+        'if': 'if (true) true else false', 'match': 'match (E.A) { E.A => true, E.B => false }',
+        'new': 'new P(1).x == 1', 'with': 'with (new P(1)) { x: 2 }.x == 2', 'typeof': 'typeof(1) == typeof(2)',
+        'nameof': 'nameof(work) == "work"',
+    }
+    WORD_PLACES = (
+        # (name, text with § where the word is written, words read as statements, words that must be offered,
+        #  words written otherwise there)
+        ('file', 'let a = 1;\n§\n', True, {'let', 'export', 'sealed', 'extension', 'import', 'loop'}, {}),
+        ('file start', '§\n', True, {'let', 'export', 'import'}, {}),
+        ('after a modifier', 'export §\n', True, {'let', 'const', 'sealed', 'extension'}, {}),
+        ('after a modifier in a class', 'let C = class: Shape (\n    export §\n);\n', True, {'let', 'static', 'override'},
+         {'override': 'override let value = func() -> bool => true;'}),
+        ('after static', 'let C = class (\n    export static §\n);\n', True, {'let', 'const'}, {}),
+        ('after an else', 'let f = func() {\n    if (true) { } else §\n};\n', True, {'if'}, {}),
+        ('initializer', 'let a = §;\n', False, {'derive', 'class', 'record', 'if', 'with'}, {}),
+        ('module member', 'let M = module:Base (\n    §\n);\n', True, {'let', 'export', 'extension', 'proof', 'override'},
+         {}),
+        ('module initializer', 'let M = module (\n    export let a = §;\n);\n', False, {'law', 'derive'}, {}),
+        ('class member', 'let C = class: Shape (\n    §\n);\n', True, {'let', 'export', 'override', 'static'}, {}),
+        ('generic class member', 'let C = class<T> (\n    let a = 1;\n    §\n);\n', True, {'let', 'export'},
+         {'override': 'export override let to_string = func() -> string => "c";'}),
+        ('class initializer', 'let C = class (\n    export let a = §;\n);\n', False, {'if', 'class'}, {}),
+        ('interface member', 'let I = interface (\n    §\n);\n', True, {'let', 'export', 'static'},
+         {'let': 'let z = func() -> int;', 'export': 'export let z = func() -> int;',
+          'static': 'static let z = func() -> int;', 'const': 'const z = func() -> int;'}),
+        ('function', 'let f = func() {\n    §\n};\n', True,
+         {'let', 'loop', 'do', 'with', 'typeof', 'if', 'defer', 'match', 'return'}, {}),
+        ('loop', 'let f = func() {\n    while (true) {\n        §\n    }\n};\n', True, {'break', 'continue', 'loop'}, {}),
+        ('loop word', 'let f = func() {\n    loop {\n        §\n    }\n};\n', True, {'break', 'continue'}, {}),
+        ('scope', 'let f = func() {\n    scope {\n        §\n    }\n};\n', True, {'spawn', 'let'}, {}),
+        ('lambda in a loop', 'let f = func() {\n    while (true) {\n        let g = func() {\n            §\n'
+         '        };\n    }\n};\n', True, {'return', 'let'}, {}),
+        ('loop in a lambda', 'let ys = [1, 2].map(func(x: int) -> int {\n    while (true) {\n        §\n    }\n'
+         '    return x;\n});\n', True, {'break'}, {'return': 'return 1;'}),
+        ('generator', 'let g = iterator() -> int {\n    §\n};\n', True, {'yield', 'return'}, {}),
+        ('loop in a generator', 'let g = iterator() -> int {\n    while (true) {\n        if (true) {\n            §\n'
+         '        }\n    }\n};\n', True, {'yield', 'break'}, {}),
+        ('function without parameters', 'let g = func {\n    §\n};\n', True, {'let', 'return', 'if'}, {}),
+        ('function with only a result', 'let C = class (\n    export let f = func -> int {\n        §\n'
+         '        return 1;\n    };\n);\n', True, {'let', 'return'}, {'return': 'return 2;'}),
+        ('generator without parameters', 'let g = iterator -> int {\n    while (true) {\n        §\n    }\n};\n',
+         True, {'yield', 'break', 'let'}, {'return': 'return;'}),
+        ('after an if block', 'let f = func() {\n    if (true) { }\n    §\n};\n', True, {'else'}, {}),
+        ('function returning a result', 'let f = func() -> Result<Unit> {\n    §\n    return Result<Unit>.Ok(Unit.Value);\n};\n',
+         True, {'using', 'defer', 'return'}, {'return': 'return Result<Unit>.Ok(Unit.Value);'}),
+        ('function initializer', 'let f = func() {\n    let x = §;\n};\n', False, {'if', 'with', 'match', 'new'}, {}),
+        ('after return', 'let f = func() -> int {\n    return §;\n};\n', False, {'unless', 'if', 'match'},
+         {'new': 'new P(1).x', 'with': 'with (new P(1)) { x: 2 }.x', 'typeof': 'typeof(1).hash_code() as int',
+          'nameof': 'nameof(work).byte_length', 'nil': None,
+          'unless': 'unless (false) 1;\n    return 0', 'true': None, 'false': None, 'func': None,
+          'iterator': None}),
+        ('argument', 'let f = func() {\n    keep(§);\n};\n', False, {'if', 'new'}, {'nil': None}),
+        ('condition', 'let f = func() {\n    if (§) { }\n};\n', False, {'true', 'nameof'},
+         dict(WORD_IN_CONDITION, nil=None, iterator=None, func=None)),
+        ('if value', 'let f = func() -> int {\n    let x = if (true) 1 §;\n    return x;\n};\n', False, {'else'}, {}),
+        ('tag arguments', '.Since(§)\nlet z = 1;\n', False, set(), {'true': None, 'false': None}),
+    )
+    WORD_HEAD = ('import Std.Encoding.Json as json;\nimport Std.Concurrent.Channel as channels;\n'
+                 'import Std.Io.Closeable as closeable;\nimport * from Std.Core.Result;\nimport * from Std.Core.Unit;\n'
+                 'let Resource = class implements closeable.Closeable (\n'
+                 '    export let close = func -> Result<Unit> => Result<Unit>.Ok(Unit.Value);\n);\n'
+                 'let P = record (x: int);\nlet work = func() { };\n'
+                 'let inbox = func() -> channels.Receiver<int> {\n    let (o, i, c) = channels.open<int>(1);\n'
+                 '    return i;\n};\n'
+                 'let make = func() -> int => 1;\nlet keep = func<T>(v: T) { };\nlet E = enum (A, B);\n'
+                 'let Shape = class (\n    export let value = func() -> bool => false;\n);\n'
+                 'let Base = module (\n    .Pure\n    export let value = func() -> bool => true;\n\n'
+                 '    export let AlwaysTrue = law (\n        claim: { value() == true : bool };\n    );\n);\n')
+
+    def test_completion_offers_only_words_that_parse_where_they_are_offered(self):
+        # Each language word completion offers at a place is accepted there:
+        # the program with the word written out has no error that the
+        # program without it lacks. A word written otherwise at a typed place
+        # (an alternative of None) is held to parse only, as no text of it has
+        # the place's type there. The checks of every place run in one pool,
+        # as each `neura check` is a process of its own.
+        jobs = []
+        for index, (name, text, statements, expected, alternatives) in enumerate(self.WORD_PLACES):
+            with self.subTest(place=name):
+                source = self.WORD_HEAD + text
+                at = source.index('§')
+                source = source.replace('§', '')
+                line = source.count('\n', 0, at)
+                path = self.root / f'place{index}.nra'
+                self.client.open(path, source)
+                offered = {item['label'] for item in self.client.request(
+                    'textDocument/completion', params(path, line, at - source.rfind('\n', 0, at) - 1))['items']
+                    if item['kind'] == 14}
+                self.assertLessEqual(expected, offered)
+                self.assertFalse(offered & {'not', 'promote', 'mut', 'virtual', 'and', 'or', 'invariant'}, offered)
+                table = self.WORD_STATEMENTS if statements else self.WORD_VALUES
+                baseline = self.root / f'baseline{index}.nra'
+                baseline.write_text(source)
+                jobs.append((name, None, baseline, False))
+                for word in sorted(offered):
+                    self.assertIn(word, table, f'{word} offered at {name} has no program in the table')
+                    if word in table:
+                        written = self.root / f'written{index}_{word}.nra'
+                        inserted = alternatives.get(word, table[word])
+                        written.write_text(source[:at] + (inserted or table[word]) + source[at:])
+                        jobs.append((name, word, written, inserted is None))
+
+        def check(job):
+            stderr = subprocess.run([BINARY, 'check', str(job[2])], capture_output=True, text=True).stderr
+            return set(re.findall(r'error\[(E\d+)\]', stderr)), stderr
+
+        with concurrent.futures.ThreadPoolExecutor(max(4, os.cpu_count() or 1)) as pool:
+            results = list(pool.map(check, jobs))
+        baselines = {name: codes for (name, word, _, _), (codes, _) in zip(jobs, results) if word is None}
+        for (name, word, _, parse_only), (codes, stderr) in zip(jobs, results):
+            if word is None:
+                continue
+            with self.subTest(place=name, word=word):
+                new = codes - baselines[name]
+                if parse_only:
+                    new = {code for code in new if code.startswith('E02')}
+                self.assertFalse(new, f'{word} at {name}:\n{stderr}')
+        # Where no word begins anything, none is offered: in parameters, enum
+        # variants, a match body, a with body, after a value and a member dot.
+        for index, text in enumerate(('let f = func(§) { };\n', 'let E = enum (A, §);\n',
+                                      'let f = func(v: int) -> int {\n    return match (v) {\n        §\n    };\n};\n',
+                                      'let P = record (x: int);\nlet q = with (new P(1)) { § };\n',
+                                      'let a = 1 §;\n', 'let s = "a";\nlet n = s.§;\n')):
+            with self.subTest(text=text):
+                at = text.index('§')
+                source = text.replace('§', '')
+                path = self.root / f'none{index}.nra'
+                self.client.open(path, source)
+                offered = {item['label'] for item in self.client.request(
+                    'textDocument/completion', params(path, source.count('\n', 0, at),
+                                                      at - source.rfind('\n', 0, at) - 1))['items']
+                    if item['kind'] == 14}
+                self.assertEqual(offered, set())
 
     def test_a_retired_type_in_a_for_head_is_published_once(self):
         # The parser reads a for head as a for-each first and again as a

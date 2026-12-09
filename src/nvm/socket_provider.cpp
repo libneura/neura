@@ -138,6 +138,9 @@ bool numeric_shorthand(const std::string& host) {
     in6_addr v6{};
     const auto zone = host.find('%');
     if (::inet_pton(AF_INET6, host.substr(0, zone).c_str(), &v6) == 1) return false;
+#ifdef _WIN32
+    // GetAddrInfoW reads the same shorthands; with AI_NUMERICHOST it never
+    // asks a name service.
     addrinfo hints{};
     hints.ai_family = AF_UNSPEC;
     hints.ai_flags = AI_NUMERICHOST;
@@ -145,6 +148,13 @@ bool numeric_shorthand(const std::string& host) {
     if (::getaddrinfo(host.c_str(), nullptr, &hints, &found) != 0) return false;
     ::freeaddrinfo(found);
     return true;
+#else
+    // The C library's resolvers read a numeric IPv4 host with inet_aton,
+    // which takes the shorthands (and, in some, text after a space): what it
+    // takes and inet_pton does not is a shorthand. No resolver call, so this
+    // never waits.
+    return ::inet_aton(host.c_str(), &v4) != 0;
+#endif
 #endif
 }
 

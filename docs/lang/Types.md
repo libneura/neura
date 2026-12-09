@@ -360,8 +360,8 @@ if (entry is LogEntry) {
 ```
 
 - A class or interface type is never absent; its optional `C?` may be, and `nil` is its absent value ([Optional types](#optional-types)). An instance field without an initializer starts uninitialized. Use `= nil` to initialize an optional field to absence.
-- `==` and `!=` compare references by identity. Two nil references compare equal. Use `is` to test a live reference against a class or interface. A nil reference gives false. A checked reference cast with `as` preserves nil and traps for an incompatible instance.
-- Reading or writing a field, invoking an instance method, or explicitly destroying a nil reference traps. It has no heap allocation and tracing skips it.
+- `==` and `!=` compare references by identity. Use `is` to test a reference against a class or interface. A checked reference cast with `as` traps for an incompatible instance; on an optional `C?`, `is` and `as` follow [Casts and optionals](#casts-and-optionals).
+- An absent `C?` has no heap allocation and tracing skips it. Its members are read through `?.`, a test or `as` ([E0592](../diagnostics/E0592.md)).
 - `class` supplies `equals(other: class = nil) -> bool`, `hash_code() -> uint32`, and `to_string() -> string`. A class can override those signatures. The defaults use identity and a qualified class name with an identity number, such as `Acme.Shapes.Circle#3`. The runtime assigns that number at first use by default hashing or formatting. An equality override inherits the nil default. It must agree with its hash and return false for nil.
 - The built-in value members of scalars, tuples, arrays, and lists use value semantics. Generic and aggregate value operations treat nil as a distinct value with hash zero and text `nil`. A tuple's text is written as the source writes a tuple, `(1, a)`, and `(7,)` for one element; an array's and a list's in brackets, `[1, 2]`. `typeof` and reflection name a tuple type the same way, `(int32, string)` and `(int32,)`. A direct method call on a nil class reference follows the receiver trap rule.
 
@@ -409,6 +409,39 @@ let sum = func(first: Node?) -> int {
 };
 ```
 
+### Casts and optionals
+
+`e as T` and `e is T` with an optional on either side remove or add one optional layer, never two at once, and never collapse a layer. The static types of `e` and `T` choose the row; the first row that matches decides.
+
+| `e` | `T` | Result | Traps when |
+| --- | --- | --- | --- |
+| `C?` | `C` | the present value | absent: `nil class reference` |
+| `B?` | `D`, a subclass | the present value, cast down | absent: `nil class reference`; then a value of another class: `invalid class cast` |
+| `B?` | `D?` or `A?`, a class | absent stays absent; a present value is cast | a present value of another class: `invalid class cast` |
+| `C` | `B?` or `D?` | the cast, then one layer | as the cast |
+| `C??` | `C?` | the outer layer removed: `Some(nil)` gives the absent `C?` | the outer layer absent: `absent optional value` |
+| `V?`, any other `V` | `V` | the present value | absent: `absent optional value` |
+| `T?` in a generic body | `T` | one layer, at every instantiation | absent: as the row the instantiation selects |
+| `nil` | `T?` | the absent value | never |
+
+Any other cast through an optional layer is [E0403](../diagnostics/E0403.md): `C??` to `C` (write `(e as C?) as C`), `V?` to a numeric `U` (write `(e as V) as U`), a conversion method through an optional, `C` to `C??`, and an optional to `any`, which needs `??`, a test, or an expected `any?`. `nil as C` is [E0425](../diagnostics/E0425.md).
+
+`e is T` is true exactly when `e as T` would not trap: `x is D` with `x: B?` is present and a `D`, `x is D?` is absent or a `D`, `o is C?` with `o: C??` is the outer layer present, and `v is V` with `v: V?` is present. A row that converts or lifts is not a test, and an optional `T` on an `e` that is never absent is [E0415](../diagnostics/E0415.md), with the fix that removes the `?`. `if (x is v: D?)` binds `v` as a `D?`. In `match.is` on an optional reference, `nil` matches its absence and a type pattern a present reference of that type.
+
+<!-- example: check -->
+```neura
+let Shape = class ( export let sides: int = 0; );
+let Circle = class : Shape ( export let radius: int = 1; );
+
+let radius = func(shape: Shape?) -> int => (shape as Circle).radius;
+let circle = func(shape: Shape?) -> Circle? => shape as Circle?;
+let describe = func(shape: Shape?) -> string => match.is (shape) {
+    Circle => "a circle",
+    nil => "nothing",
+    _ => "another shape",
+};
+```
+
 ### Object casts
 
 A class can declare a zero-argument conversion method with `let.as Target = func -> Target`. Each target appears at most once per class and must exactly match the method's declared return type. `or as` gives another conversion the same visibility. Separate declarations can choose visibility independently.
@@ -438,7 +471,7 @@ Function arguments can use one visible conversion when their type is otherwise i
 
 ### match.is
 
-`match.is (subject) { arms }` selects an arm by the type of the subject's value ([design](../design/Matching030.md), implemented, proposed). An arm's pattern is a type, `name: Type`, `nil`, or `_`, with an optional guard; `name: Type` binds a constant of that type, made by the checked refinement of the subject, never by a source `as`. The subject is evaluated once, and the arms are tried in written order. The subject is a class or interface reference, `class`, [`any`](#the-type-any), a scalar or a string; a bare type parameter is [E0411](../diagnostics/E0411.md), and `as any` states the intent. A class or interface pattern matches a live reference of that type or a type derived from it, and is a passive test that runs no initializer. A scalar or string pattern matches a value of exactly that resolved type: `int32` never matches an `int64`, and no conversion takes part. `nil` matches an absent reference, and a type pattern never does. A pattern the subject's type can never have is [E0490](../diagnostics/E0490.md), and an arm an earlier unguarded arm covers is [E0491](../diagnostics/E0491.md). A class, interface, `class` or `any` subject ends with an unguarded `_`; a scalar or string subject needs an unguarded arm of its type, or `_` ([E0410](../diagnostics/E0410.md)). A malformed `match.is` is [E0230](../diagnostics/E0230.md).
+`match.is (subject) { arms }` selects an arm by the type of the subject's value ([design](../design/Matching030.md), implemented, proposed). An arm's pattern is a type, `name: Type`, `nil`, or `_`, with an optional guard; `name: Type` binds a constant of that type, made by the checked refinement of the subject, never by a source `as`. The subject is evaluated once, and the arms are tried in written order. The subject is a class or interface reference, an optional one (`C?`), `class`, [`any`](#the-type-any), a scalar or a string; a bare type parameter is [E0411](../diagnostics/E0411.md), and `as any` states the intent. A class or interface pattern matches a live reference of that type or a type derived from it, and is a passive test that runs no initializer. A scalar or string pattern matches a value of exactly that resolved type: `int32` never matches an `int64`, and no conversion takes part. `nil` matches an absent optional reference, and a type pattern never does; a pattern `name: D?` on a `C?` subject matches an absent subject or a `D`, as `x is D?` does ([Casts and optionals](#casts-and-optionals)). A pattern the subject's type can never have is [E0490](../diagnostics/E0490.md), and an arm an earlier unguarded arm covers is [E0491](../diagnostics/E0491.md). A class, interface, `class` or `any` subject ends with an unguarded `_`; a scalar or string subject needs an unguarded arm of its type, or `_` ([E0410](../diagnostics/E0410.md)). A malformed `match.is` is [E0230](../diagnostics/E0230.md).
 
 <!-- example: check -->
 ```neura

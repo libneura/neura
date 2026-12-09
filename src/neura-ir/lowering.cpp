@@ -671,6 +671,9 @@ private:
     bool is_covered(const IsCover& earlier, const IsCover& later, const IrType& subject) const;
     IsCover any_pattern(const PatternSyntax& pattern, const IrNode& value, std::vector<PatternStep>& steps,
                         std::vector<IrNode>& declarations, Context& context, SymbolId owner);
+    IsCover optional_pattern(const PatternSyntax& pattern, const IrNode& value, const IrType& tested,
+                             std::vector<PatternStep>& steps, std::vector<IrNode>& declarations, Context& context,
+                             SymbolId owner);
     void is_exhaustive(const Statement& stmt, const IrType& subject, const std::vector<IsCover>& covered,
                        bool produces_value) const;
     void wildcard_fix(Diagnostic& error, const Statement& stmt, bool produces_value) const;
@@ -697,6 +700,12 @@ private:
     IrNode member_of_optional(const Expr& member, Context& context, bool for_call);
     IrNode coalesce(const Expr& expr, Context& context);
     IrNode propagate(const Expr& expr, Context& context);
+    IrNode plain_cast(const Expr& expr, IrNode source, IrType target, Context& context);
+    IrNode optional_cast(const Expr& expr, IrNode source, const IrType& target, Context& context);
+    IrNode nil_cast(const Expr& expr, const IrType& target);
+    IrNode unwrap_optional(IrNode optional, const Span& span, Context& context);
+    IrNode on_present(IrNode optional, const Span& span, Context& context, const IrType& type, IrNode when_absent,
+                      const std::function<IrNode(IrNode)>& when_present);
     // The type any and the scope-bound conversion rule (lowering_any.inc).
     void reject_erasure(const IrType& actual, const IrType& target, const Span& span) const;
     bool unique_owner(const IrType& type) const;
@@ -5154,7 +5163,22 @@ IrNode Lowering::expression_node(const Expr& expr, Context& context, const IrTyp
         auto target = type(*expr.type, context);
         if (is_primitive_reference(target))
             throw Diagnostic(expr.type->span, "a primitive reference must be bound to storage").with_code("E0428");
+        if (expr.operands.front().kind == ExprKind::Nil) return nil_cast(expr, target);
         auto source = value(expr.operands.front(), context);
+        if (optional_payload(source.type) || optional_payload(target))
+            return optional_cast(expr, std::move(source), target, context);
+        return plain_cast(expr, std::move(source), std::move(target), context);
+    }
+    case ExprKind::Import:
+        throw Diagnostic(expr.span, "import must initialize a module-level alias").with_code("E0704");
+    }
+    throw Diagnostic(expr.span, "unsupported expression").with_code("E0899");
+}
+
+// `e as T` and `e is T` where neither type is optional: a numeric
+// conversion, a conversion method, or a class reference cast or test.
+IrNode Lowering::plain_cast(const Expr& expr, IrNode source, IrType target, Context& context) {
+    {
         if (target.kind == TypeKind::Any) {
             if (expr.kind == ExprKind::TypeTest)
                 throw Diagnostic(expr.span, "is requires a type that a value can have, not any").with_code("E0490")
@@ -5207,10 +5231,6 @@ IrNode Lowering::expression_node(const Expr& expr, Context& context, const IrTyp
         result.operands.push_back(std::move(source));
         return result;
     }
-    case ExprKind::Import:
-        throw Diagnostic(expr.span, "import must initialize a module-level alias").with_code("E0704");
-    }
-    throw Diagnostic(expr.span, "unsupported expression").with_code("E0899");
 }
 
 IrNode Lowering::value(const Expr& expr, Context& context, const IrType* expected, bool call_argument,

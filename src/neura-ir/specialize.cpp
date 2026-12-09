@@ -1196,7 +1196,8 @@ private:
             check_type(node.type, where);
             // A type test names its target, and a typed scheduler operation its
             // element type, as a concrete type argument.
-            if (node.op == IrOp::SchedulerCall || node.op == IrOp::TypeOf || node.op == IrOp::Reflect) {
+            if (node.op == IrOp::SchedulerCall || node.op == IrOp::TypeOf || node.op == IrOp::Reflect ||
+                node.op == IrOp::Fail) {
                 for (const auto& argument : node.type_arguments) check_type(argument, where);
             } else if (!node.type_arguments.empty() && node.op != IrOp::ClassIs) {
                 throw std::logic_error("specialization left type arguments in " + where);

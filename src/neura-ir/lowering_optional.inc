@@ -547,3 +547,184 @@ IrNode Lowering::propagate(const Expr& expr, Context& context) {
     result.body.push_back(std::move(success));
     return result;
 }
+
+// `optional` evaluated once: `when_absent` when it is absent, otherwise
+// `when_present` of its payload; the result has type `type`.
+IrNode Lowering::on_present(IrNode optional, const Span& span, Context& context, const IrType& type,
+                            IrNode when_absent, const std::function<IrNode(IrNode)>& when_present) {
+    const auto optional_type = optional.type;
+    const auto payload = *optional_payload(optional_type);
+    const auto saved = hidden_local("$optional", optional_type, optional.span, context);
+    auto load = node(IrOp::Load, optional.span, optional_type);
+    load.symbol = saved;
+    auto project = node(IrOp::EnumProject, optional.span, payload);
+    project.symbol = library_variant(optional_type.symbol, "Some", span);
+    project.text = "0";
+    project.operands.push_back(load);
+    auto select = node(IrOp::SelectValue, span, type);
+    select.operands.push_back(presence_test(load, span, true));
+    select.body.push_back(std::move(when_absent));
+    select.alternative.push_back(when_present(std::move(project)));
+    auto scoped = node(IrOp::ScopedValue, span, type);
+    auto save = node(IrOp::Initialize, optional.span);
+    save.symbol = saved;
+    save.operands.push_back(std::move(optional));
+    scoped.body.push_back(std::move(save));
+    scoped.body.push_back(std::move(select));
+    return scoped;
+}
+
+// One optional layer removed. An absent value traps: "nil class reference"
+// where the optional is a one-word reference and "absent optional value"
+// otherwise. The representation, and so the reason, is fixed per instance
+// by specialization (docs/lang/Types.md, Casts and optionals).
+IrNode Lowering::unwrap_optional(IrNode optional, const Span& span, Context& context) {
+    const auto type = optional.type;
+    const auto payload = *optional_payload(type);
+    const auto saved = hidden_local("$unwrap", type, optional.span, context);
+    auto load = node(IrOp::Load, optional.span, type);
+    load.symbol = saved;
+    auto fail = node(IrOp::Fail, span);
+    fail.text = "absent-optional";
+    fail.type_arguments.push_back(type);
+    auto absent = node(IrOp::Branch, span);
+    absent.operands.push_back(presence_test(load, span, true));
+    absent.body.push_back(std::move(fail));
+    auto present = node(IrOp::EnumProject, span, payload);
+    present.symbol = library_variant(type.symbol, "Some", span);
+    present.text = "0";
+    present.operands.push_back(load);
+    auto result = node(IrOp::ScopedValue, span, payload);
+    auto save = node(IrOp::Initialize, optional.span);
+    save.symbol = saved;
+    save.operands.push_back(std::move(optional));
+    result.body.push_back(std::move(save));
+    result.body.push_back(std::move(absent));
+    result.body.push_back(std::move(present));
+    return result;
+}
+
+// `nil as T?` is the absent value of T?; `nil` has no type to cast to
+// anything else, or to test.
+IrNode Lowering::nil_cast(const Expr& expr, const IrType& target) {
+    const auto& operand = expr.operands.front();
+    if (expr.kind == ExprKind::Cast && optional_payload(target)) return absent_value(target, operand.span);
+    auto error = Diagnostic(operand.span, "nil requires an optional type").with_code("E0425");
+    if (expr.kind == ExprKind::TypeTest)
+        error.label("nil has no type to test").help("test an optional for absence with '== nil'");
+    else
+        error.label("cast to " + describe(target) + ", which is never absent");
+    throw error;
+}
+
+// `e as T` and `e is T` where either type is optional (docs/lang/Types.md,
+// Casts and optionals). A layer is removed or added only as one row of the
+// table says, never two at once, and never collapsed. `e is T` is true
+// exactly when `e as T` would not trap, and a row that converts or lifts is
+// not a test.
+IrNode Lowering::optional_cast(const Expr& expr, IrNode source, const IrType& target, Context& context) {
+    const bool test = expr.kind == ExprKind::TypeTest;
+    const auto source_type = source.type;
+    const auto* from = optional_payload(source_type);
+    const auto* to = optional_payload(target);
+    const auto refuse = [&](const std::string& label) {
+        return Diagnostic(expr.span, (test ? "cannot test " + describe(source_type) + " for "
+                                           : "cannot convert " + describe(source_type) + " to ") + describe(target))
+            .with_code(test ? "E0415" : "E0403").label(label);
+    };
+    const auto constant = [&](bool value) {
+        auto item = node(IrOp::Boolean, expr.span, bool_type);
+        item.text = value ? "true" : "false";
+        return item;
+    };
+    const auto shown = [&](const Expr& operand) { return source_text(operand.span).value_or("e"); };
+    const auto& operand = expr.operands.front();
+    if (from && !to) {
+        if (target.kind == TypeKind::Any && from->kind != TypeKind::Any) {
+            auto error = refuse("an optional is not packed into any");
+            error.help("give a value for absence with '?\?', test it first, or expect 'any?'");
+            throw error;
+        }
+        if (from->kind == TypeKind::Any && target.kind != TypeKind::Any)
+            throw Diagnostic(expr.span, "operation is not defined for any").with_code("E0493")
+                .label(std::string("'") + (test ? "is" : "as") + "' is not defined for any?")
+                .help("match the value instead: a 'match.is' arm 'name: " + describe(target) + "'");
+        if (optional_payload(*from)) {
+            auto error = refuse("a cast removes one optional layer");
+            if (!test) error.help("remove them one at a time: '(" + shown(operand) + " as " + describe(*from) + ") as " +
+                                  describe(target) + "'");
+            throw error;
+        }
+        if (*from == target) {
+            if (test) {
+                if (target.kind == TypeKind::Any)
+                    throw Diagnostic(expr.span, "is requires a type that a value can have, not any").with_code("E0490")
+                        .label("test an optional for absence with '!= nil'");
+                return presence_test(std::move(source), expr.span, false);
+            }
+            return unwrap_optional(std::move(source), expr.span, context);
+        }
+        if (class_reference(*from) && class_reference(target)) {
+            if (test)
+                return on_present(std::move(source), expr.span, context, bool_type, constant(false),
+                                  [&](IrNode present) { return plain_cast(expr, std::move(present), target, context); });
+            return plain_cast(expr, unwrap_optional(std::move(source), expr.span, context), target, context);
+        }
+        auto error = refuse(test ? "an optional is tested only for its own payload or a class"
+                                 : "an optional is not converted");
+        if (!test) error.help("unwrap it first: '(" + shown(operand) + " as " + describe(*from) + ") as " +
+                              describe(target) + "'");
+        throw error;
+    }
+    if (!from && to) {
+        if (test) {
+            auto error = Diagnostic(expr.span, "an optional type tested on a value that is never absent").with_code("E0415")
+                .label(describe(source_type) + " is never absent");
+            const auto& written = expr.type->span;
+            if (const auto mark = source_span(written.file, written.offset + written.length - 1, 1);
+                mark && source_text(*mark) == "?")
+                error.suggest("test for the type itself", *mark, "", Applicability::MachineApplicable);
+            throw error;
+        }
+        if (optional_payload(*to)) {
+            auto error = refuse("a lift adds exactly one optional layer");
+            error.help("cast to " + describe(*to) + " first");
+            throw error;
+        }
+        if (source_type.kind == TypeKind::Any)
+            throw Diagnostic(expr.span, "operation is not defined for any").with_code("E0493")
+                .label("'as' is not defined for any")
+                .help("match the value instead: a 'match.is' arm 'name: " + describe(*to) + "'");
+        auto converted = source_type == *to ? std::move(source) : plain_cast(expr, std::move(source), *to, context);
+        return lift(std::move(converted), target, expr.span);
+    }
+    // Both optional.
+    if (source_type == target) {
+        if (!test) return source;
+        auto scoped = node(IrOp::ScopedValue, expr.span, bool_type);
+        auto discard = node(IrOp::Discard, expr.span);
+        discard.operands.push_back(std::move(source));
+        scoped.body.push_back(std::move(discard));
+        scoped.body.push_back(constant(true));
+        return scoped;
+    }
+    if (optional_payload(*from) && *from == target) {
+        if (test) return presence_test(std::move(source), expr.span, false);
+        return unwrap_optional(std::move(source), expr.span, context);
+    }
+    if (*to == source_type) {
+        if (test) throw refuse("a lift is not a test");
+        return lift(std::move(source), target, expr.span);
+    }
+    if (class_reference(*from) && class_reference(*to) && !optional_payload(*from) && !optional_payload(*to)) {
+        const auto payload = *to;
+        if (test)
+            return on_present(std::move(source), expr.span, context, bool_type, constant(true),
+                              [&](IrNode present) { return plain_cast(expr, std::move(present), payload, context); });
+        return on_present(std::move(source), expr.span, context, target, absent_value(target, expr.span),
+                          [&](IrNode present) {
+                              return lift(plain_cast(expr, std::move(present), payload, context), target, expr.span);
+                          });
+    }
+    throw refuse(test ? "an optional is tested only for its own payload or a class" : "an optional is not converted");
+}

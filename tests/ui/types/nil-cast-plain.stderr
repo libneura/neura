@@ -1,0 +1,7 @@
+error[E0425]: nil requires an optional type
+ --> $DIR/nil-cast-plain.nra:3:31
+  |
+3 | let cast = func() -> Shape => nil as Shape;
+  |                               ^^^ cast to Shape, which is never absent
+
+For more information about this error, try `neura explain E0425`.

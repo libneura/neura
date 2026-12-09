@@ -400,6 +400,13 @@ std::uint16_t required_minor_version(const Image& image) {
     for (const auto& function : image.functions)
         for (const auto& block : function.blocks)
             for (const auto& exit : block.exits)
+                if (exit.kind == ExitKind::Trap &&
+                    (exit.reason == static_cast<std::uint32_t>(TrapReason::NilReference) ||
+                     exit.reason == static_cast<std::uint32_t>(TrapReason::AbsentOptional)))
+                    return optional_minor_version;
+    for (const auto& function : image.functions)
+        for (const auto& block : function.blocks)
+            for (const auto& exit : block.exits)
                 if ((exit.kind == ExitKind::Scheduler && is_request_operation(exit.scheduler)) ||
                     selects_a_request(image, exit))
                     return started_request_minor_version;

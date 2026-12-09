@@ -1069,7 +1069,12 @@ private:
             break;
         case IrOp::Fail:
             expect_operands(node, 0, "fail");
-            if (node.text != "iteration" &&
+            if (node.text == "absent-optional") {
+                // The unwrap of an optional (`e as T`): its one type
+                // argument is the optional, or after specialization the
+                // one-word reference that represents it.
+                if (node.type_arguments.size() != 1) report(node.span, "fail of an unwrap names no optional type");
+            } else if (node.text != "iteration" &&
                 ((node.text != "view-bounds" && node.text != "stale-list-view") ||
                  !trusted_pointer_declaration(program_, context.owner))) {
                 report(node.span, "fail names unknown failure '" + node.text + "'");

@@ -1,0 +1,58 @@
+// `e as T` and `e is T` with an optional on either side (Types.md, Casts
+// and optionals): one layer removed or added per cast, absence kept by a
+// cast to an optional, and `e is T` true exactly when `e as T` would not
+// trap. The traps are in tests/backend/traps/unwrap-*.nra.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Shape = class ( export let sides: int = 0; );
+let Circle = class : Shape ( export let radius: int = 1; );
+let Square = class : Shape ( export let edge: int = 2; );
+
+let unwrap = func(s: Shape?) -> Shape => s as Shape;
+let down = func(s: Shape?) -> Circle => s as Circle;
+let keep = func(s: Shape?) -> Circle? => s as Circle?;
+let lifted = func(c: Circle) -> Shape? => c as Shape?;
+let outer = func(o: Shape??) -> Shape? => o as Shape?;
+let number = func(o: int?) -> int => o as int;
+let converted = func(n: int) -> int64? => n as int64?;
+let generic = func<T>(o: T?) -> T => o as T;
+let describe = func(s: Shape?) -> string => match.is (s) {
+    c: Circle => "circle " + c.radius.to_string(),
+    nil => "nothing",
+    _ => "shape",
+};
+let radius = func(s: Shape?) -> int {
+    if (s is c: Circle?) {
+        return if (c == nil) 0 else c?.radius ?? -2;
+    }
+    return -1;
+};
+
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let c: Shape? = new Circle();
+        let s: Shape? = new Square();
+        let none: Shape? = nil;
+        console.print_line((unwrap(c) is Circle).to_string());
+        console.print_line(down(c).radius.to_string());
+        console.print_line((keep(none) == nil).to_string() + " " + (keep(c) != nil).to_string());
+        console.print_line((lifted(new Circle()) is Circle).to_string());
+        console.print_line((c is Circle).to_string() + " " + (s is Circle).to_string() + " " +
+            (none is Circle).to_string());
+        console.print_line((c is Circle?).to_string() + " " + (s is Circle?).to_string() + " " +
+            (none is Circle?).to_string());
+        let two: Shape?? = c;
+        let inner_absent: Shape?? = none;
+        let outer_absent: Shape?? = nil;
+        console.print_line((outer(two) is Circle).to_string() + " " + (outer(inner_absent) == nil).to_string());
+        console.print_line((two is Shape?).to_string() + " " + (inner_absent is Shape?).to_string() + " " +
+            (outer_absent is Shape?).to_string());
+        console.print_line(number(41).to_string() + " " + (converted(7) ?? 0).to_string());
+        console.print_line(generic<int>(5).to_string() + " " + (generic<Shape>(c) is Circle).to_string());
+        console.print_line(describe(c) + ", " + describe(s) + ", " + describe(none));
+        console.print_line(radius(c).to_string() + " " + radius(s).to_string() + " " + radius(none).to_string());
+        console.print_line((nil as Shape? == nil).to_string());
+        return program.ExitCode.Ok;
+    };
+);

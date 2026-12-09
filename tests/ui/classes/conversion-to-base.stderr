@@ -1,0 +1,9 @@
+error[E0585]: 'Square' converts to Shape, which it already is
+ --> $DIR/conversion-to-base.nra:7:1
+  |
+7 | let Square = class:Shape implements Convertible<Shape> (
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^... conforms to Convertible<Shape>, and Shape is a base or an interface of the class
+  |
+  = note: 'as' reaches the class itself, its bases and its interfaces without calling user code
+
+For more information about this error, try `neura explain E0585`.

@@ -3018,6 +3018,17 @@ void Lowering::check_conversions(SymbolId id, const std::vector<IrType>& targets
             .label("conforms to Convertible<T> for " + describe_targets())
             .note("a record has no methods to declare 'convert' with; only a class conforms to Convertible<T>");
     const auto nominal = symbol(id).type;
+    // `as` reaches the class itself, its bases and its interfaces without
+    // calling user code, so none of them is a conversion's target.
+    const auto views = nominal_views(program_, nominal);
+    for (const auto& target : targets)
+        if (std::ranges::find(views, target) != views.end())
+            throw Diagnostic(symbol(id).span, "'" + symbol(id).name + "' converts to " + describe(target) +
+                                                  ", which it already is")
+                .with_code("E0585")
+                .label("conforms to Convertible<" + describe(target) + ">, and " + describe(target) +
+                       (target == nominal ? " is the class itself" : " is a base or an interface of the class"))
+                .note("'as' reaches the class itself, its bases and its interfaces without calling user code");
     const auto own_head = own_member(id, "convert");
     if (own_head != no_symbol && (symbol(own_head).kind != SymbolKind::Function || static_member(own_head)))
         throw Diagnostic(symbol(own_head).span, "'convert' does not implement a Convertible conformance")

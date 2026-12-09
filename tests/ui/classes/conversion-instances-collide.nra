@@ -1,0 +1,17 @@
+// A generic class conforms to each Convertible<T> once: type arguments
+// that make two of its conformances one are rejected where they are given.
+import { Convertible } from Std.Core.Convertible;
+
+let Box = class<T> implements Convertible<T>, Convertible<int64> (
+    let item: T;
+
+    export let init = func(value: T) {
+        instance.item = value;
+    };
+
+    export let convert = func() -> T => item
+        or func() -> int64 => 100;
+);
+
+let texts = new Box<string>("text");
+let numbers = new Box<int64>(9);

@@ -292,6 +292,7 @@ NEURA_DIAGNOSTIC(E0591, "override on a member that replaces nothing")
 NEURA_DIAGNOSTIC(E0580, "type is not deeply immutable")
 NEURA_DIAGNOSTIC(E0581, "frozen storage is exposed or changed")
 NEURA_DIAGNOSTIC(E0584, "argument relies on an implicit conversion")
+NEURA_DIAGNOSTIC(E0585, "conversion to a type the value already has")
 
 // Concurrency
 NEURA_DIAGNOSTIC(E0601, "function is not task-safe")

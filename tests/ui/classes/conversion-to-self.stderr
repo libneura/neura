@@ -1,0 +1,9 @@
+error[E0585]: 'Counter' converts to Counter, which it already is
+ --> $DIR/conversion-to-self.nra:4:1
+  |
+4 | let Counter = class implements Convertible<Counter> (
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^... conforms to Convertible<Counter>, and Counter is the class itself
+  |
+  = note: 'as' reaches the class itself, its bases and its interfaces without calling user code
+
+For more information about this error, try `neura explain E0585`.

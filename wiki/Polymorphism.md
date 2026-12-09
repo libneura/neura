@@ -104,6 +104,7 @@ Every generic class and function is specialized: the compiler makes a concrete c
 These restrictions apply:
 
 - Class inheritance requires a non-generic base class. Interface inheritance and implementation can name a generic interface instance.
+- A class or interface implements one instance of a generic interface ([E0503](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0503.md)), with one exception: a class may list `Convertible<T>` once for each of several types, and its `convert` alternatives, which differ by result alone, implement one each ([Conversions](Types#conversions)).
 - A generic method cannot override or be overridden.
 - Constructors and destructors cannot have their own type parameters.
 - A type parameter grants no construct or destroy permission; `new T()` is not valid.

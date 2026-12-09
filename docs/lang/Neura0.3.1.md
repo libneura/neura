@@ -228,6 +228,10 @@ A copy of a record is written `with(source) { field: value, ... }` ([Copy constr
 
 A loop that repeats until a `break`, a `return` or a trap is written `loop { ... }` ([Loops](CoreLanguage.md#loops)), and a `while` after its block begins a statement of its own. `do` begins only the post-test loop `do { ... } while (c);`: a `do` block that no `while` follows is retired, as [E0281](../diagnostics/E0281.md); `neura check --fix` writes `loop` for the word, and a program builds the same image with either spelling. `loop` was reserved before it had a form.
 
+## Conversions with `Convertible<T>`
+
+A class or record converts to `T` by conforming to `Convertible<T>` from the new module `Std.Core.Convertible` and declaring `convert` ([Conversions](Types.md#conversions)); `value as T` calls it, and a class may list `Convertible` for several types, whose `convert` alternatives differ by result alone. The declaration `let.as T = func -> T => ...` and its `or as U` alternatives are retired, as [E0223](../diagnostics/E0223.md), which the parser reports once per class; `neura check --fix` lists the conformances in the class header, renames the conversions `convert` in one overload group and imports `Convertible`. An argument is no longer converted where it is passed: one that was is [E0584](../diagnostics/E0584.md), reported by lowering, and `neura check --fix` writes `as T` after it. E0512 is retired. A program converted by the fixes runs as it did; its image lists the conformances in the class's interface table, so it differs from 0.3.0's there. A `.nir` file that holds a 0.3.0 cast is refused: rebuild the library from source.
+
 ## Laws
 
 0.3.1 ships Phase 1 of [laws and mathematical proofs](../design/Laws031.md): module-level `law (...)` declarations with `| proof:` and `proof let`, checked at compile time and erased before optimization and circuit conversion. Phases 2 to 4 of that design stay on the roadmap. The design page records the grammar, the proof rules, the NeuraIR revision, the diagnostics, and what 0.3.1 must demonstrate.

@@ -45,3 +45,4 @@ The following sections are taken from the [standard library specification](Stdli
 
 - The module **`Comparators`** uses generic function values (G1) for `reversed<T>(c)`, `by_key<T, K>(key: (T) → K, c: (K, K) → Ordering)`, and `then<T>(first, second)`.
 - **`Comparable<T>`**, an interface with `compare_to(other: T) → Ordering`, arrives with G4. Nothing in the library requires it: sorted structures always take a comparator.
+- **`Convertible<T>`** (`Std.Core.Convertible`, 0.3.1) is an interface with `convert() → T`, which `value as T` calls ([Conversions](Types#conversions)). A class may implement it for several `T`. No library class implements it yet.

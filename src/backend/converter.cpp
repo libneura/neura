@@ -578,6 +578,9 @@ private:
 
     // Members by owner and name, in symbol order; a name can repeat (member_for).
     std::multimap<std::pair<SymbolId, std::string>, SymbolId> members_;
+    // The other alternatives of each overload group, by its first one: the
+    // alternatives of a class's `convert` implement one Convertible<T> each.
+    std::map<SymbolId, std::vector<SymbolId>> alternatives_;
     std::map<SymbolId, std::vector<SymbolId>> constructors_;
     std::map<SymbolId, const std::vector<IrNode>*> bodies_;
     std::map<SymbolId, std::vector<const IrNode*>> field_initializers_;
@@ -1144,23 +1147,39 @@ SymbolId Converter::member(SymbolId owner, const std::string& name) const {
 SymbolId Converter::member_for(SymbolId scope, SymbolId declared) const {
     const auto [first, last] = members_.equal_range({scope, symbol(declared).name});
     if (first == last) return no_symbol;
-    if (std::next(first) == last) return first->second;
+    // The members of that name, each with the other alternatives of its
+    // overload group.
+    std::vector<SymbolId> found;
+    for (auto it = first; it != last; ++it) {
+        found.push_back(it->second);
+        if (const auto group = alternatives_.find(it->second); group != alternatives_.end())
+            found.insert(found.end(), group->second.begin(), group->second.end());
+    }
+    if (found.size() == 1) return found.front();
     // Several members share the name: the declared one itself, then the one
-    // that overrides it, then the one with its signature.
-    for (auto it = first; it != last; ++it)
-        if (it->second == declared) return declared;
-    for (auto it = first; it != last; ++it)
-        for (auto base = symbol(it->second).overrides; base != no_symbol; base = symbol(base).overrides)
-            if (base == declared) return it->second;
+    // that overrides it, then the one with its signature. Each alternative
+    // of a `convert` implements the requirement of a different
+    // Convertible<T>, so among several that override it the signature (the
+    // result type T of the call's instance) decides.
+    if (std::ranges::find(found, declared) != found.end()) return declared;
+    std::vector<SymbolId> overriding;
+    for (const auto id : found)
+        for (auto base = symbol(id).overrides; base != no_symbol; base = symbol(base).overrides)
+            if (base == declared) {
+                overriding.push_back(id);
+                break;
+            }
+    if (overriding.size() == 1) return overriding.front();
     const auto signature = [&](SymbolId id) {
         std::vector<IrType> types{symbol(id).type};
         for (const auto parameter : symbol(id).parameters) types.push_back(symbol(parameter).type);
         return types;
     };
     const auto wanted = signature(declared);
-    for (auto it = first; it != last; ++it)
-        if (signature(it->second) == wanted) return it->second;
-    return first->second;
+    const auto& pool = overriding.empty() ? found : overriding;
+    for (const auto id : pool)
+        if (signature(id) == wanted) return id;
+    return pool.front();
 }
 
 FunctionOrigin Converter::constructor(SymbolId cls, SymbolId selected) const {
@@ -1266,6 +1285,9 @@ void Converter::index_program() {
             (item.kind == SymbolKind::Function || item.kind == SymbolKind::Global || item.kind == SymbolKind::Field)) {
             members_.emplace(std::make_pair(item.owner, item.name), id);
         }
+        if (item.kind == SymbolKind::Function && item.overload_group != no_symbol &&
+            item.overload_group < program_.symbols.size() && item.name != symbol(item.overload_group).name)
+            alternatives_[item.overload_group].push_back(id);
         if (item.kind == SymbolKind::Function && item.name == "init" && item.has_body &&
             item.owner != no_symbol && symbol(item.owner).kind == SymbolKind::Class) {
             constructors_[item.owner].push_back(id);

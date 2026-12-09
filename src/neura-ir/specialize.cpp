@@ -1126,12 +1126,26 @@ private:
             SymbolId owner = program_.symbols[target].owner;
             if (owned_by_generic_class(target) && node.op == IrOp::VirtualCall && !result.operands.empty()) {
                 if (symbol(owner).kind == SymbolKind::Interface) {
-                    const auto views = nominal_views(program_, result.operands.front().type);
-                    const auto match = std::ranges::find_if(views, [&](const IrType& view) {
+                    // The receiver's instance of the interface. A class may
+                    // conform to several instances of Convertible<T>, whose
+                    // requirements differ by result: the call's type selects
+                    // one.
+                    std::vector<SymbolId> instances;
+                    for (const auto& view : nominal_views(program_, result.operands.front().type)) {
                         const auto instance = instance_of_.find(view.symbol);
-                        return instance != instance_of_.end() && instance->second.first == owner;
-                    });
-                    if (match != views.end()) owner = match->symbol;
+                        if (instance != instance_of_.end() && instance->second.first == owner &&
+                            std::ranges::find(instances, view.symbol) == instances.end())
+                            instances.push_back(view.symbol);
+                    }
+                    if (!instances.empty()) owner = instances.front();
+                    if (instances.size() > 1 && program_.symbols[target].generics.empty()) {
+                        for (const auto instance : instances) {
+                            if (symbol(member_of(target, instance)).type == result.type) {
+                                owner = instance;
+                                break;
+                            }
+                        }
+                    }
                 } else {
                     owner = result.operands.front().type.symbol;
                 }

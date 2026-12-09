@@ -368,32 +368,40 @@ if (entry is LogEntry) {
 - `class` supplies `equals(other: class = nil) -> bool`, `hash_code() -> uint32`, and `to_string() -> string`. A class can override those signatures. The defaults use identity and a qualified class name with an identity number, such as `Acme.Shapes.Circle#3`. The runtime assigns that number at first use by default hashing or formatting. An equality override inherits the nil default. It must agree with its hash and return false for nil.
 - The built-in value members of scalars, tuples, arrays, and lists use value semantics. Generic and aggregate value operations treat nil as a distinct value with hash zero and text `nil`. A tuple's text is written as the source writes a tuple, `(1, a)`, and `(7,)` for one element; an array's and a list's in brackets, `[1, 2]`. `typeof` and reflection name a tuple type the same way, `(int32, string)` and `(int32,)`. A direct method call on a nil class reference follows the receiver trap rule.
 
-### Object casts
+### Conversions
 
-A class can declare a zero-argument conversion method with `let.as Target = func -> Target`. Each target appears at most once per class and must exactly match the method's declared return type. `or as` gives another conversion the same visibility. Separate declarations can choose visibility independently.
+A class or record converts to another type `T` by conforming to `Convertible<T>` from `Std.Core.Convertible` and declaring `convert`, an exported instance method without parameters that returns `T`. `value as T` calls it. A class may list `Convertible` once for each of several types; it is the one interface that a class may list with different type arguments. The `convert` alternatives then form one overload group, written with `or`, whose alternatives differ by their result alone, which no other overload group may do ([E0433](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0433.md)). Each alternative implements one of the conformances, and each conformance needs one ([E0504](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0504.md)).
 
 <!-- example: check -->
 ```neura
-let Reading = class (
+import { Convertible } from Std.Core.Convertible;
+
+let Reading = class implements Convertible<int64>, Convertible<string> (
     let value: int16 = 0;
 
     export let init = func(initial: int16) {
         instance.value = initial;
     };
 
-    export let.as int16 = func -> int16 => value
-        or as int64 = func -> int64 => value as int64;
+    export let convert = func -> int64 => value as int64
+        or func -> string => "reading " + value.to_string();
 );
 
 let accept = func(value: int64) -> int64 => value;
+let measure = func<T: Convertible<int64>>(item: T) -> int64 => item as int64;
+
 let reading = new Reading(7);
-let explicit = reading as int64;
-let implicit = accept(reading);
+let wide = reading as int64;
+let text: string = reading.convert();
+let passed = accept(reading as int64);
+let bounded = measure<Reading>(reading);
 ```
 
-`as` looks for a visible conversion to the exact target on the source's static class, then on its base classes. When none matches, the usual numeric or checked reference cast rules apply. `is` always tests the reference type. Calling a conversion on a nil receiver traps like any other instance method.
+`as` resolves statically: it uses the conformance of the source's static type, a class, a record, an interface reference or a type parameter whose bound lists `Convertible<T>`, to exactly `T`. When there is none, the usual numeric or checked reference cast rules apply. A call of `convert` itself selects the alternative by the type expected where it stands, and is ambiguous where nothing is expected ([E0409](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0409.md)). Through a `Convertible<T>` reference, or a type parameter bounded by one, the call dispatches to the instance's alternative for `T`. `is` always tests the reference type. Converting a nil receiver traps like any other instance method call.
 
-Function arguments can use one visible conversion when their type is otherwise incompatible with the parameter. Assignments and returns require ordinary assignability or an explicit `as`. A conversion from `Reading` to `int64` therefore cannot satisfy an `int32` parameter. An unexported cast is only available within its declaring class.
+A value is converted only where `as T` is written. An argument, an assignment or a returned value is never converted implicitly; an argument that was converted where it was passed before 0.3.1 is [E0584](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0584.md), whose fix writes `as T`. The retired declaration `let.as T = func -> T` is [E0223](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0223.md), whose fix writes the conformance. A conversion that can fail is a method of its own that returns an optional or a result; there is no `TryConvertible`.
+
+A class inherits its base's conformances and their `convert`. A derived class may override an alternative, but cannot add a conversion when its base already declares `convert` ([E0502](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0502.md)).
 
 ### match.is
 

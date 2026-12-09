@@ -1399,6 +1399,14 @@ export let by_key = func<T, K>(key: func(T) -> K, c: func(K, K) -> Ordering)
 export let then = func<T>(first: func(T, T) -> Ordering, second: func(T, T) -> Ordering)
 ```
 
+## `Std.Core.Convertible`
+
+```text
+.Since("0.3.1") export let Convertible = module (
+.Since("0.3.1") export let Convertible = interface<T> (
+  let convert = func() -> T
+```
+
 ## `Std.Core.Error`
 
 ```text

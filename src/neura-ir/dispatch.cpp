@@ -8,6 +8,12 @@ DispatchTargets::DispatchTargets(const IrProgram& program) : program_(program) {
     for (SymbolId id = 0; id < program.symbols.size(); ++id) {
         const auto& item = program.symbols[id];
         if (item.kind == SymbolKind::Function && valid(item.owner)) by_name_[{item.owner, item.name}].push_back(id);
+        // An overload alternative answers to its group's name too: each
+        // alternative of a class's `convert` implements a requirement of
+        // that name (a different Convertible<T>).
+        if (item.kind == SymbolKind::Function && valid(item.owner) && valid(item.overload_group) &&
+            program.symbols[item.overload_group].name != item.name)
+            by_name_[{item.owner, program.symbols[item.overload_group].name}].push_back(id);
         if (item.kind == SymbolKind::Class || item.kind == SymbolKind::Module) types_.push_back(id);
         if (item.kind == SymbolKind::Variant && valid(item.owner)) variants_[item.owner].push_back(id);
     }

@@ -22,6 +22,7 @@ function(reject diagnostic)
 endfunction()
 
 file(WRITE "${source}/shared.nra" [=[
+import { Convertible } from Std.Core.Convertible;
 import Std.Io.Console as console;
 console.print_line("shared startup");
 
@@ -35,7 +36,7 @@ let Shared = module (
         let label = func -> string;
     );
 
-    export let Counter = class implements Label (
+    export let Counter = class implements Label, Convertible<int> (
         export static const Scale: int = 2 * 3;
         export static let offset: int = initial();
         let value: int = 0;
@@ -48,7 +49,7 @@ let Shared = module (
 
         export let label = func -> string => value.to_string();
         export let pin = func -> &int => &value;
-        export let.as int = func -> int => value;
+        export let convert = func -> int => value;
     );
 
     export let single = singleton (
@@ -104,7 +105,7 @@ let App = module:program.Entry (
         console.print_line(second.take(first.make(4)));
         console.print_line(second.take(same_first.make("hello")));
         console.print_line(second.imported_label(new Derived("yes")));
-        print(first.make(8));
+        print(first.make(8) as int);
         print(shared.single.value);
         print(shared.count(1, 2, 3));
         print(shared.count_any("s", 4));

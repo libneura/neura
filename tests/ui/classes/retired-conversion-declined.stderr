@@ -1,0 +1,55 @@
+error[E0223]: the conversion declaration 'let.as' is retired; a class conforms to 'Convertible<T>' and declares 'convert'
+ --> $DIR/retired-conversion-declined.nra:4:8
+  |
+4 |     let.as int64 = func -> int64 => 1;
+  |        ^^^^^^^^^ retired conversion declaration
+  |
+  = note: 'value as T' calls the 'convert' of the class's 'Convertible<T>' conformance (Std.Core.Convertible), and an argument is never converted implicitly
+  = note: no fix: the conversion to int64 is not exported, and a conformance's 'convert' is
+  = help: list 'Convertible<T>' after 'implements' for each target T, import it with 'import { Convertible } from Std.Core.Convertible;', and declare the conversions as one 'export let convert = func() -> T => ...' with an 'or func() -> U => ...' alternative for each further target
+
+error[E0223]: the conversion declaration 'let.as' is retired; a class conforms to 'Convertible<T>' and declares 'convert'
+ --> $DIR/retired-conversion-declined.nra:8:15
+  |
+8 |     export let.as int64 = func(scale: int64) -> int64 => scale;
+  |               ^^^^^^^^^ retired conversion declaration
+  |
+  = note: 'value as T' calls the 'convert' of the class's 'Convertible<T>' conformance (Std.Core.Convertible), and an argument is never converted implicitly
+  = note: no fix: the conversion to int64 takes parameters
+  = help: list 'Convertible<T>' after 'implements' for each target T, import it with 'import { Convertible } from Std.Core.Convertible;', and declare the conversions as one 'export let convert = func() -> T => ...' with an 'or func() -> U => ...' alternative for each further target
+
+error[E0223]: the conversion declaration 'let.as' is retired; a class conforms to 'Convertible<T>' and declares 'convert'
+  --> $DIR/retired-conversion-declined.nra:13:15
+   |
+13 |     export let.as int64 = func -> int64 => 2;
+   |               ^^^^^^^^^ retired conversion declaration
+   |
+   = note: 'value as T' calls the 'convert' of the class's 'Convertible<T>' conformance (Std.Core.Convertible), and an argument is never converted implicitly
+   = note: no fix: the class already declares a member named 'convert'
+   = help: list 'Convertible<T>' after 'implements' for each target T, import it with 'import { Convertible } from Std.Core.Convertible;', and declare the conversions as one 'export let convert = func() -> T => ...' with an 'or func() -> U => ...' alternative for each further target
+
+error[E0223]: the conversion declaration 'let.as' is retired; a class conforms to 'Convertible<T>' and declares 'convert'
+  --> $DIR/retired-conversion-declined.nra:17:15
+   |
+17 |     export let.as int64 = func -> int64 => 3
+   |               ^^^^^^^^^ retired conversion declaration
+18 |         or as int64 = func -> int64 => 4;
+   |            ----------- a conversion to int64 is retired too
+   |
+   = note: 'value as T' calls the 'convert' of the class's 'Convertible<T>' conformance (Std.Core.Convertible), and an argument is never converted implicitly
+   = note: no fix: the class declares two conversions to int64
+   = help: list 'Convertible<T>' after 'implements' for each target T, import it with 'import { Convertible } from Std.Core.Convertible;', and declare the conversions as one 'export let convert = func() -> T => ...' with an 'or func() -> U => ...' alternative for each further target
+
+error[E0223]: the conversion declaration 'let.as' is retired; a class conforms to 'Convertible<T>' and declares 'convert'
+  --> $DIR/retired-conversion-declined.nra:22:15
+   |
+22 |     export let.as int64 = func -> int64 => 5;
+   |               ^^^^^^^^^ retired conversion declaration
+23 |     export let.as string = // the text
+   |               ---------- a conversion to string is retired too
+   |
+   = note: 'value as T' calls the 'convert' of the class's 'Convertible<T>' conformance (Std.Core.Convertible), and an argument is never converted implicitly
+   = note: no fix: a comment stands inside the conversion to string
+   = help: list 'Convertible<T>' after 'implements' for each target T, import it with 'import { Convertible } from Std.Core.Convertible;', and declare the conversions as one 'export let convert = func() -> T => ...' with an 'or func() -> U => ...' alternative for each further target
+
+For more information about this error, try `neura explain E0223`.

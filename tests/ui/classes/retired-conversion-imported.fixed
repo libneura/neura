@@ -1,0 +1,16 @@
+// A file that already imports Convertible gets no second import; the
+// header lists the conformance after the interfaces it has.
+import { Convertible } from Std.Core.Convertible;
+
+let Label = interface (
+    let label = func -> string;
+);
+
+let Meters = class implements Label, Convertible<int64> (
+    export let label = func -> string => "m";
+    export let convert = func -> int64 => 1;
+);
+
+let Feet = class implements Convertible<string> (
+    export let convert = func -> string => "ft";
+);

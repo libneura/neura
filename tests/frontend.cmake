@@ -211,44 +211,65 @@ let identify = func(value: int16) -> bool => true
 let use = func -> bool => identify(nil, nil);
 ]=] "4:[1-9][0-9]*" "overload|argument")
 check_rejection(cast-result [=[
-let Box = class (
-    export let.as int64 = func -> string => "wrong type";
+import { Convertible } from Std.Core.Convertible;
+let Box = class implements Convertible<int64> (
+    export let convert = func -> string => "wrong type";
 );
-]=] "3:[1-9][0-9]*" "int64.*string|string.*int64|cast.*(result|return)")
+]=] "4:[1-9][0-9]*" "E0504.*'convert' does not implement")
 check_rejection(cast-parameter [=[
-let Box = class (
-    export let.as int64 = func(value: int64) -> int64 => value;
+import { Convertible } from Std.Core.Convertible;
+let Box = class implements Convertible<int64> (
+    export let convert = func(value: int64) -> int64 => value;
 );
-]=] "3:[1-9][0-9]*" "parameter|argument")
+]=] "4:[1-9][0-9]*" "E0504.*'convert' does not implement")
 check_rejection(duplicate-cast [=[
-let Box = class (
-    export let.as int = func -> int => 1;
-    export let.as int32 = func -> int32 => 2;
+import { Convertible } from Std.Core.Convertible;
+let Box = class implements Convertible<int64>, Convertible<int64> (
+    export let convert = func -> int64 => 1;
 );
-]=] "4:[1-9][0-9]*" "duplicate|already")
-check_rejection(private-cast [=[
+]=] "3:[1-9][0-9]*" "E0503.*more than once")
+check_rejection(missing-cast [=[
+import { Convertible } from Std.Core.Convertible;
+let Box = class implements Convertible<int64>, Convertible<string> (
+    export let convert = func -> int64 => 1;
+);
+]=] "4:[1-9][0-9]*" "E0504.*no alternative that returns string")
+check_rejection(result-only-overload [=[
 let Box = class (
-    let.as int64 = func -> int64 => 1;
+    export let read = func -> int64 => 1
+        or func -> string => "one";
+);
+]=] "4:[1-9][0-9]*" "E0433.*duplicate overload parameter signature for 'read'")
+check_rejection(private-cast [=[
+import { Convertible } from Std.Core.Convertible;
+let Box = class implements Convertible<int64> (
+    let convert = func -> int64 => 1;
 );
 let use = func -> int64 => new Box() as int64;
-]=] "5:[1-9][0-9]*" "cast|convert|private|export")
-check_rejection(private-argument-cast [=[
-let Box = class (
-    let.as int64 = func -> int64 => 1;
+]=] "4:[1-9][0-9]*" "E0504.*'convert' does not implement")
+check_rejection(implicit-argument-cast [=[
+import { Convertible } from Std.Core.Convertible;
+let Box = class implements Convertible<int64> (
+    export let convert = func -> int64 => 1;
 );
 let accept = func(value: int64) -> int64 => value;
 let use = func -> int64 => accept(new Box());
-]=] "6:[1-9][0-9]*" "int64|cast|convert|private|export")
+]=] "7:[1-9][0-9]*" "E0584.*write 'as int64'")
 check_rejection(no-chained-cast [=[
-let Middle = class (
+import { Convertible } from Std.Core.Convertible;
+let Middle = class implements Convertible<int64> (
+    export let convert = func -> int64 => 1;
+);
+let Box = class implements Convertible<Middle> (
+    export let convert = func -> Middle => new Middle();
+);
+let use = func -> int64 => new Box() as int64;
+]=] "9:[1-9][0-9]*" "int64")
+check_rejection(retired-cast [=[
+let Box = class (
     export let.as int64 = func -> int64 => 1;
 );
-let Box = class (
-    export let.as Middle = func -> Middle => new Middle();
-);
-let accept = func(value: int64) -> int64 => value;
-let use = func -> int64 => accept(new Box());
-]=] "9:[1-9][0-9]*" "int64|cast|convert")
+]=] "3:[1-9][0-9]*" "E0223.*'let[.]as' is retired")
 
 check_rejection(reference-nil [=[
 let unavailable: &int = nil;

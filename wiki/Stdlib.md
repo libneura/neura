@@ -77,6 +77,7 @@ Tasks, channels, cancellation, timers, and shared-state handles. The [concurrenc
 | [`Std.Core.Character`](Stdlib-Core-Character) | [Contracts](Stdlib-Core-Character#detailed-contracts) | [Declarations](Stdlib-Core-Character#exported-declarations) |
 | [`Std.Core.Comparable`](Stdlib-Core-Comparable) | [Contracts](Stdlib-Core-Comparable#detailed-contracts) | [Declarations](Stdlib-Core-Comparable#exported-declarations) |
 | [`Std.Core.Comparators`](Stdlib-Core-Comparators) | [Contracts](Stdlib-Core-Comparators#detailed-contracts) | [Declarations](Stdlib-Core-Comparators#exported-declarations) |
+| [`Std.Core.Convertible`](Stdlib-Core-Convertible) | [Contracts](Stdlib-Core-Convertible#detailed-contracts) | [Declarations](Stdlib-Core-Convertible#exported-declarations) |
 | [`Std.Core.Error`](Stdlib-Core-Error) | [Contracts](Stdlib-Core-Error#detailed-contracts) | [Declarations](Stdlib-Core-Error#exported-declarations) |
 | [`Std.Core.Failure`](Stdlib-Core-Failure) | [Contracts](Stdlib-Core-Failure#detailed-contracts) | [Declarations](Stdlib-Core-Failure#exported-declarations) |
 | [`Std.Core.Float16`](Stdlib-Core-Float16) | [Contracts](Stdlib-Core-Float16#detailed-contracts) | [Declarations](Stdlib-Core-Float16#exported-declarations) |

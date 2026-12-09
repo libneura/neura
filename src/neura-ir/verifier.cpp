@@ -368,12 +368,6 @@ private:
                  symbol(entry.overload_group).overload_group != no_symbol)) {
                 report(entry.span, "invalid overload group reference");
             }
-            if (entry.user_cast &&
-                (entry.kind != SymbolKind::Function || !entry.has_body || entry.external ||
-                 !entry.generics.empty() || !entry.parameters.empty() || entry.type.kind == TypeKind::Void ||
-                 !valid(entry.owner) || symbol(entry.owner).kind != SymbolKind::Class)) {
-                report(entry.span, "invalid user-defined cast");
-            }
             if (entry.singleton_instance != no_symbol &&
                 (entry.kind != SymbolKind::Class || !valid(entry.singleton_instance) ||
                  symbol(entry.singleton_instance).kind != SymbolKind::Global ||

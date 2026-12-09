@@ -326,7 +326,7 @@ void missing_members(Json::Array& actions, AnalysisSession& session, const Edito
         for (const auto& member : owner.members) {
             if (member.kind != Declaration::Kind::Function || !member.exported || member.static_member ||
                 implemented.contains(member.name) || !member.overloads.empty() ||
-                member.name == "init" || member.name == "destroy" || member.name == "deinit" || member.cast_target ||
+                member.name == "init" || member.name == "destroy" || member.name == "deinit" ||
                 std::any_of(member.parameters.begin(), member.parameters.end(), [](const auto& p) { return p.variadic; })) continue;
             if (!overriding && member.has_body) continue;
             std::string signature = indent + (overriding ? std::string("export override let ") : std::string("export let ")) + member.name + " = func";

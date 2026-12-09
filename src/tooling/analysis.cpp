@@ -2210,13 +2210,7 @@ Json AnalysisSession::completion(const EditorDocument &doc, std::size_t offset, 
         return preceding.size() > reverse ? preceding[preceding.size() - 1 - reverse]->text : std::string_view{};
     };
     const bool modifier_context = text_before(0) == "." && (text_before(1) == "let" || text_before(1) == "const");
-    if (modifier_context) {
-        if (text_before(1) == "let" && !in_function) {
-            if (enclosing.declaration && enclosing.declaration->kind == Declaration::Kind::Class)
-                add("as", 14, "Declare a class cast");
-        }
-        return Json{{"isIncomplete", false}, {"items", items}};
-    }
+    if (modifier_context) return Json{{"isIncomplete", false}, {"items", items}};
     std::vector<std::string_view> head;
     for (const auto *token : preceding) head.push_back(token->text);
     const bool overriding = after_override_modifier(head);
@@ -2243,7 +2237,7 @@ Json AnalysisSession::completion(const EditorDocument &doc, std::size_t offset, 
                 // preserve that identity and remain valid override candidates.
                 if ((candidate.kind != Declaration::Kind::Binding && candidate.kind != Declaration::Kind::Function) ||
                     !exported(target) || candidate.static_member || !candidate.generics.empty() ||
-                    !candidate.overloads.empty() || candidate.cast_target || candidate.name == "init" || candidate.name == "deinit" ||
+                    !candidate.overloads.empty() || candidate.name == "init" || candidate.name == "deinit" ||
                     std::any_of(container.members.begin(), container.members.end(), [&](const Declaration &own) {
                         return own.name == candidate.name;
                     }) || std::any_of(candidate.tags.begin(), candidate.tags.end(), [](const TagSyntax &tag) {

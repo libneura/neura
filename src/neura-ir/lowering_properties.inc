@@ -27,7 +27,7 @@ inline std::string keyword(const Declaration& decl) {
 
 // A member of an interface that is a property requirement by its syntax.
 bool Lowering::property_requirement_syntax(const Declaration& decl) {
-    return decl.kind == DeclKind::Binding && !decl.accessors.empty() && !decl.cast_target;
+    return decl.kind == DeclKind::Binding && !decl.accessors.empty();
 }
 
 bool Lowering::property_requirement(SymbolId field) const {
@@ -50,7 +50,7 @@ void Lowering::check_property_requirement(const Declaration& decl) const {
                 .help("write the clause as '| " + std::string(clause.setter ? "set" : "get") + ";'");
         }
     }
-    if (decl.kind != DeclKind::Binding || decl.cast_target || !decl.overloads.empty()) return;
+    if (decl.kind != DeclKind::Binding || !decl.overloads.empty()) return;
     if (decl.static_member || decl.constant) {
         auto error = Diagnostic(name, "invalid interface property").with_code("E0573")
             .label("an interface property is declared with 'let', not '" + property_text::keyword(decl) + "'");
@@ -280,7 +280,7 @@ void Lowering::check_property_requirements(SymbolId id) {
 
 // A class member `let.override name: T;`, whatever its clauses.
 bool Lowering::accessor_override_syntax(const Declaration& decl) {
-    return decl.kind == DeclKind::Binding && decl.override_member && !decl.static_member && !decl.cast_target;
+    return decl.kind == DeclKind::Binding && decl.override_member && !decl.static_member;
 }
 
 std::size_t Lowering::class_depth(SymbolId cls) const {

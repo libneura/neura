@@ -100,7 +100,7 @@ bool same_program(const IrProgram& a, const IrProgram& b) {
             x.external != y.external || x.has_body != y.has_body ||
             x.library_path != y.library_path || x.interfaces != y.interfaces ||
             x.additional_bounds != y.additional_bounds || x.overload_group != y.overload_group ||
-            x.variadic != y.variadic || x.user_cast != y.user_cast || x.singleton_instance != y.singleton_instance ||
+            x.variadic != y.variadic || x.singleton_instance != y.singleton_instance ||
             x.attributes != y.attributes ||
             x.host_binding.has_value() != y.host_binding.has_value() ||
             (x.host_binding && (x.host_binding->name != y.host_binding->name ||
@@ -1095,7 +1095,6 @@ NEURA_TEST(nir, linking_coalesces_shared_definitions_and_preserves_metadata) {
         export let Shared = module (
             export let Numeric = class (
                 export static const Width: int = 16;
-                export let.as int = func -> int => 19;
                 export let init = func {}
                     or func(value: int) {};
             );
@@ -1141,7 +1140,7 @@ NEURA_TEST(nir, linking_coalesces_shared_definitions_and_preserves_metadata) {
             check_equal(after.overload_group, right[before.overload_group], "overload group link");
         if (before.singleton_instance != no_symbol)
             check_equal(after.singleton_instance, right[before.singleton_instance], "singleton instance link");
-        check(before.variadic == after.variadic && before.user_cast == after.user_cast,
+        check(before.variadic == after.variadic,
               "linking changes function signature metadata");
     }
     check_equal(merged.static_constants.size(), std::size_t{1}, "the shared constant is stored once");
@@ -3125,7 +3124,6 @@ std::vector<MetadataKind> metadata_kinds(const IrProgram& program) {
     };
     field("overload group", &IrSymbol::overload_group, no_symbol, "the symbol's overload_group differs");
     field("variadic", &IrSymbol::variadic, VariadicKind::None, "the symbol's variadic differs");
-    field("user cast", &IrSymbol::user_cast, false, "the symbol's user_cast differs");
     field("singleton instance", &IrSymbol::singleton_instance, no_symbol, "the symbol's singleton_instance differs");
     kinds.push_back({"host binding", each_symbol([](IrSymbol& symbol) {
                          const bool bound = symbol.host_binding.has_value();
@@ -3305,8 +3303,8 @@ NEURA_TEST(nir, a_library_copy_without_its_metadata_is_refused_at_any_format_ver
         return;
     }
     // Every kind that a library file lowered alone holds (the whole-library
-    // run lists them); user casts, singletons, prepared static constants and
-    // laws are in none, and the next test removes the first three.
+    // run lists them); singletons, prepared static constants and laws are in
+    // none, and the next test removes the first two.
     for (const auto* kind : {"accessor.get", "accessor.of", "accessor.set", "binding.last", "class.record",
                              "class.shareable", "generated", "host binding", "kernel.binding", "overload group",
                              "parameter.default", "parameter.default.variant", "payload names", "static.implements",
@@ -3316,8 +3314,8 @@ NEURA_TEST(nir, a_library_copy_without_its_metadata_is_refused_at_any_format_ver
         check(covered.contains(kind), std::string("the files hold no ") + kind);
 }
 
-// The kinds that no installed library file holds when lowered alone (user
-// casts, singletons, prepared static constants), in a library file of this
+// The kinds that no installed library file holds when lowered alone
+// (singletons, prepared static constants), in a library file of this
 // test's own, linked onto the same file read from source. A law was compared
 // at every version before; no library file declares one.
 NEURA_TEST(nir, a_library_copy_without_metadata_the_installed_library_lacks_is_refused) {
@@ -3325,7 +3323,6 @@ NEURA_TEST(nir, a_library_copy_without_metadata_the_installed_library_lacks_is_r
         export let Sample = module (
             export let Numeric = class (
                 export static const Width: int = 16;
-                export let.as int = func -> int => 19;
             );
             export let echo = func(x: int) -> int => x
                 or func(x: string) -> string => x;
@@ -3366,8 +3363,7 @@ NEURA_TEST(nir, a_library_copy_without_metadata_the_installed_library_lacks_is_r
               "the sample without " + kind.name + " (format 1." + std::to_string(written_minor(stripped)) +
                   "): expected E0707 saying '" + kind.reason + "', got '" + message + "'");
     }
-    for (const auto* kind : {"user cast", "singleton instance", "static constants", "overload group", "variadic",
-                             "payload names"})
+    for (const auto* kind : {"singleton instance", "static constants", "overload group", "variadic", "payload names"})
         check(covered.contains(kind), std::string("the sample holds no ") + kind);
 }
 

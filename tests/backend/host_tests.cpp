@@ -10,6 +10,7 @@
 #include "nvm/driver.hpp"
 #include "nvm/dtls_internal.hpp"
 #include "nvm/tls_internal.hpp"
+#include "nvm/tls_material.hpp"
 #include "nvm/generation_internal.hpp"
 #include "nvm/secret_services.hpp"
 #include "nvm/sql_services.hpp"
@@ -28,6 +29,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <functional>
+#include <iterator>
 #include <iostream>
 #include <optional>
 #include <thread>
@@ -117,6 +120,11 @@ public:
 private:
     fs::path path_;
 };
+
+std::string read_text_file(const fs::path& path) {
+    std::ifstream in(path, std::ios::binary);
+    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+}
 
 void write_text_file(const fs::path& path, std::string_view contents) {
     std::ofstream out(path, std::ios::binary);
@@ -592,6 +600,164 @@ NEURA_TEST(host, file_prefixes_reject_escapes) {
     }
     fs::current_path(previous);
 }
+
+#ifndef _WIN32
+namespace {
+
+// Runs `change` once, the first time the file services pass a path that ends
+// in `suffix` to the test seam, between their check and their use.
+class SwapAfterCheck {
+public:
+    SwapAfterCheck(std::string suffix, std::function<void()> change) {
+        nvm::fs_checked_hook = [suffix = std::move(suffix), change = std::move(change),
+                                done = false](const std::string& path) mutable {
+            if (done || !path.ends_with(suffix)) return;
+            done = true;
+            change();
+        };
+    }
+    ~SwapAfterCheck() { nvm::fs_checked_hook = nullptr; }
+    SwapAfterCheck(const SwapAfterCheck&) = delete;
+    SwapAfterCheck& operator=(const SwapAfterCheck&) = delete;
+};
+
+// A prefix `allowed` holding the directory d with a file, a file f, and a
+// directory `outside` beside it with a secret; `swap_d` and `swap_f` replace
+// d and f by links to `outside` and its secret.
+struct RaceTree {
+    explicit RaceTree(std::string_view name) : dir(name) {
+        fs::create_directories(allowed() / "d");
+        fs::create_directories(outside());
+        write_text_file(allowed() / "d" / "secret", "inside");
+        write_text_file(allowed() / "f", "inside");
+        write_text_file(outside() / "secret", "OUTSIDE");
+    }
+    fs::path allowed() const { return dir.path() / "allowed"; }
+    fs::path outside() const { return dir.path() / "outside"; }
+    HostValue path(std::string_view child) const { return text((allowed() / child).string()); }
+    void swap_d() const {
+        fs::rename(allowed() / "d", allowed() / "moved");
+        fs::create_directory_symlink(outside(), allowed() / "d");
+    }
+    void swap_f() const {
+        fs::remove(allowed() / "f");
+        fs::create_symlink(outside() / "secret", allowed() / "f");
+    }
+    nvm::Capabilities capabilities() const {
+        nvm::Capabilities granted;
+        granted.fs = true;
+        granted.fs_prefixes = {allowed().string()};
+        return granted;
+    }
+
+    TemporaryDirectory dir;
+};
+
+} // namespace
+
+// A path is resolved and checked once and then used through descriptors: a
+// directory on the way, or the last component, replaced by a link after the
+// check is refused, for every file service, instead of being followed out
+// of the prefix.
+NEURA_TEST(host, file_prefixes_refuse_a_link_swapped_in_after_the_check) {
+    const auto refused = [](std::string_view what, std::string service, std::vector<HostValue> arguments,
+                            bool swap_last, std::string suffix) {
+        RaceTree tree("swap");
+        Host host(tree.capabilities());
+        {
+            SwapAfterCheck swap(std::move(suffix), [&] { swap_last ? tree.swap_f() : tree.swap_d(); });
+            for (auto& argument : arguments) {
+                if (argument.bytes.starts_with("@")) argument = tree.path(argument.bytes.substr(1));
+            }
+            expect_error(host.call(service, arguments), host_error::capability_denied, std::string(what));
+        }
+        check_equal(read_text_file(tree.outside() / "secret"), std::string("OUTSIDE"),
+                    std::string(what) + ": the secret outside is untouched");
+        check(!fs::exists(tree.outside() / "new") && !fs::exists(tree.outside() / "renamed"),
+              std::string(what) + ": nothing was created outside");
+    };
+    const auto at = [](std::string child) { return text("@" + child); };
+    for (const auto mode : {0, 1, 2, 3}) {
+        refused("open mode " + std::to_string(mode) + " through a swapped directory", "neura.fs.open",
+                {at("d/secret"), i32(mode)}, false, "/d/secret");
+        refused("open mode " + std::to_string(mode) + " of a swapped last component", "neura.fs.open",
+                {at("f"), i32(mode)}, true, "/f");
+    }
+    refused("create through a swapped directory", "neura.fs.open", {at("d/new"), i32(4)}, false, "/d/new");
+    refused("stat through a swapped directory", "neura.fs.stat", {at("d/secret"), boolean(true)}, false, "/d/secret");
+    refused("stat of a swapped last component", "neura.fs.stat", {at("f"), boolean(true)}, true, "/f");
+    refused("list of a swapped directory", "neura.fs.list", {at("d")}, false, "/d");
+    refused("make a directory through a swapped directory", "neura.fs.make_directory", {at("d/new")}, false,
+            "/d/new");
+    refused("remove through a swapped directory", "neura.fs.remove", {at("d/secret"), boolean(false)}, false,
+            "/d/secret");
+    refused("rename through a swapped directory", "neura.fs.rename", {at("d/secret"), at("renamed")}, false,
+            "/d/secret");
+    refused("remove a tree through a swapped directory", "neura.fs.remove_tree", {at("d/secret")}, false,
+            "/d/secret");
+    // The rules of the static case hold: a link that stays inside is
+    // followed, one that leads out is refused.
+    RaceTree tree("static");
+    fs::create_directory_symlink(tree.allowed() / "d", tree.allowed() / "inner");
+    Host host(tree.capabilities());
+    const auto opened = host.call("neura.fs.open", {tree.path("inner/secret"), i32(0)});
+    expect_ok(opened, "a link inside the prefix is followed");
+    tree.swap_d();
+    expect_error(host.call("neura.fs.open", {tree.path("d/secret"), i32(0)}), host_error::capability_denied,
+                 "a link out of the prefix is refused");
+}
+
+// Credential files for TLS are opened through the same check.
+NEURA_TEST(host, tls_credential_files_refuse_a_link_swapped_in_after_the_check) {
+    for (const bool swap_last : {false, true}) {
+        RaceTree tree("tls-swap");
+        const auto granted = tree.capabilities();
+        const std::vector<nvm::ResolvedPath> prefixes{nvm::resolve_path(tree.allowed().string(), true)};
+        std::string path = (tree.allowed() / (swap_last ? "f" : "d/secret")).string();
+        {
+            SwapAfterCheck swap(swap_last ? "/f" : "/d/secret", [&] { swap_last ? tree.swap_f() : tree.swap_d(); });
+            check_equal(nvm::provider::tls_material::read(granted, prefixes, path), host_error::capability_denied,
+                        swap_last ? "a swapped credential file" : "a credential file below a swapped directory");
+        }
+        check(path != "OUTSIDE", "the secret was not read");
+    }
+    RaceTree tree("tls-static");
+    const std::vector<nvm::ResolvedPath> prefixes{nvm::resolve_path(tree.allowed().string(), true)};
+    std::string inside = (tree.allowed() / "f").string();
+    check_equal(nvm::provider::tls_material::read(tree.capabilities(), prefixes, inside), std::uint32_t{0},
+                "a credential file inside is read");
+    check_equal(inside, std::string("inside"), "its bytes");
+}
+
+// Std.Fs.Fs.remove_tree never descends into a link, also when a directory it
+// is about to enter is replaced by one, with or without prefixes.
+NEURA_TEST(host, remove_tree_does_not_follow_a_directory_swapped_for_a_link) {
+    for (const bool prefixed : {false, true}) {
+        RaceTree tree(prefixed ? "tree-prefixed" : "tree-open");
+        fs::create_directories(tree.allowed() / "d" / "deeper");
+        write_text_file(tree.allowed() / "d" / "deeper" / "x", "x");
+        Host host(prefixed ? tree.capabilities() : everything());
+        {
+            SwapAfterCheck swap("/d", [&] { tree.swap_d(); });
+            (void)host.call("neura.fs.remove_tree", {text(tree.allowed().string())});
+        }
+        check_equal(read_text_file(tree.outside() / "secret"), std::string("OUTSIDE"),
+                    std::string(prefixed ? "prefixed" : "open") + ": the directory a link leads to is untouched");
+        check(!fs::is_symlink(tree.allowed() / "d"), "the link itself was removed");
+    }
+    // Without a race the whole tree goes, links as entries.
+    RaceTree tree("tree-plain");
+    fs::create_directory_symlink(tree.outside(), tree.allowed() / "link");
+    Host host(tree.capabilities());
+    expect_ok(host.call("neura.fs.remove_tree", {text(tree.allowed().string())}), "remove the tree");
+    check(!fs::exists(tree.allowed()), "the tree is gone");
+    check_equal(read_text_file(tree.outside() / "secret"), std::string("OUTSIDE"), "the link's target survives");
+    expect_error(host.call("neura.fs.remove_tree", {text(tree.allowed().string())}), host_error::not_found,
+                 "a missing tree");
+    expect_error(host.call("neura.fs.remove_tree", {text(tree.outside().string())}), host_error::capability_denied,
+                 "a tree outside the prefix");
+}
+#endif
 
 NEURA_TEST(host, file_ids_are_limited_and_released_when_a_run_ends) {
     TemporaryDirectory dir("limit");

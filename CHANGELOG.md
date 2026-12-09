@@ -295,6 +295,7 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 
 - An SQLite pool connection reaches no file but its pool's database: `ATTACH`, `DETACH`, `VACUUM` (both forms) and the pragmas that name a directory or file fail with `PermissionDenied`, and every connection runs in defensive mode with `trusted_schema` off. Plain `VACUUM` is no longer available through a pool. [SQL](docs/runtime/Sql.md#files-and-session-state-on-sqlite)
 - An SQLite pool connection that a lease left with session state (a pragma that writes, a temporary table, index, view, trigger or virtual table) is closed when the lease ends instead of being lent again; on `sqlite::memory:` this discards the database. [SQL](docs/runtime/Sql.md#files-and-session-state-on-sqlite)
+- Under `--allow-fs=` path prefixes on Linux, macOS and other POSIX systems, a file service, a TLS, DTLS or DoQ credential file and `Fs.remove_tree` resolve the path once and then use what they resolved: they walk from the directory above the prefix with `openat` without following links, so a component replaced by a link after the check fails with `CapabilityDenied`. `Fs.remove_tree` removes a tree through directory descriptors with the new service `neura.fs.remove_tree` and never descends into a link; its error now reads `remove tree failed` with the path given. Windows still checks a path and then uses it. [NVM](docs/runtime/NVM.md)
 
 ### Known limitations
 

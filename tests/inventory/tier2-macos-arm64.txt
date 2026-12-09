@@ -97,6 +97,7 @@ expressions-range-loop-stack
 expressions-string-joins
 expressions-returned-conditionals
 frontend
+fs-prefix-race
 hook-operations
 hook-references
 host-quic-provider

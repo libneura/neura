@@ -140,9 +140,24 @@ Retrying is the application's decision; the library and the host retry nothing.
 
 Each statement runs on a host thread with the request's deadline. SQLite's busy timeout is the time left until the deadline (60 s under `neura run` and `neura test`, which have no deadline), and a progress handler interrupts a running statement when it passes. PostgreSQL statements are sent with libpq in non-blocking mode; at the deadline the host sends `PQcancel` (`PQcancelBlocking`) and reads what the server still sends. Either way the call fails with `TimedOut` and the host answers the request with 504.
 
-The host keeps a session per request. When the request ends, by a response, an error, a trap or the deadline, the host closes the request's cursors, rolls back its open transactions, resets each connection (`DISCARD ALL` on PostgreSQL; on SQLite, no statement left and no transaction) and returns it to its pool. A connection whose state is unknown, or one that failed after `COMMIT`, is closed instead. Calls a program makes after its response has been sent fail with `ConnectionLost`, because the request's channel is closed by then.
+The host keeps a session per request. When the request ends, by a response, an error, a trap or the deadline, the host closes the request's cursors, rolls back its open transactions, resets each connection (`DISCARD ALL` on PostgreSQL; on SQLite, no statement left and no transaction) and returns it to its pool. A connection whose state is unknown, one that failed after `COMMIT`, and an SQLite connection a lease left with session state (see below) are closed instead. Calls a program makes after its response has been sent fail with `ConnectionLost`, because the request's channel is closed by then.
 
 A handle is a number valid in one execution; a number the session did not hand out, or one already released, is `InvalidInput`.
+
+## Files and session state on SQLite
+
+An SQLite pool reaches one file: the database its URL names, with its `-wal` and `-shm` files beside it. A statement cannot open, create or write any other file, whatever capabilities the program has, because the `sql` group grants a database and not the file system:
+
+- `ATTACH` and `DETACH` are refused, and so is `VACUUM` in both forms, because SQLite runs `VACUUM` and `VACUUM INTO` as an `ATTACH` of their target. Vacuum a database with the `sqlite3` tool while no host uses it.
+- The pragmas that name a directory or a file (`temp_store_directory`, `data_store_directory`, `lock_proxy_file`) are refused, also when they only read.
+- Each connection runs in defensive mode (`SQLITE_DBCONFIG_DEFENSIVE`: no `writable_schema` edits of the schema table), with `trusted_schema` off and extension loading off; the build has no `load_extension` at all.
+- The pool opens its own URL as a plain file name: a `file:` URI with query parameters is not interpreted.
+
+A refused statement fails with `PermissionDenied` and SQLite's text, `not authorized` or `authorization denied`, which names no file.
+
+A connection is lent to one lease at a time, and a lease must not leave state behind for the next. A statement that changes session state marks its connection: a pragma that writes (such as `PRAGMA foreign_keys = OFF`; the pragmas that take an argument only to read, `table_info`, `table_xinfo`, `table_list`, `index_info`, `index_xinfo`, `index_list`, `foreign_key_list`, `foreign_key_check`, `integrity_check` and `quick_check`, do not), or a temporary table, index, view, trigger or virtual table. When the lease ends, the pool closes a marked connection instead of keeping it, and the next lease gets a fresh one with WAL mode and `foreign_keys` on. A statement is marked when it is prepared, so one that then fails marks its connection too. Migrations run on the same connections under the same rules.
+
+`sqlite::memory:` is a database that exists only in its one connection, so closing that connection discards the database: on such a pool, a lease that changes session state leaves an empty database to the next lease. Use a file for data that must outlive such a lease.
 
 ## Migrations
 
@@ -182,7 +197,7 @@ A request worker forwards each call to the host as a `Call` frame of operation 2
 
 ## Building
 
-SQLite 3.54.1 is compiled in by default (`NEURA_ENABLE_SQL`, on). The build takes the amalgamation that [the server component lock](https://github.com/libneura/neura/blob/main/packaging/server-components.lock.toml) pins, from `-DNEURA_SQLITE_AMALGAMATION=<sqlite-amalgamation-3540100.zip>` or, when that is not given, by downloading it at configure time; either way its SHA-256 must match the lock. It is compiled with `SQLITE_THREADSAFE=1`, `SQLITE_OMIT_LOAD_EXTENSION` and `SQLITE_DQS=0`, and every connection runs in WAL mode with `foreign_keys` on.
+SQLite 3.54.1 is compiled in by default (`NEURA_ENABLE_SQL`, on). The build takes the amalgamation that [the server component lock](https://github.com/libneura/neura/blob/main/packaging/server-components.lock.toml) pins, from `-DNEURA_SQLITE_AMALGAMATION=<sqlite-amalgamation-3540100.zip>` or, when that is not given, by downloading it at configure time; either way its SHA-256 must match the lock. It is compiled with `SQLITE_THREADSAFE=1`, `SQLITE_OMIT_LOAD_EXTENSION` and `SQLITE_DQS=0`, and every connection runs in WAL mode with `foreign_keys` on, under the [file and session rules](#files-and-session-state-on-sqlite).
 
 The PostgreSQL provider needs `-DNEURA_ENABLE_POSTGRES=ON` with `NEURA_ENABLE_SERVER_TLS`, `-DNEURA_LIBPQ_SOURCE=<postgresql-18.7>` and `-DNEURA_LIBPQ_BUILD=<its configured build tree>`, which holds the static `libpq.a`, `libpgcommon_shlib.a` and `libpgport_shlib.a` built against the pinned OpenSSL. Without it a PostgreSQL pool fails the start with `Unsupported`. The release archives of every target have the provider; [`packaging/build-server-components.sh`](https://github.com/libneura/neura/blob/main/packaging/build-server-components.sh) builds the three static libraries over its OpenSSL, with the configure options [the server host page](Server-Host#release-archives) lists.
 

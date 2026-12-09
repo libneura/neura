@@ -26,6 +26,7 @@
 #include <intrin.h>
 #endif
 #ifndef _WIN32
+#include <fcntl.h>
 #include <poll.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -734,6 +735,119 @@ ResolvedPath resolve_path(std::string_view path, bool follow_last) {
     return result;
 #endif
 }
+
+#ifndef _WIN32
+
+namespace {
+
+// The flags of a directory opened only to name entries below it: O_PATH on
+// Linux, which needs no read permission, as a path lookup needs none.
+#ifdef O_PATH
+constexpr int search_flags = O_PATH | O_DIRECTORY | O_CLOEXEC;
+#else
+constexpr int search_flags = O_RDONLY | O_DIRECTORY | O_CLOEXEC;
+#endif
+
+// Whether `name` in `directory` is a symbolic link now.
+bool is_link(int directory, const char* name) {
+    struct stat info {};
+    return ::fstatat(directory, name, &info, AT_SYMLINK_NOFOLLOW) == 0 && S_ISLNK(info.st_mode);
+}
+
+} // namespace
+
+int provider::retry_openat(int directory, const char* name, int flags) {
+    for (;;) {
+        const int descriptor = ::openat(directory, name, flags | O_CLOEXEC, 0666);
+        if (descriptor >= 0 || errno != EINTR) return descriptor;
+    }
+}
+
+// The code of a failed open of `name` in `directory` with O_NOFOLLOW: a link
+// found where the resolution saw none was put there after the check, and
+// is refused as the escape it would be.
+std::uint32_t provider::nofollow_failure(int directory, const char* name, int error) {
+    if ((error == ELOOP || error == ENOTDIR || error == EMLINK) && is_link(directory, name)) {
+        return host_error::capability_denied;
+    }
+    return host_error::from_errno(error);
+}
+
+CheckedPath provider::check_path_at(const Capabilities& capabilities, const std::vector<ResolvedPath>& prefixes,
+                                    const std::string& path, bool follow_last, bool walk) {
+    CheckedPath checked;
+    if (!capabilities.fs) {
+        checked.error = host_error::capability_denied;
+        return checked;
+    }
+    if (!usable_text(path)) {
+        checked.error = host_error::invalid_input;
+        return checked;
+    }
+    if (!walk) return checked;
+    if (prefixes.empty()) {
+        checked.name = path;
+        if (fs_checked_hook) fs_checked_hook(path);
+        return checked;
+    }
+    const auto resolved = resolve_path(path, follow_last);
+    if (resolved.error != 0) {
+        checked.error = resolved.error;
+        return checked;
+    }
+    const auto prefix = std::find_if(prefixes.begin(), prefixes.end(),
+                                     [&resolved](const ResolvedPath& granted) { return resolved.within(granted); });
+    if (prefix == prefixes.end()) {
+        checked.error = host_error::capability_denied;
+        return checked;
+    }
+    if (!walk) return checked;
+    if (fs_checked_hook) fs_checked_hook(resolved.text());
+    checked.restricted = true;
+    // The walk starts above the prefix, so that the prefix's own last
+    // component, which may be a file, is opened like the rest.
+    const std::size_t base = prefix->components.empty() ? 0 : prefix->components.size() - 1;
+    ResolvedPath above;
+    above.components.assign(prefix->components.begin(), prefix->components.begin() + static_cast<std::ptrdiff_t>(base));
+    checked.directory = retry_openat(AT_FDCWD, above.text().c_str(), search_flags);
+    if (checked.directory < 0) {
+        checked.error = host_error::from_errno(errno);
+        return checked;
+    }
+    if (base == resolved.components.size()) {
+        // The root itself, under the prefix "/".
+        checked.name = ".";
+        return checked;
+    }
+    for (std::size_t i = base; i + 1 < resolved.components.size(); ++i) {
+        const char* component = resolved.components[i].c_str();
+        const int next = retry_openat(checked.directory, component, search_flags | O_NOFOLLOW);
+        if (next < 0) {
+            checked.error = nofollow_failure(checked.directory, component, errno);
+            return checked;
+        }
+        ::close(checked.directory);
+        checked.directory = next;
+    }
+    checked.name = resolved.components.back();
+    return checked;
+}
+
+std::string CheckedPath::descriptor_path() const {
+    if (directory < 0) return name;
+#ifdef __linux__
+    return "/proc/self/fd/" + std::to_string(directory) + "/" + name;
+#elif defined(F_GETPATH)
+    std::string text(PATH_MAX, '\0');
+    if (::fcntl(directory, F_GETPATH, text.data()) != 0) return {};
+    text.resize(std::char_traits<char>::length(text.c_str()));
+    return text + "/" + name;
+#else
+    return {};
+#endif
+}
+
+#endif
 
 #ifdef _WIN32
 

@@ -1,0 +1,13 @@
+error[E0492]: a value of type int32? cannot be held in any
+ --> $DIR/optional-type-argument-into-optional-any.nra:3:38
+  |
+3 | let pack = func<T>(v: T?) -> any? => v;
+  |                                      ^ packed here in a generic body
+...
+6 | let layered = pack<int?>(x);
+  |               ------------- instantiated here
+  |
+  = note: an any is never absent: a T? packs into any? only when T is not itself optional, and here T is int32?
+  = help: instantiate the function with the payload type, or remove a layer with '??' first
+
+For more information about this error, try `neura explain E0492`.

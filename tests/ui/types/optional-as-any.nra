@@ -1,0 +1,2 @@
+// `x as any` on an optional is refused as packing it is: an any is never absent.
+let f = func(x: int?) -> any => x as any;

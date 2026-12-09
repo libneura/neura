@@ -74,18 +74,19 @@ void Lowering::listed_declaration(std::vector<IrNode>& instructions, const State
             .help("write one type for each name");
     }
     if (stmt.expressions.empty()) {
+        if (!stmt.last_bindings) {
+            throw Diagnostic(stmt.span, std::string(globals ? "binding" : "a local binding") + " requires an initializer")
+                .with_code("E0404")
+                .label(names_text + " declared without a value")
+                .help("give the names their values, as in '" +
+                      std::string(stmt.constant_bindings ? "const" : "let") + " a, b = x, y;'" +
+                      (globals ? "" : ", or declare them with 'last' to assign each exactly once later"));
+        }
         if (globals) {
             throw Diagnostic(stmt.bindings.front().span, "a deferred 'last' binding must be a local or an instance field")
                 .with_code("E0447")
                 .label("'" + stmt.bindings.front().text + "' is declared without a value")
                 .help("give the names their values where they are declared, or declare them inside a function body");
-        }
-        if (!stmt.last_bindings) {
-            throw Diagnostic(stmt.span, "a local binding requires an initializer").with_code("E0404")
-                .label(names_text + " declared without a value")
-                .help("give the names their values, as in '" +
-                      std::string(stmt.constant_bindings ? "const" : "let") +
-                      " a, b = x, y;', or declare them with 'last' to assign each exactly once later");
         }
         const auto types = listed_types(stmt, context);
         for (std::size_t index = 0; index < names; ++index) {

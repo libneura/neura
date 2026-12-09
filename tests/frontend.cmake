@@ -956,13 +956,13 @@ let f = func() -> int {
     let a, b = 1, a;
     return b;
 };
-]=] "3:21" "E0304.*unknown name 'a'")
+]=] "3:19" "E0304.*unknown name 'a'")
 check_rejection(multi-binding-duplicate [=[
 let f = func() -> int {
     let a, a = 1, 2;
     return a;
 };
-]=] "3:13" "E0301.*duplicate local binding 'a'")
+]=] "3:12" "E0301.*duplicate local binding 'a'")
 
 # Anonymous classes (Types.md, Anonymous classes).
 check_rejection(anonymous-distinct-occurrences [=[

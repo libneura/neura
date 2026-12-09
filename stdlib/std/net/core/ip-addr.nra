@@ -4,12 +4,20 @@ import Std.Net.Core.Ipv4Addr as v4;
 import Std.Net.Core.Ipv6Addr as v6;
 import * from Std.Net.Core.NetAddress;
 import * from Std.Core.Result;
+import * from Std.Core.Optional;
 
 /// @brief An IP address of either family, as an enum over `Ipv4Addr` and `Ipv6Addr`, with the functions that
 /// treat both alike.
 ///
 /// An IPv4-mapped IPv6 address (`::ffff:a.b.c.d`) stays a `V6` value and is not equal to the `V4` value it
-/// maps; convert with `Ipv6Addr.to_ipv4_mapped` when that is wanted.
+/// maps; convert with `unmapped` or `Ipv6Addr.to_ipv4_mapped` when that is wanted. The range tests (`is_loopback`,
+/// `is_unspecified`, `is_private`, `is_link_local`, `is_multicast`, `is_documentation`) look through an
+/// IPv4-mapped address to the IPv4 address it maps, which is what a connection to it reaches: `::ffff:127.0.0.1`
+/// is loopback. A filter that compares addresses with `equals` should compare `unmapped` addresses.
+///
+/// `parse` accepts only the forms `inet_pton` accepts (a strict dotted quad for IPv4), and the runtime's address
+/// services take the same forms as numeric addresses: other text, such as `127.1` or `0x7f.0.0.1`, is a host name
+/// there, never an IPv4 shorthand.
 /// @see [Std.Net.Core.IpAddr](https://github.com/libneura/neura/wiki/Stdlib-Net-Core-IpAddr)
 .Since("0.3.0")
 export let IpAddr = module (
@@ -76,10 +84,58 @@ export let IpAddr = module (
         IpAddr.V6(a) => hashing.combine(6, a.hash_code()),
     };
 
-    /// @brief Tests for `127.0.0.0/8` or `::1`.
+    /// @brief Tests for `127.0.0.0/8` or `::1`, looking through an IPv4-mapped address.
     .[Pure, ThreadSafe]
-    export let is_loopback = func(ip: IpAddr) -> bool => match (ip) {
+    export let is_loopback = func(ip: IpAddr) -> bool => match (unmapped(ip)) {
         IpAddr.V4(a) => a.is_loopback(),
         IpAddr.V6(a) => a.is_loopback(),
+    };
+
+    /// @brief The IPv4 address an IPv4-mapped address (`::ffff:a.b.c.d`) maps, as a `V4` value; any other address
+    /// as it is.
+    .[NoDiscard, Pure, ThreadSafe, Since("0.3.1")]
+    export let unmapped = func(ip: IpAddr) -> IpAddr => match (ip) {
+        IpAddr.V4(_) => ip,
+        IpAddr.V6(a) => match (a.to_ipv4_mapped()) {
+            Optional.Some(mapped) => IpAddr.V4(mapped),
+            Optional.None => ip,
+        },
+    };
+
+    /// @brief Tests for `0.0.0.0` or `::`, looking through an IPv4-mapped address.
+    .[Pure, ThreadSafe, Since("0.3.1")]
+    export let is_unspecified = func(ip: IpAddr) -> bool => match (unmapped(ip)) {
+        IpAddr.V4(a) => a.is_unspecified(),
+        IpAddr.V6(a) => a.is_unspecified(),
+    };
+
+    /// @brief Tests for the private ranges of RFC 1918 or the unique local addresses `fc00::/7` (RFC 4193),
+    /// looking through an IPv4-mapped address.
+    .[Pure, ThreadSafe, Since("0.3.1")]
+    export let is_private = func(ip: IpAddr) -> bool => match (unmapped(ip)) {
+        IpAddr.V4(a) => a.is_private(),
+        IpAddr.V6(a) => a.is_unique_local(),
+    };
+
+    /// @brief Tests for `169.254.0.0/16` or `fe80::/10`, looking through an IPv4-mapped address.
+    .[Pure, ThreadSafe, Since("0.3.1")]
+    export let is_link_local = func(ip: IpAddr) -> bool => match (unmapped(ip)) {
+        IpAddr.V4(a) => a.is_link_local(),
+        IpAddr.V6(a) => a.is_link_local(),
+    };
+
+    /// @brief Tests for `224.0.0.0/4` or `ff00::/8`, looking through an IPv4-mapped address.
+    .[Pure, ThreadSafe, Since("0.3.1")]
+    export let is_multicast = func(ip: IpAddr) -> bool => match (unmapped(ip)) {
+        IpAddr.V4(a) => a.is_multicast(),
+        IpAddr.V6(a) => a.is_multicast(),
+    };
+
+    /// @brief Tests for the documentation ranges of RFC 5737 or `2001:db8::/32`, looking through an IPv4-mapped
+    /// address.
+    .[Pure, ThreadSafe, Since("0.3.1")]
+    export let is_documentation = func(ip: IpAddr) -> bool => match (unmapped(ip)) {
+        IpAddr.V4(a) => a.is_documentation(),
+        IpAddr.V6(a) => a.is_documentation(),
     };
 );

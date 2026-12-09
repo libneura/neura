@@ -3,6 +3,7 @@ import Std.Crypto.Internal.AsymHash as asym_hash;
 import Std.Crypto.Core.ConstantTime as constant_time;
 import Std.Crypto.Internal.Mp as mp;
 import Std.Crypto.Internal.Words as words;
+import * from Std.Crypto.Core.SecretBytes;
 
 /// @brief The RSA arithmetic and encodings of PKCS #1 v2.2 (RFC 8017) shared by Std.Crypto.Asymmetric.Rsa,
 /// RsaPss, RsaOaep and RsaPkcs1v15, and later by RSA blind signatures (RFC 9474). Internal.
@@ -17,7 +18,8 @@ import Std.Crypto.Internal.Words as words;
 .Since("0.3.0")
 export let RsaCore = module (
     /// @brief The public numbers n and e and their Montgomery context.
-    export const PublicCore = class (
+    .Final
+    export let PublicCore = class (
         /// @brief The modulus, as big-endian bytes without leading zeros.
         export last n_bytes: uint8[list];
         /// @brief The modulus as limbs.
@@ -31,25 +33,28 @@ export let RsaCore = module (
         /// @brief Arithmetic modulo n.
         export last modulus: mp.Modulus;
 
-        /// @brief n and e from big-endian bytes; n must be odd (checked by the caller).
-        export const init = func(modulus_bytes: uint8[list], exponent_bytes: uint8[list]) {
+        /// @brief n and e from big-endian bytes, leading zero bytes ignored; n must be odd (checked by the caller).
+        export let init = func(modulus_bytes: uint8[list], exponent_bytes: uint8[list]) {
             n_bytes = strip(modulus_bytes);
             n = mp.from_bytes_be(n_bytes, (n_bytes.length + 3) / 4);
-            e = mp.from_bytes_be(strip(exponent_bytes), (exponent_bytes.length + 3) / 4);
+            // Sized from the value, so that leading zero bytes in the input cost nothing per operation.
+            last e_bytes = strip(exponent_bytes);
+            e = mp.from_bytes_be(e_bytes, (e_bytes.length + 3) / 4);
             bits = mp.bit_length(n);
             k = (bits + 7) / 8;
             modulus = new(n);
         };
 
         /// @brief x^e mod n for x below n, as limbs of n's length.
-        export const apply = func(x: uint32[list]) -> uint32[list] =>
+        export let apply = func(x: uint32[list]) -> uint32[list] =>
             modulus.from_mont(modulus.pow(modulus.to_mont(x), e));
 
-        export override const to_string = func -> string => "RsaCore.PublicCore(" + bits.to_string() + " bits)";
+        export override let to_string = func -> string => "RsaCore.PublicCore(" + bits.to_string() + " bits)";
     );
 
     /// @brief The private numbers: the primes, the CRT exponents and the coefficient.
-    export const PrivateCore = class (
+    .Final
+    export let PrivateCore = class (
         /// @brief The public part.
         export last public_core: PublicCore;
         let p: mp.Modulus;
@@ -59,9 +64,12 @@ export let RsaCore = module (
         last d_q: uint32[list];
         /// @brief qInv in Montgomery form modulo p.
         last q_inv: uint32[list];
+        /// @brief After `release`, the serialized key (d, p, q, dP, dQ, qInv) that each operation reads its numbers
+        /// from; nil while this core holds them.
+        let source: SecretBytes = nil;
 
         /// @brief The key from n, e and p, q, dP, dQ, qInv as limbs (each of its natural size).
-        export const init = func(public_part: PublicCore, prime_p: uint32[list], prime_q: uint32[list],
+        export let init = func(public_part: PublicCore, prime_p: uint32[list], prime_q: uint32[list],
             exponent_p: uint32[list], exponent_q: uint32[list], coefficient: uint32[list]) {
             public_core = public_part;
             p = new(prime_p);
@@ -73,19 +81,38 @@ export let RsaCore = module (
 
         /// @brief Traps before a private operation when the owning key was wiped.
         .Internal
-        export const require_live = func {
+        export let require_live = func {
             if (wiped) {
                 trap_with_message("invalid state: secret wiped");
             }
         };
 
+        /// @brief Overwrites the CRT buffers this core holds and from then on reads the numbers from `material`
+        /// (d || p || q || dP || dQ || qInv, d at k bytes and the others at ceil(k / 2) bytes) for each operation,
+        /// overwriting them afterwards. The key calls it when it locks `material`.
+        .Internal
+        export let release = func(material: SecretBytes) {
+            require_live();
+            if (source != nil) {
+                return;
+            }
+            source = material;
+            clear();
+        };
+
         /// @brief Disables this core and overwrites its directly accessible CRT buffers.
         .Internal
-        export const wipe = func {
+        export let wipe = func {
             if (wiped) {
                 return;
             }
             wiped = true;
+            if (source == nil) {
+                clear();
+            }
+        };
+
+        let clear = func {
             clear_limbs(d_p);
             clear_limbs(d_q);
             clear_limbs(q_inv);
@@ -100,13 +127,43 @@ export let RsaCore = module (
 
         /// @brief x^d mod n by the CRT (RFC 8017, section 5.1.2, 2.b), or an empty list when the check
         /// y^e = x fails. x must be below n. A wiped core traps.
-        export const apply = func(x: uint32[list]) -> uint32[list] {
+        export let apply = func(x: uint32[list]) -> uint32[list] {
             require_live();
-            last m1 = p.from_mont(p.pow(p.to_mont(p.reduce(x)), d_p));
-            last m2 = q.from_mont(q.pow(q.to_mont(q.reduce(x)), d_q));
+            last held = source;
+            if (held == nil) {
+                return crt(x, p, q, d_p, d_q, q_inv);
+            }
+            last bytes = held.expose();
+            last k = public_core.k;
+            last half = (k + 1) / 2;
+            last half_limbs = (public_core.n.length + 1) / 2 + 1;
+            let numbers: uint32[list][list] = new;
+            for (let i = 0; i < 5; i++) {
+                numbers.append(mp.from_bytes_be(words.slice(bytes, k + i * half, k + (i + 1) * half), half_limbs));
+            }
+            clear_bytes(bytes);
+            last prime_p: mp.Modulus = new(numbers[0]);
+            last prime_q: mp.Modulus = new(numbers[1]);
+            last coefficient = prime_p.to_mont(mp.resize(numbers[4], prime_p.n));
+            last y = crt(x, prime_p, prime_q, numbers[2], numbers[3], coefficient);
+            for (let number in numbers) {
+                clear_limbs(number);
+            }
+            clear_limbs(coefficient);
+            clear_limbs(prime_p.m);
+            clear_limbs(prime_q.m);
+            clear_limbs(prime_p.one);
+            clear_limbs(prime_q.one);
+            return y;
+        };
+
+        let crt = func(x: uint32[list], first: mp.Modulus, second: mp.Modulus, exponent_p: uint32[list],
+            exponent_q: uint32[list], coefficient: uint32[list]) -> uint32[list] {
+            last m1 = first.from_mont(first.pow(first.to_mont(first.reduce(x)), exponent_p));
+            last m2 = second.from_mont(second.pow(second.to_mont(second.reduce(x)), exponent_q));
             // h = qInv (m1 - m2) mod p; y = m2 + q h.
-            last h = p.mul(q_inv, p.sub(m1, p.reduce(m2)));
-            last qh = mp.mul_full(q.m, h);
+            last h = first.mul(coefficient, first.sub(m1, first.reduce(m2)));
+            last qh = mp.mul_full(second.m, h);
             last limbs = public_core.n.length;
             let y = mp.resize(trim_to(qh, limbs), limbs);
             let _ = mp.add_into(y, y, mp.resize(m2, limbs));
@@ -114,10 +171,16 @@ export let RsaCore = module (
         };
 
         /// @brief Text naming the size, never a value.
-        export override const to_string = func -> string => "RsaCore.PrivateCore(<redacted>)";
+        export override let to_string = func -> string => "RsaCore.PrivateCore(<redacted>)";
     );
 
     let clear_limbs = func(buffer: uint32[list]) {
+        for (let i = 0; i < buffer.length; i++) {
+            buffer[i] = 0;
+        }
+    };
+
+    let clear_bytes = func(buffer: uint8[list]) {
         for (let i = 0; i < buffer.length; i++) {
             buffer[i] = 0;
         }

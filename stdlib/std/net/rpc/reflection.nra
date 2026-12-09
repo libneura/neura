@@ -135,12 +135,14 @@ export let Reflection = module (
 
         /// @brief The serialized `FileDescriptorProto`s of the file named `filename` and its dependencies; in this
         /// release always the UNIMPLEMENTED status error `NoDescriptors` (it trapped in 0.3.0).
+        /// @stub the library holds no FileDescriptorProto descriptors
         .NoDiscard
         export const file_by_filename = func(filename: string) -> Result<uint8[list][list]> =>
             Result<uint8[list][list]>.Err(statuses.error(statuses.Code.Unimplemented, NoDescriptors));
 
         /// @brief The serialized `FileDescriptorProto`s of the file defining `symbol` and its dependencies; in this
         /// release always the UNIMPLEMENTED status error `NoDescriptors` (it trapped in 0.3.0).
+        /// @stub the library holds no FileDescriptorProto descriptors
         .NoDiscard
         export const file_containing_symbol = func(symbol: string) -> Result<uint8[list][list]> =>
             Result<uint8[list][list]>.Err(statuses.error(statuses.Code.Unimplemented, NoDescriptors));

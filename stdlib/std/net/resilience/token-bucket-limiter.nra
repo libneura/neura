@@ -1,19 +1,65 @@
 import * from Std.Time.Clock;
 import Std.Time.Duration as durations;
-import Std.Collections.HashMap as hash_maps;
+import Std.Collections.TreeMap as tree_maps;
 import Std.Core.Optional as optional;
+import Std.Core.Ordering as ordering;
 import Std.Net.Resilience.RateLimiter as limiters;
 import * from Std.Core.Result;
+import Std.Text.Strings as strings;
 import Std.Net.Resilience.TokenBucket as buckets;
 
 /// @brief An in-memory keyed rate limiter with one `TokenBucket` per key, all with the same capacity and refill
-/// rate and created full on a key's first request. Buckets are never evicted: `forget` drops one, `clear` drops all.
+/// rate and created full on a key's first request.
+///
+/// The limiter keeps at most `max_keys` buckets (`DefaultMaxKeys` unless given). A request for a key without a
+/// bucket first drops up to two buckets that have been full for a whole refill period, which answer as a new
+/// bucket would; then, while the limiter is full, it drops the bucket that is full again soonest, the oldest first
+/// among equals. A key that a peer has limited is therefore kept while other keys come and go, unless they fill
+/// the limiter with buckets that need longer to refill. The buckets are held in maps ordered by key and by refill
+/// time, so a request costs one ordered-map lookup and update whatever keys were seen. `forget` drops one bucket,
+/// `clear` drops all.
 /// @see [Std.Net.Resilience.TokenBucketLimiter](https://github.com/libneura/neura/wiki/Stdlib-Net-Resilience-TokenBucketLimiter)
 .Since("0.3.0")
 export let TokenBucketLimiter = module (
+    /// @brief The most buckets a limiter keeps unless it is given another bound.
+    .Since("0.3.1")
+    export const DefaultMaxKeys: int = 65536;
+
+    /// @brief Orders by the first number, then the second.
+    let earlier = func(a: (int64, int64), b: (int64, int64)) -> ordering.Ordering {
+        if (a[0] != b[0]) {
+            return if (a[0] < b[0]) ordering.Ordering.Less else ordering.Ordering.Greater;
+        }
+        if (a[1] != b[1]) {
+            return if (a[1] < b[1]) ordering.Ordering.Less else ordering.Ordering.Greater;
+        }
+        return ordering.Ordering.Equal;
+    };
+
+    /// @brief A key's bucket and its place in the refill order.
+    .[Final, NotThreadSafe]
+    let Slot = class (
+        /// @brief The bucket.
+        export last bucket: buckets.TokenBucket;
+        /// @brief When the bucket was made, which orders buckets full at the same time.
+        export last made: int64;
+        /// @brief The bucket's full time and `made`, its key in the refill order.
+        export let order: (int64, int64);
+
+        /// @brief A slot for a new bucket.
+        export let init = func(held: buckets.TokenBucket, sequence: int64) {
+            bucket = held;
+            made = sequence;
+            order = (-1, sequence);
+        };
+
+        /// @brief Text such as "Slot(3)".
+        export override let to_string = func -> string => "Slot(" + made.to_string() + ")";
+    );
+
     /// @brief One token bucket per key.
-    .[NotThreadSafe]
-    export const TokenBucketLimiter = class implements limiters.RateLimiter (
+    .[Final, NotThreadSafe]
+    export let TokenBucketLimiter = class implements limiters.RateLimiter (
         /// @brief The capacity of each bucket.
         last capacity: int;
         /// @brief Tokens added per period.
@@ -22,50 +68,110 @@ export let TokenBucketLimiter = module (
         last period: durations.Duration;
         /// @brief The clock every bucket reads.
         last clock: Clock;
+        /// @brief The most buckets kept.
+        .Since("0.3.1")
+        export last max_keys: int;
         /// @brief The bucket of each key seen.
-        last buckets_by_key: hash_maps.HashMap<string, buckets.TokenBucket> =
-            hash_maps.create<string, buckets.TokenBucket>();
+        last slots: tree_maps.TreeMap<string, Slot> = tree_maps.create<string, Slot>(strings.compare);
+        /// @brief The keys by the time their bucket is full again.
+        last by_refill: tree_maps.TreeMap<(int64, int64), string> = tree_maps.create<(int64, int64), string>(earlier);
+        /// @brief The buckets made so far.
+        let made: int64 = 0;
 
-        /// @brief A limiter whose buckets hold `size` tokens and gain `refill` tokens per `refill_period`. The
-        /// arguments are checked as for `TokenBucket`.
-        export const init = func(size: int, refill: int, refill_period: durations.Duration, source: Clock) {
+        /// @brief A limiter whose buckets hold `size` tokens and gain `refill` tokens per `refill_period`, keeping
+        /// at most `most` buckets (`DefaultMaxKeys` when omitted). The bucket arguments are checked as for
+        /// `TokenBucket`; `most` below 1 traps with "invalid argument: max keys".
+        export let init = func(size: int, refill: int, refill_period: durations.Duration, source: Clock) {
             // Validate once, so a bad configuration traps at construction rather than at the first request.
             let _ = new buckets.TokenBucket(size, refill, refill_period, source);
             capacity = size;
             tokens = refill;
             period = refill_period;
             clock = source;
+            max_keys = DefaultMaxKeys;
+        } or func(size: int, refill: int, refill_period: durations.Duration, source: Clock, most: int) {
+            let _ = new buckets.TokenBucket(size, refill, refill_period, source);
+            if (most < 1) {
+                trap_with_message("invalid argument: max keys");
+            }
+            capacity = size;
+            tokens = refill;
+            period = refill_period;
+            clock = source;
+            max_keys = most;
         };
 
-        /// @brief Takes `permits` tokens from the key's bucket.
-        export const try_acquire = func(key: string, permits: int) -> Result<limiters.RateDecision> {
-            last existing = buckets_by_key.get(key);
-            return match (existing) {
-                optional.Optional.Some(bucket) => bucket.try_acquire(permits),
-                optional.Optional.None => fresh(key).try_acquire(permits),
-            };
+        /// @brief Takes `permits` tokens from the key's bucket. Err only when the clock fails.
+        export let try_acquire = func(key: string, permits: int) -> Result<limiters.RateDecision> {
+            let slot: Slot = nil;
+            match (slots.get(key)) {
+                optional.Optional.Some(found) => {
+                    slot = found;
+                },
+                optional.Optional.None => {
+                },
+            }
+            if (slot == nil) {
+                last reading = clock.monotonic()?;
+                make_room(reading.to_nanos());
+                made++;
+                slot = new Slot(new buckets.TokenBucket(capacity, tokens, period, clock), made);
+                slots.set(key, slot);
+            } else {
+                by_refill.delete(slot.order);
+            }
+            last decision = slot.bucket.try_acquire(permits);
+            slot.order = (slot.bucket.full_at(), slot.made);
+            by_refill.set(slot.order, key);
+            return decision;
         };
 
         /// @brief The number of keys with a bucket.
-        export const size = func -> int => buckets_by_key.size();
+        export let size = func -> int => slots.size();
 
         /// @brief Drops the bucket of `key`; its next request starts full. Returns whether it had one.
-        export const forget = func(key: string) -> bool => buckets_by_key.delete(key);
+        export let forget = func(key: string) -> bool {
+            match (slots.remove(key)) {
+                optional.Optional.Some(slot) => {
+                    by_refill.delete(slot.order);
+                    return true;
+                },
+                optional.Optional.None => {
+                    return false;
+                },
+            }
+        };
 
         /// @brief Drops every bucket.
-        export const clear = func {
-            buckets_by_key.clear();
+        export let clear = func {
+            slots.clear();
+            by_refill.clear();
         };
 
         /// @brief Text such as "TokenBucketLimiter(capacity 10, 2 keys)".
-        export override const to_string = func -> string =>
-            "TokenBucketLimiter(capacity " + capacity.to_string() + ", " + buckets_by_key.size().to_string() + " keys)";
+        export override let to_string = func -> string =>
+            "TokenBucketLimiter(capacity " + capacity.to_string() + ", " + slots.size().to_string() + " keys)";
 
-        /// @brief Creates and stores a full bucket for `key`.
-        const fresh = func(key: string) -> buckets.TokenBucket {
-            last bucket = new buckets.TokenBucket(capacity, tokens, period, clock);
-            buckets_by_key.set(key, bucket);
-            return bucket;
+        /// @brief Before a new bucket at monotonic time `now`: drops up to two buckets that have been full for a
+        /// refill period, then the bucket full again soonest while the limiter holds `max_keys`.
+        let make_room = func(now: int64) {
+            last idle = period.to_nanos();
+            for (let swept = 0; swept < 2 && by_refill.size() > 0; swept++) {
+                last soonest = by_refill.first()[0][0];
+                if (soonest >= 0 && now - soonest < idle) {
+                    break;
+                }
+                drop_first();
+            }
+            while (slots.size() >= max_keys) {
+                drop_first();
+            }
+        };
+
+        /// @brief Drops the bucket first in the refill order.
+        let drop_first = func {
+            last entry = by_refill.remove_first();
+            slots.delete(entry[1]);
         };
     );
 );

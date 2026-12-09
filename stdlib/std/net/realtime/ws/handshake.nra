@@ -3,7 +3,7 @@ import Std.Core.Error as errors;
 import Std.Core.Hash as hashing;
 import * from Std.Core.Optional;
 import Std.Core.Optional as optionals;
-import * from Std.Random.Random;
+import * from Std.Random.RandomSource;
 import * from Std.Core.Result;
 import Std.Net.Realtime.Ws.Internal.Sha1 as sha1_digest;
 import Std.Text.Strings as strings;
@@ -251,10 +251,10 @@ export let Handshake = module (
 
     /// @brief A fresh Sec-WebSocket-Key: 16 bytes from `random`, base64 encoded (RFC 6455 section 4.1).
     ///
-    /// RFC 6455 asks for a randomly selected nonce; pass a Random seeded from entropy in production and a
-    /// seeded one in tests.
+    /// RFC 6455 asks for a randomly selected nonce: pass `SecureRandom.create()` in production. A seeded `Random`, or
+    /// one from `Random.from_entropy`, makes the key predictable; use it only in tests.
     .NoDiscard
-    export let generate_key = func(random: Random) -> string => base64.encode(random.fill_bytes(16));
+    export let generate_key = func(random: RandomSource) -> string => base64.encode(random.fill_bytes(16));
 
     /// @brief Whether the key is base64 text that decodes to exactly 16 bytes.
     .[NoDiscard, Pure]
@@ -266,7 +266,7 @@ export let Handshake = module (
     /// @brief A client request for `path` on `host` with a key from `random`, offering the protocols and the
     /// extension offer (empty for none).
     .NoDiscard
-    export let client_request = func(host: string, path: string, random: Random, protocols: string[list],
+    export let client_request = func(host: string, path: string, random: RandomSource, protocols: string[list],
         extensions: string) -> ClientRequest => new ClientRequest(host, path, generate_key(random), protocols,
         extensions);
 

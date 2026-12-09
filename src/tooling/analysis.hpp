@@ -63,6 +63,11 @@ struct EditorSymbol {
     std::size_t parent{static_cast<std::size_t>(-1)};
     SymbolId compiler_id{no_symbol};
     const Declaration *declaration{};
+    // The name after `as` in `import { B as C } from M;` (Modules.md,
+    // Imports) is a binding of its own: its item, and, once lowering has
+    // resolved the import, the symbol of the export it names.
+    const Declaration::ImportItem *import_item{};
+    std::size_t imported{static_cast<std::size_t>(-1)};
 };
 struct EditorReference {
     Span span;
@@ -114,6 +119,9 @@ class AnalysisSession {
     std::filesystem::path root, library;
     std::vector<std::filesystem::path> source_roots;
     bool trusted{};
+    // Files the analysis treats as absent, such as the old path of a module
+    // a rename moves.
+    std::set<std::string> hidden;
     std::map<std::string, EditorDocument, std::less<>> documents;
     std::vector<EditorSymbol> symbols;
     std::vector<EditorReference> references;
@@ -131,6 +139,12 @@ class AnalysisSession {
         workspace_indexed_ = false;
     }
     void index_workspace();
+    // The text of every file of the library, read once, by path. A library
+    // declaration's references are looked for in the files of it that
+    // spell its name, each analyzed only then (lsp.cpp, all_references).
+    const std::map<std::string, std::string, std::less<>> &library_sources();
+    // Whether `path` lies in the library.
+    bool in_library(const std::string &path) const;
     // Set when index_workspace stopped at its file limit, so that the index
     // may miss a reference.
     bool workspace_truncated{};
@@ -151,6 +165,7 @@ class AnalysisSession {
   private:
     std::string analyzed_;
     bool workspace_indexed_{};
+    std::optional<std::map<std::string, std::string, std::less<>>> library_sources_;
     std::map<std::pair<std::string, std::string>, std::vector<std::size_t>> symbol_names_;
     void rebuild_symbol_index();
     void parse_document(EditorDocument &document);

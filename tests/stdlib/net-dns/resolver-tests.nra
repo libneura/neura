@@ -281,6 +281,61 @@ let ResolverTests = module (
         test.assert_equal<int>(2, public.query_count());
     };
 
+    // A route's server that answers every question with a CNAME to `target` and NXDOMAIN, with its zone's SOA.
+    let CnameAndNameError = class implements transports.DnsTransport (
+        last target: string;
+        export let asked: int = 0;
+
+        export let init = func(to: string) {
+            target = to;
+        };
+
+        export let is_stream = func -> bool => false;
+
+        export let exchange = func(query: messages.Message) -> result.Result<messages.Message> {
+            asked++;
+            last response = messages.response_to(query, messages.RcodeNameError);
+            response.answers.append(cname(query.question().name.to_string(), target));
+            response.authorities.append(new messages.ResourceRecord(name_of("corp.example"), messages.TypeSoa,
+                messages.ClassIn, 10800, messages.RecordData.Soa { mname: name_of("ns.corp.example"),
+                    rname: name_of("h.corp.example"), serial: 1, refresh: 1, retry: 1, expire: 1, minimum: 10800 }));
+            return result.Result<messages.Message>.Ok(response);
+        };
+    );
+
+    // A route's servers speak for names within its suffix: a negative answer they give for a CNAME target outside
+    // it is not cached, so the target's own servers are still asked; for a target inside it, it is.
+    export let test_route_cannot_deny_names_outside_its_suffix = func {
+        last public = zone("public", false);
+        public.add(a_record("www.bank.example", 10, 300));
+        last hostile = new CnameAndNameError("www.bank.example");
+        last routed: resolvers.Upstream[list] = new;
+        routed.append(new resolvers.Upstream(hostile));
+        last resolver = resolver_with("", "", upstreams(public));
+        test.assert_ok<int>(resolver.add_route("corp.example", routed));
+        last denied = test.assert_ok<resolvers.Answer>(resolver.lookup("a.corp.example.", messages.TypeA));
+        test.assert_equal<int>(messages.RcodeNameError, denied.rcode);
+        test.assert_equal<int>(0, public.query_count());
+        for (let qtype in [messages.TypeA, messages.TypeAaaa]) {
+            last answer = test.assert_ok<resolvers.Answer>(resolver.lookup("www.bank.example.", qtype));
+            test.assert(answer.source == resolvers.Source.Network);
+        }
+        test.assert_equal_string("192.0.2.10", first_address(test.assert_ok<resolvers.Answer>(
+            resolver.lookup("www.bank.example.", messages.TypeA))));
+        test.assert_equal<int>(2, public.query_count());
+
+        last inside = new CnameAndNameError("gone.corp.example");
+        last own: resolvers.Upstream[list] = new;
+        own.append(new resolvers.Upstream(inside));
+        last second = resolver_with("", "", upstreams(zone("public", false)));
+        test.assert_ok<int>(second.add_route("corp.example", own));
+        test.assert_ok<resolvers.Answer>(second.lookup("b.corp.example.", messages.TypeA));
+        last cached = test.assert_ok<resolvers.Answer>(second.lookup("gone.corp.example.", messages.TypeA));
+        test.assert(cached.source == resolvers.Source.Cache);
+        test.assert_equal<int>(messages.RcodeNameError, cached.rcode);
+        test.assert_equal<int>(1, inside.asked);
+    };
+
     export let test_hosts_before_search_list = func {
         last server = zone("main", false);
         server.add(a_record("db.corp.example.com", 3, 300));

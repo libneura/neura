@@ -4,14 +4,24 @@ import Std.Core.StringBuilder as builders;
 
 /// @brief ASN.1 object identifiers (Stdlib.md section 21.10).
 ///
-/// An `Oid` holds the DER content octets of an OBJECT IDENTIFIER and its dotted-decimal text. Arcs of any size
-/// are kept exactly, including the 128-bit arcs under 2.25. Two OIDs are equal when their encodings are.
+/// An `Oid` holds the DER content octets of an OBJECT IDENTIFIER and its dotted-decimal text. Arcs are kept
+/// exactly up to `MaxArcLength` encoded bytes (140 bits, room for the 128-bit arcs under 2.25), and an OID has at
+/// most `MaxArcs` arcs and `MaxContentLength` content bytes, bounds far beyond any registered OID, so that
+/// decoding costs time linear in the input. Two OIDs are equal when their encodings are.
 /// @see [Std.Crypto.Pki.Oid](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Pki-Oid)
 .Since("0.3.0")
 export let Oid = module (
     /// @brief The longest OID content this library accepts, in bytes.
     .Since("0.3.0")
     export const MaxContentLength: int = 1024;
+
+    /// @brief The most content bytes of one subidentifier.
+    .Since("0.3.1")
+    export const MaxArcLength: int = 20;
+
+    /// @brief The most arcs of one OID (the first subidentifier counts as two).
+    .Since("0.3.1")
+    export const MaxArcs: int = 128;
 
     /// @brief An object identifier: an immutable value compared by its DER content octets.
     .[Since("0.3.0")]
@@ -48,7 +58,8 @@ export let Oid = module (
 
     /// @brief Validates DER content octets and builds the OID. `offset` is the position of the content in the
     /// enclosing input, used in error offsets. Empty content, a subidentifier with a leading 0x80 byte (not
-    /// minimal), a truncated last subidentifier, or content over `MaxContentLength` bytes is a `Parse` error.
+    /// minimal), a truncated last subidentifier, a subidentifier over `MaxArcLength` bytes, more than `MaxArcs`
+    /// arcs, or content over `MaxContentLength` bytes is a `Parse` error.
     .[NoDiscard, Since("0.3.0")]
     export let from_content = func(bytes: uint8[list], offset: int) -> Result<Oid> {
         if (bytes.length == 0) {
@@ -61,10 +72,23 @@ export let Oid = module (
         let digits: int[list] = new;
         let first = true;
         let group_start = true;
+        let group_length = 0;
+        let arcs = 1;
         for (let i = 0; i < bytes.length; i++) {
             last b = bytes[i];
             if (group_start && b == 128) {
                 return fail(offset + i, "OBJECT IDENTIFIER subidentifier is not minimal");
+            }
+            if (group_start) {
+                arcs++;
+                if (arcs > MaxArcs) {
+                    return fail(offset + i, "OBJECT IDENTIFIER has too many arcs");
+                }
+                group_length = 0;
+            }
+            group_length++;
+            if (group_length > MaxArcLength) {
+                return fail(offset + i, "OBJECT IDENTIFIER subidentifier too long");
             }
             group_start = false;
             decimal_multiply_add(digits, 128, (b & 127) as int);

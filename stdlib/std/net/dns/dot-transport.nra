@@ -5,6 +5,10 @@ import Std.Net.Dns.TcpDnsTransport as tcp_dns;
 import * from Std.Net.Tls.TlsConfig;
 import Std.Net.Tls.TlsConnector as tls;
 import Std.Net.Dns.DnsTransport as transports;
+import * from Std.Core.Unit;
+import * from Std.Time.Clock;
+import Std.Time.Duration as durations;
+import Std.Time.SystemClock as system_clock;
 
 /// @brief DNS over TLS (RFC 7858): the TCP framing of RFC 1035 section 4.2.2 inside a TLS stream to port 853.
 ///
@@ -12,39 +16,75 @@ import Std.Net.Dns.DnsTransport as transports;
 /// `Std.Net.Tls.TlsConnector`, whose connect calls the host service `neura.net.tls.connect` version 1. That service
 /// needs a build configured with `NEURA_ENABLE_SERVER_TLS`; in another build `exchange` fails with Unsupported. The configuration should name the
 /// server (`set_server_name`) so the certificate is checked against it; RFC 7858 itself names no ALPN token, so
-/// none is set here.
+/// none is set here. After the handshake, whose limit is the configuration's, the query and the response share
+/// one limit (`limit`, `DefaultLimit` unless given; `DnsTransport.ExchangeDeadline`), so a server that sends its
+/// answer a byte at a time cannot extend the wait. An exchange therefore takes at most the handshake timeout plus
+/// `limit` (the connect waits under the handshake timeout too); with the clock capability denied, `limit` is
+/// replaced by at most 32 waits of `limit` each, as `ExchangeDeadline` describes.
 /// @see [Std.Net.Dns.DotTransport](https://github.com/libneura/neura/wiki/Stdlib-Net-Dns-DotTransport)
 .Since("0.3.0")
 export let DotTransport = module (
     /// @brief The DoT port (RFC 7858 section 3.1).
     export const DotPort: int = 853;
+    /// @brief The limit of an exchange after the handshake unless one is given: 30 seconds, the TLS stream's own
+    /// read default.
+    .Since("0.3.1")
+    export const DefaultLimitSeconds: int = 30;
 
     /// @brief A DoT transport: one TLS connection per exchange.
-    .[NotThreadSafe]
-    export const DotTransport = class implements transports.DnsTransport (
+    .[Final, NotThreadSafe]
+    export let DotTransport = class implements transports.DnsTransport (
         /// @brief The server.
         export last server: SocketAddr;
         /// @brief The TLS client configuration.
         export last config: TlsConfig;
+        /// @brief The longest the query and the response may take after the handshake (zero: no limit beyond the
+        /// TLS stream's 30-second read default).
+        export last limit: durations.Duration;
+        /// @brief The clock the limit is measured on.
+        last clock: Clock;
 
-        /// @brief A transport to `address` with a client configuration.
-        export const init = func(address: SocketAddr, client: TlsConfig) {
+        /// @brief A transport to `address` with a client configuration and the default limit.
+        export let init = func(address: SocketAddr, client: TlsConfig) {
             server = address;
             config = client;
+            limit = durations.of_seconds(DefaultLimitSeconds as int64);
+            clock = new system_clock.SystemClock();
+        }
+        /// @brief As the other form, with a limit measured on `time`.
+        or func(address: SocketAddr, client: TlsConfig, budget: durations.Duration, time: Clock) {
+            server = address;
+            config = client;
+            limit = budget;
+            clock = time;
         };
 
         /// @brief A stream transport.
-        export const is_stream = func -> bool => true;
+        export let is_stream = func -> bool => true;
 
         /// @brief Connects with TLS, sends the framed query, reads the framed response and closes.
-        export const exchange = func(query: messages.Message) -> Result<messages.Message> {
+        export let exchange = func(query: messages.Message) -> Result<messages.Message> {
             last stream = new tls.TlsConnector(server, config).connect()?;
-            last outcome = tcp_dns.exchange_on(stream.read, stream.write, query);
+            last deadline = new transports.ExchangeDeadline(limit, clock);
+            last label = server.to_string();
+            last read = func(max: int) -> Result<uint8[list]> {
+                stream.set_read_timeout(deadline.next_wait_duration(label)?);
+                return stream.read(max);
+            };
+            last write = func(bytes: uint8[list]) -> Result<Unit> {
+                last wait = deadline.next_wait_duration(label)?;
+                // Zero means no limit here; the TLS stream then keeps its own write default.
+                if (wait.to_nanos() > 0) {
+                    stream.set_write_timeout(wait);
+                }
+                return stream.write(bytes);
+            };
+            last outcome = tcp_dns.exchange_on(read, write, query);
             stream.close();
             return outcome;
         };
 
         /// @brief Text such as "DotTransport(192.0.2.53:853)".
-        export override const to_string = func -> string => "DotTransport(" + server.to_string() + ")";
+        export override let to_string = func -> string => "DotTransport(" + server.to_string() + ")";
     );
 );

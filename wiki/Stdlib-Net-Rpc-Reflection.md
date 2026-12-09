@@ -24,49 +24,49 @@ The following public declarations are taken from the module source; each links t
   The service name of the earlier protocol version, which many tools still call. Since 0.3.1.
 - **Reflection** · [`export const NoDescriptors: string = "file descriptors are not available: Neura has no protobuf schema compiler"`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L34)
   Why descriptor requests fail in this release. Since 0.3.1.
-- **Reflection** · [`export const MethodDescriptor = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L37)
-  One method of a service: its name, message types and streaming kind.
-- **Reflection.MethodDescriptor** · [`export last name: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L39)
+- **Reflection** · [`export let MethodDescriptor = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L38)
+  One method of a service: its name, message types and streaming kind. Tagged `.Final`.
+- **Reflection.MethodDescriptor** · [`export last name: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L40)
   The method name, such as `Check`.
-- **Reflection.MethodDescriptor** · [`export last input_type: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L41)
+- **Reflection.MethodDescriptor** · [`export last input_type: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L42)
   The fully qualified request message type.
-- **Reflection.MethodDescriptor** · [`export last output_type: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L43)
+- **Reflection.MethodDescriptor** · [`export last output_type: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L44)
   The fully qualified response message type.
-- **Reflection.MethodDescriptor** · [`export last client_streaming: bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L45)
+- **Reflection.MethodDescriptor** · [`export last client_streaming: bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L46)
   Whether the client streams.
-- **Reflection.MethodDescriptor** · [`export last server_streaming: bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L47)
+- **Reflection.MethodDescriptor** · [`export last server_streaming: bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L48)
   Whether the server streams.
-- **Reflection.MethodDescriptor** · [`export const init = func(method_name: string, input: string, output: string, client_streams: bool, server_streams: bool)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L50)
+- **Reflection.MethodDescriptor** · [`export let init = func(method_name: string, input: string, output: string, client_streams: bool, server_streams: bool)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L51)
   A descriptor with every part given.
-- **Reflection.MethodDescriptor** · [`export override const equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L60)
+- **Reflection.MethodDescriptor** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L61)
   Equal when every part is.
-- **Reflection.MethodDescriptor** · [`export override const hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L69)
+- **Reflection.MethodDescriptor** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L70)
   Combines the parts.
-- **Reflection.MethodDescriptor** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L74)
+- **Reflection.MethodDescriptor** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L75)
   `name(input) returns (output)` with `stream` markers, as in a `.proto` file.
-- **Reflection** · [`export const ReflectionRegistry = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L80)
-  Registered services and their methods. Tagged `.NotThreadSafe`.
-- **Reflection.ReflectionRegistry** · [`export const init = func`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L87)
+- **Reflection** · [`export let ReflectionRegistry = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L81)
+  Registered services and their methods. Tagged `.Final`, `.NotThreadSafe`.
+- **Reflection.ReflectionRegistry** · [`export let init = func`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L88)
   An empty registry.
-- **Reflection.ReflectionRegistry** · [`export const add_service = func(name: string, service_methods: MethodDescriptor[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L91)
+- **Reflection.ReflectionRegistry** · [`export let add_service = func(name: string, service_methods: MethodDescriptor[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L92)
   Registers a service with its methods, replacing an earlier registration of the name.
-- **Reflection.ReflectionRegistry** · [`export const list_services = func -> string[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L104)
+- **Reflection.ReflectionRegistry** · [`export let list_services = func -> string[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L105)
   The registered service names, sorted. Tagged `.NoDiscard`.
-- **Reflection.ReflectionRegistry** · [`export const methods_of = func(service: string) -> MethodDescriptor[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L115)
+- **Reflection.ReflectionRegistry** · [`export let methods_of = func(service: string) -> MethodDescriptor[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L116)
   The methods of `service`, empty when unknown. Tagged `.NoDiscard`.
-- **Reflection.ReflectionRegistry** · [`export const method_paths = func -> calls.MethodPath[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L126)
+- **Reflection.ReflectionRegistry** · [`export let method_paths = func -> calls.MethodPath[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L127)
   The method paths of every registered method. Tagged `.NoDiscard`.
-- **Reflection.ReflectionRegistry** · [`export const file_by_filename = func(filename: string) -> Result<uint8[list][list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L139)
+- **Reflection.ReflectionRegistry** · [`export let file_by_filename = func(filename: string) -> Result<uint8[list][list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L141)
   The serialized `FileDescriptorProto`s of the file named `filename` and its dependencies; in this release always the UNIMPLEMENTED status error `NoDescriptors` (it trapped in 0.3.0). Tagged `.NoDiscard`.
-- **Reflection.ReflectionRegistry** · [`export const file_containing_symbol = func(symbol: string) -> Result<uint8[list][list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L145)
+- **Reflection.ReflectionRegistry** · [`export let file_containing_symbol = func(symbol: string) -> Result<uint8[list][list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L148)
   The serialized `FileDescriptorProto`s of the file defining `symbol` and its dependencies; in this release always the UNIMPLEMENTED status error `NoDescriptors` (it trapped in 0.3.0). Tagged `.NoDiscard`.
-- **Reflection.ReflectionRegistry** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L149)
+- **Reflection.ReflectionRegistry** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L152)
   The number of services.
-- **Reflection** · [`export let encode_list_services_response = func(names: string[list]) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L156)
+- **Reflection** · [`export let encode_list_services_response = func(names: string[list]) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L159)
   The `ServerReflectionResponse` answering a `list_services` request: field 6 holding a `ListServiceResponse` with one `ServiceResponse` per name, in the order given. Tagged `.NoDiscard`.
-- **Reflection** · [`export let decode_list_services_response = func(bytes: uint8[list]) -> Result<string[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L171)
+- **Reflection** · [`export let decode_list_services_response = func(bytes: uint8[list]) -> Result<string[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L174)
   The service names of a `ServerReflectionResponse` holding a `ListServiceResponse`; unknown fields are skipped. Tagged `.NoDiscard`.
-- **Reflection** · [`export let register = func(registry: ReflectionRegistry, server: grpc.GrpcServer)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L207)
+- **Reflection** · [`export let register = func(registry: ReflectionRegistry, server: grpc.GrpcServer)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L210)
   Serves `ServerReflectionInfo` of v1 and v1alpha on `server`: each `ServerReflectionRequest` gets one `ServerReflectionResponse` with `valid_host` and `original_request`. `list_services` lists the services `server` serves and those `registry` holds, sorted; the file-descriptor and extension requests get an `error_response` with UNIMPLEMENTED (`NoDescriptors`), and a request with none of them one with INVALID_ARGUMENT. The stream goes on after an error response. Since 0.3.1.
 <!-- END SOURCE API -->
 

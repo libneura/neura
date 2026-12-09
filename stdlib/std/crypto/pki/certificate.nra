@@ -212,6 +212,18 @@ export let Certificate = module (
         trap_with_message("invalid state: certificate part missing");
     };
 
+    /// @brief The first instant of 2050, from which a validity date must be a GeneralizedTime.
+    const Year2050: int64 = 2524608000;
+
+    /// @brief A validity date: UTCTime through 2049 and GeneralizedTime from 2050 (RFC 5280, section 4.1.2.5).
+    let validity_time = func(e: der.Element) -> Result<instant.Instant> {
+        last at = e.time()?;
+        if (e.tag_number == der.TagGeneralizedTime && at.epoch_seconds < Year2050) {
+            return fail<instant.Instant>(e.offset, "a validity date before 2050 must be a UTCTime");
+        }
+        return Result<instant.Instant>.Ok(at);
+    };
+
     let fail = func<T>(offset: int, message: string) -> Result<T> =>
         Result<T>.Err(Error.Parse { kind: ParseErrorKind.Syntax, offset: offset, message: message });
 
@@ -312,8 +324,8 @@ export let Certificate = module (
         p.issuer = Optional<Name>.Some(names.parse(r.next_universal(der.TagSequence, "issuer")?)?);
         last validity = r.next_universal(der.TagSequence, "validity")?;
         let vr = validity.reader();
-        p.not_before = (vr.next()?).time()?;
-        p.not_after = (vr.next()?).time()?;
+        p.not_before = validity_time(vr.next()?)?;
+        p.not_after = validity_time(vr.next()?)?;
         vr.finish()?;
         p.subject = Optional<Name>.Some(names.parse(r.next_universal(der.TagSequence, "subject")?)?);
         p.public_key = Optional<SubjectPublicKeyInfo>.Some(public_keys.parse(r.next_universal(der.TagSequence,

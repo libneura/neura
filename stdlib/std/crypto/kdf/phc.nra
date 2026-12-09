@@ -1,4 +1,6 @@
 import Std.Core.StringBuilder as builders;
+import Std.Collections.Sorting as sorting;
+import Std.Text.Strings as strings;
 import Std.Encoding.Base64 as base64;
 import * from Std.Core.Error;
 import * from Std.Core.Optional;
@@ -8,9 +10,10 @@ import * from Std.Core.Result;
 /// `$<id>[$v=<version>][$<name>=<value>(,<name>=<value>)*][$<salt>[$<hash>]]`, as in
 /// `$argon2id$v=19$m=65536,t=3,p=4$<salt>$<hash>`.
 ///
-/// Identifiers and parameter names are 1 to 32 characters of a-z, 0-9 and '-'; parameter values are 1 or
-/// more characters of a-z, A-Z, 0-9, '/', '+', '.' and '-'; salt and hash are standard Base64 without
-/// padding ("B64" of the PHC specification).
+/// Identifiers and parameter names are 1 to 32 characters of a-z, 0-9 and '-', and a name appears at most once;
+/// parameter values are 1 or more characters of a-z, A-Z, 0-9, '/', '+', '.' and '-'; the version is decimal
+/// without a leading zero; salt and hash are standard Base64 without padding ("B64" of the PHC specification)
+/// in its canonical form, whose unused low bits are zero.
 /// @see [Std.Crypto.Kdf.Phc](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Kdf-Phc)
 .Since("0.3.0")
 export let Phc = module (
@@ -210,6 +213,14 @@ export let Phc = module (
                     part_start = i + 1;
                 }
             }
+            // Sorted, so that finding a repeated name costs n log n however many parameters there are.
+            let sorted = copy_strings(names);
+            sorting.sort<string>(sorted, strings.compare);
+            for (let i = 1; i < sorted.length; i++) {
+                if (sorted[i] == sorted[i - 1]) {
+                    return fail(starts[index], "repeated PHC parameter " + sorted[i]);
+                }
+            }
             index++;
         }
         let salt: uint8[list] = new;
@@ -222,6 +233,9 @@ export let Phc = module (
                 Result.Err(e) => {
                     return fail(starts[index], "invalid PHC salt");
                 },
+            }
+            if (base64.encode_unpadded(salt) != fields[index]) {
+                return fail(starts[index], "non-canonical PHC salt encoding");
             }
             if (salt.length == 0) {
                 return fail(starts[index], "empty PHC salt");
@@ -237,6 +251,9 @@ export let Phc = module (
                     return fail(starts[index], "invalid PHC hash");
                 },
             }
+            if (base64.encode_unpadded(hash) != fields[index]) {
+                return fail(starts[index], "non-canonical PHC hash encoding");
+            }
             if (hash.length == 0) {
                 return fail(starts[index], "empty PHC hash");
             }
@@ -248,9 +265,9 @@ export let Phc = module (
         return Result<PhcString>.Ok(new PhcString(fields[0], version, names, values, salt, hash));
     };
 
-    /// @brief A decimal version of at most 9 digits, or -1.
+    /// @brief A decimal version of at most 9 digits without a leading zero, or -1.
     let parse_version = func(digits: string) -> int {
-        if (digits.byte_length < 1 || digits.byte_length > 9) {
+        if (digits.byte_length < 1 || digits.byte_length > 9 || (digits.byte_length > 1 && digits.byte_at(0) == 48)) {
             return -1;
         }
         let value = 0;

@@ -75,6 +75,10 @@ export let Fs = module (
     let remove_path = func(path: string, directory: bool) -> DoneOutcome host("neura.fs.remove", 1);
     /// @brief Requests a rename or move between two paths.
     let rename_path = func(from: string, to: string) -> DoneOutcome host("neura.fs.rename", 1);
+    /// @brief Requests removal of a tree through descriptors, never following a link below the path.
+    let remove_tree_path = func(path: string) -> DoneOutcome host("neura.fs.remove_tree", 1);
+    /// @brief The host error code Unsupported.
+    const Unsupported: uint32 = 13;
 
     /// @brief Bytes per read and write of copy_file and read_bytes.
     export const CopyBufferSize: int = 65536;
@@ -211,10 +215,21 @@ export let Fs = module (
 
     /// @brief Removes `path` and, for a directory, everything below it: depth first, in sorted order.
     ///
-    /// Links and other entries of kind Other are removed without descending into them. Stops at the first
-    /// error.
+    /// Links and other entries of kind Other are removed without descending into them, also when another process
+    /// replaces a directory of the tree by a link while it runs: the host walks the tree through directory
+    /// descriptors and opens each directory without following a link. Stops at the first error.
     .NoDiscard
     export let remove_tree = func(path: Path) -> result.Result<Unit> {
+        last text = path.to_string();
+        return match (remove_tree_path(text)) {
+            DoneOutcome.Ok => bytes.ok(),
+            DoneOutcome.Error(code) => if (code == Unsupported) remove_tree_by_path(path)
+                else result.Result<Unit>.Err(host_error.io(code, "remove tree failed", text)),
+        };
+    };
+
+    /// @brief Removes a tree entry by entry through paths, where the host has no descriptor walk (Windows).
+    let remove_tree_by_path = func(path: Path) -> result.Result<Unit> {
         last text = path.to_string();
         match (stat_path(text, false)) {
             StatOutcome.Ok(status) => {
@@ -229,7 +244,7 @@ export let Fs = module (
         match (list(path)) {
             result.Result.Ok(entries) => {
                 for (let entry in entries) {
-                    match (remove_tree(entry)) {
+                    match (remove_tree_by_path(entry)) {
                         result.Result.Ok(_) => {},
                         result.Result.Err(failure) => {
                             return result.Result<Unit>.Err(failure);

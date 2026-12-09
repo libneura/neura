@@ -64,9 +64,9 @@ The following public declarations are taken from the module source; each links t
 - **Certificate.Certificate** · [`export override const hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/certificate.nra#L197)
 - **Certificate.Certificate** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/certificate.nra#L200)
   "Certificate(<subject>, serial <hex>)".
-- **Certificate** · [`export let parse = func(bytes: uint8[list]) -> Result<Certificate>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/certificate.nra#L220)
+- **Certificate** · [`export let parse = func(bytes: uint8[list]) -> Result<Certificate>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/certificate.nra#L232)
   Parses a DER certificate. Tagged `.NoDiscard`. Since 0.3.0.
-- **Certificate** · [`export let parse_pem = func(text: string) -> Result<Certificate[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/certificate.nra#L286)
+- **Certificate** · [`export let parse_pem = func(text: string) -> Result<Certificate[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/certificate.nra#L298)
   Every CERTIFICATE block of PEM text, parsed. Tagged `.NoDiscard`. Since 0.3.0.
 <!-- END SOURCE API -->
 

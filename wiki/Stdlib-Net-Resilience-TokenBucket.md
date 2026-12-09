@@ -28,7 +28,9 @@ The following public declarations are taken from the module source; each links t
   The whole tokens available now. Err only when the clock fails. Tagged `.NoDiscard`.
 - **TokenBucket.TokenBucket** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/token-bucket.nra#L76)
   Text such as "TokenBucket(capacity 10)".
-- **TokenBucket** · [`export let create = func(capacity: int, tokens: int, period: durations.Duration, clock: Clock) -> TokenBucket`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/token-bucket.nra#L109)
+- **TokenBucket.TokenBucket** · [`export let full_at = func -> int64`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/token-bucket.nra#L99)
+  The monotonic reading, in nanoseconds, at which the bucket is full again if nothing more is taken: its last refill plus the time to earn what is missing. -1 before its first request, when it is full. A denied request leaves it unchanged. Tagged `.NoDiscard`. Since 0.3.1.
+- **TokenBucket** · [`export let create = func(capacity: int, tokens: int, period: durations.Duration, clock: Clock) -> TokenBucket`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/token-bucket.nra#L115)
   A full bucket of `capacity` tokens refilled at `tokens` per `period`. Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 

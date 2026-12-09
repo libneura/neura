@@ -36,7 +36,9 @@ counts. The programs:
     fixed file checks clean;
   * methods of one singleton declared 'let' (E0582 at each), which the fix
     declares 'const', and the fixed file checks clean;
-  * file-level functions declared 'last' (E0582 at each, with no fix).
+  * file-level functions declared 'last' (E0582 at each, with no fix);
+  * `import { ... } from M;` listing 4,000 and 16,000 exports of a module,
+    with and without `as`, and a use of each listed name: a valid program.
 
 It also checks a literal and a pattern nested 500 and 2,000 deep: an
 array, a one-tuple, and a one-tuple pattern that a match takes apart. Each
@@ -133,6 +135,20 @@ def singleton_methods(n: int) -> str:
 
 def last_functions(n: int) -> str:
     return "".join(f"last f{i} = func -> int => {i};\n" for i in range(n))
+
+
+def listed_imports(directory: Path, n: int, alias: bool) -> str:
+    """`import { f0, ... } from M;` (or `f0 as g0, ...`) listing n exports of
+    a module written beside the program, and a use of each name: a valid
+    program, whose names lowering finds without a scan of the list."""
+    module = f"Listed{n}"
+    (directory / f"listed{n}.nra").write_text(
+        f"let {module} = module (\n" + "".join(f"    export let f{i} = func() -> int32 => {i};\n" for i in range(n)) +
+        ");\n", encoding="utf-8")
+    bound = "g" if alias else "f"
+    return ("import { " + ", ".join(f"f{i} as g{i}" if alias else f"f{i}" for i in range(n)) + f" }} from {module};\n" +
+            "const run = func() -> int32 {\n" + "".join(f"    let v{i} = {bound}{i}();\n" for i in range(n)) +
+            "    return 0;\n};\n")
 
 
 def timed(arguments: list[str]) -> tuple[int, float]:
@@ -269,6 +285,10 @@ def main() -> int:
         if fixed.read_text(encoding="utf-8").count("export const m") != SMALL:
             problems.append("singleton-fix: the fix did not declare every method 'const'")
         compare(neura, directory, "last-functions", last_functions, False, problems, error="E0582")
+        compare(neura, directory, "listed-imports", lambda n: listed_imports(directory, n, False), False, problems,
+                (4_000, 16_000))
+        compare(neura, directory, "listed-import-aliases", lambda n: listed_imports(directory, n, True), False,
+                problems, (4_000, 16_000))
     for problem in problems:
         print(f"FAIL: {problem}")
     return 1 if problems else 0

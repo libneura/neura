@@ -1,66 +1,197 @@
+import * from Std.Time.Clock;
 import Std.Time.Duration as durations;
-import Std.Collections.HashMap as hash_maps;
+import Std.Time.Instant as instant;
+import Std.Core.Int64 as int64s;
+import Std.Collections.TreeMap as tree_maps;
 import Std.Core.Optional as optional;
+import Std.Core.Ordering as ordering;
 import Std.Net.Resilience.RateStore as stores;
 import * from Std.Core.Result;
+import Std.Text.Strings as strings;
+import Std.Time.SystemClock as system_clocks;
 
-/// @brief A `RateStore` in a hash map of the process. Compare-and-set is atomic because one task owns the map; it
-/// never fails. Keys are kept until `remove_expired` or `clear`; the `ttl` of a write is not tracked.
+/// @brief A `RateStore` in the memory of the process. Compare-and-set is atomic because one task owns the store.
+///
+/// Each write lasts for its `ttl` on the store's wall clock (the host's unless one is given): an expired key reads
+/// as absent and is dropped when it is next read or written, and every write of a new key first drops up to two
+/// expired keys. The store keeps at most `max_keys` keys (`DefaultMaxKeys` unless given); a write of a new key to a
+/// full store drops the key that expires soonest, the oldest first among equals. For `GcraLimiter` a key expires
+/// when its limit no longer applies, so a key that a peer has limited is kept while other keys come and go, unless
+/// they fill the store with keys limited for longer. Keys are held in maps ordered by key and by expiry, so an
+/// operation costs one ordered-map lookup and update whatever keys were seen. Err only when the clock fails.
 /// @see [Std.Net.Resilience.InMemoryRateStore](https://github.com/libneura/neura/wiki/Stdlib-Net-Resilience-InMemoryRateStore)
 .Since("0.3.0")
 export let InMemoryRateStore = module (
-    /// @brief A rate store over a hash map.
-    .[NotThreadSafe]
-    export const InMemoryRateStore = class implements stores.RateStore (
-        /// @brief The arrival time of each key.
-        last values: hash_maps.HashMap<string, int64> = hash_maps.create<string, int64>();
+    /// @brief The most keys a store keeps unless it is given another bound.
+    .Since("0.3.1")
+    export const DefaultMaxKeys: int = 65536;
 
-        /// @brief An empty store.
-        export const init = func {
+    /// @brief Orders by the first number, then the second.
+    let earlier = func(a: (int64, int64), b: (int64, int64)) -> ordering.Ordering {
+        if (a[0] != b[0]) {
+            return if (a[0] < b[0]) ordering.Ordering.Less else ordering.Ordering.Greater;
+        }
+        if (a[1] != b[1]) {
+            return if (a[1] < b[1]) ordering.Ordering.Less else ordering.Ordering.Greater;
+        }
+        return ordering.Ordering.Equal;
+    };
+
+    /// @brief A key's value and its place in the expiry order.
+    .[Final, NotThreadSafe]
+    let Slot = class (
+        /// @brief The value written.
+        export last value: int64;
+        /// @brief The wall time in nanoseconds since the epoch at which it expires, and the write's sequence number.
+        export last order: (int64, int64);
+
+        /// @brief A slot.
+        export let init = func(held: int64, expires: int64, sequence: int64) {
+            value = held;
+            order = (expires, sequence);
         };
 
-        /// @brief The value of `key`, or None.
-        export const get = func(key: string) -> Result<optional.Optional<int64>> =>
-            Result<optional.Optional<int64>>.Ok(values.get(key));
+        /// @brief Text such as "Slot(1700000000000000000)".
+        export override let to_string = func -> string => "Slot(" + value.to_string() + ")";
+    );
 
-        /// @brief Stores `value` when the key holds `expected`.
-        export const compare_and_set = func(key: string, expected: optional.Optional<int64>, value: int64,
-            ttl: durations.Duration) -> Result<bool> {
-            last current = values.get(key);
-            last matches = match (expected) {
-                optional.Optional.Some(want) => match (current) {
-                    optional.Optional.Some(have) => have == want,
-                    optional.Optional.None => false,
-                },
-                optional.Optional.None => match (current) {
-                    optional.Optional.Some(have) => false,
-                    optional.Optional.None => true,
-                },
-            };
-            if (matches) {
-                values.set(key, value);
+    /// @brief A rate store over ordered maps.
+    .[Final, NotThreadSafe]
+    export let InMemoryRateStore = class implements stores.RateStore (
+        /// @brief The wall clock that times out writes.
+        last clock: Clock;
+        /// @brief The most keys kept.
+        .Since("0.3.1")
+        export last max_keys: int;
+        /// @brief The slot of each key.
+        last slots: tree_maps.TreeMap<string, Slot> = tree_maps.create<string, Slot>(strings.compare);
+        /// @brief The keys by expiry.
+        last by_expiry: tree_maps.TreeMap<(int64, int64), string> = tree_maps.create<(int64, int64), string>(earlier);
+        /// @brief The writes so far.
+        let writes: int64 = 0;
+
+        /// @brief An empty store over the host's wall clock keeping at most `DefaultMaxKeys` keys, or over `source`
+        /// keeping at most `most`; below 1 traps with "invalid argument: max keys".
+        export let init = func {
+            clock = system_clocks.create();
+            max_keys = DefaultMaxKeys;
+        } or func(source: Clock, most: int) {
+            if (most < 1) {
+                trap_with_message("invalid argument: max keys");
             }
-            return Result<bool>.Ok(matches);
+            clock = source;
+            max_keys = most;
         };
 
-        /// @brief Removes every key whose arrival time is at or before `epoch_nanos` (such a key behaves like an
-        /// absent one) and returns how many it removed.
-        export const remove_expired = func(epoch_nanos: int64) -> int =>
-            values.remove_if(func(key: string, value: int64) -> bool => value <= epoch_nanos);
+        /// @brief The value of `key`, or None when it is absent or expired.
+        export let get = func(key: string) -> Result<optional.Optional<int64>> {
+            last now = wall_nanos()?;
+            match (slots.get(key)) {
+                optional.Optional.Some(slot) => {
+                    if (slot.order[0] > now) {
+                        return Result<optional.Optional<int64>>.Ok(optional.Optional<int64>.Some(slot.value));
+                    }
+                    drop(key, slot);
+                },
+                optional.Optional.None => {
+                },
+            }
+            return Result<optional.Optional<int64>>.Ok(optional.Optional<int64>.None);
+        };
 
-        /// @brief The number of keys.
-        export const size = func -> int => values.size();
+        /// @brief Stores `value` for `ttl` when the key holds `expected`. A key that has expired matches both None
+        /// and the value it held, so a caller that read it just before it expired does not see a lost race.
+        export let compare_and_set = func(key: string, expected: optional.Optional<int64>, value: int64,
+            ttl: durations.Duration) -> Result<bool> {
+            last now = wall_nanos()?;
+            let current: Slot = nil;
+            match (slots.get(key)) {
+                optional.Optional.Some(slot) => {
+                    current = slot;
+                },
+                optional.Optional.None => {
+                },
+            }
+            last matches = match (expected) {
+                optional.Optional.Some(want) => current != nil && current.value == want,
+                optional.Optional.None => current == nil || current.order[0] <= now,
+            };
+            if (!matches) {
+                return Result<bool>.Ok(false);
+            }
+            if (current != nil) {
+                by_expiry.delete(current.order);
+            } else {
+                for (let swept = 0; swept < 2 && by_expiry.size() > 0 && by_expiry.first()[0][0] <= now; swept++) {
+                    drop_first();
+                }
+                while (slots.size() >= max_keys) {
+                    drop_first();
+                }
+            }
+            writes++;
+            last slot = new Slot(value, expiry(now, ttl.to_nanos()), writes);
+            slots.set(key, slot);
+            by_expiry.set(slot.order, key);
+            return Result<bool>.Ok(true);
+        };
+
+        /// @brief Removes every key whose value is at or before `epoch_nanos` (for `GcraLimiter` such a key behaves
+        /// like an absent one) and returns how many it removed. It visits every key.
+        export let remove_expired = func(epoch_nanos: int64) -> int {
+            last order = by_expiry;
+            return slots.remove_if(func(key: string, slot: Slot) -> bool {
+                if (slot.value > epoch_nanos) {
+                    return false;
+                }
+                order.delete(slot.order);
+                return true;
+            });
+        };
+
+        /// @brief The number of keys, expired ones included until they are dropped.
+        export let size = func -> int => slots.size();
 
         /// @brief Removes every key.
-        export const clear = func {
-            values.clear();
+        export let clear = func {
+            slots.clear();
+            by_expiry.clear();
         };
 
         /// @brief Text such as "InMemoryRateStore(3 keys)".
-        export override const to_string = func -> string => "InMemoryRateStore(" + values.size().to_string() + " keys)";
+        export override let to_string = func -> string => "InMemoryRateStore(" + slots.size().to_string() + " keys)";
+
+        /// @brief The clock's wall time in nanoseconds since the epoch.
+        let wall_nanos = func -> Result<int64> {
+            last wall = clock.now()?;
+            return Result<int64>.Ok(wall.duration_since(instant.Epoch).to_nanos());
+        };
+
+        /// @brief `now` plus `ttl` nanoseconds, at most the greatest int64; `now` when `ttl` is not positive.
+        let expiry = func(now: int64, ttl: int64) -> int64 {
+            if (ttl <= 0) {
+                return now;
+            }
+            return if (ttl > int64s.Max - now) int64s.Max else now + ttl;
+        };
+
+        /// @brief Removes `key`, which holds `slot`.
+        let drop = func(key: string, slot: Slot) {
+            slots.delete(key);
+            by_expiry.delete(slot.order);
+        };
+
+        /// @brief Removes the key that expires first.
+        let drop_first = func {
+            last entry = by_expiry.remove_first();
+            slots.delete(entry[1]);
+        };
     );
 
-    /// @brief An empty store.
+    /// @brief An empty store over the host's wall clock, or over `clock`, keeping at most `max_keys` keys
+    /// (`DefaultMaxKeys` when omitted).
     .NoDiscard
-    export let create = func -> InMemoryRateStore => new;
+    export let create = func -> InMemoryRateStore => new InMemoryRateStore()
+        or func(clock: Clock) -> InMemoryRateStore => new InMemoryRateStore(clock, DefaultMaxKeys)
+        or func(clock: Clock, max_keys: int) -> InMemoryRateStore => new InMemoryRateStore(clock, max_keys);
 );

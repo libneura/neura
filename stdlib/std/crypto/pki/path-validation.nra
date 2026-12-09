@@ -14,6 +14,7 @@ import Std.Core.Error as error;
 import Std.Crypto.Pki.Extensions as extensions;
 import Std.Crypto.Pki.GeneralName as general_names;
 import Std.Crypto.Pki.HostName as host_name;
+import Std.Core.String as strings;
 import Std.Time.Instant as instant;
 import Std.Crypto.Internal.PkiNameConstraints as name_constraints;
 import Std.Crypto.Pki.Oids as oids;
@@ -46,9 +47,14 @@ export let PathValidation = module (
     .Since("0.3.0")
     export const MaxNameComparisons: int = 100000;
 
+    /// @brief The most partial paths one validation extends; path building stops with pki.budget past it, so
+    /// that pools of certificates that sign each other cannot make the search itself costly.
+    .Since("0.3.1")
+    export const MaxPartialPaths: int = 1024;
+
     /// @brief The inputs of section 6.1.1 and this library's extra checks. Set the fields after construction.
-    .[Since("0.3.0")]
-    export const ValidationOptions = class (
+    .[Final, Since("0.3.0")]
+    export let ValidationOptions = class (
         /// @brief The instant at which every certificate must be valid.
         export let time: instant.Instant;
         /// @brief The signature step.
@@ -68,17 +74,22 @@ export let PathValidation = module (
         export let email_address: string = "";
         /// @brief The most intermediates that are not self-issued.
         export let max_intermediates: int = 8;
-        /// @brief The most signature checks one validation may make (a guard against crafted pools).
-        export let max_signature_checks: int = 64;
+        /// @brief The most signature-check work one validation may do, in units of `signature_cost` (one unit
+        /// is about one check under a 2048-bit RSA key). A check that would pass the budget is not made, and the
+        /// validation fails with pki.budget: a guard against crafted pools, whatever keys they carry.
+        export let signature_budget: int = 64;
         /// @brief Whether to apply the profile rules of RFC 5280, section 4 listed in the module's description.
         export let strict_profile: bool = true;
         /// @brief The smallest RSA modulus accepted, in bits.
         export let min_rsa_bits: int = 2048;
+        /// @brief The largest RSA modulus, in bits, of a key that a signature is checked with (the issuers'
+        /// keys); a larger one is refused with pki.key_size before any check under it.
+        export let max_rsa_bits: int = 8192;
 
         /// @brief Options for validation at the instant using the library verifier or a supplied verifier.
         /// @see [Std.Crypto.Pki.PathValidation](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Pki-PathValidation)
         .Since("0.3.0")
-        export const init = func(at: instant.Instant) {
+        export let init = func(at: instant.Instant) {
             time = at;
             verifier = new algorithm_verifier.AlgorithmVerifier();
         } or func(at: instant.Instant, signature_verifier: SignatureVerifier) {
@@ -86,28 +97,28 @@ export let PathValidation = module (
             verifier = signature_verifier;
         };
 
-        export override const to_string = func -> string => "ValidationOptions(" + time.to_string() + ")";
+        export override let to_string = func -> string => "ValidationOptions(" + time.to_string() + ")";
     );
 
     /// @brief A validated path: the certificates from the leaf to the trust anchor, and the outputs of section
     /// 6.1.6.
-    .[Since("0.3.0")]
-    export const ValidatedPath = class (
+    .[Final, Since("0.3.0")]
+    export let ValidatedPath = class (
         /// @brief Leaf first, trust anchor last.
         export last chain: Certificate[list];
         /// @brief The valid policies at the leaf after the user-initial-policy-set was applied
         /// (2.5.29.32.0 stands for any); empty when the policy tree is NULL.
         export last policies: string[list];
 
-        export const init = func(certificates: Certificate[list], valid_policies: string[list]) {
+        export let init = func(certificates: Certificate[list], valid_policies: string[list]) {
             chain = certificates;
             policies = valid_policies;
         };
 
         /// @brief The trust anchor.
-        export const anchor = func -> Certificate => chain[chain.length - 1];
+        export let anchor = func -> Certificate => chain[chain.length - 1];
 
-        export override const equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other !is that: ValidatedPath) {
                 return false;
             }
@@ -122,7 +133,7 @@ export let PathValidation = module (
             return true;
         };
 
-        export override const hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let h: uint64 = 17;
             for (let c in chain) {
                 h = (h * 31 + c.hash_code() as uint64) & 4294967295;
@@ -130,7 +141,7 @@ export let PathValidation = module (
             return h as uint32;
         };
 
-        export override const to_string = func -> string => $"ValidatedPath({chain.length} certificates)";
+        export override let to_string = func -> string => $"ValidatedPath({chain.length} certificates)";
     );
 
     /// @brief The failure of one validation: a code such as "pki.signature" (see Stdlib.md section 21.10) and a
@@ -138,27 +149,50 @@ export let PathValidation = module (
     let failure = func<T>(code: string, message: string) -> Result<T> => Result<T>.Err(error.custom(code, message));
 
     /// @brief The state of the search for a path.
-    const Search = class (
-        export last leaf: Certificate;
-        export last intermediates: Certificate[list];
-        export last anchors: Certificate[list];
+    .Final
+    let Search = class (
+        /// @brief The leaf (index 0), the intermediates, then the anchors; paths hold these indices.
+        export let nodes: Certificate[list] = new;
+        export last first_intermediate: int;
+        export last first_anchor: int;
         export last options: ValidationOptions;
-        export let checks: int = 0;
+        /// @brief The budget units spent on signature checks.
+        export let spent: int = 0;
+        /// @brief The partial paths extended so far.
+        export let extended: int = 0;
+        /// @brief Whether a budget ran out: the search stops.
+        export let exhausted: bool = false;
         export let first_error: Optional<Error> = Optional<Error>.None;
-        /// @brief Signature results by (child, issuer), to check each edge once.
-        export let edge_children: Certificate[list] = new;
-        export let edge_issuers: Certificate[list] = new;
+        /// @brief Signature results by (child, issuer) index, to check each edge once.
+        export let edge_children: int[list] = new;
+        export let edge_issuers: int[list] = new;
         export let edge_results: bool[list] = new;
+        /// @brief Per node: 0 when its checks as an issuer have not run, 1 when it passed them, 2 when it failed.
+        export let issuer_states: int[list] = new;
 
-        export const init = func(end_entity: Certificate, pool: Certificate[list], trusted: Certificate[list],
+        export let init = func(end_entity: Certificate, pool: Certificate[list], trusted: Certificate[list],
             settings: ValidationOptions) {
-            leaf = end_entity;
-            intermediates = pool;
-            anchors = trusted;
+            nodes.append(end_entity);
+            first_intermediate = 1;
+            for (let c in pool) {
+                nodes.append(c);
+            }
+            first_anchor = nodes.length;
+            for (let c in trusted) {
+                nodes.append(c);
+            }
+            for (let i = 0; i < nodes.length; i++) {
+                issuer_states.append(0);
+            }
             options = settings;
         };
 
-        export const note = func(e: Error) {
+        export let exhaust = func(message: string) {
+            note(error.custom("pki.budget", message));
+            exhausted = true;
+        };
+
+        export let note = func(e: Error) {
             match (first_error) {
                 Optional.None => {
                     first_error = Optional<Error>.Some(e);
@@ -167,7 +201,7 @@ export let PathValidation = module (
             }
         };
 
-        export override const to_string = func -> string => "Search";
+        export override let to_string = func -> string => "Search";
     );
 
     /// @brief The certificates parsed again from their encodings, in order.
@@ -194,7 +228,7 @@ export let PathValidation = module (
         }
         last parsed_leaf = certificates.from_encoding(leaf)?;
         let search = new Search(parsed_leaf, from_encodings(intermediates)?, from_encodings(anchors)?, options);
-        let path: Certificate[list] = new([parsed_leaf]);
+        let path: int[list] = new([0]);
         match (extend(search, path)) {
             Optional.Some(found) => {
                 return Result<ValidatedPath>.Ok(found);
@@ -210,21 +244,26 @@ export let PathValidation = module (
         return failure<ValidatedPath>("pki.no_path", "no path to a trust anchor");
     };
 
-    let budget_spent = func(search: Search) -> bool => search.checks > search.options.max_signature_checks;
-
     /// @brief Depth-first search: anchors first, then unused intermediates whose subject is the current
-    /// certificate's issuer.
-    let extend = func(search: Search, path: Certificate[list]) -> Optional<ValidatedPath> {
-        last current = path[path.length - 1];
-        for (let anchor in search.anchors) {
-            if (budget_spent(search)) {
-                search.note(error.custom("pki.budget", "signature check budget exhausted"));
+    /// certificate's issuer. A candidate issuer passes name chaining, key identifiers and its own checks as an
+    /// issuer before any signature is checked under its key.
+    let extend = func(search: Search, path: int[list]) -> Optional<ValidatedPath> {
+        search.extended++;
+        if (search.extended > MaxPartialPaths) {
+            search.exhaust("path building budget exhausted");
+            return Optional<ValidatedPath>.None;
+        }
+        last child = path[path.length - 1];
+        last current = search.nodes[child];
+        for (let a = search.first_anchor; a < search.nodes.length; a++) {
+            if (search.exhausted) {
                 return Optional<ValidatedPath>.None;
             }
-            if (!could_issue(current, anchor) || !signature_ok(search, current, anchor)) {
+            last anchor = search.nodes[a];
+            if (!could_issue(current, anchor) || !issuer_acceptable(search, a) || !signature_ok(search, child, a)) {
                 continue;
             }
-            match (check_path(path, anchor, search.options)) {
+            match (check_path(certificates_of(search, path), anchor, search.options)) {
                 Result.Ok(found) => {
                     return Optional<ValidatedPath>.Some(found);
                 },
@@ -236,17 +275,17 @@ export let PathValidation = module (
         if (path.length >= 32) {
             return Optional<ValidatedPath>.None;
         }
-        last used = non_self_issued(path);
-        for (let candidate in search.intermediates) {
-            if (budget_spent(search)) {
-                search.note(error.custom("pki.budget", "signature check budget exhausted"));
+        last used = non_self_issued(search, path);
+        for (let k = search.first_intermediate; k < search.first_anchor; k++) {
+            if (search.exhausted) {
                 return Optional<ValidatedPath>.None;
             }
-            if ((!candidate.is_self_issued() && used + 1 > search.options.max_intermediates) || in_path(path, candidate)
-                || !could_issue(current, candidate) || !signature_ok(search, current, candidate)) {
+            last candidate = search.nodes[k];
+            if (!could_issue(current, candidate) || (!candidate.is_self_issued() && used + 1 > search.options.max_intermediates)
+                || in_path(search, path, k) || !issuer_acceptable(search, k) || !signature_ok(search, child, k)) {
                 continue;
             }
-            path.append(candidate);
+            path.append(k);
             match (extend(search, path)) {
                 Optional.Some(found) => {
                     return Optional<ValidatedPath>.Some(found);
@@ -258,11 +297,19 @@ export let PathValidation = module (
         return Optional<ValidatedPath>.None;
     };
 
+    let certificates_of = func(search: Search, path: int[list]) -> Certificate[list] {
+        let out: Certificate[list] = new;
+        for (let i in path) {
+            out.append(search.nodes[i]);
+        }
+        return out;
+    };
+
     /// @brief Intermediates in the path (excluding the leaf) that are not self-issued.
-    let non_self_issued = func(path: Certificate[list]) -> int {
+    let non_self_issued = func(search: Search, path: int[list]) -> int {
         let n = 0;
         for (let i = 1; i < path.length; i++) {
-            if (!path[i].is_self_issued()) {
+            if (!search.nodes[path[i]].is_self_issued()) {
                 n++;
             }
         }
@@ -270,9 +317,11 @@ export let PathValidation = module (
     };
 
     /// @brief Whether the candidate is already in the path, or shares a subject and key with one in it (a loop).
-    let in_path = func(path: Certificate[list], candidate: Certificate) -> bool {
-        for (let c in path) {
-            if (c.equals(candidate) || (c.subject.equals(candidate.subject) && c.public_key.equals(candidate.public_key))) {
+    let in_path = func(search: Search, path: int[list], index: int) -> bool {
+        last candidate = search.nodes[index];
+        for (let i in path) {
+            last c = search.nodes[i];
+            if (i == index || (c.subject.equals(candidate.subject) && c.public_key.equals(candidate.public_key))) {
                 return true;
             }
         }
@@ -300,13 +349,40 @@ export let PathValidation = module (
         return true;
     };
 
-    let signature_ok = func(search: Search, child: Certificate, issuer: Certificate) -> bool {
+    /// @brief Whether the node may issue at all, checked once per node before any signature under its key: an
+    /// anchor's own constraints, or an intermediate's validity, cA, keyCertSign and key; and an RSA key of at
+    /// most `max_rsa_bits`. A failure is noted.
+    let issuer_acceptable = func(search: Search, index: int) -> bool {
+        if (search.issuer_states[index] == 0) {
+            last cert = search.nodes[index];
+            last checked = if (index >= search.first_anchor) check_anchor(cert, search.options) else check_issuer(cert, search.options);
+            match (checked) {
+                Result.Ok(_) => {
+                    search.issuer_states[index] = 1;
+                },
+                Result.Err(e) => {
+                    search.note(e);
+                    search.issuer_states[index] = 2;
+                },
+            }
+        }
+        return search.issuer_states[index] == 1;
+    };
+
+    let signature_ok = func(search: Search, child_index: int, issuer_index: int) -> bool {
         for (let i = 0; i < search.edge_children.length; i++) {
-            if (search.edge_children[i].equals(child) && search.edge_issuers[i].equals(issuer)) {
+            if (search.edge_children[i] == child_index && search.edge_issuers[i] == issuer_index) {
                 return search.edge_results[i];
             }
         }
-        search.checks++;
+        last child = search.nodes[child_index];
+        last issuer = search.nodes[issuer_index];
+        last cost = signature_cost(issuer.public_key);
+        if (cost > search.options.signature_budget - search.spent) {
+            search.exhaust("signature check budget exhausted");
+            return false;
+        }
+        search.spent += cost;
         last check = search.options.verifier.verify_signature(child.signature_algorithm, issuer.public_key,
             child.tbs_bytes, child.signature);
         last ok = check == SignatureCheck.Valid;
@@ -316,10 +392,62 @@ export let PathValidation = module (
             search.note(error.custom("pki.signature", "unsupported signature algorithm "
                 + oids.name_of(child.signature_algorithm.oid.dotted) + " on " + child.subject.to_string()));
         }
-        search.edge_children.append(child);
-        search.edge_issuers.append(issuer);
+        search.edge_children.append(child_index);
+        search.edge_issuers.append(issuer_index);
         search.edge_results.append(ok);
         return ok;
+    };
+
+    /// @brief The budget units one signature check under the key costs (`ValidationOptions.signature_budget`),
+    /// from the step counts of the library's verifier: for RSA (bits / 2048)^2 rounded up, doubled when the
+    /// exponent is longer than 32 bits, with the modulus counted as at most 16384 bits; 2 for P-256 and
+    /// secp256k1, 5 for P-384 and Ed448, 11 for P-521, 3 for SLH-DSA with SHAKE, 2 for ML-DSA-65 with Ed25519,
+    /// and 1 for Ed25519, ML-DSA, SLH-DSA with SHA-2 and anything else.
+    .[NoDiscard, Since("0.3.1")]
+    export let signature_cost = func(key: SubjectPublicKeyInfo) -> int {
+        match (key.key_algorithm) {
+            KeyAlgorithm.Rsa => {
+                return rsa_cost(key);
+            },
+            KeyAlgorithm.RsaPss => {
+                return rsa_cost(key);
+            },
+            KeyAlgorithm.Ec => {
+                if (key.parameter_set == "P-384") {
+                    return 5;
+                }
+                return if (key.parameter_set == "P-521") 11 else 2;
+            },
+            KeyAlgorithm.Ed448 => {
+                return 5;
+            },
+            KeyAlgorithm.SlhDsa => {
+                return if (strings.starts_with(key.parameter_set, "SLH-DSA-SHAKE")) 3 else 1;
+            },
+            KeyAlgorithm.MlDsa65Ed25519 => {
+                return 2;
+            },
+            _ => {
+                return 1;
+            },
+        }
+        return 1;
+    };
+
+    let rsa_cost = func(key: SubjectPublicKeyInfo) -> int {
+        let bits = key.key_bits() as int64;
+        if (bits > 16384) {
+            bits = 16384;
+        }
+        last unit: int64 = 2048 * 2048;
+        let cost = (bits * bits + unit - 1) / unit;
+        if (cost < 1) {
+            cost = 1;
+        }
+        if (key.rsa_exponent.length > 4) {
+            cost *= 2;
+        }
+        return cost as int;
     };
 
     let same = func(a: uint8[list], b: uint8[list]) -> bool {
@@ -577,9 +705,42 @@ export let PathValidation = module (
             Optional.None => {},
         }
         check_key(anchor, options)?;
+        check_issuer_key_size(anchor, options)?;
         check_critical(anchor)?;
         if (options.strict_profile) {
             check_profile(anchor, false, true)?;
+        }
+        return Result<Unit>.Ok(Unit.Value);
+    };
+
+    /// @brief An intermediate's checks as an issuer that do not depend on its place in the path (section 6.1.3
+    /// (a) and 6.1.4 (k) and (n), and the key checks), made before any signature under its key.
+    let check_issuer = func(cert: Certificate, options: ValidationOptions) -> Result<Unit> {
+        if (!cert.is_valid_at(options.time)) {
+            return failure<Unit>("pki.validity", "not valid at the validation time: " + cert.subject.to_string());
+        }
+        if (cert.version != 3 || !cert.is_ca()) {
+            return failure<Unit>("pki.not_ca", "not a CA certificate: " + cert.subject.to_string());
+        }
+        match (cert.key_usage) {
+            Optional.Some(ku) => {
+                if (!ku.has(extensions.KeyCertSign)) {
+                    return failure<Unit>("pki.key_usage", "keyCertSign not set in " + cert.subject.to_string());
+                }
+            },
+            Optional.None => {},
+        }
+        check_key(cert, options)?;
+        return check_issuer_key_size(cert, options);
+    };
+
+    /// @brief Refuses an issuer's RSA key above `max_rsa_bits`.
+    let check_issuer_key_size = func(cert: Certificate, options: ValidationOptions) -> Result<Unit> {
+        last key = cert.public_key;
+        if ((key.key_algorithm == KeyAlgorithm.Rsa || key.key_algorithm == KeyAlgorithm.RsaPss)
+            && key.key_bits() > options.max_rsa_bits) {
+            return failure<Unit>("pki.key_size", "RSA key above " + options.max_rsa_bits.to_string() + " bits in "
+                + cert.subject.to_string());
         }
         return Result<Unit>.Ok(Unit.Value);
     };

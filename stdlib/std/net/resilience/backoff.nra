@@ -1,7 +1,11 @@
 import Std.Time.Duration as durations;
-import Std.Random.Random as randoms;
+import * from Std.Random.RandomSource;
 
 /// @brief Exponential backoff with optional jitter, drawn from an injected random source.
+///
+/// A peer sees when each retry arrives, so with jitter it sees output of the generator: pass `SecureRandom.create()` in
+/// production when that generator also draws values a peer must not predict, or give the backoff a generator of
+/// its own. A seeded `Random` makes the delays predictable; use it in tests.
 ///
 /// For attempt `n` (the first retry is attempt 1) the ceiling is `c = min(cap, base * 2^(n - 1))` nanoseconds. With
 /// `u = next_float64()` uniform in [0, 1) from the injected generator, the delay is (following "Exponential Backoff
@@ -19,11 +23,11 @@ import Std.Random.Random as randoms;
 .Since("0.3.0")
 export let Backoff = module (
     /// @brief How the delay is spread below its ceiling.
-    export const Jitter = enum (None, Full, Equal);
+    export let Jitter = enum (None, Full, Equal);
 
     /// @brief Exponential backoff with jitter.
-    .[NotThreadSafe]
-    export const Backoff = class (
+    .[Final, NotThreadSafe]
+    export let Backoff = class (
         /// @brief The ceiling of the first retry, in nanoseconds.
         last base: int64;
         /// @brief The largest ceiling, in nanoseconds.
@@ -31,12 +35,12 @@ export let Backoff = module (
         /// @brief The jitter mode.
         last jitter: Jitter;
         /// @brief The random source.
-        last random: randoms.Random;
+        last random: RandomSource;
 
         /// @brief Backoff from `initial` doubling up to `maximum`. Traps with "invalid argument: <name>" unless
         /// `initial` is positive and `maximum` is at least `initial`.
-        export const init = func(initial: durations.Duration, maximum: durations.Duration, spread: Jitter,
-            source: randoms.Random) {
+        export let init = func(initial: durations.Duration, maximum: durations.Duration, spread: Jitter,
+            source: RandomSource) {
             if (initial.to_nanos() <= 0) {
                 trap_with_message("invalid argument: initial");
             }
@@ -51,7 +55,7 @@ export let Backoff = module (
 
         /// @brief The ceiling `min(cap, base * 2^(attempt - 1))`; `attempt` must be at least 1, else the call traps
         /// with "invalid argument: attempt".
-        export const ceiling = func(attempt: int) -> durations.Duration {
+        export let ceiling = func(attempt: int) -> durations.Duration {
             if (attempt < 1) {
                 trap_with_message("invalid argument: attempt");
             }
@@ -63,7 +67,7 @@ export let Backoff = module (
         };
 
         /// @brief The delay before retry `attempt`, drawing one random value for `Full` and `Equal` jitter.
-        export const delay = func(attempt: int) -> durations.Duration {
+        export let delay = func(attempt: int) -> durations.Duration {
             last c = ceiling(attempt).to_nanos();
             return match (jitter) {
                 Jitter.None => durations.of_nanos(c),
@@ -73,16 +77,16 @@ export let Backoff = module (
         };
 
         /// @brief Text such as "Backoff(PT0.1S to PT10S, Full jitter)".
-        export override const to_string = func -> string =>
+        export override let to_string = func -> string =>
             "Backoff(" + durations.of_nanos(base).to_string() + " to " + durations.of_nanos(cap).to_string() + ", "
             + jitter.to_string() + " jitter)";
 
         /// @brief floor(span * u) for one draw u in [0, 1).
-        const scaled = func(span: int64) -> int64 => ((span as float64) * random.next_float64()) as int64;
+        let scaled = func(span: int64) -> int64 => ((span as float64) * random.next_float64()) as int64;
     );
 
     /// @brief Exponential backoff with jitter.
     .NoDiscard
     export let exponential = func(initial: durations.Duration, maximum: durations.Duration, jitter: Jitter,
-        random: randoms.Random) -> Backoff => new Backoff(initial, maximum, jitter, random);
+        random: RandomSource) -> Backoff => new Backoff(initial, maximum, jitter, random);
 );

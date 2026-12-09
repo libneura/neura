@@ -149,15 +149,18 @@ export let QuicConnection = module (
         };
 
         /// @brief Unsupported: the pinned QUIC stack has no RFC 9221 datagrams.
+        /// @stub the pinned QUIC stack (OpenSSL 4.1) has no RFC 9221 datagrams
         .NoDiscard
         export const send = func(data: uint8[list]) -> Result<Unit> => Result<Unit>.Err(limited("RFC 9221 datagrams"));
 
         /// @brief Unsupported: the pinned QUIC stack has no RFC 9221 datagrams.
+        /// @stub the pinned QUIC stack (OpenSSL 4.1) has no RFC 9221 datagrams
         .NoDiscard
         export const receive = func -> Result<Optional<uint8[list]>> =>
             Result<Optional<uint8[list]>>.Err(limited("RFC 9221 datagrams"));
 
         /// @brief Unsupported: the pinned QUIC stack has no application-directed migration.
+        /// @stub the pinned QUIC stack (OpenSSL 4.1) has no application-directed connection migration
         .NoDiscard
         export const migrate = func(local: SocketAddr) -> Result<Unit> =>
             Result<Unit>.Err(limited("application-directed connection migration"));
@@ -413,27 +416,11 @@ export let QuicConnection = module (
     };
 
     /// @brief `Ok` when the pinned QUIC stack can honour `config`, else the typed `Unsupported` of the first
-    /// setting it cannot.
+    /// setting it cannot. `QuicConfig.create` makes the same check, so a configuration it returned passes.
     .[NoDiscard, Since("0.3.1")]
-    export let check_limits = func(config: QuicConfig) -> Result<Unit> {
-        if (config.max_datagram_frame_size > 0) {
-            return Result<Unit>.Err(limited("RFC 9221 datagrams"));
-        }
-        if (config.early_data) {
-            return Result<Unit>.Err(limited("0-RTT early data"));
-        }
-        if (config.congestion != CongestionAlgorithm.NewReno) {
-            return Result<Unit>.Err(limited("congestion controller " + config.congestion.to_string()));
-        }
-        if (config.max_bidirectional_streams != StackStreamLimit || config.max_unidirectional_streams != StackStreamLimit) {
-            return Result<Unit>.Err(limited("stream limits other than " + StackStreamLimit.to_string()));
-        }
-        if (config.tls_config.kernel_offload) {
-            return Result<Unit>.Err(errors.Error.Io { kind: errors.IoErrorKind.Unsupported,
-                message: "kernel TLS offload is not applicable to QUIC, which encrypts its own packets", path: "" });
-        }
-        return bytes.ok();
-    };
+    export let check_limits = func(config: QuicConfig) -> Result<Unit> => stack_limits(config.tls_config,
+        config.max_bidirectional_streams, config.max_unidirectional_streams, config.max_datagram_frame_size,
+        config.congestion, config.early_data);
 
     /// @brief A typed `Unsupported` for a feature the pinned QUIC stack lacks.
     let limited = func(feature: string) -> errors.Error =>

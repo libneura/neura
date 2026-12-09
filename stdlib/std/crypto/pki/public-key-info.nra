@@ -12,8 +12,9 @@ import Std.Crypto.Pki.DerWriter as writer;
 /// @brief SubjectPublicKeyInfo (RFC 5280, section 4.1.2.7) with the key's algorithm identified (Stdlib.md section
 /// 21.10).
 ///
-/// Known algorithms: rsaEncryption (RFC 3279, NULL parameters, the RSAPublicKey read), id-RSASSA-PSS (RFC 4055,
-/// optional parameters), id-ecPublicKey with a named curve (RFC 5480: P-256, P-384, P-521, secp256k1; explicit
+/// Known algorithms: rsaEncryption (RFC 3279, NULL parameters, the RSAPublicKey read, a public exponent of at most
+/// 33 bits as Std.Crypto.Asymmetric.Rsa accepts), id-RSASSA-PSS (RFC 4055, optional parameters, the same key
+/// rules), id-ecPublicKey with a named curve (RFC 5480: P-256, P-384, P-521, secp256k1; explicit
 /// curve parameters are refused), Ed25519, Ed448, X25519 and X448 (RFC 8410), ML-DSA (RFC 9881), ML-KEM and
 /// SLH-DSA, HashML-DSA (NIST CSOR OIDs) and ML-DSA-65 with Ed25519 (composite signatures draft -19). The parameters must have the form each specification gives, and keys of a fixed
 /// size must have that size; anything else is a `Parse` error. Other algorithms parse as `Unknown`.
@@ -244,6 +245,9 @@ export let PublicKeyInfo = module (
             exponent = magnitude(exp.integer()?);
             if (n.is_negative() || exp.is_negative() || modulus.length == 0 || exponent.length == 0) {
                 return fail<SubjectPublicKeyInfo>(key_element.offset, "RSA modulus and exponent must be positive");
+            }
+            if (modulus_bits(exponent) > 33) {
+                return fail<SubjectPublicKeyInfo>(key_element.offset, "RSA public exponent must have at most 33 bits");
             }
         } else if (dotted == oids.EcPublicKey) {
             which = KeyAlgorithm.Ec;

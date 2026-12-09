@@ -1,0 +1,19 @@
+// status: 134
+// stderr: explicit program failure \(trap reason 3\): invalid state: generator wiped
+import Std.Io.Console as console;
+import Std.Crypto.Random.ChaCha20Drbg as drbg;
+import Std.Encoding.Hex as hex;
+import Std.Program as program;
+
+// A wiped generator stays wiped: no later call produces output or installs a new key.
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let g = new drbg.ChaCha20Drbg(new([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21,
+            22, 23, 24, 25, 26, 27, 28, 29, 30, 31]));
+        console.print_line(hex.encode(g.fill(4)));
+        g.wipe();
+        g.reseed(new([1, 2, 3]));
+        console.print_line(hex.encode(g.fill(16)));
+        return program.ExitCode.Ok;
+    };
+);

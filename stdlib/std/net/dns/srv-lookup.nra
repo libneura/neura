@@ -3,13 +3,17 @@ import Std.Core.Hash as hashing;
 import Std.Net.Core.IpAddr as ips;
 import Std.Net.Dns.Message as messages;
 import Std.Net.Dns.Name as names;
-import * from Std.Random.Random;
+import * from Std.Random.RandomSource;
 import * from Std.Core.Result;
 import * from Std.Net.Core.SocketAddr;
 import Std.Net.Dns.StubResolver as resolvers;
 
 /// @brief SRV service discovery (RFC 2782) over a `StubResolver`, with target ordering by priority and weighted
-/// random selection from an injected `Random`.
+/// random selection from an injected `RandomSource`.
+///
+/// The draws show in the order in which targets are tried, which others can observe: a generator that also gives
+/// values a peer must not predict, such as DNS query IDs or WebSocket masks, must be `SecureRandom.create()`, or give
+/// this one a generator of its own. A seeded `Random` makes the order predictable; use it in tests.
 ///
 /// `order_targets` follows the "Weight" paragraph of RFC 2782 literally: lowest priority first; within one
 /// priority, repeatedly place the zero-weight records first, sum the weights, pick a uniform number from 0 to the
@@ -21,7 +25,8 @@ import Std.Net.Dns.StubResolver as resolvers;
 .Since("0.3.0")
 export let SrvLookup = module (
     /// @brief One SRV target.
-    export const SrvTarget = class (
+    .Final
+    export let SrvTarget = class (
         /// @brief The priority (lower first).
         export last priority: int;
         /// @brief The relative weight within the priority.
@@ -32,7 +37,7 @@ export let SrvLookup = module (
         export last target: names.DnsName;
 
         /// @brief A target.
-        export const init = func(rank: int, share: int, service_port: int, host: names.DnsName) {
+        export let init = func(rank: int, share: int, service_port: int, host: names.DnsName) {
             priority = rank;
             weight = share;
             port = service_port;
@@ -40,7 +45,7 @@ export let SrvLookup = module (
         };
 
         /// @brief Equal when every field is.
-        export override const equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other !is that: SrvTarget) {
                 return false;
             }
@@ -49,24 +54,24 @@ export let SrvLookup = module (
         };
 
         /// @brief Combines the fields.
-        export override const hash_code = func -> uint32 => hashing.combine(hashing.combine(hashing.combine(
+        export override let hash_code = func -> uint32 => hashing.combine(hashing.combine(hashing.combine(
             target.hash_code(), priority as uint32), weight as uint32), port as uint32);
 
         /// @brief Text such as "10 60 5060 sip.example.com.".
-        export override const to_string = func -> string => priority.to_string() + " " + weight.to_string() + " "
+        export override let to_string = func -> string => priority.to_string() + " " + weight.to_string() + " "
             + port.to_string() + " " + target.to_string();
     );
 
     /// @brief SRV lookups through a resolver.
-    .[NotThreadSafe]
-    export const SrvLookup = class (
+    .[Final, NotThreadSafe]
+    export let SrvLookup = class (
         /// @brief The resolver.
         last resolver: resolvers.StubResolver;
         /// @brief The source for weighted selection.
-        last random: Random;
+        last random: RandomSource;
 
         /// @brief A lookup over `stub` choosing with `source`.
-        export const init = func(stub: resolvers.StubResolver, source: Random) {
+        export let init = func(stub: resolvers.StubResolver, source: RandomSource) {
             resolver = stub;
             random = source;
         };
@@ -74,7 +79,7 @@ export let SrvLookup = module (
         /// @brief The ordered targets of `_service._proto.domain`; empty when the service is not available (no
         /// records, a name error, or the single target ".").
         .NoDiscard
-        export const lookup = func(service: string, proto: string, domain: string) -> Result<SrvTarget[list]> {
+        export let lookup = func(service: string, proto: string, domain: string) -> Result<SrvTarget[list]> {
             last answer = resolver.lookup(service_name(service, proto, domain), messages.TypeSrv)?;
             last found = targets_from(answer.records);
             return if (found.length == 1 && found[0].target.is_root()) Result<SrvTarget[list]>.Ok(new)
@@ -84,7 +89,7 @@ export let SrvLookup = module (
         /// @brief The socket addresses of every target, in target order, each target's addresses in resolver
         /// order. Targets that do not resolve are skipped; Err (Io NotFound) when none resolves.
         .NoDiscard
-        export const socket_addresses = func(service: string, proto: string, domain: string) -> Result<SocketAddr[list]> {
+        export let socket_addresses = func(service: string, proto: string, domain: string) -> Result<SocketAddr[list]> {
             last out: SocketAddr[list] = new;
             for (let target in lookup(service, proto, domain)?) {
                 match (resolver.resolve(target.target.to_string())) {
@@ -105,7 +110,7 @@ export let SrvLookup = module (
         };
 
         /// @brief Text "SrvLookup".
-        export override const to_string = func -> string => "SrvLookup";
+        export override let to_string = func -> string => "SrvLookup";
     );
 
     /// @brief The owner name "_service._proto.domain." (underscores added when missing).
@@ -135,7 +140,7 @@ export let SrvLookup = module (
 
     /// @brief Orders targets by priority, and within a priority by RFC 2782 weighted random selection.
     .NoDiscard
-    export let order_targets = func(targets: SrvTarget[list], source: Random) -> SrvTarget[list] {
+    export let order_targets = func(targets: SrvTarget[list], source: RandomSource) -> SrvTarget[list] {
         last out: SrvTarget[list] = new;
         last priorities: int[list] = new;
         for (let target in targets) {

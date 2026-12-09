@@ -5,6 +5,7 @@ import Std.Crypto.Asymmetric.Rsa as rsa;
 import Std.Crypto.Asymmetric.RsaOaep as rsa_oaep;
 import Std.Crypto.Asymmetric.RsaPkcs1v15 as rsa_pkcs1v15;
 import Std.Crypto.Asymmetric.RsaPss as rsa_pss;
+import Std.Crypto.Random.ChaCha20Drbg as drbg;
 import Std.Test as test;
 import RsaVectors as vectors;
 
@@ -71,7 +72,7 @@ let RsaTests = module (
     export let test_wipe_clears_serialized_material_and_keeps_public_verification = func {
         last key = private_key("2048");
         last exposed = key.expose();
-        last signer = new rsa_pss.RsaPssSigner(key, Algorithm.Sha256, 0);
+        last signer = new rsa_pss.RsaPssSigner(key, Algorithm.Sha256, 0, new drbg.ChaCha20Drbg(seed_of(6)));
         last message: uint8[list] = new([1, 2, 3]);
         last signature = test.assert_ok(signer.sign_with_salt(message, new));
         key.wipe();
@@ -88,7 +89,8 @@ let RsaTests = module (
         for (let i = 0; i < rows.length; i += 6) {
             last key = private_key(rows[i]);
             last salt_length = test.assert_ok(int.parse(rows[i + 2]));
-            last signer = new rsa_pss.RsaPssSigner(key, hash_of(rows[i + 1]), salt_length);
+            last signer = new rsa_pss.RsaPssSigner(key, hash_of(rows[i + 1]), salt_length,
+                new drbg.ChaCha20Drbg(seed_of(7)));
             last message = decode(rows[i + 3]);
             last signature = test.assert_ok(signer.sign_with_salt(message, decode(rows[i + 4])));
             test.assert_equal_string(rows[i + 5], hex.encode(signature));
@@ -103,7 +105,7 @@ let RsaTests = module (
         last rows = vectors.oaep;
         for (let i = 0; i < rows.length; i += 6) {
             last key = private_key(rows[i]);
-            last oaep = new rsa_oaep.RsaOaep(hash_of(rows[i + 1]));
+            last oaep = new rsa_oaep.RsaOaep(hash_of(rows[i + 1]), new drbg.ChaCha20Drbg(seed_of(8)));
             last message = decode(rows[i + 2]);
             last label = decode(rows[i + 3]);
             last ciphertext = oaep.encrypt_with_seed(key.public_key, message, label, decode(rows[i + 4]));
@@ -149,12 +151,74 @@ let RsaTests = module (
         last keys: rsa.RsaPrivateKey[list] = new([private_key("2048"), private_key("3072"), private_key("4096")]);
         for (let i = 0; i < rows.length; i += 7) {
             last key = keys[if (rows[i + 1] == "2048") 0 else (if (rows[i + 1] == "3072") 1 else 2)];
-            last outcome = new rsa_oaep.RsaOaep(hash_of(rows[i + 2])).decrypt(key, decode(rows[i + 3]), decode(rows[i + 4]));
+            last outcome = new rsa_oaep.RsaOaep(hash_of(rows[i + 2]), new drbg.ChaCha20Drbg(seed_of(9))).decrypt(key, decode(rows[i + 3]), decode(rows[i + 4]));
             if (rows[i + 6] == "valid") {
                 test.assert_equal_string(rows[i + 5], hex.encode(test.assert_ok(outcome)));
             } else {
                 test.assert_err(outcome);
             }
         }
+    };
+
+    let seed_of = func(value: uint8) -> uint8[list] {
+        let out: uint8[list] = new;
+        for (let i = 0; i < 32; i++) {
+            out.append(value + (i as uint8));
+        }
+        return out;
+    };
+
+    /// @brief The next blinding factor a generator gives for a 2048-bit modulus: k-byte draws until one is
+    /// nonzero and below n (RFC 8017 sampling by rejection, as the library does it).
+    let next_factor = func(random: drbg.ChaCha20Drbg, modulus: uint8[list]) -> uint8[list] {
+        while (true) {
+            last candidate = random.fill(256);
+            let below = false;
+            let decided = false;
+            let zero = true;
+            for (let i = 0; i < 256; i++) {
+                if (!decided && candidate[i] != modulus[i]) {
+                    below = candidate[i] < modulus[i];
+                    decided = true;
+                }
+                zero = zero && candidate[i] == 0;
+            }
+            if (below && !zero) {
+                return candidate;
+            }
+        }
+        return new;
+    };
+
+    export let test_private_operations_draw_a_fresh_blinding_factor = func {
+        // Each decryption and each signature draws one factor from the object's generator: after two operations
+        // the generator is where a twin is after drawing two factors, and those two factors differ.
+        last key = private_key("2048");
+        last rows = vectors.oaep;
+        last oaep_seeded = new rsa_oaep.RsaOaep(hash_of(rows[1]), new drbg.ChaCha20Drbg(seed_of(1)));
+        last random = new drbg.ChaCha20Drbg(seed_of(2));
+        last oaep = new rsa_oaep.RsaOaep(hash_of(rows[1]), random);
+        last ciphertext = decode(rows[5]);
+        test.assert_equal_string(rows[2], hex.encode(test.assert_ok(oaep.decrypt(key, ciphertext, decode(rows[3])))));
+        test.assert_equal_string(rows[2], hex.encode(test.assert_ok(oaep.decrypt(key, ciphertext, decode(rows[3])))));
+        last twin = new drbg.ChaCha20Drbg(seed_of(2));
+        last modulus = key.public_key.modulus();
+        last first = next_factor(twin, modulus);
+        last second = next_factor(twin, modulus);
+        test.assert(hex.encode(first) != hex.encode(second));
+        test.assert_equal_string(hex.encode(twin.fill(16)), hex.encode(random.fill(16)));
+        test.assert_equal_string(rows[2], hex.encode(test.assert_ok(oaep_seeded.decrypt(key, ciphertext,
+            decode(rows[3])))));
+
+        last signing = new drbg.ChaCha20Drbg(seed_of(3));
+        last signer = new rsa_pss.RsaPssSigner(key, Algorithm.Sha256, 0, signing);
+        last message: uint8[list] = new([1, 2, 3]);
+        // Blinding leaves a deterministic (salt-free) signature unchanged.
+        test.assert_equal_string(hex.encode(test.assert_ok(signer.sign_with_salt(message, new))),
+            hex.encode(test.assert_ok(signer.sign_with_salt(message, new))));
+        last signing_twin = new drbg.ChaCha20Drbg(seed_of(3));
+        let _ = next_factor(signing_twin, modulus);
+        let _ = next_factor(signing_twin, modulus);
+        test.assert_equal_string(hex.encode(signing_twin.fill(16)), hex.encode(signing.fill(16)));
     };
 );

@@ -68,10 +68,16 @@ export let Idna = module (
     /// @brief The Unicode (U-label) form of a domain name: ASCII letters lowercased, each `xn--` label
     /// Punycode-decoded, dot variants replaced by `.`, a final root dot kept.
     ///
-    /// Errors (Parse, offset of the failing label): Empty as in to_ascii; Syntax for an `xn--` label that does
-    /// not decode.
+    /// The name must pass to_ascii first, so every decoded label meets the same validity criteria (UTS 46
+    /// section 4 step 4 applies them to the labels ToUnicode decodes): a decoded label never holds a dot, a
+    /// disallowed or unmapped scalar, a bidirectional control or a joiner out of place, and a name with a
+    /// right-to-left label meets CheckBidi. Like to_ascii it expects a UTS 46-mapped name; call map_uts46 first
+    /// for other input. Errors (Parse, offset of the failing label): those of to_ascii, so Syntax for an `xn--`
+    /// label that does not decode and InvalidCharacter for a decoded label that fails a criterion.
     .[NoDiscard, Pure, ThreadSafe]
     export let to_unicode = func(domain: string) -> Result<string> {
+        // Since 0.3.1 the decoded labels are checked; the text is still built from the input below.
+        last checked = convert_to_ascii(domain, std3: false)?;
         last labels = split_labels(domain)?;
         let text = "";
         for (let i = 0; i < labels.length; i++) {

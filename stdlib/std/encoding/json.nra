@@ -8,6 +8,7 @@ import * from Std.Core.Ordering;
 import * from Std.Core.Result;
 import Std.Collections.Sorting as sorting;
 import Std.Collections.StringMap as string_maps;
+import Std.Text.Strings as strings;
 import * from Std.Collections.StringMap;
 
 /// @brief JSON (RFC 8259; Stdlib.md section 13.1).
@@ -257,6 +258,109 @@ export let Json = module (
 
     // Parsing.
 
+    /// @brief The member positions of one object by name: an AVL tree over parallel lists, ordered by
+    /// `strings.compare`, so a lookup costs the same whatever the names' hash codes. A comparator would be a
+    /// function value, which a pure parse cannot call, so the order is written here.
+    .NotThreadSafe
+    let NameIndex = class (
+        /// @brief The name of each node.
+        last names: string[list] = new;
+        /// @brief The member position of each node.
+        last positions: int[list] = new;
+        /// @brief The smaller child of each node, or -1.
+        last lesser: int[list] = new;
+        /// @brief The greater child of each node, or -1.
+        last greater: int[list] = new;
+        /// @brief The height of each node's subtree; a leaf is 1.
+        last heights: int[list] = new;
+        /// @brief The root node, or -1 when empty.
+        let root: int = -1;
+
+        export let init = func {
+        };
+
+        /// @brief The position stored for `name`, or -1.
+        export let find = func(name: string) -> int {
+            let node = root;
+            while (node >= 0) {
+                last order = strings.compare(name, names[node]);
+                if (order == Ordering.Equal) {
+                    return positions[node];
+                }
+                node = if (order == Ordering.Less) lesser[node] else greater[node];
+            }
+            return -1;
+        };
+
+        /// @brief Stores `position` for `name`, which `find` does not hold.
+        export let add = func(name: string, position: int) {
+            root = insert_at(root, name, position);
+        };
+
+        let insert_at = func(node: int, name: string, position: int) -> int {
+            if (node < 0) {
+                names.append(name);
+                positions.append(position);
+                lesser.append(-1);
+                greater.append(-1);
+                heights.append(1);
+                return names.length - 1;
+            }
+            if (strings.compare(name, names[node]) == Ordering.Less) {
+                lesser[node] = insert_at(lesser[node], name, position);
+            } else {
+                greater[node] = insert_at(greater[node], name, position);
+            }
+            return balanced(node);
+        };
+
+        let height = func(node: int) -> int => if (node < 0) 0 else heights[node];
+
+        let measure = func(node: int) {
+            last a = height(lesser[node]);
+            last b = height(greater[node]);
+            heights[node] = (if (a > b) a else b) + 1;
+        };
+
+        let rotate_right = func(node: int) -> int {
+            last top = lesser[node];
+            lesser[node] = greater[top];
+            greater[top] = node;
+            measure(node);
+            measure(top);
+            return top;
+        };
+
+        let rotate_left = func(node: int) -> int {
+            last top = greater[node];
+            greater[node] = lesser[top];
+            lesser[top] = node;
+            measure(node);
+            measure(top);
+            return top;
+        };
+
+        let balanced = func(node: int) -> int {
+            measure(node);
+            last tilt = height(lesser[node]) - height(greater[node]);
+            if (tilt > 1) {
+                last child = lesser[node];
+                if (height(lesser[child]) < height(greater[child])) {
+                    lesser[node] = rotate_left(child);
+                }
+                return rotate_right(node);
+            }
+            if (tilt < -1) {
+                last child = greater[node];
+                if (height(greater[child]) < height(lesser[child])) {
+                    greater[node] = rotate_right(child);
+                }
+                return rotate_left(node);
+            }
+            return node;
+        };
+    );
+
     /// @brief A recursive-descent parser.
     ///
     /// Each method takes the text, its length, and the offset to start at, and returns the offset after what it
@@ -446,9 +550,11 @@ export let Json = module (
             last members: (string, JsonValue)[list] = new;
             // The member names, read without unpacking the tuples, and the
             // member positions by name once the object is large enough
-            // that scanning for a repeated name would cost more.
+            // that scanning for a repeated name would cost more. The
+            // positions are ordered by name, so names chosen to share a
+            // hash code cost no more than any others.
             last names: string[list] = new;
-            let positions: StringMap<int> = nil;
+            let positions: NameIndex = nil;
             let p = skip_whitespace(text, count, start + 1);
             if (p < count && text.byte_at(p) == 125) {
                 value = JsonValue.Object(members);
@@ -496,16 +602,16 @@ export let Json = module (
                         }
                     }
                     if (existing < 0 && size == 16) {
-                        positions = string_maps.create<int>();
+                        positions = new NameIndex();
                         for (let k = 0; k < size; k++) {
-                            positions.set(names[k], k);
+                            positions.add(names[k], k);
                         }
-                        positions.set(name, size);
+                        positions.add(name, size);
                     }
                 } else {
-                    existing = optional.value_or<int>(positions.get(name), -1);
+                    existing = positions.find(name);
                     if (existing < 0) {
-                        positions.set(name, members.length);
+                        positions.add(name, members.length);
                     }
                 }
                 if (existing >= 0) {

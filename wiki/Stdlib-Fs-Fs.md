@@ -35,37 +35,37 @@ The following public declarations are taken from the module source; each links t
   Combines the hashes of the kind, size, and modification time. Tagged `.Pure`.
 - **Fs.FileMetadata** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L57)
   Formats the metadata as Kind(size, modified), with nil for an absent timestamp. Tagged `.Pure`.
-- **Fs** · [`export const CopyBufferSize: int = 65536`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L80)
+- **Fs** · [`export const CopyBufferSize: int = 65536`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L84)
   Bytes per read and write of copy_file and read_bytes.
-- **Fs** · [`export let read_bytes = func(path: Path) -> result.Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L84)
+- **Fs** · [`export let read_bytes = func(path: Path) -> result.Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L88)
   Reads all bytes from the path and closes the file before returning. Tagged `.NoDiscard`.
-- **Fs** · [`export let read_text = func(path: Path) -> result.Result<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L97)
+- **Fs** · [`export let read_text = func(path: Path) -> result.Result<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L101)
   The file's text; invalid UTF-8 fails with InvalidData. Tagged `.NoDiscard`.
-- **Fs** · [`export let write_bytes = func(path: Path, data: uint8[list]) -> result.Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L112)
+- **Fs** · [`export let write_bytes = func(path: Path, data: uint8[list]) -> result.Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L116)
   Creates or truncates the file and writes the bytes. Tagged `.NoDiscard`.
-- **Fs** · [`export let write_text = func(path: Path, text: string) -> result.Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L118)
+- **Fs** · [`export let write_text = func(path: Path, text: string) -> result.Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L122)
   Creates or truncates the file and writes the UTF-8 bytes of the text. Tagged `.NoDiscard`.
-- **Fs** · [`export let append_text = func(path: Path, text: string) -> result.Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L124)
+- **Fs** · [`export let append_text = func(path: Path, text: string) -> result.Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L128)
   Creates the file if needed and writes the text at its end. Tagged `.NoDiscard`.
-- **Fs** · [`export let exists = func(path: Path) -> result.Result<bool>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L130)
+- **Fs** · [`export let exists = func(path: Path) -> result.Result<bool>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L134)
   Ok(false) for NotFound; other failures are errors. Follows links. Tagged `.NoDiscard`.
-- **Fs** · [`export let metadata = func(path: Path) -> result.Result<FileMetadata>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L139)
+- **Fs** · [`export let metadata = func(path: Path) -> result.Result<FileMetadata>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L143)
   The kind, size in bytes, and last modification time of an entry, following links. Tagged `.NoDiscard`.
-- **Fs** · [`export let list = func(path: Path) -> result.Result<Path[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L148)
+- **Fs** · [`export let list = func(path: Path) -> result.Result<Path[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L152)
   The directory's entries joined to `path`, sorted by name bytes. Tagged `.NoDiscard`.
-- **Fs** · [`export let create_directory = func(path: Path) -> result.Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L165)
+- **Fs** · [`export let create_directory = func(path: Path) -> result.Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L169)
   Creates a single directory. Missing parents and an existing entry are reported as errors. Tagged `.NoDiscard`.
-- **Fs** · [`export let create_directories = func(path: Path) -> result.Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L171)
+- **Fs** · [`export let create_directories = func(path: Path) -> result.Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L175)
   Creates the directory and any missing parents; succeeds when the directory already exists. Tagged `.NoDiscard`.
-- **Fs** · [`export let remove_file = func(path: Path) -> result.Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L202)
+- **Fs** · [`export let remove_file = func(path: Path) -> result.Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L206)
   Removes a file or another entry that is not a directory, such as a link (the link, not its target). Tagged `.NoDiscard`.
-- **Fs** · [`export let remove_directory = func(path: Path) -> result.Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L208)
+- **Fs** · [`export let remove_directory = func(path: Path) -> result.Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L212)
   Removes an empty directory. Tagged `.NoDiscard`.
-- **Fs** · [`export let remove_tree = func(path: Path) -> result.Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L217)
-  Removes `path` and, for a directory, everything below it: depth first, in sorted order. Links and other entries of kind Other are removed without descending into them. Stops at the first error. Tagged `.NoDiscard`.
-- **Fs** · [`export let rename = func(from: Path, to: Path) -> result.Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L249)
+- **Fs** · [`export let remove_tree = func(path: Path) -> result.Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L222)
+  Removes `path` and, for a directory, everything below it: depth first, in sorted order. Links and other entries of kind Other are removed without descending into them, also when another process replaces a directory of the tree by a link while it runs: the host walks the tree through directory descriptors and opens each directory without following a link. Stops at the first error. Tagged `.NoDiscard`.
+- **Fs** · [`export let rename = func(from: Path, to: Path) -> result.Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L264)
   Renames or moves an entry, replacing an existing file at `to`. Tagged `.NoDiscard`.
-- **Fs** · [`export let copy_file = func(from: Path, to: Path) -> result.Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L256)
+- **Fs** · [`export let copy_file = func(from: Path, to: Path) -> result.Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L271)
   Copies a file's bytes through a 65,536-byte buffer, replacing an existing target. Both files are closed on every path. Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 
@@ -113,7 +113,7 @@ Needs P2 for every host operation and T1 for `Path`.
 | `list(path)` | A `Result` of a built-in list of `Path`: the directory's entries joined to `path`, sorted by name bytes. |
 | `create_directory(path)`, `create_directories(path)` | The second creates missing parents and succeeds when the directory exists. |
 | `remove_file(path)`, `remove_directory(path)` | `remove_directory` requires an empty directory. |
-| `remove_tree(path)` | Removes depth first, in sorted order, without descending into an entry of kind `Other`. Stops at the first error. |
+| `remove_tree(path)` | Removes depth first, in sorted order, without descending into a link or an entry of kind `Other`. Stops at the first error, reported as `remove tree failed` with the path given. On Linux, macOS and other POSIX systems the host removes the tree in one service through directory descriptors, so a directory replaced by a link while it runs is removed as a link and not followed ([NVM](NVM), `neura.fs.remove_tree`); on Windows the library removes it entry by entry through paths, which can follow a directory replaced by a link between its steps. |
 | `rename(from, to)`, `copy_file(from, to)` | `copy_file` streams through a 65,536-byte buffer, replaces an existing target, and closes both files on every path. |
 
 "On every path" is written out in each function as explicit `match` arms that close before returning the error. There is nothing to defer to.

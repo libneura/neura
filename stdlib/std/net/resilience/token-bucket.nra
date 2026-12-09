@@ -92,6 +92,12 @@ export let TokenBucket = module (
             return Result<bool>.Ok(true);
         };
 
+        /// @brief The monotonic reading, in nanoseconds, at which the bucket is full again if nothing more is
+        /// taken: its last refill plus the time to earn what is missing. -1 before its first request, when it is
+        /// full. A denied request leaves it unchanged.
+        .[NoDiscard, Since("0.3.1")]
+        export let full_at = func -> int64 => if (stamp < 0) -1 else stamp + wait_for(full() - level);
+
         /// @brief The level of a full bucket.
         const full = func -> int64 => (capacity as int64) * period;
 

@@ -16,7 +16,7 @@ export let Entropy = module (
     /// @brief Carries the provider's entropy bytes or error code.
     const FillOutcome = enum (Ok(uint8[list]), Error(uint32));
     // The native provider accepts requests of at most 1 MiB.
-    let MaximumRequest = 1048576;
+    const MaximumRequest: int = 1048576;
     let fill_entropy = func(count: int) -> FillOutcome host("neura.entropy.fill", 1);
     let fill_hardware = func(count: int) -> FillOutcome host("neura.entropy.hardware", 1);
 

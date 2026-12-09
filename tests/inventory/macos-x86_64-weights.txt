@@ -378,6 +378,8 @@ lifetime-wide-recursive-enum 1
 version-consistency 1
 app-ui-model-host-events 1
 expressions-nil-loop-scaling 1
+expressions-optional-layout 8
+expressions-optional-scaling 2
 platform-file 1
 server-http-wire 1
 specialization-growing-wrapper-tuple 1

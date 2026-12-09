@@ -382,6 +382,8 @@ diagnostics-unit-sink 1  # measured: Tier 1 Windows shards, run 46216583896 (a66
 diagnostics-unit-source-map 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 diagnostics-unit-width 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 expressions-nil-loop-scaling 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
+expressions-optional-layout 10  # estimate: not yet measured on Windows (a few neura builds and runs)
+expressions-optional-scaling 2  # estimate: not yet measured on Windows (ten neura checks)
 expressions-nil-summary-kinds 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 expressions-nil-table 1  # estimated: one emit-ir per program, like expressions-nil-summary-kinds
 hpack-codec 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)

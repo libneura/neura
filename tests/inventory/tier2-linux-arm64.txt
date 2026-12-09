@@ -96,6 +96,8 @@ expressions-nil-dispatch
 expressions-nil-elision
 expressions-nil-intentional
 expressions-nil-loop-scaling
+expressions-optional-layout
+expressions-optional-scaling
 expressions-nil-narrowing
 expressions-nil-override-defaults
 expressions-nil-summary-kinds

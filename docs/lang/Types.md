@@ -375,6 +375,31 @@ if (entry is LogEntry) {
 
 A `T` is accepted where `T?` is expected, and is wrapped in exactly one layer: in the initializer of a binding or field, an assignment, an argument, a `return` value or a result written with `=>`, an element of a collection literal, a payload or record field in a construction, and each arm of an `if` or `match` expression whose expected type is `T?`. A `T?` where `T??` is expected gains one layer, and a `D?` where `B?` is expected, with `D` a subclass of `B`, keeps its absence. A `T` is never lifted to `T??` ([E0403](../diagnostics/E0403.md)). In overload selection a lift ranks below an exact match, an upcast and a contextual literal, and above packing into `any` ([Function overloads](CoreLanguage.md#function-overloads)).
 
+A literal that fits a parameter's type matches it contextually, which ranks above lifting the literal into an optional parameter: below, `describe(200)` takes the `uint8` alternative, while an `int` variable, which does not fit `uint8`, is lifted into `int?`.
+
+<!-- example: run -->
+```neura
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let describe = func(value: uint8) -> string => "uint8 " + value.to_string()
+    or func(value: int?) -> string => "int? " + (value ?? 0).to_string();
+
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let count: int = 200;
+        console.print_line(describe(200));
+        console.print_line(describe(count));
+        return program.ExitCode.Ok;
+    };
+);
+```
+
+```text
+uint8 200
+int? 200
+```
+
 Inference takes a parameter's optional layer from the argument: a parameter `T?`, at any depth of its type, infers `T = C` from an argument of type `C` (which it lifts) or `C?`, and `T = C?` from a `C??`; a parameter `T` infers `T = C?` from a `C?`. `nil` gives no type. Two arguments that give `C` and `C?` give `C?`; any other two types are [E0480](../diagnostics/E0480.md). A parameter `T??` with an argument `C` infers `T = C`, and the argument is then refused, since a lift adds one layer: write `x as C?`.
 
 <!-- example: check -->
@@ -430,6 +455,37 @@ let port = func(config: Config) -> int {
         return 0;
     }
     return config.endpoint.port;
+};
+```
+
+A local is narrowed across a call, which cannot assign it, but not across an assignment to it. A `let` field can change in any call, so it is never narrowed, even with no call in between: reading it again after the test is [E0592](../diagnostics/E0592.md).
+
+<!-- example: error: E0592 -->
+```neura
+let Endpoint = class ( export let port: int = 443; );
+let Config = class ( export let endpoint: Endpoint? = nil; );
+let port = func(config: Config) -> int {
+    if (config.endpoint != nil) {
+        return config.endpoint.port;
+    }
+    return 0;
+};
+```
+
+Bind the value to a local and test the local; the local stays narrowed until it is assigned:
+
+<!-- example: check -->
+```neura
+let Endpoint = class ( export let port: int = 443; );
+let Config = class ( export let endpoint: Endpoint? = nil; );
+let refresh = func(config: Config) {};
+let port = func(config: Config) -> int {
+    const endpoint = config.endpoint;
+    if (endpoint != nil) {
+        refresh(config);
+        return endpoint.port;
+    }
+    return 0;
 };
 ```
 

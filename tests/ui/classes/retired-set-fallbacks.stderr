@@ -25,7 +25,7 @@ error[E0296]: the constructor shorthand '=> set' is retired
    |                                ^^^ retired shorthand
    |
    = note: a class header declares the fields and the constructor that stores them: 'let Point = class (x: int, y: int) ( ... );'
-   = note: the explicit 'init' keeps the class as it is: the constructor is not exported, and a header's constructor is usable wherever the class is
+   = note: the explicit 'init' keeps the class as it is: the constructor is not exported, and a header's constructor can be called wherever the class can be named
 help: write the constructor's assignments
 
 error[E0296]: the constructor shorthand '=> set' is retired

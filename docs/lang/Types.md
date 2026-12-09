@@ -230,8 +230,9 @@ let origin = new Point(0, 0);
 
 | Rule | Detail |
 | --- | --- |
-| A component is a field. | `[export] [let] name: type [= default]`, preceded by tags and a documentation comment as a member is. It is `last` unless written `let`, and unexported unless written `export`, as any member is. Any other word before the name is [E0202](../diagnostics/E0202.md). |
-| The header declares the one constructor. | It is the constructor that stores each parameter in its field, in order, before the field initializers of the body run. It is exported: it can be called wherever the class can be named, so an unexported class with a header is constructed only where the class is visible. A class that needs a narrower constructor writes an explicit `init` instead of a header. |
+| A component is a field. | `[export] [let] name: type [= default]`, preceded by tags and a documentation comment as a member is. It is `last` unless written `let`, and unexported unless written `export`, as any member is. Any other word before the name, such as `const`, `static` or `last` (`last a: int` and `export last a: int` alike), is [E0202](../diagnostics/E0202.md). A component is not named `last`, a keyword, `init`, which is the constructor, or `instance`, which the constructor's parameter of that name would hide ([E0311](../diagnostics/E0311.md)). |
+| The header declares the one constructor. | It is exported: it can be called wherever the class can be named. It is `const` in a `const` class. A class that needs a narrower constructor writes an explicit `init` instead of a header. |
+| The components are stored before the body's field initializers run. | `new` evaluates its arguments, and the defaults of the components it does not give, left to right; the constructor stores the components in order; then the field initializers of the body run, in the order they are declared. |
 | A class with a header has no other `init`. | A second `init` is [E0302](../diagnostics/E0302.md). |
 | A class with a base has no header. | Its constructor is an explicit `init` that calls `super.init(...)` first ([E0202](../diagnostics/E0202.md)). |
 | A default is a literal constant. | As for a function's parameter, a default names no binding and no other component in this revision ([E0485](../diagnostics/E0485.md)). It is evaluated at the call. |
@@ -278,7 +279,7 @@ let Derived = class : Base (
 );
 ```
 
-The constructor shorthand `init = func(x, y: int) => set;` is retired ([E0296](../diagnostics/E0296.md)). `neura check --fix` writes the header in its place, or the explicit `init` with one assignment per parameter where a header would change the class: a base, a tagged constructor, a constructor that is not exported, fields in another order or with an initializer, an accessor or tag of their own, or a comment the rewrite would move. The explicit `init` keeps the constructor's tags and, in a class with a base, calls `super.init()` first. The fix never widens or narrows who can construct the class.
+The constructor shorthand `init = func(x, y: int) => set;` is retired ([E0296](../diagnostics/E0296.md)). `neura check --fix` writes the header in its place, or the explicit `init` with one assignment per parameter where a header would change the class: a base, a tagged constructor, a constructor that is not exported, fields in another order or with an initializer, an accessor or tag of their own, or a comment the rewrite would move. The explicit `init` keeps the constructor's tags and, in a class with a base, calls `super.init()` first. A shorthand without parameters stores nothing: the fix removes it, and the class has the constructor of a class without `init`. The fix never widens or narrows who can construct the class.
 
 ### Class inheritance
 

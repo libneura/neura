@@ -396,7 +396,8 @@ void retired_set_shorthand(const Declaration& owner, const Declaration& construc
     if (owner.base)
         return fallback("a header has no place for the base constructor's arguments", "the class has a base");
     if (!constructor.exported)
-        return fallback("the constructor is not exported, and a header's constructor is usable wherever the class is");
+        return fallback("the constructor is not exported, and a header's constructor can be called wherever the "
+                        "class can be named");
     if (!constructor.tags.empty())
         return fallback("a tag before 'class' is the class's and a component's is its field's, so a header has no "
                         "place for the constructor's tags",

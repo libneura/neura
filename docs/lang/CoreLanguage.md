@@ -128,7 +128,7 @@ On a definition, the introducer also says whether it can be replaced. `const` is
 | method of a class or module | cannot be overridden | can be overridden |
 | `override` method | overrides and closes (`override const`) | overrides and stays open (`override let`) |
 
-Some definitions can only be closed, because nothing extends or overrides them, and are written `const`: a function at file level, a static function, an extension function, the function members of a `const` class (its constructor and destructor included) and of a `const` module, an enum, a record, a singleton and the function members of a singleton. `let` there is [E0582](../diagnostics/E0582.md), whose fix writes `const`. An interface is open and is written `let`; `const` on one is [E0583](../diagnostics/E0583.md). A `let` function of a `let` class or module stays open, and nothing reports it.
+Some definitions can only be closed, because nothing extends or overrides them, and are written `const`: a function at file level, a static function, an extension function, the function members of a `const` class (its constructor and destructor included) and of a `const` module, an enum, a record, a singleton and the function members of a singleton. `let` there is [E0582](../diagnostics/E0582.md), whose fix writes `const`. An interface is open and is written `let`, and so is an interface's requirement without a body, which each class that implements the interface gives one; `const` on either is [E0583](../diagnostics/E0583.md). A `let` function of a `let` class or module stays open, and nothing reports it. `let Alias = Type;` binds a name to a type that exists and is no definition, so neither error applies to it.
 
 <!-- example: check -->
 ```neura

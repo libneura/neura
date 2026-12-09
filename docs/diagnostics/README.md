@@ -48,6 +48,7 @@ Errors about the grammar.
 | [E0220](E0220.md) | malformed using statement |
 | [E0221](E0221.md) | malformed generator or yield |
 | [E0222](E0222.md) | yield outside a generator |
+| [E0224](E0224.md) | retired listed destructuring |
 | [E0225](E0225.md) | positional argument after a named argument |
 | [E0226](E0226.md) | default value on a parameter that takes none |
 | [E0227](E0227.md) | malformed interpolated string |
@@ -287,6 +288,7 @@ Errors about inheritance, interfaces, construction, destruction, field accessors
 | [E0579](E0579.md) | unknown or misplaced derivation |
 | [E0590](E0590.md) | unsupported JSON codec shape |
 | [E0591](E0591.md) | override on a member that replaces nothing |
+| [E0598](E0598.md) | a place assigned twice in one multiple assignment |
 | [E0580](E0580.md) | type is not deeply immutable |
 | [E0581](E0581.md) | frozen storage is exposed or changed |
 

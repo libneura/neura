@@ -34,7 +34,7 @@ let describe = func(value: int32) -> string {
 
 `last x = e;` and `last x: T = e;` behave like a local `const`: assigning `x` again is error `E0401`. `last x: T;` declares `x` without a value; its type is required (`E0444`). `last` is a [reserved word](#reserved-words). It introduces a declaration where a statement or member can start and an identifier follows it, as in `last x`, `export last x`, and `static last x`; it names only a member, so `items.last()` is a call and `let last = 3;` is [E0284](../diagnostics/E0284.md). `last` does not destructure: `last (a, b) = e;` and `last [a]: (T,) = e;` are error `E0536`, because an index into a binding named `last` cannot contain `,` or be followed by `:`; destructure with `const (a, b) = e;` instead. `last [i] = e;` stays an assignment to an element of `last`.
 
-An annotation names the type, so the value need not repeat it. `new` without a class constructs the annotated type ([target-typed `new`](ObjectLifecycle.md#target-typed-new)), a destructuring declaration can annotate its names with a tuple type and give each name its own value ([typed and listed destructuring](Types.md#typed-and-listed-destructuring)), and a class body can be written where a type is expected ([anonymous classes](Types.md#anonymous-classes)).
+An annotation names the type, so the value need not repeat it. `new` without a class constructs the annotated type ([target-typed `new`](ObjectLifecycle.md#target-typed-new)), a [multiple declaration](#multiple-declarations) gives each name its own type and value, and a destructuring declaration can annotate its names with a tuple type ([typed destructuring](Types.md#typed-destructuring)), and a class body can be written where a type is expected ([anonymous classes](Types.md#anonymous-classes)).
 
 <!-- example: check -->
 ```neura
@@ -130,7 +130,79 @@ A local `last x: T;` is assigned by a plain assignment `x = value;`. The compile
 
 The analysis follows the syntax, not values: it treats every condition other than a Boolean literal as possibly true and possibly false, and a `&&` or `||` right operand as possibly skipped. A binding that is declared and never read need not be assigned. NeuraIR records a deferred local as a declaration without a value ([NeuraIR 1.10](../NirFormat.md#deferred-initialization)); the runtime traps a read before the first store in a frame, which the analysis rules out.
 
-A `last` instance field follows the same rules within each `init`; [Object lifecycle](ObjectLifecycle.md#last-fields) states them. A module, file, or static binding cannot be deferred (`E0447`).
+A `last` instance field follows the same rules within each `init`; [Object lifecycle](ObjectLifecycle.md#last-fields) states them. A module, file, or static binding cannot be deferred (`E0447`). A [multiple assignment](#multiple-assignment) assigns each of its deferred places by these rules, in the order of its stores.
+
+### Multiple declarations
+
+One `let`, `const`, or `last` declaration can declare several names: `let a, b = x, y;`. It is a statement of a block or a file; a class or module member, a declaration with modifiers or tags, and the initializer of a `for` loop declare one name each (`E0202`, and `E0909` for tags).
+
+```text
+multiple-declaration := ("let" | "const" | "last") group ("," group)* ["=" value ("," value)*] ";"
+group                := name ("," name)* [":" type]
+```
+
+- **Types.** The names are grouped as [grouped parameters](#grouped-parameters) are: a type written after a name belongs to that name and to the names before it back to the previous type. `let x, y: int = 1, 2;` gives both names `int`, and `let id: int64, name: string = get();` gives each its own type. Names after the last type have none, and take the type of their value.
+- **Values.** There is one value for each name, in order, or a single tuple of as many elements, which is taken apart as `let (a, b) = pair;` takes it ([Tuples](Types.md#tuples)). A value is checked against its name's type, which it takes as its expected type, so `new` without a class constructs the named type. Any other count is `E0436`; a single value that is not such a tuple is `E0426`.
+- **Order.** The values are evaluated from left to right, and then the names are bound, so no name is in scope in the values.
+- **`_`** declares no name: its value is evaluated and dropped.
+- **Deferred.** `last a, b: T;` declares each name without a value, to be assigned exactly once later, by the rules of [deferred assignment](#deferred-assignment); every name needs a type (`E0444`). `let` and `const` need values (`E0404`). A primitive reference (`&T`) is declared in a declaration of its own (`E0428`).
+
+<!-- example: check -->
+```neura
+let Point = class (
+    export let x: int = 0;
+);
+
+let width, height = 640, 480;
+const origin, corner: Point = new, new;
+let label: string, scale: float64 = "zoom", 2.0;
+
+let split = func(total: int) -> (int, int) {
+    return (total / 2, total % 2);
+};
+
+let describe = func() -> int {
+    let half, rest = split(width);
+    last low, high: int;
+    low, high = half - rest, half + rest;
+    return low + high;
+};
+```
+
+The listed destructuring of 0.3.0, `let (a, b) = x, y;`, is retired: it is [E0224](../diagnostics/E0224.md), whose fix writes `let a, b = x, y;`. Names in parentheses take a single tuple.
+
+### Multiple assignment
+
+`a, b = x, y;` assigns several places in one statement: two or more places, `=`, and one value for each place or a single tuple of as many elements. A place is anything a plain assignment can assign: a binding, a field, an element of an array or a list, a field with a setter, or a deferred `last` binding; `_` takes a value and drops it. Only `=` assigns several places (`E0202` for `a, b += 1, 2;`). It is a statement, and may be the initializer or the step of a `for` loop: `for (let i = 0; i < j; i, j = i + 1, j - 1) { }`.
+
+The statement runs in three phases:
+
+1. **Places**, from left to right: the receivers and indices of each place are evaluated and kept. An element place keeps its collection and its index, never the address of an element.
+2. **Values**, from left to right.
+3. **Stores**, from left to right: each place is stored, or its setter called, with its value. An element's index is checked against its collection's length at its store, not before.
+
+A trap in the first or second phase leaves every place as it was. A trap at the store of place *k* leaves the stores of places 1 to *k* − 1 done and the others not. A nil receiver traps where it is used: in the first phase when a field of it is read to reach the place, at its own store when it holds the place.
+
+Since every value is computed before any store, `a, b = b, a;` swaps two bindings and `xs[i], xs[j] = xs[j], xs[i];` two elements, also when `i == j`. A function a value calls sees the places as they were: in `xs[0], xs[1] = 10, shrink(xs);`, where `shrink` removes the list's first element, both indices are those of the list after `shrink` ran, and a store past its new end traps.
+
+The same binding, or the same chain of fields from one binding, written twice among the places is `E0598`: `a, a = 1, 2;` and `p.x, p.x = 1, 2;`. Elements are not compared, since their indices are known only when the statement runs.
+
+<!-- example: run -->
+```neura
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let a, b = 1, 2;
+        a, b = b, a;
+        let xs: int[list] = [1, 2, 3];
+        xs[0], xs[2] = xs[2], xs[0];
+        console.print_line($"{a} {b} {xs[0]} {xs[2]}");
+        return program.ExitCode.Ok;
+    };
+);
+```
 
 ### Documentation comments
 

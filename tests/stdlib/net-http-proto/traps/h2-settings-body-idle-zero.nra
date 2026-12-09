@@ -1,0 +1,14 @@
+// status: 134
+// stderr: invalid argument: h2 settings
+import Std.Time.Duration as duration;
+import Std.Net.Http.H2 as h2;
+import Std.Program as program;
+
+// Zero is not a body-idle timeout, so it cannot turn the limit off by accident: `H2.NoTimeout` is the no limit.
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        last settings = new h2.H2Settings().with_stall_timeouts(duration.of_seconds(10), duration.of_nanos(0),
+            duration.of_seconds(10));
+        return if (settings.body_idle_timeout.is_zero()) program.ExitCode.Ok else program.ExitCode.Failure;
+    };
+);

@@ -219,6 +219,7 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 - `ProtoReader.read_message` fails on a message nested more than 100 deep unless the reader is made with a larger limit.
 - `DnsCache` with a TTL clamp above 2^32 - 1 seconds now traps when it is made.
 - `WebSocket.close_within` takes, in a four-argument form, how many discarded data messages end the closing handshake's wait (`CloseDrainLimit`, 64, in the other forms).
+- A `serve_streams` stream is timed by the new `H2Settings.stream_idle_timeout` (5 minutes), counted from its last DATA in either direction, instead of the 1-minute body-idle timeout of buffered request bodies, so a server that is sending keeps its stream; `with_idle_bodies` sets both. Neither takes zero any more (it traps with "invalid argument: h2 settings"): `H2.NoTimeout` is their only no limit.
 
 ### Removed
 

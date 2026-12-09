@@ -54,6 +54,10 @@ import * from Std.Core.Unit;
 export let H2 = module (
     /// @brief The client connection preface, "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n" (section 3.4).
     export const Preface: string = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
+    /// @brief The body-idle and stream-idle setting that waits without limit: the longest duration, named so that
+    /// no limit is never set by a zero.
+    .Since("0.3.1")
+    export const NoTimeout: duration.Duration = duration.of_nanos(9223372036854775807);
 
     /// @brief The size of a frame header in octets (section 4.1).
     export const FrameHeaderSize: int = 9;
@@ -736,13 +740,20 @@ export let H2 = module (
         /// TimedOut. Zero waits without limit.
         .Since("0.3.1")
         export last request_head_timeout: duration.Duration;
-        /// @brief How long a server waits for more of a request body (one minute by default): counted from the
-        /// stream's opening or its last DATA with content, for each stream whose body has not ended, whose window
-        /// lets the client send, and that is not queued behind a running handler. Past it the stream is reset with
-        /// CANCEL and fails with `StalledCode`, and the connection goes on. A `serve_streams` stream whose
-        /// handler set a read timeout or a deadline is left to those. Zero waits without limit.
+        /// @brief How long a server waits for more of a request body it buffers for a handler (one minute by
+        /// default): counted from the stream's opening or its last DATA with content, for each stream whose body has
+        /// not ended, whose window lets the client send, and that is not queued behind a running handler. Past it
+        /// the stream is reset with CANCEL and fails with `StalledCode`, and the connection goes on. `NoTimeout`
+        /// waits without limit; zero is not a setting.
         .Since("0.3.1")
         export last body_idle_timeout: duration.Duration;
+        /// @brief The same for a `serve_streams` stream (five minutes by default), counted from its opening or its
+        /// last DATA with content in either direction, since a server that is sending is not idle. A stream whose
+        /// handler set a read timeout or a deadline is left to those. A bidirectional stream that may stay quiet
+        /// longer must raise this, send heartbeats, or set its own read timeout. `NoTimeout` waits without limit;
+        /// zero is not a setting.
+        .Since("0.3.1")
+        export last stream_idle_timeout: duration.Duration;
         /// @brief How long `send` waits for the WINDOW_UPDATE it needs (one minute by default), counted from when
         /// it blocked or the last WINDOW_UPDATE that raised the window it waited for, on a client and a server. Past
         /// it the stream is reset with CANCEL and fails with `StalledCode`, and the connection goes on. Zero waits
@@ -761,6 +772,7 @@ export let H2 = module (
             idle_timeout = duration.of_minutes(5);
             request_head_timeout = duration.of_seconds(10);
             body_idle_timeout = duration.of_minutes(1);
+            stream_idle_timeout = duration.of_minutes(5);
             window_stall_timeout = duration.of_minutes(1);
         }
         /// @brief Explicit values, with the connection buffer derived. A header-list limit outside 1 through
@@ -778,6 +790,7 @@ export let H2 = module (
             idle_timeout = duration.of_minutes(5);
             request_head_timeout = duration.of_seconds(10);
             body_idle_timeout = duration.of_minutes(1);
+            stream_idle_timeout = duration.of_minutes(5);
             window_stall_timeout = duration.of_minutes(1);
         }
         /// @brief Explicit values, the connection buffer included; one outside 1 through `MaxConnectionBuffer`, or
@@ -793,6 +806,7 @@ export let H2 = module (
             idle_timeout = duration.of_minutes(5);
             request_head_timeout = duration.of_seconds(10);
             body_idle_timeout = duration.of_minutes(1);
+            stream_idle_timeout = duration.of_minutes(5);
             window_stall_timeout = duration.of_minutes(1);
         }
         /// @brief Every value, the timeouts included. A preface timeout that is not positive, or a negative idle
@@ -812,17 +826,16 @@ export let H2 = module (
             idle_timeout = idle;
             request_head_timeout = duration.of_seconds(10);
             body_idle_timeout = duration.of_minutes(1);
+            stream_idle_timeout = duration.of_minutes(5);
             window_stall_timeout = duration.of_minutes(1);
         }
-        /// @brief Every value, the stall timeouts included; a negative one traps with "invalid argument: h2
-        /// settings", as the other values do.
+        /// @brief Every value, the stall timeouts included, with the default stream-idle timeout. A negative
+        /// timeout, or a body-idle timeout of zero, traps with "invalid argument: h2 settings", as the other values
+        /// do.
         or func(list_limit: int, streams: int, window: int, body: int, buffer: int, preface: duration.Duration,
             idle: duration.Duration, head: duration.Duration, body_idle: duration.Duration, stall: duration.Duration) {
             check_settings(list_limit, streams, window, body, buffer);
-            if (preface.is_zero() || preface.is_negative() || idle.is_negative() || head.is_negative()
-                || body_idle.is_negative() || stall.is_negative()) {
-                trap_with_message("invalid argument: h2 settings");
-            }
+            check_timeouts(preface, idle, head, body_idle, duration.of_minutes(5), stall);
             header_list_limit = list_limit;
             max_streams = streams;
             stream_window = window;
@@ -832,6 +845,25 @@ export let H2 = module (
             idle_timeout = idle;
             request_head_timeout = head;
             body_idle_timeout = body_idle;
+            stream_idle_timeout = duration.of_minutes(5);
+            window_stall_timeout = stall;
+        }
+        /// @brief Every value; a stream-idle timeout of zero traps too.
+        or func(list_limit: int, streams: int, window: int, body: int, buffer: int, preface: duration.Duration,
+            idle: duration.Duration, head: duration.Duration, body_idle: duration.Duration,
+            stream_idle: duration.Duration, stall: duration.Duration) {
+            check_settings(list_limit, streams, window, body, buffer);
+            check_timeouts(preface, idle, head, body_idle, stream_idle, stall);
+            header_list_limit = list_limit;
+            max_streams = streams;
+            stream_window = window;
+            max_body = body;
+            connection_buffer = buffer;
+            preface_timeout = preface;
+            idle_timeout = idle;
+            request_head_timeout = head;
+            body_idle_timeout = body_idle;
+            stream_idle_timeout = stream_idle;
             window_stall_timeout = stall;
         };
 
@@ -839,14 +871,23 @@ export let H2 = module (
         .[NoDiscard, Since("0.3.1")]
         export let with_timeouts = func(preface: duration.Duration, idle: duration.Duration) -> H2Settings =>
             new H2Settings(header_list_limit, max_streams, stream_window, max_body, connection_buffer, preface, idle,
-                request_head_timeout, body_idle_timeout, window_stall_timeout);
+                request_head_timeout, body_idle_timeout, stream_idle_timeout, window_stall_timeout);
 
-        /// @brief These settings with the request-head, body-idle and window-stall timeouts given; zero waits
-        /// without limit, and a negative one traps with "invalid argument: h2 settings".
+        /// @brief These settings with the request-head, body-idle and window-stall timeouts given; a zero head or
+        /// stall timeout waits without limit, `NoTimeout` is the body-idle timeout's no limit, and a negative
+        /// timeout or a zero body-idle one traps with "invalid argument: h2 settings".
         .[NoDiscard, Since("0.3.1")]
         export let with_stall_timeouts = func(head: duration.Duration, body_idle: duration.Duration,
             stall: duration.Duration) -> H2Settings => new H2Settings(header_list_limit, max_streams, stream_window,
-            max_body, connection_buffer, preface_timeout, idle_timeout, head, body_idle, stall);
+            max_body, connection_buffer, preface_timeout, idle_timeout, head, body_idle, stream_idle_timeout, stall);
+
+        /// @brief These settings with the body-idle timeouts of buffered request bodies and of `serve_streams`
+        /// streams given; `NoTimeout` waits without limit, and zero or a negative one traps with "invalid argument:
+        /// h2 settings".
+        .[NoDiscard, Since("0.3.1")]
+        export let with_idle_bodies = func(buffered: duration.Duration, streams: duration.Duration) -> H2Settings =>
+            new H2Settings(header_list_limit, max_streams, stream_window, max_body, connection_buffer, preface_timeout,
+                idle_timeout, request_head_timeout, buffered, streams, window_stall_timeout);
 
         /// @brief The fields by name.
         export override let to_string = func -> string => "H2Settings{header_list_limit=" + header_list_limit.to_string()
@@ -854,8 +895,18 @@ export let H2 = module (
             + ", max_body=" + max_body.to_string() + ", connection_buffer=" + connection_buffer.to_string()
             + ", preface_timeout=" + preface_timeout.to_string() + ", idle_timeout=" + idle_timeout.to_string()
             + ", request_head_timeout=" + request_head_timeout.to_string() + ", body_idle_timeout="
-            + body_idle_timeout.to_string() + ", window_stall_timeout=" + window_stall_timeout.to_string() + "}";
+            + body_idle_timeout.to_string() + ", stream_idle_timeout=" + stream_idle_timeout.to_string()
+            + ", window_stall_timeout=" + window_stall_timeout.to_string() + "}";
     );
+
+    let check_timeouts = func(preface: duration.Duration, idle: duration.Duration, head: duration.Duration,
+        body_idle: duration.Duration, stream_idle: duration.Duration, stall: duration.Duration) {
+        if (preface.is_zero() || preface.is_negative() || idle.is_negative() || head.is_negative()
+            || body_idle.is_zero() || body_idle.is_negative() || stream_idle.is_zero() || stream_idle.is_negative()
+            || stall.is_negative()) {
+            trap_with_message("invalid argument: h2 settings");
+        }
+    };
 
     let check_settings = func(list_limit: int, streams: int, window: int, body: int, buffer: int) {
         if (list_limit < 1 || list_limit > session.HardHeaderListLimit || streams < 1 || window < 1 || body < 0
@@ -1565,6 +1616,7 @@ export let H2 = module (
         last count_streams: bool;
         last head: duration.Duration;
         last body_idle: duration.Duration;
+        last stream_idle: duration.Duration;
         last stall: duration.Duration;
         /// @brief Whether the guard serves: only a server times request bodies.
         last serving: bool;
@@ -1593,9 +1645,11 @@ export let H2 = module (
         let stall_seen: int = 0;
         let raises_seen: int = -1;
         let stall_since: Optional<duration.Duration> = Optional<duration.Duration>.None;
-        /// @brief The streams waiting for body, the octets each had received when last seen, and since when.
+        /// @brief The streams waiting for body, the octets each had received and sent when last seen, and since
+        /// when.
         let body_ids: int[list] = new;
         let body_received: int64[list] = new;
+        let body_sent: int64[list] = new;
         let body_since: Optional<duration.Duration>[list] = new;
         /// @brief A stream whose stall limit passed before a read, and the stream whose limit the read waits for.
         let due_stream: int = 0;
@@ -1610,6 +1664,7 @@ export let H2 = module (
             count_streams = streams_count;
             head = settings.request_head_timeout;
             body_idle = settings.body_idle_timeout;
+            stream_idle = settings.stream_idle_timeout;
             stall = settings.window_stall_timeout;
             serving = server;
             in_preface = server;
@@ -1825,21 +1880,26 @@ export let H2 = module (
             } else {
                 stall_seen = 0;
             }
-            if (!serving || body_idle.is_zero()) {
+            if (!serving) {
                 return shortest;
             }
             last ids: int[list] = new;
             last received: int64[list] = new;
+            last sent: int64[list] = new;
             last since: Optional<duration.Duration>[list] = new;
             for (let stream in connection.streams) {
+                // A `serve_streams` stream is idle only while no DATA moves either way.
+                last limit = if (stream.incremental) stream_idle else body_idle;
                 if (stream.ended || stream.own_wait || stream.state == session.StreamState.Closed
-                    || stream.receive_window <= 0 || (connection.hold_queued && !stream.handled)) {
+                    || stream.receive_window <= 0 || (connection.hold_queued && !stream.handled)
+                    || limit.to_nanos() == NoTimeout.to_nanos()) {
                     continue;
                 }
+                last out = if (stream.incremental) stream.sent else 0;
                 let from = Optional<duration.Duration>.None;
                 let seen = false;
                 for (let i = 0; i < body_ids.length; i++) {
-                    if (body_ids[i] == stream.id && body_received[i] == stream.received) {
+                    if (body_ids[i] == stream.id && body_received[i] == stream.received && body_sent[i] == out) {
                         from = body_since[i];
                         seen = true;
                     }
@@ -1849,8 +1909,9 @@ export let H2 = module (
                 }
                 ids.append(stream.id);
                 received.append(stream.received);
+                sent.append(out);
                 since.append(from);
-                last left = left_of(body_idle, from);
+                last left = left_of(limit, from);
                 if (left.is_zero() || left.is_negative()) {
                     due_stream = stream.id;
                 } else if (!optional.is_some<duration.Duration>(shortest)
@@ -1861,6 +1922,7 @@ export let H2 = module (
             }
             body_ids = ids;
             body_received = received;
+            body_sent = sent;
             body_since = since;
             return shortest;
         };

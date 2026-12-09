@@ -214,6 +214,8 @@ export let H2Session = module (
         export let data: uint8[list] = new;
         /// @brief The whole body received so far, taken or not.
         export let received: int64 = 0;
+        /// @brief The DATA octets this end has sent on the stream.
+        export let sent: int64 = 0;
         /// @brief The largest body the stream buffers.
         export let max_body: int = 0;
         /// @brief Whether END_STREAM arrived.
@@ -576,6 +578,7 @@ export let H2Session = module (
                 progress(room);
                 send_window -= room;
                 stream.send_window -= room;
+                stream.sent += room;
                 if (last_piece) {
                     close_local(stream);
                     return bytes.ok();

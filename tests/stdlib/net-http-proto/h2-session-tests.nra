@@ -685,10 +685,11 @@ let H2SessionTests = module (
         return "";
     };
 
-    // Stall timeouts of 300 ms and an idle timeout of one second.
+    // Stall timeouts of 300 ms, for buffered bodies and `serve_streams` streams too, and an idle timeout of one
+    // second.
     let stall_settings = func -> h2.H2Settings => new h2.H2Settings().with_timeouts(durations.of_seconds(10),
         durations.of_seconds(1)).with_stall_timeouts(durations.of_millis(300), durations.of_millis(300),
-        durations.of_millis(300));
+        durations.of_millis(300)).with_idle_bodies(durations.of_millis(300), durations.of_millis(300));
 
     // Serves one connection with `stall_settings` to a client that sends the script of `stall` and then goes
     // silent; the client's summary.
@@ -765,6 +766,107 @@ let H2SessionTests = module (
             test.assert_with(strings.starts_with(outcome, if (own) "eof rst=0 goaway=0 headers="
                 else "eof rst=8 goaway=0 headers=-1"), outcome);
         }
+    };
+
+    // A raw client with a stream window of 100 octets: sends a request with "part" of its body, then for 2.4 seconds
+    // a WINDOW_UPDATE of 100 on stream 1 every 200 ms and no DATA, then the end of the body, and reads until the
+    // server closes or 5 seconds pass; the summary of what it read.
+    let window_client = func(port: int) -> string {
+        last script = strings.to_bytes(h2.Preface);
+        frame(script, 4, 0, 0, new([0, 4, 0, 0, 0, 100]));
+        frame(script, 1, 4, 1, get_block());
+        frame(script, 0, 0, 1, strings.to_bytes("part"));
+        last read: uint8[list] = new;
+        match (streams.connect("127.0.0.1", port, durations.of_seconds(5))) {
+            Result.Ok(stream) => {
+                test.assert_ok<Unit>(stream.write(script));
+                for (let i = 0; i < 12; i++) {
+                    pause_for(200);
+                    last more: uint8[list] = new;
+                    frame(more, 8, 0, 1, new([0, 0, 0, 100]));
+                    let _ = stream.write(more);
+                }
+                last rest: uint8[list] = new;
+                frame(rest, 0, 1, 1, strings.to_bytes("end"));
+                let _ = stream.write(rest);
+                stream.read_timeout = durations.of_seconds(5);
+                while (true) {
+                    match (stream.read(16384)) {
+                        Result.Ok(chunk) => {
+                            if (chunk.length == 0) {
+                                let _ = stream.close();
+                                return summary(read, "eof");
+                            }
+                            for (let b in chunk) {
+                                read.append(b);
+                            }
+                        },
+                        Result.Err(_) => {
+                            let _ = stream.close();
+                            return summary(read, "timeout");
+                        },
+                    }
+                }
+            },
+            Result.Err(problem) => {
+                return "connect failed";
+            },
+        }
+        return "";
+    };
+
+    // A `serve_streams` handler that takes "part", sends 1,000 octets, which the client's window lets through 100
+    // at a time for about two seconds while the client sends no DATA, then reads the rest of the body and ends the
+    // response.
+    let sending_handler = func(stream: h2.H2ServerStream) -> Result<Unit> {
+        let _ = stream.receive();
+        last fields: (string, string)[list] = new([(":status", "200")]);
+        stream.send_headers(fields, false)?;
+        last payload: uint8[list] = new;
+        for (let i = 0; i < 1000; i++) {
+            payload.append(120);
+        }
+        stream.send(payload, false)?;
+        while (true) {
+            match (stream.receive()?) {
+                Optional.Some(_) => {},
+                Optional.None => {
+                    return stream.send(new, true);
+                },
+            }
+        }
+        return Result<Unit>.Ok(Unit.Value);
+    };
+
+    // A `serve_streams` stream is idle only while no DATA moves either way: with a stream-idle timeout of one second,
+    // a stream whose server sends for two seconds while its client sends only window is not reset, and the
+    // body-idle timeout of buffered bodies stays at 300 ms.
+    export let test_a_sending_stream_is_not_idle = func() -> void {
+        last settings = new h2.H2Settings().with_timeouts(durations.of_seconds(10), durations.of_seconds(1))
+            .with_idle_bodies(durations.of_millis(300), durations.of_seconds(1));
+        last listener = test.assert_ok<listeners.TcpListener>(listeners.bind("127.0.0.1", 0));
+        let outcome = "";
+        scope {
+            last client = spawn window_client(listener.local_port);
+            match (listener.accept()) {
+                Result.Ok(stream) => {
+                    let _ = h2.serve_streams(new h2.TcpTransport(stream), sending_handler, settings);
+                },
+                Result.Err(_) => {},
+            }
+            outcome = client.join();
+        }
+        let _ = listener.close();
+        test.assert_with(strings.starts_with(outcome, "eof rst=-1 goaway=0 headers="), outcome);
+        test.assert(!strings.ends_with(outcome, "headers=-1"));
+    };
+
+    // Zero is not a body-idle setting; `NoTimeout` is the only no limit.
+    export let test_body_idle_takes_no_zero = func() -> void {
+        test.assert_equal<int64>(h2.NoTimeout.to_nanos(), new h2.H2Settings().with_idle_bodies(h2.NoTimeout,
+            h2.NoTimeout).stream_idle_timeout.to_nanos());
+        test.assert_equal<int64>(300000000000, new h2.H2Settings().stream_idle_timeout.to_nanos());
+        test.assert_equal<int64>(60000000000, new h2.H2Settings().body_idle_timeout.to_nanos());
     };
 
     // A server that sends SETTINGS and then nothing, and reads until the client closes.

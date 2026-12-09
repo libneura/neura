@@ -58,7 +58,7 @@ Neura has interfaces with type parameters but no value parameters, and a class c
 | scrypt (2.8) | KAT | `hashlib.scrypt`: 5 cases, including RFC 7914's ("", "", 16, 1, 1, 64), r = 3, p = 3 | implemented |
 | Argon2id (2.8) | KAT | RFC 9106 section 5.3 (32 KiB, t = 3, p = 4, with secret and associated data) and 6 `openssl kdf ARGON2ID` cases: m 8 to 40, t 1 to 3, p 1 to 3, tags 4 to 100 bytes | implemented |
 | Balloon hashing (2.8) | logic | no standard vectors exist; an independent Python reference from the paper's Algorithm 1 (`balloon_reference.py`), 5 cases over SHA-256, SHA-512 and SHA3-256 | implemented |
-| PHC strings, `needs_rehash`, password hashing and verification (2.8) | logic | round trips, 11 rejections, verification against an `openssl` tag | implemented |
+| PHC strings, `needs_rehash`, password hashing and verification (2.8) | logic | round trips, rejections of malformed and non-canonical strings, verification against an `openssl` tag; hostile costs refused under a step limit far below one hash (`password-limits-tests.nra`) | implemented; costs are checked against `VerifyLimits` before any hashing |
 | Calibration to a target latency (2.8) | logic over host data | a deterministic test clock | implemented over a caller-supplied `Std.Time` clock |
 | AES-128/192/256 block, `AesBlock` (2.5) | KAT | `cryptography` ECB: the FIPS 197 Appendix C plaintext and a pattern block, encrypted and decrypted | implemented |
 | AES-GCM with 96-bit nonces (2.5) | KAT | `cryptography`: 18 cases, all three key sizes, 0 to 100 bytes, with and without associated data | implemented |

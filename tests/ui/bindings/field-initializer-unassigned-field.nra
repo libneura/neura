@@ -1,0 +1,8 @@
+// An initializer cannot read a field that only a constructor assigns.
+let Window = class (
+    export let width: int;
+    export let area: int = width * 2;
+    export let init = func(w: int) {
+        width = w;
+    };
+);

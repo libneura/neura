@@ -370,6 +370,8 @@ private:
     bool place_root(const Expr& expr) const;
     void merge_present_reads(PresentReads reads);
     bool field_needs_value(SymbolId owner, const Declaration& member);
+    std::vector<InstanceMember> instance_members(SymbolId cls);
+    void check_field_initializers(SymbolId cls, const Declaration& declaration);
     struct PresentMirror {
         Lowering& owner;
         std::vector<const Expr*> added{};
@@ -5483,6 +5485,11 @@ void Lowering::check_definite_assignment(const Declaration& function, SymbolId i
         options.instance_is_receiver = find("instance", ctx, function.span) == no_symbol;
         options.trap_is_builtin = find("trap_with_message", ctx, function.span) == no_symbol;
     }
+    std::vector<InstanceMember> members;
+    if (owner != no_symbol && symbol(owner).kind == SymbolKind::Class && function.name == "init") {
+        members = instance_members(owner);
+        options.members = members;
+    }
     const auto constructor = function.name_span.value_or(function.span);
     if (!fields.empty()) options.constructor = &constructor;
     auto accepted = neura::check_definite_assignment(function.parameters, function.body, fields, options);
@@ -5541,6 +5548,57 @@ bool names_storage_in(const Declaration& declaration, std::string_view name) {
 }
 
 } // namespace
+
+// The instance members of `cls` and of its bases, for R2 (ObjectLifecycle.md,
+// Definite initialization): fields, and as methods its functions and an
+// inherited field whose accessor a subclass may supply. A nearer
+// declaration hides a base's member of the same name.
+std::vector<InstanceMember> Lowering::instance_members(SymbolId cls) {
+    std::vector<InstanceMember> members;
+    std::set<std::string, std::less<>> seen;
+    for (auto scope = cls; scope != no_symbol && scope != root_class_; scope = symbol(scope).base) {
+        if (symbol(scope).kind != SymbolKind::Class || scope >= entries_.size()) break;
+        for (const auto& [name, id] : entries_[scope].names) {
+            const auto kind = symbol(id).kind;
+            if ((kind != SymbolKind::Field && kind != SymbolKind::Function) || name == "init" || name == "deinit" ||
+                !seen.insert(name).second)
+                continue;
+            bool method = kind == SymbolKind::Function;
+            if (!method && scope != cls && entries_[id].declaration)
+                method = std::ranges::any_of(entries_[id].declaration->accessors, [](const AccessorClause& clause) {
+                    return clause.dispatch != AccessorClause::Dispatch::None;
+                });
+            members.push_back({name, method, scope == cls});
+        }
+    }
+    return members;
+}
+
+// R2 for field initializers: in declaration order, an initializer reads only
+// earlier fields that have a value by then, and uses neither `instance` nor
+// a method (E0593).
+void Lowering::check_field_initializers(SymbolId cls, const Declaration& declaration) {
+    std::set<std::string, std::less<>> unready;
+    for (const auto& member : declaration.members)
+        if (member.kind == DeclKind::Binding && !member.static_member && !member.name.empty()) unready.insert(member.name);
+    if (unready.empty()) return;
+    std::vector<InstanceMember> members;
+    bool instance_is_receiver = true;
+    bool prepared = false;
+    for (const auto& member : declaration.members) {
+        if (member.kind != DeclKind::Binding || member.static_member || member.name.empty()) continue;
+        const bool deferred = member.last && !member.initializer;
+        if (member.initializer && !member.initializer->lambda) {
+            if (!prepared) {
+                members = instance_members(cls);
+                instance_is_receiver = find("instance", context(cls), declaration.span) == no_symbol;
+                prepared = true;
+            }
+            check_field_initializer(*member.initializer, member.name, members, unready, instance_is_receiver);
+        }
+        if (!deferred && !field_needs_value(cls, member)) unready.erase(member.name);
+    }
+}
 
 // R1 (Types.md, Definite initialization): a `let` instance field without an
 // initializer whose type is not optional needs a value from every
@@ -7172,6 +7230,7 @@ void Lowering::lower_declaration(SymbolId id) {
         if (declaration.kind == DeclKind::Module && !companion_primitive(id)) check_module_conformance(id);
         if (symbol(id).kind == SymbolKind::Class) {
             check_implicit_base_use(id, declaration);
+            check_field_initializers(id, declaration);
             const auto fields = reference_fields(declaration);
             if (!fields.empty()) {
                 auto ctx = context(id);

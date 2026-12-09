@@ -289,6 +289,7 @@ Errors about inheritance, interfaces, construction, destruction, field accessors
 | [E0590](E0590.md) | unsupported JSON codec shape |
 | [E0591](E0591.md) | override on a member that replaces nothing |
 | [E0592](E0592.md) | a member read or call through an optional |
+| [E0593](E0593.md) | use of a partly constructed instance |
 | [E0595](E0595.md) | static field without an initializer |
 | [E0580](E0580.md) | type is not deeply immutable |
 | [E0581](E0581.md) | frozen storage is exposed or changed |

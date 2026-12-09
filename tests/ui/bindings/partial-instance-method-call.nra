@@ -1,0 +1,10 @@
+// A method call on 'instance' before every field is assigned runs code of the
+// class on a partly constructed object.
+let Greeter = class (
+    export last name: string;
+    export let init = func(text: string) {
+        let shown = banner();
+        name = text + shown;
+    };
+    export let banner = func() -> string => "[" + name + "]";
+);

@@ -98,6 +98,45 @@ let LimitsTests = module (
             || text == "Unsupported: QUIC connect failed (127.0.0.1:443)", text);
     };
 
+    export let test_resource_limits_have_defaults_and_bounds = func {
+        last quic = settings(false, connections.StackStreamLimit, 0, config.CongestionAlgorithm.NewReno, false);
+        test.assert_equal_string("100000 1024 64 8", quic.stream_lifetime.to_string() + " "
+            + quic.max_open_streams.to_string() + " " + quic.max_handshakes.to_string() + " "
+            + quic.max_handshakes_per_source.to_string());
+        last refused: string[list] = new;
+        for (let limit in [0 as int64, 0 - 1, 65537]) {
+            refused.append(error.message(test.assert_err<config.QuicConfig>(quic.with_open_streams(limit))));
+        }
+        for (let pair in [(0 as int64, 1 as int64), (1025, 8), (64, 0), (8, 9)]) {
+            let (total, per_source) = pair;
+            refused.append(error.message(test.assert_err<config.QuicConfig>(quic.with_handshake_limits(total,
+                per_source))));
+        }
+        refused.append(error.message(test.assert_err<config.QuicConfig>(quic.with_stream_lifetime(0))));
+        refused.append(error.message(test.assert_err<config.QuicConfig>(quic.with_stream_lifetime(
+            config.MaxStreamLifetime + 1))));
+        last open = "the open-stream limit must be 1 through 65536";
+        last total = "the handshake limit must be 1 through 1024";
+        last source = "the handshake limit per source must be 1 through the handshake limit";
+        last lifetime = "the stream lifetime limit must be 1 through 2^60";
+        test.assert_equal_string(strings.join(new([open, open, open, total, total, source, source, lifetime,
+            lifetime]), "|"), strings.join(refused, "|"));
+        // The bounds themselves are accepted, and each setter keeps the others' values.
+        last open_widest = result.expect<config.QuicConfig>(quic.with_open_streams(config.MaxOpenStreams), "open");
+        last handshakes_widest = result.expect<config.QuicConfig>(open_widest.with_handshake_limits(
+            config.MaxHandshakes, config.MaxHandshakes), "handshakes");
+        last widest = result.expect<config.QuicConfig>(handshakes_widest.with_stream_lifetime(config.MaxStreamLifetime),
+            "lifetime");
+        test.assert_equal_string("1152921504606846976 65536 1024 1024", widest.stream_lifetime.to_string() + " "
+            + widest.max_open_streams.to_string() + " " + widest.max_handshakes.to_string() + " "
+            + widest.max_handshakes_per_source.to_string());
+        last narrowest = result.expect<config.QuicConfig>(result.expect<config.QuicConfig>(
+            quic.with_handshake_limits(1, 1), "handshakes").with_open_streams(1), "open");
+        test.assert_equal_string("100000 1 1 1", narrowest.stream_lifetime.to_string() + " "
+            + narrowest.max_open_streams.to_string() + " " + narrowest.max_handshakes.to_string() + " "
+            + narrowest.max_handshakes_per_source.to_string());
+    };
+
     export let test_read_timeout_is_checked = func {
         last builder = tls.builder();
         builder.set_versions(tls.TlsVersion.Tls13, tls.TlsVersion.Tls13);

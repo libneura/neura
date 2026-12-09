@@ -22,9 +22,11 @@ import Std.Net.Quic.VarInt as varint;
 /// QUIC stack (OpenSSL 4.1) cannot honour is the typed `Unsupported` of `create` too, so that no configuration
 /// is accepted here and refused only by `connect` or `bind`: a `max_datagram_frame_size` above 0 (RFC 9221
 /// datagrams), `early_data`, a congestion controller other than `NewReno`, stream limits other than the stack's
-/// 100, and kernel TLS offload. Since 0.3.1 a connection's stream lifetime limit is a setting too (100,000 streams
-/// by default, 1 through 2^60), which `with_stream_lifetime` checks: a value out of its bounds is a `quic.config`
-/// error. `new_controller` builds the configured controller (NewReno, the one the stack
+/// 100, and kernel TLS offload. Since 0.3.1 the provider's resource limits are settings too, each with a default
+/// and bounds that `with_stream_lifetime`, `with_open_streams` and `with_handshake_limits` check (a value out of
+/// them is a `quic.config` error): a connection's stream lifetime limit (100,000 streams, 1 through 2^60) and
+/// open-stream limit (1,024, 1 through 65,536), and an endpoint's limits on handshakes in progress (64 in total, 1
+/// through 1,024, and 8 per source, 1 through the total). `new_controller` builds the configured controller (NewReno, the one the stack
 /// runs) as a library state machine; `Std.Net.Quic.Cubic` and `Ledbat` are made directly.
 /// @see [Std.Net.Quic.QuicConfig](https://github.com/libneura/neura/wiki/Stdlib-Net-Quic-QuicConfig)
 .Since("0.3.0")
@@ -65,13 +67,17 @@ export let QuicConfig = module (
         .Since("0.3.1")
         export last stream_lifetime: int64;
         /// @brief The most streams a connection holds that are not closed (`QuicStream.close`), those it opened
-        /// and those it accepted: 1,024.
+        /// and those it accepted: 1,024 by default, 1 through 65,536 (`with_open_streams`). At the limit
+        /// `QuicConnection.open` fails with `quic.stream_limit`, which names it.
         .Since("0.3.1")
         export last max_open_streams: int64;
-        /// @brief The most connections an endpoint holds whose handshake has not been accepted: 64.
+        /// @brief The most connections an endpoint holds whose handshake has not been accepted: 64 by default, 1
+        /// through 1,024 (`with_handshake_limits`). Further clients wait in the QUIC stack's own queue.
         .Since("0.3.1")
         export last max_handshakes: int64;
-        /// @brief The most of `max_handshakes` from one source (an IPv4 address or an IPv6 /64): 8.
+        /// @brief The most of `max_handshakes` from one source (an IPv4 address or an IPv6 /64): 8 by default, 1
+        /// through `max_handshakes` (`with_handshake_limits`). A further client from that source is refused with an
+        /// immediate close.
         .Since("0.3.1")
         export last max_handshakes_per_source: int64;
 
@@ -105,6 +111,33 @@ export let QuicConfig = module (
             return Result<QuicConfig>.Ok(new QuicConfig(tls_config, max_bidirectional_streams,
                 max_unidirectional_streams, max_datagram_frame_size, idle_timeout, max_datagram_size, congestion,
                 early_data, read_timeout, limit, max_open_streams, max_handshakes, max_handshakes_per_source));
+        };
+
+        /// @brief This configuration with the open-stream limit `limit` (1 through 65,536), or a `quic.config`
+        /// error.
+        .[NoDiscard, Since("0.3.1")]
+        export let with_open_streams = func(limit: int64) -> Result<QuicConfig> {
+            if (limit < 1 || limit > MaxOpenStreams) {
+                return invalid("the open-stream limit must be 1 through 65536");
+            }
+            return Result<QuicConfig>.Ok(new QuicConfig(tls_config, max_bidirectional_streams,
+                max_unidirectional_streams, max_datagram_frame_size, idle_timeout, max_datagram_size, congestion,
+                early_data, read_timeout, stream_lifetime, limit, max_handshakes, max_handshakes_per_source));
+        };
+
+        /// @brief This configuration with an endpoint's handshake limits: `total` handshakes in progress (1 through
+        /// 1,024) and `per_source` of them from one source (1 through `total`); or a `quic.config` error.
+        .[NoDiscard, Since("0.3.1")]
+        export let with_handshake_limits = func(total: int64, per_source: int64) -> Result<QuicConfig> {
+            if (total < 1 || total > MaxHandshakes) {
+                return invalid("the handshake limit must be 1 through 1024");
+            }
+            if (per_source < 1 || per_source > total) {
+                return invalid("the handshake limit per source must be 1 through the handshake limit");
+            }
+            return Result<QuicConfig>.Ok(new QuicConfig(tls_config, max_bidirectional_streams,
+                max_unidirectional_streams, max_datagram_frame_size, idle_timeout, max_datagram_size, congestion,
+                early_data, read_timeout, stream_lifetime, max_open_streams, total, per_source));
         };
 
         /// @brief A new congestion controller of the configured algorithm as a library state machine: NewReno,

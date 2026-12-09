@@ -31,6 +31,7 @@
 //   accept_stream answer StreamLifetime, pending accepts included, and the
 //   peer, given no more stream credit, finds its opens refused once its
 //   credit is spent; limits out of their bounds are refused at the call.
+// - Lowered handshake limits (listen version 3) hold that many handshakes.
 // Winsock before anything that may include windows.h, in the order of
 // src/platform/windows.hpp.
 #ifdef _WIN32
@@ -1286,6 +1287,54 @@ int main(int argc, char** argv) {
             }
         }
         assert(f.now("close", {number(endpoint), number(0), text(""), number(seconds)}).success);
+
+        // Lowered handshake limits (listen version 3): 4 in total, 2 per
+        // source.
+        const auto lowered = f.now("listen@3", {text("127.0.0.1"), int32_value(0), text(cert), text(key),
+                                                texts({"spike"}), number(0), int32_value(1200), text(""),
+                                                number(handshake), number(4), number(2), number(1024),
+                                                number(100'000)});
+        assert(lowered.success);
+        const auto small = as_int64(lowered.value.elements.at(0));
+        const auto small_port = as_int32(lowered.value.elements.at(1));
+        const auto small_held = [&] { return quic_handshakes_for_testing(f.tables, small); };
+        const auto small_flood = [&](std::vector<std::string> local, int count) {
+            std::vector<std::unique_ptr<SilentClient>> clients;
+            for (int i = 0; i < count; ++i) {
+                auto client = silent_client(local[static_cast<std::size_t>(i) % local.size()].c_str(), small_port);
+                if (!client) return std::vector<std::unique_ptr<SilentClient>>{};
+                clients.push_back(std::move(client));
+            }
+            for (int round = 0; round < 2; ++round) {
+                for (auto& client : clients) {
+                    ERR_clear_error();
+                    static_cast<void>(SSL_connect(client->ssl));
+                }
+                pump(20);
+            }
+            return clients;
+        };
+        {
+            auto clients = small_flood({"127.0.0.1"}, 10);
+            std::cout << "  (10 silent clients from 127.0.0.1, limits 4 and 2: " << small_held() << " held)\n";
+            assert(small_held() == 2);
+        }
+        pump(static_cast<int>(handshake / 1'000'000) + 300);
+        assert(small_held() == 0);
+        {
+            std::vector<std::string> sources;
+            for (int last = 10; last < 20; ++last) sources.push_back("127.0.0." + std::to_string(last));
+            auto clients = small_flood(sources, 10);
+            if (clients.empty()) {
+                std::cout << "  (127.0.0.10 to .19 cannot be bound here: the lowered total is not checked)\n";
+            } else {
+                std::cout << "  (10 silent clients from 10 addresses, limits 4 and 2: " << small_held() << " held)\n";
+                assert(small_held() == 4);
+            }
+        }
+        std::cout << "PASS lowered handshake limits, 4 in total and 2 per source, hold 2 from one source and 4 in "
+                     "all\n";
+        assert(f.now("close", {number(small), number(0), text(""), number(seconds)}).success);
     }
     fs::remove_all(dir);
     return 0;

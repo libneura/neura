@@ -20,9 +20,10 @@ import * from Std.Core.Unit;
 /// every client as transport parameters. One `accept` may be pending at a time; a second fails at
 /// once with `quic.busy`.
 ///
-/// The endpoint takes clients' handshakes whether or not an `accept` is pending, and holds at most 64 that have
-/// not been accepted, at most 8 of them from one source (an IPv4 address, or the /64 prefix of an IPv6 address).
-/// A client whose source already has 8 is refused with an immediate close, so its `connect` fails at once and it
+/// The endpoint takes clients' handshakes whether or not an `accept` is pending, and holds at most
+/// `QuicConfig.max_handshakes` (64) that have not been accepted, at most `QuicConfig.max_handshakes_per_source` (8)
+/// of them from one source (an IPv4 address, or the /64 prefix of an IPv6 address);
+/// `QuicConfig.with_handshake_limits` sets both. A client whose source already has its limit is refused with an immediate close, so its `connect` fails at once and it
 /// may try again; further clients wait in the QUIC stack's own queue. A handshake that has not finished within
 /// the TLS configuration's handshake timeout from when the endpoint took it, or within 30 seconds when that
 /// timeout is zero, is freed, so clients that start a handshake and fall silent cannot keep others out. A

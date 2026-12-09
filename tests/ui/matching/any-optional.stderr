@@ -1,10 +1,9 @@
-error[E0492]: a value of type int32? cannot be held in any
+error[E0403]: expected any, got int32?
  --> $DIR/any-optional.nra:4:14
   |
 4 | let v: any = Optional<int>.Some(1);
-  |              ^^^^^^^^^^^^^^^^^^^^^ this has type int32?
+  |              ^^^^^^^^^^^^^^^^^^^^^ this has type int32?, which may be absent, and an any is never absent
   |
-  = note: an any holds a bool, a sized integer, a float, a string, a class or interface reference, or nil
-  = help: hold it in a class and pack the reference
+  = help: give a value for absence with '??', test it first so that it is present, or expect 'any?', which holds absence
 
-For more information about this error, try `neura explain E0492`.
+For more information about this error, try `neura explain E0403`.

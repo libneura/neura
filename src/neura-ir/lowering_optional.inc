@@ -82,6 +82,34 @@ IrNode Lowering::lift(IrNode value, const IrType& optional, const Span& span) {
 IrNode Lowering::fit_optional(IrNode value, const IrType& expected, const Span& span, Context& context) {
     const auto* payload = optional_payload(expected);
     if (!payload || value.type == expected) return value;
+    // Where `any?` is expected (Types.md, Optional types): a value is
+    // packed and lifted, and an optional `C?` or `V?` keeps its absence and
+    // packs a present payload. `C??` stays as it is for the caller's type
+    // check, since its two layers would become one.
+    if (payload->kind == TypeKind::Any && value.type.kind != TypeKind::Any) {
+        const auto* inner = optional_payload(value.type);
+        if (!inner) return lift(pack_any(std::move(value), span), expected, span);
+        if (optional_payload(*inner) || inner->kind == TypeKind::Any) return value;
+        const auto actual = value.type;
+        const auto saved = hidden_local("$optional", actual, span, context);
+        auto load = node(IrOp::Load, span, actual);
+        load.symbol = saved;
+        auto project = node(IrOp::EnumProject, span, *inner);
+        project.symbol = library_variant(actual.symbol, "Some", span);
+        project.text = "0";
+        project.operands.push_back(load);
+        auto select = node(IrOp::SelectValue, span, expected);
+        select.operands.push_back(presence_test(load, span, true));
+        select.body.push_back(absent_value(expected, span));
+        select.alternative.push_back(lift(pack_any(std::move(project), span), expected, span));
+        auto scoped = node(IrOp::ScopedValue, span, expected);
+        auto save = node(IrOp::Initialize, span);
+        save.symbol = saved;
+        save.operands.push_back(std::move(value));
+        scoped.body.push_back(std::move(save));
+        scoped.body.push_back(std::move(select));
+        return scoped;
+    }
     // A `T?` where `T??` is expected gains its one layer.
     if (value.type == *payload) return lift(std::move(value), expected, span);
     if (const auto* inner = optional_payload(value.type)) {

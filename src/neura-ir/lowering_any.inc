@@ -71,11 +71,18 @@ void Lowering::reserve_any(const std::string& name, const Span& span, std::strin
 // E0605. A type parameter's value is checked on the specialized program.
 IrNode Lowering::pack_any(IrNode inner, const Span& span) {
     if (inner.type.kind == TypeKind::Any) return inner;
+    // An `any` is never absent: an optional is not packed into it
+    // (Types.md, Optional types).
+    if (optional_payload(inner.type))
+        throw Diagnostic(span, "expected any, got " + describe(inner.type)).with_code("E0403")
+            .label("this has type " + describe(inner.type) + ", which may be absent, and an any is never absent")
+            .help("give a value for absence with '?" "?', test it first so that it is present, or expect 'any?', "
+                  "which holds absence");
     reject_erasure(inner.type, any_type, span);
     if (!any_holdable(inner.type) && inner.type.kind != TypeKind::TypeParameter)
         throw Diagnostic(span, "a value of type " + shown(inner.type) + " cannot be held in any").with_code("E0492")
             .label("this has type " + shown(inner.type))
-            .note("an any holds a bool, a sized integer, a float, a string, a class or interface reference, or nil")
+            .note("an any holds a bool, a sized integer, a float, a string, or a class or interface reference")
             .help("hold it in a class and pack the reference");
     auto result = node(IrOp::AnyPack, span, any_type);
     result.operands.push_back(std::move(inner));
@@ -83,7 +90,10 @@ IrNode Lowering::pack_any(IrNode inner, const Span& span) {
 }
 
 IrNode Lowering::pack_expression(const Expr& expr, Context& context, bool call_argument) {
-    if (expr.kind == ExprKind::Nil) return pack_any(node(IrOp::Nil, expr.span, symbol(root_class()).type), expr.span);
+    if (expr.kind == ExprKind::Nil)
+        throw Diagnostic(expr.span, "nil requires an optional type").with_code("E0425")
+            .label("an any is never absent")
+            .help("expect 'any?' where the value may be absent");
     return pack_any(value(expr, context, nullptr, call_argument), expr.span);
 }
 

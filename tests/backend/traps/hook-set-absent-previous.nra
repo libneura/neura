@@ -1,0 +1,20 @@
+// status: 139
+// stderr: nil class reference
+// A named exception until class hooks are removed (Status.md, Optional types):
+// the previous 'instance' of a 'set' clause on a first admission is typed C
+// but is absent, and a member read through it traps.
+import Std.Io.Console as console;
+import Std.Program as program;
+let Log = class ( export static let s: string = ""; );
+let Session = class (
+    | set: { Log.s = instance.user; return value; };
+    export last user: string;
+    export let init = func(user: string) => set;
+);
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let s: Session = new Session("a");
+        console.print_line(s.user);
+        return program.ExitCode.Ok;
+    };
+);

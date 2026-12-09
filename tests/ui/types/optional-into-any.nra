@@ -1,0 +1,3 @@
+// An any is never absent: an optional is not packed into it.
+let Box = class ( export let n: int = 1; );
+let keep = func(b: Box?) -> any => b;

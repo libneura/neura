@@ -1,4 +1,5 @@
 #include "verifier.hpp"
+#include "optional_layout.hpp"
 #include "visibility.hpp"
 
 #include "pointer_safety.hpp"
@@ -651,8 +652,12 @@ private:
         const auto& type = entry.type;
         if (attribute.id == AttributeId::ParameterDefaultVariant) {
             const auto& variant = symbol(attribute.value.symbol);
-            if (variant.kind != SymbolKind::Variant || !variant.payload_types.empty() || type.kind != TypeKind::Enum ||
-                type.symbol != variant.owner)
+            // After specialization a one-word `C?` parameter has the type C,
+            // and its `nil` default names None of the erased instance.
+            const auto erased = variant.kind == SymbolKind::Variant && type.kind != TypeKind::Enum &&
+                                library_optional_payload(program_, variant.owner) == std::optional<IrType>(type);
+            if (variant.kind != SymbolKind::Variant || !variant.payload_types.empty() ||
+                (!erased && (type.kind != TypeKind::Enum || type.symbol != variant.owner)))
                 report(entry.span, "the default of " + name(id) + " is not a variant without payload of its type");
             return;
         }

@@ -1,0 +1,6 @@
+// A nil pattern needs an optional subject.
+let Color = enum (Red, Green);
+let f = func(c: Color) -> int => match (c) {
+    nil => 0,
+    _ => 1,
+};

@@ -402,8 +402,8 @@ private:
         if (expr.match) {
             read(expr.match->expressions.front(), in);
             for (const auto& arm : expr.match->arms) {
+                auto facts = arm_facts(expr.match->expressions.front(), arm, in);
                 begin_arm(arm);
-                auto facts = in;
                 if (arm.guard) facts = test(*arm.guard, facts).when_true;
                 if (arm.value) read(*arm.value, facts);
                 scopes_.pop_back();
@@ -416,6 +416,23 @@ private:
     void begin_arm(const MatchArm& arm) {
         scopes_.emplace_back();
         for (const auto& binding : arm.bindings) hide(binding.text);
+    }
+
+    // The facts in an arm whose pattern proves an optional subject present
+    // (Types.md, Narrowing): a type pattern of `match.is` whose type is not
+    // optional, and `Optional.Some(...)` of `match`. Its guard and result
+    // read the subject's place as present.
+    Present arm_facts(const Expr& subject, const MatchArm& arm, const Present& in) {
+        if (!arm.pattern) return in;
+        using Kind = PatternSyntax::Kind;
+        const auto& pattern = *arm.pattern;
+        bool proves = false;
+        if ((pattern.kind == Kind::Type || pattern.kind == Kind::Binding) && pattern.type)
+            proves = !optional_type(*pattern.type);
+        else if (pattern.kind == Kind::Variant)
+            proves = pattern.name == "Some" || pattern.name.ends_with("Optional.Some");
+        if (!proves) return in;
+        return with(in, place(subject, true));
     }
 
     void check_body(std::span<const Statement> statements, Flow& flow) {
@@ -525,7 +542,7 @@ private:
         read(stmt.expressions.front(), flow.present);
         const auto before = flow;
         for (const auto& arm : stmt.arms) {
-            auto selected = fork(before, before.present);
+            auto selected = fork(before, arm_facts(stmt.expressions.front(), arm, before.present));
             begin_arm(arm);
             if (arm.guard) selected.present = test(*arm.guard, selected.present).when_true;
             for (const auto& child : arm.body) check_statement(child, selected);

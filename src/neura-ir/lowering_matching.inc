@@ -210,6 +210,7 @@ std::string Lowering::cover_text(const CoverPattern& pattern, const IrType& type
             result += (i ? ", " : "") + cover_text(pattern.arguments[i], arguments[i]);
         return result + (arguments.size() == 1 ? ",)" : ")");
     }
+    if (optional_payload(type) && arguments.empty()) return "nil";
     result = symbol(type.symbol).name + "." + symbol(pattern.constructor).name;
     if (arguments.empty()) return result;
     const auto& names = symbol(pattern.constructor).payload_names;
@@ -314,8 +315,15 @@ Lowering::CoverPattern Lowering::lower_pattern(const PatternSyntax& pattern, con
     }
     case Kind::Variant:
         break;
+    case Kind::Nil: {
+        // The absent value of the outermost layer: Optional's None.
+        if (!optional_payload(type))
+            throw Diagnostic(pattern.span, "nil requires an optional type").with_code("E0425")
+                .label("the matched value has type " + describe(type) + ", which is never absent");
+        steps.push_back({presence_test(value, pattern.span, true), std::nullopt});
+        return {false, library_variant(type.symbol, "None", pattern.span), {}};
+    }
     case Kind::Type:
-    case Kind::Nil:
         throw Diagnostic(pattern.span, "a type pattern is not supported inside a match pattern").with_code("E0231");
     }
     if (type.kind != TypeKind::Enum)

@@ -400,6 +400,19 @@ let items: int?[] = [1, nil, 3];
 let unset = missing == nil;
 ```
 
+In a `match` on an optional, `nil` is the pattern of the absent value of the outermost layer, and the variant patterns of `Optional` stay patterns for the present value. Inside a variant pattern, `nil` matches an absent payload, so a `C??` has the three cases `nil`, `Optional.Some(nil)` and `Optional.Some(Optional.Some(c))`. `nil` and `Optional.None` match the same value, and coverage treats them as one. A `nil` pattern where the matched value is never absent is [E0425](../diagnostics/E0425.md).
+
+<!-- example: check -->
+```neura
+import * from Std.Core.Optional;
+let Box = class ( export let size: int = 1; );
+let describe = func(box: Box??) -> int => match (box) {
+    nil => 0,
+    Optional.Some(nil) => 1,
+    Optional.Some(Optional.Some(present)) => present.size + 1,
+};
+```
+
 #### Narrowing
 
 A read of an optional place that a test proves present has the payload type, for as long as the place cannot change. The tests are `x != nil`, `x !== nil`, `x == nil` and `x === nil` negated, `x` as a condition when it is an optional class or interface reference, and `x is T`. A test narrows through `!`, `&&` and `||`: in the first arm of an `if` statement or expression where the condition is true, in the `else` arm where it is false, in the right operand of `&&` or `||`, in a loop whose test is true, and in a `match` arm whose guard is true. It also narrows in the code after an `if` whose other arm cannot complete, as `if (x == nil) { return 0; }` does. A narrowing holds across calls and `yield`, since only the function's own code can assign its bindings.
@@ -543,7 +556,7 @@ let radius = func(shape: Shape) -> int {
 
 ### The type of a value at run time
 
-`typeof(value)` gives a `Std.Reflect.Core.TypeInfo` describing the class of the object a class or interface reference holds (`Circle` for a `Circle` held as `Shape`, kind `Nil` for nil), the type of the value an `any` holds, and the static type of every other value; `typeof(Type)` describes a type. See [typeof](CoreLanguage.md#typeof) (implemented, proposed).
+`typeof(value)` gives a `Std.Reflect.Core.TypeInfo` describing the class of the object a class or interface reference holds (`Circle` for a `Circle` held as `Shape`; an optional, such as `Shape?`, is described by its static type), the type of the value an `any` holds, and the static type of every other value; `typeof(Type)` describes a type. See [typeof](CoreLanguage.md#typeof) (implemented, proposed).
 
 ### Accessors
 
@@ -950,7 +963,7 @@ let count_integers = func(values: ...any) -> int {
     return integers;
 };
 
-let count = count_integers(7 as int64, "seven", 7.0, nil);
+let count = count_integers(7 as int64, "seven", 7.0, true);
 ```
 
 An `any` uses a `uint32` tag, a `uint64` for the scalar bits, a text handle and a root class reference. If a linked class can carry a hook policy, the reference also has its nil-policy word. Packing preserves text and object handles and clears the inactive words. Source and NeuraIR 1.12 modules compile to independently executable images. [Class hook representation](../design/Hooks030.md#representation)

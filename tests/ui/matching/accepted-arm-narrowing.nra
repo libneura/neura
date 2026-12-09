@@ -1,0 +1,13 @@
+// An arm whose pattern proves an optional subject present narrows the
+// subject's place in its guard and result: a type pattern of 'match.is', and
+// 'Optional.Some(...)' of 'match' (Types.md, Narrowing).
+import * from Std.Core.Optional;
+let Shape = class ( export let sides: int = 3; );
+let tested = func(value: Shape?) -> int => match.is (value) {
+    Shape if value.sides > 2 => value.sides,
+    _ => 0,
+};
+let matched = func(value: Shape?) -> int => match (value) {
+    Optional.Some(shape) if value.sides > 2 => value.sides + shape.sides,
+    _ => 0,
+};

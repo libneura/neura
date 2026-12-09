@@ -985,7 +985,7 @@ export let Main = module : program.Entry (
         let shape: Shape = new Circle();
         let none: Shape? = nil;
         let held: any = 7 as int64;
-        console.print_line(typeof(shape).name + " " + typeof(none).kind.to_string() + " " + typeof(held).name);
+        console.print_line(typeof(shape).name + " " + typeof(none).name + " " + typeof(held).name);
         console.print_line(typeof(int32[]).name + " " + typeof([1, 2]).kind.to_string());
         console.print_line((typeof(shape) === typeof(new Circle())).to_string());
         return program.ExitCode.Ok;
@@ -994,14 +994,14 @@ export let Main = module : program.Entry (
 ```
 
 ```text
-Circle Nil int64
+Circle Shape? int64
 int32[] Array
 true
 ```
 
 | Rule | Detail |
 | --- | --- |
-| A class or interface reference, `class` and `any` are described dynamically. | `typeof(shape)` of a `Circle` held as `Shape` is `Circle`; an `any` describes the value it holds. A nil reference, or an `any` holding nil, is kind `Nil` with the name `nil`; `typeof` never traps. |
+| A class or interface reference, `class` and `any` are described dynamically. | `typeof(shape)` of a `Circle` held as `Shape` is `Circle`; an `any` describes the value it holds. An optional, absent or present, is described by its static type, such as `Shape?` of kind `Enum`; `typeof` never traps. |
 | Every other value is described by its static type. | Scalars, `string`, tuples (`(int32, string)`), arrays (`int32[]`), lists (`int32[list]`), enums (`Optional<int32>`) and function values (`func(int32) -> int32`). In a generic function, `typeof(value)` and `typeof(T)` describe the type argument of each specialization. |
 | A type operand is described statically. | A built-in type name, a class, interface, record, enum or type parameter, a dotted path to one, an applied generic (`Box<int32>`), an array or a tuple type. A name that is both a type and a value is the type. |
 | `===` compares types. | `TypeInfo` is a record, so `typeof(a) === typeof(b)` compares kind and names and `==` compares identity. |

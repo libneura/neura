@@ -11,6 +11,6 @@ let Circle = class : Shape (
 let Other = class (
     export let value: int = 0;
 );
-const classify = func<T>(value: T) -> int => match.is (value) {
+let classify = func<T>(value: T) -> int => match.is (value) {
     _ => 1,
 };

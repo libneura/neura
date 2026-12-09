@@ -1,9 +1,9 @@
 // E0605: an overload group lowers its arguments before it chooses an
 // alternative; the chosen parameter of type class would still let the task
 // leave its scope.
-const keep = func(value: class) -> int => 1 or func(value: string) -> int => 2;
-const work = func() -> int => 1;
-const run = func() {
+let keep = func(value: class) -> int => 1 or func(value: string) -> int => 2;
+let work = func() -> int => 1;
+let run = func() {
     scope {
         let task = spawn work();
         let _ = keep(task);

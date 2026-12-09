@@ -12,7 +12,7 @@ let kept: Point = nil;
 
 let view: Pointer<Point> = nil;
 
-const run = func(owner: UniquePointer<Point>) {
+let run = func(owner: UniquePointer<Point>) {
     owner.with_mut(func(point: Point) {
         view = new Pointer<Point>(new cell.Cell<Point>(point));
     });

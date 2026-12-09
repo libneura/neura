@@ -1,3 +1,3 @@
 // A default is a constant, not the name of a binding (edge case 25).
 let other = 3;
-const f = func(a: int = other) -> int => a;
+let f = func(a: int = other) -> int => a;

@@ -11,15 +11,16 @@ let Geometry = module (
         let area = func() -> int64;
     );
 
-    export const Square = class implements Shape (
+    .Final
+    export let Square = class implements Shape (
         .Unit("cm")
         export let side: int64 = 0;
 
-        export const init = func(length: int64) {
+        export let init = func(length: int64) {
             side = length;
         };
 
-        export const area = func() -> int64 {
+        export let area = func() -> int64 {
             return side * side;
         };
     );

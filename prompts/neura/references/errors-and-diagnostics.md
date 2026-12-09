@@ -20,9 +20,9 @@ import Std.Core.Error as error;
 import Std.Core.Result as result;
 import Std.Core.Failure as failure;
 
-export const Validation = enum (Ok, Empty, TooLong { limit: int });
+export let Validation = enum (Ok, Empty, TooLong { limit: int });
 
-const validate = func(words: string[], limit: int) -> Validation {
+let validate = func(words: string[], limit: int) -> Validation {
     if (words.length == 0) {
         return Validation.Empty;
     }
@@ -33,14 +33,14 @@ const validate = func(words: string[], limit: int) -> Validation {
 };
 
 .NoDiscard
-const checked_ratio = func(numerator: int, denominator: int) -> result.Result<int> {
+let checked_ratio = func(numerator: int, denominator: int) -> result.Result<int> {
     if (denominator == 0) {
         return result.Result<int>.Err(error.custom("math.zero", "division by zero"));
     }
     return result.Result<int>.Ok(numerator / denominator);
 };
 
-const must_be_positive = func(value: int) {
+let must_be_positive = func(value: int) {
     if (value <= 0) {
         failure.trap("value must be positive");   // a deliberate trap: status 134
     }

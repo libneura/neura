@@ -9,11 +9,11 @@ synchronized let Counter = class (
     };
 );
 
-const bump = func(counter: Counter) -> void {
+let bump = func(counter: Counter) -> void {
     counter.add();
 };
 
-const run = func(owner: UniquePointer<Counter>) {
+let run = func(owner: UniquePointer<Counter>) {
     owner.with_mut(func(counter: Counter) {
         scope {
             spawn bump(counter);

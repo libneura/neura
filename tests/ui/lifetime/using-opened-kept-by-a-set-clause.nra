@@ -20,9 +20,9 @@ let Resource = class implements closeable.Closeable (
     export let close = func -> Result<Unit> => Result<Unit>.Ok(Unit.Value);
 );
 
-const open = func() -> Resource => new Resource();
+let open = func() -> Resource => new Resource();
 
-const work = func() -> Result<int> {
+let work = func() -> Result<int> {
     using (const source = open()) {
         source.flush();
     }

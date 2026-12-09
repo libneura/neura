@@ -12,7 +12,7 @@ import Std.Time.Duration as durations;
 import Std.Core.Result as result;
 import Std.Concurrent.Pending as pending;
 
-const nothing = func {};
+let nothing = func {};
 
 export let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

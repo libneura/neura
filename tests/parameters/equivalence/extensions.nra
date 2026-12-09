@@ -7,12 +7,12 @@ import Std.Program as program;
 import App.Texts as texts;
 import extensions from App.Texts;
 
-const note = func(text: string) -> string {
+let note = func(text: string) -> string {
     console.print_line("evaluate receiver");
     return text;
 };
 
-const mark = func(value: int) -> int {
+let mark = func(value: int) -> int {
     console.print_line("evaluate marks");
     return value;
 };

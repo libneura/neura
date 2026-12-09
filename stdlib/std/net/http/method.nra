@@ -9,7 +9,7 @@ import Std.Net.Http.Headers as headers;
 .Since("0.3.0")
 export let Method = module (
     /// @brief A request method.
-    export const HttpMethod = enum (Get, Head, Post, Put, Delete, Connect, Options, Trace, Patch, Extension(string));
+    export let HttpMethod = enum (Get, Head, Post, Put, Delete, Connect, Options, Trace, Patch, Extension(string));
 
     /// @brief The method named by `text` (exact case), or None when `text` is not a token.
     .[NoDiscard, Pure, ThreadSafe]

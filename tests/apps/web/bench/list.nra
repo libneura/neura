@@ -10,7 +10,12 @@ import Std.Ui as ui;
 import Std.Web as web;
 
 .Immutable
-let Row = class (export key: string, export count: int32) (
+let Row = class (
+    export last key: string;
+    export last count: int32;
+
+    export let init = func(key: string, count: int32) => set;
+
     export override let to_string = func -> string => key + " " + count.to_string();
 
     export override let equals = func(other: class) -> bool =>

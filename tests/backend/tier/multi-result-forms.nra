@@ -8,7 +8,7 @@ import Std.Program as program;
 // The forms name image types by index, so this program's types must be the
 // fixtures' (text, text[], int32, uint32, void, bool, int64). Program start
 // meets uint32 and then void first in this call, which runs before main.
-const prepare = func(code: uint32) {};
+let prepare = func(code: uint32) {};
 prepare(0 as uint32);
 
 let Forms = module:program.Entry (

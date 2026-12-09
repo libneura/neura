@@ -15,7 +15,7 @@ export let FnDsa = module (
     /// of the Falcon submission; FIPS 206 may define them differently.
     /// @see [Std.Crypto.Pqc.FnDsa](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pqc-FnDsa)
     .Since("0.3.0")
-    export const ParameterSet = enum (FnDsa512, FnDsa1024);
+    export let ParameterSet = enum (FnDsa512, FnDsa1024);
 
     let unsupported = func() -> error.Error => error.Error.Io {
         kind: error.IoErrorKind.Unsupported, message: "FN-DSA is not implemented", path: "",

@@ -1,7 +1,7 @@
 // Runs until the step limit: the SIGQUIT task dump is taken from it.
 import Std.Program as program;
 
-const spin = func -> int {
+let spin = func -> int {
     let count = 0;
     while (true) {
         count = count + 1;

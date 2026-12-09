@@ -56,7 +56,7 @@ let app_view = html(counter: ui.View, parts: ui.View, form: ui.View, on_close: f
     </main>
 };
 
-const make_counter = func -> ui.Component {
+let make_counter = func -> ui.Component {
     last count = new ui.State<int32>(0);
     last add = new func(event: ui.ClickEvent) {
         count.update(func(value: int32) -> int32 => value + 1);
@@ -67,7 +67,7 @@ const make_counter = func -> ui.Component {
     });
 };
 
-const make_parts = func -> ui.Component {
+let make_parts = func -> ui.Component {
     last names = new ui.State<frozen.FrozenList<string>>(frozen.of<string>("bolt", "nut", "gear"));
     last serial = new ui.State<int32>(3);
     last add = new func(event: ui.ClickEvent) {
@@ -93,7 +93,7 @@ const make_parts = func -> ui.Component {
     });
 };
 
-const make_form = func -> ui.Component {
+let make_form = func -> ui.Component {
     last draft = new ui.State<string>("");
     last typed = new func(event: ui.InputEvent) {
         draft.set(event.value);

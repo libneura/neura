@@ -61,13 +61,14 @@ export let Desktop = module (
     /// An identifier has 1 to 128 bytes of lowercase ASCII letters, digits, `.`, `_` and `-`. The canonical
     /// text is `{"operations":[...],"schema":1}` with the identifiers in ascending byte order and no spaces;
     /// the host and the child compare the SHA-256 of exactly that text.
-    export const Registry = class (
+    .Final
+    export let Registry = class (
         /// @brief The identifiers in ascending byte order.
         export last operations: string[list];
 
         /// @brief A registry of `ids`, which must be valid, distinct, and in ascending byte order. Traps with
         /// "invalid argument: registry operation" otherwise.
-        export const init = func(ids: string[list]) {
+        export let init = func(ids: string[list]) {
             for (let i in 0 .. ids.length) {
                 if (!valid_operation(ids[i])) {
                     trap_with_message("invalid argument: registry operation " + ids[i]);
@@ -80,7 +81,7 @@ export let Desktop = module (
         };
 
         /// @brief Whether `id` is listed.
-        export const contains = func(id: string) -> bool {
+        export let contains = func(id: string) -> bool {
             for (let operation in operations) {
                 if (operation == id) {
                     return true;
@@ -90,7 +91,7 @@ export let Desktop = module (
         };
 
         /// @brief The canonical text of `registry.json`.
-        export const json = func -> string {
+        export let json = func -> string {
             let text = "{\"operations\":[";
             for (let i in 0 .. operations.length) {
                 if (i > 0) {
@@ -102,28 +103,29 @@ export let Desktop = module (
         };
 
         /// @brief The 32-byte SHA-256 of the canonical text.
-        export const digest = func -> uint8[list] => sha256.of(strings.to_bytes(json()));
+        export let digest = func -> uint8[list] => sha256.of(strings.to_bytes(json()));
 
-        export override const to_string = func -> string => "Registry(" + json() + ")";
+        export override let to_string = func -> string => "Registry(" + json() + ")";
 
-        export override const equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is Registry) {
                 return (other as Registry).json() == json();
             }
             return false;
         };
 
-        export override const hash_code = func -> uint32 => strings.hash(json());
+        export override let hash_code = func -> uint32 => strings.hash(json());
     );
 
     /// @brief Writes frames to standard output, one whole frame at a time, from any task.
-    synchronized const Writer = class (
+    .[Final]
+    synchronized let Writer = class (
         /// @brief A writer of the process's standard output.
-        export const init = func {};
+        export let init = func {};
 
         /// @brief Writes one frame. False when the write failed, which means the window host is gone. A frame
         /// past D-3 is a defect of this module and traps.
-        export const send = func(kind: uint8, body: uint8[list]) -> bool {
+        export let send = func(kind: uint8, body: uint8[list]) -> bool {
             if (body.length + 5 > wire.FrameLimit) {
                 trap_with_message("invalid state: desktop frame exceeds D-3");
             }
@@ -133,18 +135,18 @@ export let Desktop = module (
             };
         };
 
-        export override const to_string = func -> string => "Writer";
+        export override let to_string = func -> string => "Writer";
     );
 
     /// @brief The answer to one host request: the error code (0 for success) and the packed result bytes.
-    const Answer = enum (Reply(uint32, string));
+    let Answer = enum (Reply(uint32, string));
 
     /// @brief A host request waiting for its answer: the request identifier and where the answer goes.
-    const Waiter = enum (Waiting(uint32, channels.Sender<Answer>));
+    let Waiter = enum (Waiting(uint32, channels.Sender<Answer>));
 
     /// @brief What the reader task passes to the application: the handshake's outcome, bridge calls, cancels,
     /// window events, and the end of the channel.
-    const Inbound = enum (
+    let Inbound = enum (
         Connected,
         Refused(string),
         Call(uint32, uint32, string, int64, string),
@@ -156,7 +158,8 @@ export let Desktop = module (
     /// @brief The services of the window host, usable from any task. Each request waits for its answer while
     /// the reader task runs; a request of a cancelled task answers Cancelled. Requests made through one `Host`
     /// take turns; `Context.host()` and `Call.host()` give every call its own.
-    export synchronized const Host = class (
+    .[Final]
+    export synchronized let Host = class (
         /// @brief Writes the request frames.
         last writer: Writer;
         /// @brief The next request identifier, shared by every Host of the connection.
@@ -169,7 +172,7 @@ export let Desktop = module (
         last window_count: atomics.AtomicInt64;
 
         /// @brief Built by `run_application` and `Context`; shares the connection's handles.
-        export const init = func(frames: Writer, requests: atomics.AtomicInt64, registrations: channels.Sender<Waiter>,
+        export let init = func(frames: Writer, requests: atomics.AtomicInt64, registrations: channels.Sender<Waiter>,
             status: atomics.AtomicInt64, windows: atomics.AtomicInt64) {
             writer = frames;
             ids = requests;
@@ -179,19 +182,19 @@ export let Desktop = module (
         };
 
         /// @brief Another Host on the same connection, for another task.
-        export const fork = func -> Host => new Host(writer, ids, waiters, quit_status, window_count);
+        export let fork = func -> Host => new Host(writer, ids, waiters, quit_status, window_count);
 
         /// @brief The window with `handle`, open or not; a request for a closed one answers InvalidInput.
-        export const window = func(handle: uint32) -> Window => new Window(handle, fork());
+        export let window = func(handle: uint32) -> Window => new Window(handle, fork());
 
         /// @brief Opens a window of `width` by `height` pixels that shows the bundle's start route. Busy when
         /// D-1 windows are open.
-        export const open_window = func(title: string, width: int, height: int) -> Result<Window> =>
+        export let open_window = func(title: string, width: int, height: int) -> Result<Window> =>
             open_window_at(title, width, height, 0, 0, "/");
 
         /// @brief Opens a window with a minimum size and the bundle route it starts on. Sizes are 0 to 65,535; a
         /// route starts with `/`. Busy when D-1 windows are open.
-        export const open_window_at = func(title: string, width: int, height: int, min_width: int, min_height: int,
+        export let open_window_at = func(title: string, width: int, height: int, min_width: int, min_height: int,
             route: string) -> Result<Window> {
             if (!valid_size(width) || !valid_size(height) || !valid_size(min_width) || !valid_size(min_height) ||
                 !strings.starts_with(route, "/")) {
@@ -226,7 +229,7 @@ export let Desktop = module (
 
         /// @brief The application's own data directory (`$XDG_DATA_HOME/<id>` on Linux, `%LOCALAPPDATA%/<id>` on
         /// Windows).
-        export const data_directory = func -> Result<string> {
+        export let data_directory = func -> Result<string> {
             last empty: uint8[list] = new;
             return match (request("neura.desktop.data_directory", empty)) {
                 Result.Ok(answer) => text_answer(answer),
@@ -236,7 +239,7 @@ export let Desktop = module (
 
         /// @brief Shows a system notification: Shown, Denied (notifications turned off), or Unsupported (no
         /// notification service).
-        export const notify = func(title: string, body: string) -> Result<NotifyOutcome> {
+        export let notify = func(title: string, body: string) -> Result<NotifyOutcome> {
             last args: uint8[list] = new;
             wire.put_text(args, title);
             wire.put_text(args, body);
@@ -264,7 +267,7 @@ export let Desktop = module (
 
         /// @brief Replaces the clipboard's text. CapabilityDenied unless the package grants
         /// `desktop.clipboard_write`.
-        export const clipboard_write = func(text: string) -> Result<Unit> {
+        export let clipboard_write = func(text: string) -> Result<Unit> {
             last args: uint8[list] = new;
             wire.put_text(args, text);
             return match (request("neura.desktop.clipboard.write", args)) {
@@ -274,7 +277,7 @@ export let Desktop = module (
         };
 
         /// @brief The clipboard's text. CapabilityDenied unless the package grants `desktop.clipboard_read`.
-        export const clipboard_read = func -> Result<string> {
+        export let clipboard_read = func -> Result<string> {
             last empty: uint8[list] = new;
             return match (request("neura.desktop.clipboard.read", empty)) {
                 Result.Ok(answer) => text_answer(answer),
@@ -286,7 +289,7 @@ export let Desktop = module (
         /// item is a `MenuActivated` event for the child; a `Window` item goes to the focused window's page.
         /// InvalidInput for a menu the host refuses: an item identifier used twice, more than four levels, or
         /// more than 512 entries.
-        export const set_menu = func(items: MenuItem[list]) -> Result<Unit> {
+        export let set_menu = func(items: MenuItem[list]) -> Result<Unit> {
             last args: uint8[list] = new;
             wire.put_text(args, menu_json(items));
             return match (request("neura.desktop.menu.set", args)) {
@@ -297,18 +300,18 @@ export let Desktop = module (
 
         /// @brief Asks the user for a file to read, over `window`: Chosen with a read grant, or Cancelled. The
         /// child learns the file's name, never its directory.
-        export const open_file_dialog = func(window: Window, filters: FileFilter[list]) -> Result<DialogOutcome<GrantedFile>> =>
+        export let open_file_dialog = func(window: Window, filters: FileFilter[list]) -> Result<DialogOutcome<GrantedFile>> =>
             file_dialog("neura.desktop.dialog.open_file", window, "", filters);
 
         /// @brief Asks the user where to save, over `window`, suggesting the file name `suggested_name`: Chosen
         /// with a write grant, or Cancelled. Choosing an existing file asks the system's own confirmation first.
-        export const save_file_dialog = func(window: Window, suggested_name: string, filters: FileFilter[list])
+        export let save_file_dialog = func(window: Window, suggested_name: string, filters: FileFilter[list])
             -> Result<DialogOutcome<GrantedFile>> =>
                 file_dialog("neura.desktop.dialog.save_file", window, suggested_name, filters);
 
         /// @brief Runs a file dialog service. Used by the two dialogs.
         .Hidden
-        export const file_dialog = func(service: string, window: Window, suggested_name: string, filters: FileFilter[list])
+        export let file_dialog = func(service: string, window: Window, suggested_name: string, filters: FileFilter[list])
             -> Result<DialogOutcome<GrantedFile>> {
             last args: uint8[list] = new;
             wire.put_u32(args, window.handle);
@@ -347,7 +350,7 @@ export let Desktop = module (
         /// @brief Ends the application with `status` (0 to 255). The host closes every window and the channel,
         /// so the calls in flight are cancelled and the process ends with `status`. Returns once the channel has
         /// ended; code after it in a bridge operation may not run.
-        export const quit = func(status: int) -> Result<Unit> {
+        export let quit = func(status: int) -> Result<Unit> {
             if (status < 0 || status > 255) {
                 return Result<Unit>.Err(failure(4, "invalid exit status"));
             }
@@ -365,7 +368,7 @@ export let Desktop = module (
 
         /// @brief Runs a window request that answers nothing. Used by `Window`.
         .Hidden
-        export const window_request = func(service: string, handle: uint32, title: string, with_title: bool)
+        export let window_request = func(service: string, handle: uint32, title: string, with_title: bool)
             -> Result<Unit> {
             last args: uint8[list] = new;
             wire.put_u32(args, handle);
@@ -382,7 +385,7 @@ export let Desktop = module (
         /// service's error code as an Io error. UnexpectedEnd once the channel has ended; Cancelled when this
         /// task is cancelled while it waits, and the answer is then dropped.
         .Hidden
-        export const request = func(service: string, args: uint8[list]) -> Result<uint8[list]> {
+        export let request = func(service: string, args: uint8[list]) -> Result<uint8[list]> {
             last id = (ids.add(1) % 4294967295 + 1) as uint32;
             const (reply, answers, closer) = channels.open<Answer>(1);
             match (waiters.send(Waiter.Waiting(id, reply))) {
@@ -416,19 +419,20 @@ export let Desktop = module (
 
         /// @brief The count of open windows the reader task lowers at each Closed. Used by `run_application`.
         .Hidden
-        export const window_counter = func -> atomics.AtomicInt64 => window_count;
+        export let window_counter = func -> atomics.AtomicInt64 => window_count;
 
         /// @brief The status given to `quit`, or 0.
-        export const exit_status = func -> int {
+        export let exit_status = func -> int {
             last status = quit_status.load();
             return if (status < 0) 0 else status as int;
         };
 
-        export override const to_string = func -> string => "Host";
+        export override let to_string = func -> string => "Host";
     );
 
     /// @brief A window of this application, identified by the host's handle. Usable from any task.
-    export synchronized const Window = class (
+    .[Final]
+    export synchronized let Window = class (
         /// @brief The host's handle; never reused while the application runs.
         export last handle: uint32;
             | get: handle;
@@ -437,38 +441,38 @@ export let Desktop = module (
         last services: Host;
 
         /// @brief The window with `window_handle`. Use `Context.open_window` or `Host.window`.
-        export const init = func(window_handle: uint32, through: Host) {
+        export let init = func(window_handle: uint32, through: Host) {
             handle = window_handle;
             services = through;
         };
 
         /// @brief Closes the window. Its renderer and state end; a call in flight from it is cancelled.
-        export const close = func -> Result<Unit> => services.window_request("neura.desktop.window.close", handle, "", false);
+        export let close = func -> Result<Unit> => services.window_request("neura.desktop.window.close", handle, "", false);
 
         /// @brief Gives the window the input focus.
-        export const focus = func -> Result<Unit> => services.window_request("neura.desktop.window.focus", handle, "", false);
+        export let focus = func -> Result<Unit> => services.window_request("neura.desktop.window.focus", handle, "", false);
 
         /// @brief Replaces the window's title.
-        export const set_title = func(title: string) -> Result<Unit> =>
+        export let set_title = func(title: string) -> Result<Unit> =>
             services.window_request("neura.desktop.window.set_title", handle, title, true);
 
         /// @brief The services this window uses.
-        export const host = func -> Host => services;
+        export let host = func -> Host => services;
 
-        export override const to_string = func -> string => "Window(" + handle.to_string() + ")";
+        export override let to_string = func -> string => "Window(" + handle.to_string() + ")";
 
-        export override const equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other is Window) {
                 return (other as Window).hash_code() == handle;
             }
             return false;
         };
 
-        export override const hash_code = func -> uint32 => handle;
+        export override let hash_code = func -> uint32 => handle;
     );
 
     /// @brief A window event in the order the host observed it.
-    export const Event = enum (
+    export let Event = enum (
         Closed(Window),
         Focused(Window),
         Blurred(Window),
@@ -477,31 +481,32 @@ export let Desktop = module (
     );
 
     /// @brief What became of a notification.
-    export const NotifyOutcome = enum (Shown, Denied, Unsupported);
+    export let NotifyOutcome = enum (Shown, Denied, Unsupported);
 
     /// @brief What the user did with a dialog: chose something, or cancelled it.
-    export const DialogOutcome = enum<T> (Chosen(T), Cancelled);
+    export let DialogOutcome = enum<T> (Chosen(T), Cancelled);
 
     /// @brief Where activating a menu item goes: a `MenuActivated` event for the child, or the focused window's
     /// page through `next_host_event()`.
-    export const MenuTarget = enum (Native, Window);
+    export let MenuTarget = enum (Native, Window);
 
     /// @brief A group of file types a dialog offers, such as "Images" with `png` and `jpg`. An extension is 1 to
     /// 16 ASCII letters and digits, or `*` for every file.
-    export const FileFilter = class (
+    .Final
+    export let FileFilter = class (
         /// @brief The text the dialog shows for the group.
         export last label: string;
         /// @brief The extensions, without the dot.
         export last extensions: string[list];
 
         /// @brief The group `name` of the files with `types`.
-        export const init = func(name: string, types: string[list]) {
+        export let init = func(name: string, types: string[list]) {
             label = name;
             extensions = types;
         };
 
         /// @brief Filters are equal when the label and the extensions, in order, are.
-        export override const equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other !is that: FileFilter) {
                 return false;
             }
@@ -515,7 +520,7 @@ export let Desktop = module (
         };
 
         /// @brief Combines the label and the extensions into a hash that agrees with equals.
-        export override const hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let code = hashing.combine(17, label.hash_code());
             for (let file_extension in extensions) {
                 code = hashing.combine(code, file_extension.hash_code());
@@ -523,13 +528,14 @@ export let Desktop = module (
             return code;
         };
 
-        export override const to_string = func -> string => "FileFilter(" + label + ")";
+        export override let to_string = func -> string => "FileFilter(" + label + ")";
     );
 
     /// @brief One entry of an application menu: an item, a separator, or a submenu. Immutable; the `with_`
     /// functions answer a changed copy. Roles (`copy`, `paste`, `cut`, `undo`, `redo`, `select_all`, `quit`,
     /// `about`) are performed by the system, and their items never reach the child or the page.
-    export const MenuItem = class (
+    .Final
+    export let MenuItem = class (
         /// @brief "item", "separator" or "submenu".
         export last kind: string;
         /// @brief The item's identifier, unique in the menu: 1 to 128 of `a`-`z`, `0`-`9`, `.`, `_`, `-`.
@@ -548,7 +554,7 @@ export let Desktop = module (
         export last items: MenuItem[list];
 
         /// @brief Use `action`, `role_item`, `separator` or `submenu`.
-        export const init = func(entry_kind: string, entry_id: string, text: string, shortcut: string, system_role: string,
+        export let init = func(entry_kind: string, entry_id: string, text: string, shortcut: string, system_role: string,
             active: bool, destination: MenuTarget, entries: MenuItem[list]) {
             kind = entry_kind;
             id = entry_id;
@@ -561,15 +567,15 @@ export let Desktop = module (
         };
 
         /// @brief The same entry with the keyboard shortcut `shortcut`.
-        export const with_accelerator = func(shortcut: string) -> MenuItem =>
+        export let with_accelerator = func(shortcut: string) -> MenuItem =>
             new MenuItem(kind, id, label, shortcut, role, enabled, target, items);
 
         /// @brief The same entry, enabled or not.
-        export const with_enabled = func(active: bool) -> MenuItem =>
+        export let with_enabled = func(active: bool) -> MenuItem =>
             new MenuItem(kind, id, label, accelerator, role, active, target, items);
 
         /// @brief Entries are equal when every component, and every submenu entry in order, is.
-        export override const equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other !is that: MenuItem) {
                 return false;
             }
@@ -585,7 +591,7 @@ export let Desktop = module (
         };
 
         /// @brief Combines every component and submenu entry into a hash that agrees with equals.
-        export override const hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let code = hashing.combine(17, kind.hash_code());
             code = hashing.combine(code, id.hash_code());
             code = hashing.combine(code, label.hash_code());
@@ -599,7 +605,7 @@ export let Desktop = module (
             return code;
         };
 
-        export override const to_string = func -> string => "MenuItem(" + kind + ", " + id + ", " + label + ")";
+        export override let to_string = func -> string => "MenuItem(" + kind + ", " + id + ", " + label + ")";
     );
 
     /// @brief An item whose activation goes to `target`.
@@ -636,7 +642,8 @@ export let Desktop = module (
     /// A read grant only reads and a write grant only writes (PermissionDenied otherwise); the file is replaced
     /// at the first write. `close` revokes the grant, after which every use is InvalidInput and another `close`
     /// does nothing.
-    export synchronized const GrantedFile = class implements closeable.Closeable (
+    .[Final]
+    export synchronized let GrantedFile = class implements closeable.Closeable (
         /// @brief The host's handle of the grant.
         export last handle: uint32;
             | get: handle;
@@ -655,7 +662,7 @@ export let Desktop = module (
         let closed: bool = false;
 
         /// @brief The grant `grant_handle` of the file `file_name`. Built by the dialogs.
-        export const init = func(grant_handle: uint32, file_name: string, write_grant: bool, through: Host) {
+        export let init = func(grant_handle: uint32, file_name: string, write_grant: bool, through: Host) {
             handle = grant_handle;
             name = file_name;
             writable = write_grant;
@@ -663,7 +670,7 @@ export let Desktop = module (
         };
 
         /// @brief Up to `max` bytes (1 or more), fewer when they are all there is; empty at the end of the file.
-        export const read = func(max: int) -> Result<uint8[list]> {
+        export let read = func(max: int) -> Result<uint8[list]> {
             if (closed) {
                 return Result<uint8[list]>.Err(failure(4, "the granted file is closed"));
             }
@@ -677,7 +684,7 @@ export let Desktop = module (
         };
 
         /// @brief Writes every byte of `data` after the bytes written before; answers the count.
-        export const write = func(data: uint8[list]) -> Result<int64> {
+        export let write = func(data: uint8[list]) -> Result<int64> {
             if (closed) {
                 return Result<int64>.Err(failure(4, "the granted file is closed"));
             }
@@ -701,7 +708,7 @@ export let Desktop = module (
         };
 
         /// @brief Revokes the grant. Closing again does nothing and answers Ok.
-        export const close = func -> Result<Unit> {
+        export let close = func -> Result<Unit> {
             if (closed) {
                 return bytes.ok();
             }
@@ -714,12 +721,13 @@ export let Desktop = module (
             };
         };
 
-        export override const to_string = func -> string => "GrantedFile(" + name + ")";
+        export override let to_string = func -> string => "GrantedFile(" + name + ")";
     );
 
     /// @brief One bridge call from a window. It carries nothing of the page: no URL, no script, no path. A call
     /// is handed to the task that runs its operation.
-    export synchronized const Call = class (
+    .[Final]
+    export synchronized let Call = class (
         /// @brief The host's request identifier.
         export last id: uint32;
             | get: id;
@@ -740,7 +748,7 @@ export let Desktop = module (
         last services: Host;
 
         /// @brief A call of `operation_id` from `from` carrying `body`. Built by `Context.run` from a Call frame.
-        export const init = func(call_id: uint32, from: Window, operation_id: string, body: uint8[list], nanos: int64) {
+        export let init = func(call_id: uint32, from: Window, operation_id: string, body: uint8[list], nanos: int64) {
             id = call_id;
             operation = operation_id;
             deadline_nanos = nanos;
@@ -750,10 +758,10 @@ export let Desktop = module (
         };
 
         /// @brief The request: the JSON bytes of the contract operation.
-        export const request = func -> uint8[list] => unpack(packed);
+        export let request = func -> uint8[list] => unpack(packed);
 
         /// @brief The request as text, when it is UTF-8.
-        export const text = func -> Optional<string> {
+        export let text = func -> Optional<string> {
             if (strings.starts_with(packed, "t")) {
                 return Optional<string>.Some(packed.slice(1, packed.byte_length));
             }
@@ -761,36 +769,38 @@ export let Desktop = module (
         };
 
         /// @brief The window whose main frame made the call.
-        export const window = func -> Window => new Window(window_handle, services);
+        export let window = func -> Window => new Window(window_handle, services);
 
         /// @brief The window host's services for this call. Requests through it answer Cancelled once the call
         /// is cancelled.
-        export const host = func -> Host => services;
+        export let host = func -> Host => services;
 
-        export override const to_string = func -> string =>
+        export override let to_string = func -> string =>
             "Call(" + id.to_string() + ", " + operation + ", Window(" + window_handle.to_string() + "))";
     );
 
     /// @brief One operation of a dispatcher and its implementation.
-    const Route = class (
+    .Final
+    let Route = class (
         /// @brief The operation identifier.
         export last operation: string;
         /// @brief Answers the reply bytes of a call, or an error.
         export last handler: func(Call) -> Result<uint8[list]>;
 
         /// @brief Pairs `id` with `implementation`.
-        export const init = func(id: string, implementation: func(Call) -> Result<uint8[list]>) {
+        export let init = func(id: string, implementation: func(Call) -> Result<uint8[list]>) {
             operation = id;
             handler = implementation;
         };
 
-        export override const to_string = func -> string => "Route(" + operation + ")";
+        export override let to_string = func -> string => "Route(" + operation + ")";
     );
 
     /// @brief Maps each operation of a registry to its implementation. An operation without one answers the
     /// caller with error 13 (Unsupported). Each implementation runs as its own task: it must be task-safe and
     /// capture only transferable values (docs/lang/Concurrency.md section 5).
-    export const Dispatcher = class (
+    .Final
+    export let Dispatcher = class (
         /// @brief The operations this dispatcher serves.
         export last registry: Registry;
         /// @brief The implementations added so far.
@@ -799,13 +809,13 @@ export let Desktop = module (
         let observer: func(Event) -> void = func(event: Event) {};
 
         /// @brief A dispatcher for `served`, with no implementation yet.
-        export const init = func(served: Registry) {
+        export let init = func(served: Registry) {
             registry = served;
         };
 
         /// @brief Adds the implementation of `operation`, which must be in the registry and not yet added. Traps
         /// with "invalid argument: dispatcher operation" otherwise.
-        export const add = func(operation: string, handler: func(Call) -> Result<uint8[list]>) -> Dispatcher {
+        export let add = func(operation: string, handler: func(Call) -> Result<uint8[list]>) -> Dispatcher {
             if (!registry.contains(operation) || find(operation) >= 0) {
                 trap_with_message("invalid argument: dispatcher operation " + operation);
             }
@@ -816,20 +826,20 @@ export let Desktop = module (
         /// @brief Has `Context.run` call `handler` with every window event, in the order the host observed them,
         /// after its own handling (a Closed window is no longer open). The handler runs on the task that called
         /// `run`, between calls, so it may use the context. Replaces an earlier handler.
-        export const on_event = func(handler: func(Event) -> void) -> Dispatcher {
+        export let on_event = func(handler: func(Event) -> void) -> Dispatcher {
             observer = handler;
             return instance;
         };
 
         /// @brief Passes `event` to the handler given to `on_event`. Used by `Context.run`.
         .Hidden
-        export const notice = func(event: Event) {
+        export let notice = func(event: Event) {
             observer(event);
         };
 
         /// @brief The implementation of `operation`, if one was added. Used by `Context.run`.
         .Hidden
-        export const handler = func(operation: string) -> Optional<func(Call) -> Result<uint8[list]>> {
+        export let handler = func(operation: string) -> Optional<func(Call) -> Result<uint8[list]>> {
             last index = find(operation);
             if (index < 0) {
                 return Optional<func(Call) -> Result<uint8[list]>>.None;
@@ -839,7 +849,7 @@ export let Desktop = module (
 
         /// @brief Runs `call` on the calling task: the status and reply bytes, 0 and the reply, or an error code
         /// and the UTF-8 message. `Context.run` runs each call as a task instead.
-        export const dispatch = func(call: Call) -> (uint32, uint8[list]) {
+        export let dispatch = func(call: Call) -> (uint32, uint8[list]) {
             last index = find(call.operation);
             if (index < 0) {
                 return (13 as uint32, strings.to_bytes("unsupported: operation " + call.operation));
@@ -848,7 +858,7 @@ export let Desktop = module (
         };
 
         /// @brief The index of the route of `operation`, or -1.
-        const find = func(operation: string) -> int {
+        let find = func(operation: string) -> int {
             for (let i in 0 .. routes.length) {
                 if (routes[i].operation == operation) {
                     return i;
@@ -857,29 +867,30 @@ export let Desktop = module (
             return -1;
         };
 
-        export override const to_string = func -> string =>
+        export override let to_string = func -> string =>
             "Dispatcher(" + routes.length.to_string() + " of " + registry.operations.length.to_string() + ")";
     );
 
     /// @brief A bridge call that `Context.run` started and that has not reported finishing.
-    const Running = class (
+    .Final
+    let Running = class (
         /// @brief The host's request identifier.
         export last id: uint32;
         /// @brief Asks the call's task to stop.
         export last cancel: channels.Sender<bool>;
 
         /// @brief Records the call `call_id`, stopped through `stop`.
-        export const init = func(call_id: uint32, stop: channels.Sender<bool>) {
+        export let init = func(call_id: uint32, stop: channels.Sender<bool>) {
             id = call_id;
             cancel = stop;
         };
 
-        export override const to_string = func -> string => "Running(" + id.to_string() + ")";
+        export override let to_string = func -> string => "Running(" + id.to_string() + ")";
     );
 
     /// @brief The connection of the native child to its window host, used by the task that runs `start`.
-    .[NotThreadSafe]
-    export const Context = class (
+    .[Final, NotThreadSafe]
+    export let Context = class (
         /// @brief The registry sent in Hello.
         export last registry: Registry;
         /// @brief Writes frames to the host.
@@ -908,7 +919,7 @@ export let Desktop = module (
         let windows: Window[list] = new;
 
         /// @brief Use `run_application`.
-        export const init = func(served: Registry) {
+        export let init = func(served: Registry) {
             registry = served;
             const (waiter_out, waiter_in, waiter_end) = channels.open<Waiter>(ChannelCapacity);
             waiter_sender = waiter_out;
@@ -924,19 +935,19 @@ export let Desktop = module (
         };
 
         /// @brief The services of the window host for this task. Pass `context.host().fork()` to another task.
-        export const host = func -> Host => services;
+        export let host = func -> Host => services;
 
         /// @brief The window with `handle`, open or not.
-        export const window = func(handle: uint32) -> Window => services.window(handle);
+        export let window = func(handle: uint32) -> Window => services.window(handle);
 
         /// @brief Opens a window of `width` by `height` pixels that shows the bundle's start route. Busy when
         /// D-1 windows are open.
-        export const open_window = func(title: string, width: int, height: int) -> Result<Window> =>
+        export let open_window = func(title: string, width: int, height: int) -> Result<Window> =>
             open_window_at(title, width, height, 0, 0, "/");
 
         /// @brief Opens a window with a minimum size and the bundle route it starts on. Sizes are 0 to 65,535; a
         /// route starts with `/`. Busy when D-1 windows are open.
-        export const open_window_at = func(title: string, width: int, height: int, min_width: int, min_height: int,
+        export let open_window_at = func(title: string, width: int, height: int, min_width: int, min_height: int,
             route: string) -> Result<Window> {
             match (services.open_window_at(title, width, height, min_width, min_height, route)) {
                 Result.Ok(window) => {
@@ -952,37 +963,37 @@ export let Desktop = module (
 
         /// @brief The windows this context opened that it has not seen close, in the order they opened.
         /// Windows a bridge operation opened through its own `Host` are not listed.
-        export const open_windows = func -> Window[list] => windows;
+        export let open_windows = func -> Window[list] => windows;
 
         /// @brief The application's own data directory (`$XDG_DATA_HOME/<id>` on Linux, `%LOCALAPPDATA%/<id>` on
         /// Windows).
-        export const data_directory = func -> Result<string> => services.data_directory();
+        export let data_directory = func -> Result<string> => services.data_directory();
 
         /// @brief Shows a system notification: Shown, Denied (notifications turned off), or Unsupported (no
         /// notification service).
-        export const notify = func(title: string, body: string) -> Result<NotifyOutcome> => services.notify(title, body);
+        export let notify = func(title: string, body: string) -> Result<NotifyOutcome> => services.notify(title, body);
 
         /// @brief Replaces the clipboard's text. CapabilityDenied unless the package grants
         /// `desktop.clipboard_write`.
-        export const clipboard_write = func(text: string) -> Result<Unit> => services.clipboard_write(text);
+        export let clipboard_write = func(text: string) -> Result<Unit> => services.clipboard_write(text);
 
         /// @brief The clipboard's text. CapabilityDenied unless the package grants `desktop.clipboard_read`.
-        export const clipboard_read = func -> Result<string> => services.clipboard_read();
+        export let clipboard_read = func -> Result<string> => services.clipboard_read();
 
         /// @brief Replaces the application menu (see `Host.set_menu`).
-        export const set_menu = func(items: MenuItem[list]) -> Result<Unit> => services.set_menu(items);
+        export let set_menu = func(items: MenuItem[list]) -> Result<Unit> => services.set_menu(items);
 
         /// @brief Asks the user for a file to read (see `Host.open_file_dialog`).
-        export const open_file_dialog = func(window: Window, filters: FileFilter[list]) -> Result<DialogOutcome<GrantedFile>> =>
+        export let open_file_dialog = func(window: Window, filters: FileFilter[list]) -> Result<DialogOutcome<GrantedFile>> =>
             services.open_file_dialog(window, filters);
 
         /// @brief Asks the user where to save (see `Host.save_file_dialog`).
-        export const save_file_dialog = func(window: Window, suggested_name: string, filters: FileFilter[list])
+        export let save_file_dialog = func(window: Window, suggested_name: string, filters: FileFilter[list])
             -> Result<DialogOutcome<GrantedFile>> => services.save_file_dialog(window, suggested_name, filters);
 
         /// @brief The next window event, waiting for one. Bridge calls that arrive first wait for `run`.
         /// UnexpectedEnd once the host has closed the channel.
-        export const next_event = func -> Result<Event> {
+        export let next_event = func -> Result<Event> {
             while (events.length == 0) {
                 if (ended) {
                     return Result<Event>.Err(failure(EndedCode, "the window host closed the channel"));
@@ -1009,7 +1020,7 @@ export let Desktop = module (
         /// task. When the channel ends, every call that has not reported finishing (a cancelled call included)
         /// is abandoned and the process ends at once with the application's status; when none is left, `run`
         /// returns. A dispatcher for another registry is InvalidInput.
-        export const run = func(dispatcher: Dispatcher) -> Result<Unit> {
+        export let run = func(dispatcher: Dispatcher) -> Result<Unit> {
             if (!dispatcher.registry.equals(registry)) {
                 return Result<Unit>.Err(failure(4, "the dispatcher serves another registry"));
             }
@@ -1073,14 +1084,14 @@ export let Desktop = module (
         /// @brief Ends the application with `status` (0 to 255). The host closes every window and the channel;
         /// `quit` returns when the channel has ended, `run` then returns, and the process ends with `status`.
         /// Calls and events still in flight are dropped.
-        export const quit = func(status: int) -> Result<Unit> => services.quit(status);
+        export let quit = func(status: int) -> Result<Unit> => services.quit(status);
 
         /// @brief The process status the application ends with: the status given to `quit`, or 0.
-        export const exit_status = func -> int => services.exit_status();
+        export let exit_status = func -> int => services.exit_status();
 
         /// @brief Starts the reader task's handshake and waits for its outcome. Used once by `run_application`.
         .Hidden
-        export const connect = func -> Result<Unit> {
+        export let connect = func -> Result<Unit> {
             writer.send(wire.Hello, wire.hello(registry.digest()));
             while (true) {
                 match (inbound.receive()) {
@@ -1109,23 +1120,23 @@ export let Desktop = module (
 
         /// @brief Where the reader task passes calls, cancels and events. Used once by `run_application`.
         .[Hidden, Internal]
-        export const reader_inbound = func -> channels.Sender<Inbound> => inbound_sender;
+        export let reader_inbound = func -> channels.Sender<Inbound> => inbound_sender;
 
         /// @brief Where the reader task receives host request registrations. Used once by `run_application`.
         .[Hidden, Internal]
-        export const reader_waiters = func -> channels.Receiver<Waiter> => waiter_receiver;
+        export let reader_waiters = func -> channels.Receiver<Waiter> => waiter_receiver;
 
         /// @brief What the reader task closes at the end of input. Used once by `run_application`.
         .[Hidden, Internal]
-        export const reader_waiter_closer = func -> channels.Closer<Waiter> => waiter_closer;
+        export let reader_waiter_closer = func -> channels.Closer<Waiter> => waiter_closer;
 
         /// @brief The count of open windows the reader task lowers at each Closed. Used once by
         /// `run_application`.
         .Hidden
-        export const window_counter = func -> atomics.AtomicInt64 => services.window_counter();
+        export let window_counter = func -> atomics.AtomicInt64 => services.window_counter();
 
         /// @brief The next message from the reader, applying events: Closed forgets its window.
-        const take = func -> Inbound {
+        let take = func -> Inbound {
             match (inbound.receive()) {
                 channels.Received.Value(message) => {
                     match (message) {
@@ -1148,7 +1159,7 @@ export let Desktop = module (
         };
 
         /// @brief The Event for an Event frame's fields. Closed forgets its window.
-        const event_of = func(kind: uint32, handle: uint32, first: int64, second: int64, identifier: string) -> Event {
+        let event_of = func(kind: uint32, handle: uint32, first: int64, second: int64, identifier: string) -> Event {
             last window = services.window(handle);
             if (kind == 0) {
                 for (let i = 0; i < windows.length; i = i + 1) {
@@ -1172,7 +1183,7 @@ export let Desktop = module (
         };
 
         /// @brief Drops a call received before `run` whose caller stopped waiting.
-        const drop_queued = func(call_id: uint32) {
+        let drop_queued = func(call_id: uint32) {
             for (let i = 0; i < queued.length; i = i + 1) {
                 match (queued[i]) {
                     Inbound.Call(id, handle, operation, nanos, packed) => {
@@ -1187,7 +1198,7 @@ export let Desktop = module (
         };
 
         /// @brief Forgets the calls whose task reported finishing.
-        const reap = func {
+        let reap = func {
             while (true) {
                 match (finished.try_receive()) {
                     channels.TryReceived.Value(id) => {
@@ -1205,7 +1216,7 @@ export let Desktop = module (
             }
         };
 
-        export override const to_string = func -> string =>
+        export override let to_string = func -> string =>
             "Context(" + windows.length.to_string() + " windows)";
     );
 

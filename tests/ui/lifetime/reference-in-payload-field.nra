@@ -3,7 +3,7 @@
 import Std.Io.Console as console;
 import Std.Program as program;
 
-const Slot = enum (Empty, Borrow(&int));
+let Slot = enum (Empty, Borrow(&int));
 
 let Holder = class (
     export let slot: Slot = Slot.Empty;

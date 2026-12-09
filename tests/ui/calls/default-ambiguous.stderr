@@ -1,8 +1,8 @@
 error[E0409]: ambiguous overload of 'f'
  --> $DIR/default-ambiguous.nra:4:11
   |
-2 | const f = func(a: int) -> int => a
-  |       - this alternative takes (a: int32)
+2 | let f = func(a: int) -> int => a
+  |     - this alternative takes (a: int32)
 3 |     or func(a: int, b: int = 1) -> int => a + b;
   |        ---- this alternative takes (a: int32, b: int32)
 4 | let one = f(1);

@@ -7,17 +7,17 @@ import Std.Core.Result as result;
 import Std.Core.Error as errors;
 import Std.Collections.ArrayList as lists;
 
-const Shape = enum (Dot, Circle(int), Box { width: int, height: int });
+let Shape = enum (Dot, Circle(int), Box { width: int, height: int });
 
-const area = func(shape: Shape) -> int => match (shape) {
+let area = func(shape: Shape) -> int => match (shape) {
     Shape.Dot => 0,
     Shape.Circle(radius) => 3 * radius * radius,
     Shape.Box { width, height } => width * height,
 };
 
-const describe = func(pair: (string, int)) -> string => pair[0] + "=" + pair[1].to_string();
+let describe = func(pair: (string, int)) -> string => pair[0] + "=" + pair[1].to_string();
 
-const build = func(count: int) -> lists.ArrayList<int> {
+let build = func(count: int) -> lists.ArrayList<int> {
     let items = lists.create<int>();
     for (let i: int = 0; i < count; i++) {
         items.add(i * i);
@@ -25,16 +25,16 @@ const build = func(count: int) -> lists.ArrayList<int> {
     return items;
 };
 
-const checked = func(value: int) -> result.Result<int> {
+let checked = func(value: int) -> result.Result<int> {
     if (value < 0) {
         return result.Result<int>.Err(errors.custom("negative", "the value is below zero"));
     }
     return result.Result<int>.Ok(value * 2);
 };
 
-const apply = func(work: func(int) -> int, value: int) -> int => work(value);
+let apply = func(work: func(int) -> int, value: int) -> int => work(value);
 
-const quiet = func(value: int) { };
+let quiet = func(value: int) { };
 
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

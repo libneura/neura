@@ -20,15 +20,15 @@ export let Wire = module (
     export const MaxPointerOffset: int = 16383;
 
     /// @brief A bounds-checked reader over one DNS message.
-    .[NotThreadSafe]
-    export const WireReader = class (
+    .[Final, NotThreadSafe]
+    export let WireReader = class (
         /// @brief The whole message.
         last data: uint8[list];
         /// @brief The next byte to read.
         let position: int = 0;
 
         /// @brief A reader at offset 0 of `message`; or at `start`.
-        export const init = func(message: uint8[list]) {
+        export let init = func(message: uint8[list]) {
             data = message;
         } or func(message: uint8[list], start: int) {
             data = message;
@@ -37,10 +37,10 @@ export let Wire = module (
 
         /// @brief The offset of the next byte.
         .NoDiscard
-        export const offset = func -> int => position;
+        export let offset = func -> int => position;
 
         /// @brief Moves to `target` (0 to the message length).
-        export const seek = func(target: int) {
+        export let seek = func(target: int) {
             if (target < 0 || target > data.length) {
                 trap_with_message("invalid argument: offset");
             }
@@ -49,15 +49,15 @@ export let Wire = module (
 
         /// @brief The bytes left.
         .NoDiscard
-        export const remaining = func -> int => data.length - position;
+        export let remaining = func -> int => data.length - position;
 
         /// @brief The message length.
         .NoDiscard
-        export const length = func -> int => data.length;
+        export let length = func -> int => data.length;
 
         /// @brief One byte.
         .NoDiscard
-        export const read_u8 = func -> Result<int> {
+        export let read_u8 = func -> Result<int> {
             if (position >= data.length) {
                 return Result<int>.Err(truncated(position, "byte"));
             }
@@ -68,7 +68,7 @@ export let Wire = module (
 
         /// @brief A big-endian 16-bit value.
         .NoDiscard
-        export const read_u16 = func -> Result<int> {
+        export let read_u16 = func -> Result<int> {
             if (position + 2 > data.length) {
                 return Result<int>.Err(truncated(position, "16-bit field"));
             }
@@ -79,7 +79,7 @@ export let Wire = module (
 
         /// @brief A big-endian 32-bit unsigned value.
         .NoDiscard
-        export const read_u32 = func -> Result<int64> {
+        export let read_u32 = func -> Result<int64> {
             if (position + 4 > data.length) {
                 return Result<int64>.Err(truncated(position, "32-bit field"));
             }
@@ -93,7 +93,7 @@ export let Wire = module (
 
         /// @brief The next `count` bytes.
         .NoDiscard
-        export const read_bytes = func(count: int) -> Result<uint8[list]> {
+        export let read_bytes = func(count: int) -> Result<uint8[list]> {
             if (count < 0 || position + count > data.length) {
                 return Result<uint8[list]>.Err(truncated(position, "byte string"));
             }
@@ -107,7 +107,7 @@ export let Wire = module (
 
         /// @brief A character-string: a length byte and that many bytes (RFC 1035 section 3.3).
         .NoDiscard
-        export const read_character_string = func -> Result<uint8[list]> {
+        export let read_character_string = func -> Result<uint8[list]> {
             last count = read_u8()?;
             return read_bytes(count);
         };
@@ -115,7 +115,7 @@ export let Wire = module (
         /// @brief A domain name, following compression pointers; the reader moves past the name as written here
         /// (past the first pointer when there is one).
         .NoDiscard
-        export const read_name = func -> Result<names.DnsName> {
+        export let read_name = func -> Result<names.DnsName> {
             last labels: uint8[list][list] = new;
             let at = position;
             // The start of the current run of labels: a pointer must point strictly before it.
@@ -170,32 +170,32 @@ export let Wire = module (
         };
 
         /// @brief The text "WireReader(offset N of M)".
-        export override const to_string = func -> string =>
+        export override let to_string = func -> string =>
             "WireReader(offset " + position.to_string() + " of " + data.length.to_string() + ")";
     );
 
     /// @brief A writer that builds one DNS message and remembers name offsets for compression.
-    .[NotThreadSafe]
-    export const WireWriter = class (
+    .[Final, NotThreadSafe]
+    export let WireWriter = class (
         /// @brief The bytes written.
         last out: uint8[list] = new;
         /// @brief The offset of each name suffix written, by its lowered text.
         last suffixes: string_maps.StringMap<int> = string_maps.create<int>();
 
         /// @brief An empty writer.
-        export const init = func {
+        export let init = func {
         };
 
         /// @brief The bytes written so far (the writer's own list).
         .NoDiscard
-        export const bytes = func -> uint8[list] => out;
+        export let bytes = func -> uint8[list] => out;
 
         /// @brief The number of bytes written.
         .NoDiscard
-        export const length = func -> int => out.length;
+        export let length = func -> int => out.length;
 
         /// @brief Appends one byte; a value outside 0-255 traps with "invalid argument: u8".
-        export const write_u8 = func(value: int) {
+        export let write_u8 = func(value: int) {
             if (value < 0 || value > 255) {
                 trap_with_message("invalid argument: u8");
             }
@@ -203,7 +203,7 @@ export let Wire = module (
         };
 
         /// @brief Appends a big-endian 16-bit value; outside 0-65535 traps with "invalid argument: u16".
-        export const write_u16 = func(value: int) {
+        export let write_u16 = func(value: int) {
             if (value < 0 || value > 65535) {
                 trap_with_message("invalid argument: u16");
             }
@@ -212,7 +212,7 @@ export let Wire = module (
         };
 
         /// @brief Appends a big-endian 32-bit value; outside 0 to 2^32-1 traps with "invalid argument: u32".
-        export const write_u32 = func(value: int64) {
+        export let write_u32 = func(value: int64) {
             if (value < 0 || value > 4294967295) {
                 trap_with_message("invalid argument: u32");
             }
@@ -223,14 +223,14 @@ export let Wire = module (
         };
 
         /// @brief Appends bytes.
-        export const write_bytes = func(bytes: uint8[list]) {
+        export let write_bytes = func(bytes: uint8[list]) {
             for (let b in bytes) {
                 out.append(b);
             }
         };
 
         /// @brief Appends a character-string; more than 255 bytes traps with "invalid argument: character-string".
-        export const write_character_string = func(bytes: uint8[list]) {
+        export let write_character_string = func(bytes: uint8[list]) {
             if (bytes.length > 255) {
                 trap_with_message("invalid argument: character-string");
             }
@@ -239,7 +239,7 @@ export let Wire = module (
         };
 
         /// @brief Overwrites a 16-bit value at `at` (for a length written after its data).
-        export const patch_u16 = func(at: int, value: int) {
+        export let patch_u16 = func(at: int, value: int) {
             if (value < 0 || value > 65535 || at < 0 || at + 2 > out.length) {
                 trap_with_message("invalid argument: patch");
             }
@@ -250,7 +250,7 @@ export let Wire = module (
         /// @brief Appends a name, ending in a pointer to an earlier copy of its longest known suffix when
         /// `compress` is true. Every suffix written at an offset below 16384 becomes a target for later names,
         /// whether or not this name was compressed.
-        export const write_name = func(name: names.DnsName, compress: bool) {
+        export let write_name = func(name: names.DnsName, compress: bool) {
             last count = name.label_count();
             for (let i = 0; i < count; i++) {
                 last suffix_key = name.suffix(i).key();
@@ -275,7 +275,7 @@ export let Wire = module (
         };
 
         /// @brief The text "WireWriter(N bytes)".
-        export override const to_string = func -> string => "WireWriter(" + out.length.to_string() + " bytes)";
+        export override let to_string = func -> string => "WireWriter(" + out.length.to_string() + " bytes)";
     );
 
     /// @brief A truncation error at `at`.

@@ -1,4 +1,4 @@
 // Edge case 61: the yielded value has the element type.
-const numbers = iterator() -> int {
+let numbers = iterator() -> int {
     yield "text";
 };

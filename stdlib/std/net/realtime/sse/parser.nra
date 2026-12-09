@@ -34,8 +34,8 @@ export let Parser = module (
     export const LimitErrorCode: string = "sse.limit";
 
     /// @brief An incremental event-stream parser holding the WHATWG data, event type and last event ID buffers.
-    .[NotThreadSafe]
-    export const EventStreamParser = class (
+    .[Final, NotThreadSafe]
+    export let EventStreamParser = class (
         /// @brief The longest line accepted, in bytes.
         export last max_line_bytes: int;
         /// @brief The largest data of one event accepted, in bytes.
@@ -73,7 +73,7 @@ export let Parser = module (
 
         /// @brief A parser with the limits whose ID buffer starts as `initial_id` (empty for a new source).
         /// A limit below 1 traps with "invalid argument: limit below 1".
-        export const init = func(initial_id: string, line_limit: int, event_limit: int) {
+        export let init = func(initial_id: string, line_limit: int, event_limit: int) {
             if (line_limit < 1 || event_limit < 1) {
                 trap_with_message("invalid argument: limit below 1");
             }
@@ -84,13 +84,13 @@ export let Parser = module (
         };
 
         /// @brief `EventStreamParser(max line N bytes, max event M bytes)`; the buffered text is not shown.
-        export override const to_string = func -> string =>
+        export override let to_string = func -> string =>
             "EventStreamParser(max line " + max_line_bytes.to_string() + " bytes, max event "
             + max_event_bytes.to_string() + " bytes)";
 
         /// @brief Parses the chunk and returns the events it completes, in order, or a `sse.limit` error.
         .NoDiscard
-        export const feed = func(chunk: uint8[list]) -> Result<SseEvent[list]> {
+        export let feed = func(chunk: uint8[list]) -> Result<SseEvent[list]> {
             ready = new;
             for (let b in chunk) {
                 if (bom_checked) {
@@ -112,7 +112,7 @@ export let Parser = module (
 
         /// @brief Ends the stream: the unfinished line and the undispatched block are discarded, and the parser
         /// is ready for a new stream with the same last event ID.
-        export const finish = func {
+        export let finish = func {
             line = new;
             after_cr = false;
             bom_checked = false;
@@ -126,7 +126,7 @@ export let Parser = module (
 
         /// @brief Holds the first bytes until they are known to be, or not to be, a UTF-8 byte order mark
         /// (0xEF 0xBB 0xBF).
-        const check_bom = func(b: uint8) {
+        let check_bom = func(b: uint8) {
             head.append(b);
             last n = head.length;
             last expected: uint8 = if (n == 1) 239 else (if (n == 2) 187 else 191);
@@ -146,7 +146,7 @@ export let Parser = module (
         };
 
         /// @brief Adds one byte of the stream after the byte order mark.
-        const take = func(b: uint8) {
+        let take = func(b: uint8) {
             if (b == 10) {
                 if (after_cr) {
                     after_cr = false;
@@ -171,7 +171,7 @@ export let Parser = module (
         };
 
         /// @brief Processes the finished line.
-        const end_line = func {
+        let end_line = func {
             if (line.length == 0) {
                 dispatch();
                 return;
@@ -194,7 +194,7 @@ export let Parser = module (
         };
 
         /// @brief Processes one field; names compare exactly.
-        const field = func(name: string, value: string) {
+        let field = func(name: string, value: string) {
             if (name == "data") {
                 data_size = data_size + value.byte_length + 1;
                 if (data_size > max_event_bytes) {
@@ -222,7 +222,7 @@ export let Parser = module (
         };
 
         /// @brief Dispatches the current block (WHATWG HTML section 9.2.6, "dispatch the event").
-        const dispatch = func {
+        let dispatch = func {
             last_event_id = id_buffer;
             if (data_lines.length == 0) {
                 type_buffer = "";

@@ -55,9 +55,9 @@ import Std.Core.Result as result;
 let Label = class (
     export override let to_string = func -> string => "label";
 );
-const Light = enum (Red, Green);
+let Light = enum (Red, Green);
 
-const report = func(index: int, problem: errors.Error) {
+let report = func(index: int, problem: errors.Error) {
     match (problem) {
         errors.Error.Parse { kind: _, offset: _, message } => {
             console.print_line(index.to_string() + " error " + message);

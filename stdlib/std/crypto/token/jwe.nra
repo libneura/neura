@@ -47,17 +47,17 @@ export let Jwe = module (
     /// @brief The content encryption algorithm bound to a JWE key.
     /// @see [Std.Crypto.Token.Jwe](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwe)
     .Since("0.3.0")
-    export const ContentEncryption = enum (A128Gcm, A192Gcm, A256Gcm, A128CbcHs256, A192CbcHs384, A256CbcHs512);
+    export let ContentEncryption = enum (A128Gcm, A192Gcm, A256Gcm, A128CbcHs256, A192CbcHs384, A256CbcHs512);
 
     /// @brief The AES Key Wrap algorithm bound to a JWE wrapping key.
     /// @see [Std.Crypto.Token.Jwe](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwe)
     .Since("0.3.0")
-    export const WrapAlgorithm = enum (A128Kw, A192Kw, A256Kw);
+    export let WrapAlgorithm = enum (A128Kw, A192Kw, A256Kw);
 
     /// @brief ECDH-ES direct key agreement and ECDH-ES with AES Key Wrap (RFC 7518, section 4.6).
     /// @see [Std.Crypto.Token.Jwe](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwe)
     .Since("0.3.0")
-    export const EcdhAlgorithm = enum (Es, EsA128Kw, EsA192Kw, EsA256Kw);
+    export let EcdhAlgorithm = enum (Es, EsA128Kw, EsA192Kw, EsA256Kw);
 
     const InvalidJwe = "crypto.invalid_jwe";
 
@@ -135,8 +135,8 @@ export let Jwe = module (
 
     /// @brief A direct JWE content encryption key. The only permitted key management algorithm is dir.
     /// @see [Std.Crypto.Token.Jwe](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwe)
-    .[Since("0.3.0")]
-    export const DirectKey = class implements SecretMemory<uint8[list]> (
+    .[Final, Since("0.3.0")]
+    export let DirectKey = class implements SecretMemory<uint8[list]> (
         /// @brief The expected content encryption algorithm.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
@@ -146,7 +146,7 @@ export let Jwe = module (
         /// @brief Copies the key. Its length must match the specified encryption algorithm.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
-        export const init = func(enc: ContentEncryption, bytes: uint8[list]) {
+        export let init = func(enc: ContentEncryption, bytes: uint8[list]) {
             require_encryption(enc);
             if (bytes.length != cek_length(enc)) {
                 trap_with_message("invalid argument: wrong length for JWE direct key");
@@ -158,33 +158,33 @@ export let Jwe = module (
         /// @brief A copy of the key. Exposing a wiped key traps.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .[NoDiscard, Since("0.3.0")]
-        export const expose = func -> uint8[list] => words.copy(material.expose());
+        export let expose = func -> uint8[list] => words.copy(material.expose());
 
         /// @brief Overwrites and invalidates the stored key.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
-        export const wipe = func => material.wipe();
+        export let wipe = func => material.wipe();
 
         /// @brief Whether the stored key has been invalidated.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .[NoDiscard, Since("0.3.0")]
-        export const is_wiped = func -> bool => material.is_wiped();
+        export let is_wiped = func -> bool => material.is_wiped();
 
         /// @brief Requests the underlying SecretBytes storage lock.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
-        export const lock = func => material.lock();
+        export let lock = func => material.lock();
 
         /// @brief A fixed placeholder for the key.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
-        export override const to_string = func -> string => "Jwe.DirectKey(<redacted>)";
+        export override let to_string = func -> string => "Jwe.DirectKey(<redacted>)";
     );
 
     /// @brief An AES JWE key-encryption key with both expected algorithms fixed by the caller.
     /// @see [Std.Crypto.Token.Jwe](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwe)
-    .[Since("0.3.0")]
-    export const WrappingKey = class implements SecretMemory<uint8[list]> (
+    .[Final, Since("0.3.0")]
+    export let WrappingKey = class implements SecretMemory<uint8[list]> (
         /// @brief The expected key wrap algorithm.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
@@ -198,7 +198,7 @@ export let Jwe = module (
         /// @brief Copies the wrapping key. Its length must match the specified wrap algorithm.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
-        export const init = func(alg: WrapAlgorithm, enc: ContentEncryption, bytes: uint8[list]) {
+        export let init = func(alg: WrapAlgorithm, enc: ContentEncryption, bytes: uint8[list]) {
             require_wrap(alg);
             require_encryption(enc);
             if (bytes.length != kek_length(alg)) {
@@ -212,38 +212,38 @@ export let Jwe = module (
         /// @brief A copy of the key. Exposing a wiped key traps.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .[NoDiscard, Since("0.3.0")]
-        export const expose = func -> uint8[list] => words.copy(material.expose());
+        export let expose = func -> uint8[list] => words.copy(material.expose());
 
         /// @brief Overwrites and invalidates the stored key.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
-        export const wipe = func => material.wipe();
+        export let wipe = func => material.wipe();
 
         /// @brief Whether the stored key has been invalidated.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .[NoDiscard, Since("0.3.0")]
-        export const is_wiped = func -> bool => material.is_wiped();
+        export let is_wiped = func -> bool => material.is_wiped();
 
         /// @brief Requests the underlying SecretBytes storage lock.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
-        export const lock = func => material.lock();
+        export let lock = func => material.lock();
 
         /// @brief A fixed placeholder for the key.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
-        export override const to_string = func -> string => "Jwe.WrappingKey(<redacted>)";
+        export override let to_string = func -> string => "Jwe.WrappingKey(<redacted>)";
     );
 
     /// @brief The AES-GCM key encryption algorithm bound to a JWE wrapping key.
     /// @see [Std.Crypto.Token.Jwe](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwe)
     .Since("0.3.0")
-    export const GcmWrapAlgorithm = enum (A128GcmKw, A192GcmKw, A256GcmKw);
+    export let GcmWrapAlgorithm = enum (A128GcmKw, A192GcmKw, A256GcmKw);
 
     /// @brief The PBES2 HMAC and AES Key Wrap algorithms bound to a password.
     /// @see [Std.Crypto.Token.Jwe](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwe)
     .Since("0.3.0")
-    export const Pbes2Algorithm = enum (Hs256A128Kw, Hs384A192Kw, Hs512A256Kw);
+    export let Pbes2Algorithm = enum (Hs256A128Kw, Hs384A192Kw, Hs512A256Kw);
 
     let gcm_wrap_name = func(alg: GcmWrapAlgorithm) -> string => match (alg) {
         GcmWrapAlgorithm.A128GcmKw => "A128GCMKW",
@@ -273,8 +273,8 @@ export let Jwe = module (
     /// A wrapping IV must never repeat under a KEK. RFC 7518 limits AES-GCM to 2^32 encryption operations per KEK
     /// across its users. The caller manages that limit across key objects and processes.
     /// @see [Std.Crypto.Token.Jwe](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwe)
-    .[Since("0.3.0")]
-    export const GcmWrappingKey = class implements SecretMemory<uint8[list]> (
+    .[Final, Since("0.3.0")]
+    export let GcmWrappingKey = class implements SecretMemory<uint8[list]> (
         /// @brief The expected key encryption algorithm.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
@@ -289,7 +289,7 @@ export let Jwe = module (
         /// @brief Copies the wrapping key. Its byte count must match the key encryption algorithm.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
-        export const init = func(enc: ContentEncryption, alg: GcmWrapAlgorithm, bytes: uint8[list]) {
+        export let init = func(enc: ContentEncryption, alg: GcmWrapAlgorithm, bytes: uint8[list]) {
             require_encryption(enc);
             crypto_policy.require(match (alg) {
                 GcmWrapAlgorithm.A128GcmKw => Algorithm.Aes128Gcm,
@@ -307,33 +307,33 @@ export let Jwe = module (
         /// @brief Copies the key. Exposing a wiped key traps.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .[NoDiscard, Since("0.3.0")]
-        export const expose = func -> uint8[list] => words.copy(material.expose());
+        export let expose = func -> uint8[list] => words.copy(material.expose());
 
         /// @brief Overwrites and invalidates the stored key.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
-        export const wipe = func => material.wipe();
+        export let wipe = func => material.wipe();
 
         /// @brief Whether the stored key has been invalidated.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .[NoDiscard, Since("0.3.0")]
-        export const is_wiped = func -> bool => material.is_wiped();
+        export let is_wiped = func -> bool => material.is_wiped();
 
         /// @brief Requests the underlying SecretBytes storage lock.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
-        export const lock = func => material.lock();
+        export let lock = func => material.lock();
 
         /// @brief A fixed redacted display.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
-        export override const to_string = func -> string => "Jwe.GcmWrappingKey(<redacted>)";
+        export override let to_string = func -> string => "Jwe.GcmWrappingKey(<redacted>)";
     );
 
     /// @brief A password bound to a PBES2 algorithm, a content algorithm, and a PBKDF2 iteration budget.
     /// @see [Std.Crypto.Token.Jwe](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwe)
-    .[Since("0.3.0")]
-    export const Pbes2Key = class implements SecretMemory<uint8[list]> (
+    .[Final, Since("0.3.0")]
+    export let Pbes2Key = class implements SecretMemory<uint8[list]> (
         /// @brief The expected key management algorithm.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
@@ -354,7 +354,7 @@ export let Jwe = module (
         /// Supply a positive maximum count independently of token data.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
-        export const init = func(enc: ContentEncryption, alg: Pbes2Algorithm, password: uint8[list], max_iterations: int) {
+        export let init = func(enc: ContentEncryption, alg: Pbes2Algorithm, password: uint8[list], max_iterations: int) {
             require_encryption(enc);
             require_wrap(pbes2_wrap(alg));
             crypto_policy.require(Algorithm.Pbkdf2);
@@ -376,27 +376,27 @@ export let Jwe = module (
         /// @brief Copies the password. Exposing a wiped password traps.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .[NoDiscard, Since("0.3.0")]
-        export const expose = func -> uint8[list] => words.copy(material.expose());
+        export let expose = func -> uint8[list] => words.copy(material.expose());
 
         /// @brief Overwrites and invalidates the stored password.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
-        export const wipe = func => material.wipe();
+        export let wipe = func => material.wipe();
 
         /// @brief Whether the stored password has been invalidated.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .[NoDiscard, Since("0.3.0")]
-        export const is_wiped = func -> bool => material.is_wiped();
+        export let is_wiped = func -> bool => material.is_wiped();
 
         /// @brief Requests the underlying SecretBytes storage lock.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
-        export const lock = func => material.lock();
+        export let lock = func => material.lock();
 
         /// @brief A fixed redacted display.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
-        export override const to_string = func -> string => "Jwe.Pbes2Key(<redacted>)";
+        export override let to_string = func -> string => "Jwe.Pbes2Key(<redacted>)";
     );
 
     const RsaOaep256 = "RSA-OAEP-256";
@@ -412,8 +412,8 @@ export let Jwe = module (
 
     /// @brief An RSA public key bound to RSA-OAEP-256 and one content encryption algorithm.
     /// @see [Std.Crypto.Token.Jwe](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwe)
-    .[Since("0.3.0")]
-    export const RsaWrappingKey = class (
+    .[Final, Since("0.3.0")]
+    export let RsaWrappingKey = class (
         /// @brief The expected content encryption algorithm.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
@@ -427,7 +427,7 @@ export let Jwe = module (
         /// @brief Binds the public key. A modulus shorter than 2048 bits traps.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
-        export const init = func(enc: ContentEncryption, rsa_key: rsa.RsaPublicKey) {
+        export let init = func(enc: ContentEncryption, rsa_key: rsa.RsaPublicKey) {
             require_rsa(rsa_key.bits(), enc);
             encryption = enc;
             public_key = rsa_key;
@@ -436,7 +436,7 @@ export let Jwe = module (
         /// @brief Whether the key and the content encryption algorithm are equal.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
-        export override const equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other !is right: RsaWrappingKey) {
                 return false;
             }
@@ -446,18 +446,18 @@ export let Jwe = module (
         /// @brief A hash of the public key and the content algorithm.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
-        export override const hash_code = func -> uint32 => hashing.combine(public_key.hash_code(), (encryption as int) as uint32);
+        export override let hash_code = func -> uint32 => hashing.combine(public_key.hash_code(), (encryption as int) as uint32);
 
         /// @brief The key management and content encryption names.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
-        export override const to_string = func -> string => "Jwe.RsaWrappingKey(" + content_name(encryption) + ")";
+        export override let to_string = func -> string => "Jwe.RsaWrappingKey(" + content_name(encryption) + ")";
     );
 
     /// @brief An RSA private key bound to RSA-OAEP-256 and one content encryption algorithm.
     /// @see [Std.Crypto.Token.Jwe](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwe)
-    .[Since("0.3.0")]
-    export const RsaUnwrappingKey = class (
+    .[Final, Since("0.3.0")]
+    export let RsaUnwrappingKey = class (
         /// @brief The expected content encryption algorithm.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
@@ -467,7 +467,7 @@ export let Jwe = module (
         /// @brief Retains the private key. A modulus shorter than 2048 bits traps.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
-        export const init = func(enc: ContentEncryption, rsa_key: rsa.RsaPrivateKey) {
+        export let init = func(enc: ContentEncryption, rsa_key: rsa.RsaPrivateKey) {
             require_rsa(rsa_key.bits(), enc);
             crypto_policy.require(Algorithm.Sha512);
             encryption = enc;
@@ -479,24 +479,24 @@ export let Jwe = module (
         /// pseudorandom substitute derived under the private key, and returns the same authentication error.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .[NoDiscard, Since("0.3.0")]
-        export const open = func(compact: string) -> Result<uint8[list]> {
+        export let open = func(compact: string) -> Result<uint8[list]> {
             require_live();
             return open_fields(parse(compact, RsaOaep256, encryption, (key.bits() + 7) / 8)?);
         };
 
         .[Internal, Hidden]
-        export const open_json = func(serialized: string, recipient_index: int, aad: uint8[list]) -> Result<uint8[list]> {
+        export let open_json = func(serialized: string, recipient_index: int, aad: uint8[list]) -> Result<uint8[list]> {
             require_live();
             return open_fields(parse_json(serialized, recipient_index, aad, RsaOaep256, encryption, (key.bits() + 7) / 8)?);
         };
 
-        const require_live = func {
+        let require_live = func {
             if (key.is_wiped()) {
                 trap_with_message("invalid state: JWE RSA key is wiped");
             }
         };
 
-        const open_fields = func(fields: OpenFields) -> Result<uint8[list]> {
+        let open_fields = func(fields: OpenFields) -> Result<uint8[list]> {
             last oaep = new rsa_oaep.RsaOaep();
             last size = cek_length(encryption);
             let seed_input = words.utf8("Neura JWE RSA-OAEP-256 substitute key");
@@ -525,7 +525,7 @@ export let Jwe = module (
         /// @brief A fixed placeholder for the key.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
-        export override const to_string = func -> string => "Jwe.RsaUnwrappingKey(<redacted>)";
+        export override let to_string = func -> string => "Jwe.RsaUnwrappingKey(<redacted>)";
     );
 
     let ecdh_name = func(alg: EcdhAlgorithm) -> string => match (alg) {
@@ -568,8 +568,8 @@ export let Jwe = module (
 
     /// @brief A P-256, P-384, or P-521 recipient public key bound to ECDH-ES and the expected content algorithm.
     /// @see [Std.Crypto.Token.Jwe](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwe)
-    .[Since("0.3.0")]
-    export const EcdhEncryptionKey = class (
+    .[Final, Since("0.3.0")]
+    export let EcdhEncryptionKey = class (
         /// @brief The recipient's public key.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
@@ -588,7 +588,7 @@ export let Jwe = module (
         /// @brief Binds the recipient public key to one key-management and one content encryption algorithm.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
-        export const init = func(key: ecdsa.EcPublicKey, alg: EcdhAlgorithm, enc: ContentEncryption) {
+        export let init = func(key: ecdsa.EcPublicKey, alg: EcdhAlgorithm, enc: ContentEncryption) {
             require_ecdh(key.curve, alg, enc);
             public_key = key;
             algorithm = alg;
@@ -598,7 +598,7 @@ export let Jwe = module (
         /// @brief Whether the recipient and both algorithms are equal.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
-        export override const equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other !is right: EcdhEncryptionKey) {
                 return false;
             }
@@ -608,20 +608,20 @@ export let Jwe = module (
         /// @brief A hash of the recipient and both algorithms.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
-        export override const hash_code = func -> uint32 =>
+        export override let hash_code = func -> uint32 =>
             hashing.combine(hashing.combine(public_key.hash_code(), (algorithm as int) as uint32), (encryption as int) as uint32);
 
         /// @brief The configured algorithm names.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
-        export override const to_string = func -> string =>
+        export override let to_string = func -> string =>
             "Jwe.EcdhEncryptionKey(" + ecdh_name(algorithm) + ", " + content_name(encryption) + ")";
     );
 
     /// @brief An ECDH-ES recipient private key with a bound key-management and content algorithm.
     /// @see [Std.Crypto.Token.Jwe](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwe)
-    .[Since("0.3.0")]
-    export const EcdhDecryptionKey = class (
+    .[Final, Since("0.3.0")]
+    export let EcdhDecryptionKey = class (
         last key: ecdsa.EcPrivateKey;
 
         /// @brief The expected key-management algorithm.
@@ -637,7 +637,7 @@ export let Jwe = module (
         /// @brief Retains the recipient's private key. Wiping that key also disables this decryption key.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
-        export const init = func(recipient: ecdsa.EcPrivateKey, alg: EcdhAlgorithm, enc: ContentEncryption) {
+        export let init = func(recipient: ecdsa.EcPrivateKey, alg: EcdhAlgorithm, enc: ContentEncryption) {
             require_ecdh(recipient.curve, alg, enc);
             key = recipient;
             algorithm = alg;
@@ -647,28 +647,28 @@ export let Jwe = module (
         /// @brief Authenticates and decrypts a compact JWE. Traps after the underlying private key is wiped.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .[NoDiscard, Since("0.3.0")]
-        export const open = func(compact: string) -> Result<uint8[list]> {
+        export let open = func(compact: string) -> Result<uint8[list]> {
             require_live();
             last fields = parse(compact, ecdh_name(algorithm), encryption, wrapped_length())?;
             return open_fields(fields, jwe_ecdh.parse(fields.protected_bytes, key.curve)?);
         };
 
         .[Internal, Hidden]
-        export const open_json = func(serialized: string, recipient_index: int, aad: uint8[list]) -> Result<uint8[list]> {
+        export let open_json = func(serialized: string, recipient_index: int, aad: uint8[list]) -> Result<uint8[list]> {
             require_live();
             last fields = parse_json(serialized, recipient_index, aad, ecdh_name(algorithm), encryption, wrapped_length())?;
             return open_fields(fields, jwe_ecdh.parse_members(fields.members, key.curve)?);
         };
 
-        const require_live = func {
+        let require_live = func {
             if (key.is_wiped()) {
                 trap_with_message("invalid state: JWE ECDH key is wiped");
             }
         };
 
-        const wrapped_length = func -> int => if (algorithm == EcdhAlgorithm.Es) 0 else cek_length(encryption) + 8;
+        let wrapped_length = func -> int => if (algorithm == EcdhAlgorithm.Es) 0 else cek_length(encryption) + 8;
 
-        const open_fields = func(fields: OpenFields, parameters: jwe_ecdh.Parameters) -> Result<uint8[list]> {
+        let open_fields = func(fields: OpenFields, parameters: jwe_ecdh.Parameters) -> Result<uint8[list]> {
             let agreed = jwe_ecdh.derive(key, parameters.public_key, ecdh_id(algorithm, encryption),
                 parameters.apu, parameters.apv, ecdh_key_length(algorithm, encryption))?;
             let cek = agreed;
@@ -685,7 +685,7 @@ export let Jwe = module (
         /// @brief A fixed placeholder for the key.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
-        export override const to_string = func -> string => "Jwe.EcdhDecryptionKey(<redacted>)";
+        export override let to_string = func -> string => "Jwe.EcdhDecryptionKey(<redacted>)";
     );
 
     let auth_error = func<T> -> Result<T> => Result<T>.Err(error.custom("crypto.authentication_failed",

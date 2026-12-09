@@ -13,31 +13,32 @@ export let Crc32 = module (
     const AllOnes: uint32 = 4294967295;
 
     /// @brief A running checksum. A new one, or one after reset, has the value 0, the checksum of no bytes.
-    export const Crc32 = class (
+    .Final
+    export let Crc32 = class (
         /// @brief The running reflected register before the final XOR.
         let register: uint32 = 4294967295;
 
         /// @brief Initializes the checksum of an empty byte stream.
-        export const init = func {
+        export let init = func {
         };
 
         /// @brief Adds the bytes to the checksum.
-        export const update = func(bytes: uint8[list]) {
+        export let update = func(bytes: uint8[list]) {
             register = kernels.crc32_update(register, bytes);
         };
 
         /// @brief The checksum of every byte added since creation or the last reset. Reading it does not end
         /// the computation.
         .Pure
-        export const value = func -> uint32 => register ^ AllOnes;
+        export let value = func -> uint32 => register ^ AllOnes;
 
         /// @brief Restores the initial register and discards the previous checksum state.
-        export const reset = func {
+        export let reset = func {
             register = AllOnes;
         };
 
         /// @brief Names the hasher.
-        export override const to_string = func -> string => "Crc32";
+        export override let to_string = func -> string => "Crc32";
     );
 
     /// @brief A new checksum with no bytes added.

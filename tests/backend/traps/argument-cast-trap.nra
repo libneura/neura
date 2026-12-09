@@ -10,12 +10,12 @@ let Token = class (
     };
 );
 
-const later_argument = func -> int {
+let later_argument = func -> int {
     console.print_line("evaluated a later argument");
     return 0;
 };
 
-const consume = func(first: int64, second: int) {};
+let consume = func(first: int64, second: int) {};
 
 let CastTrap = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

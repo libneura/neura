@@ -4,21 +4,21 @@
 import Std.Collections.Sequence as sequences;
 import Std.Collections.ArrayList as lists;
 
-const evens = iterator(limit: int) -> int {
+let evens = iterator(limit: int) -> int {
     for (let value = 0; value < limit; value = value + 2) {
         yield value;
     }
 };
 
-const none = iterator() -> string {};
+let none = iterator() -> string {};
 
-const all = iterator<T>(items: T[list]) -> T {
+let all = iterator<T>(items: T[list]) -> T {
     for (let item: T in items) {
         yield item;
     }
 };
 
-const sums = iterator(a, b: int) -> int {
+let sums = iterator(a, b: int) -> int {
     yield (a + b);
     yield -1;
 };
@@ -32,7 +32,7 @@ let Catalog = class (
     };
 );
 
-const names = func(items: lists.ArrayList<int>, limit: int) -> int {
+let names = func(items: lists.ArrayList<int>, limit: int) -> int {
     let iterator_ = items.iterator();
     let yield = 1;
     if (iterator_.has_next()) {
@@ -41,7 +41,7 @@ const names = func(items: lists.ArrayList<int>, limit: int) -> int {
     return limit;
 };
 
-const pipeline = func() -> sequences.Sequence<int> {
+let pipeline = func() -> sequences.Sequence<int> {
     return evens(10).filter(func(value: int) -> bool {
         return value > 2;
     }).map(func(value: int) -> int {
@@ -51,7 +51,7 @@ const pipeline = func() -> sequences.Sequence<int> {
 
 let Tools = module (export let iterator = func(value: int) -> int => value;);
 
-const more_names = func(limit: int) -> bool {
+let more_names = func(limit: int) -> bool {
     let first = Tools.iterator(limit);
     let below = first < limit;
     return below;
@@ -64,7 +64,7 @@ import * from Std.Core.Unit;
 let Resource = class implements closeable.Closeable (
     export let close = func -> Result<Unit> => Result<Unit>.Ok(Unit.Value);
 );
-const checked = iterator() -> int {
+let checked = iterator() -> int {
     let attempt = func() -> Result<int> {
         using (const source = new Resource()) {
             return Result<int>.Ok(1);

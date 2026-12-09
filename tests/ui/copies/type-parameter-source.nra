@@ -1,2 +1,2 @@
 // A value of a type parameter is not a record (edge case 50).
-const copy = func<T: class>(t: T) -> T => with(t) { };
+let copy = func<T: class>(t: T) -> T => with(t) { };

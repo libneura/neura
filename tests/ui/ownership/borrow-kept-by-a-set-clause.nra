@@ -25,7 +25,7 @@ let Point = class (
     };
 );
 
-const run = func(owner: UniquePointer<Point>) {
+let run = func(owner: UniquePointer<Point>) {
     owner.with_mut(func(p: Point) {
         p.a = new Tag();
     });

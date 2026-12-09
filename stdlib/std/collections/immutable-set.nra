@@ -8,43 +8,43 @@ import * from Std.Collections.Set;
 .Since("0.1.0")
 export let ImmutableSet = module (
     /// @brief A private token type that restricts construction to module factories.
-    const Seal = enum (Token);
+    let Seal = enum (Token);
 
     /// @brief A read-only hash set with elements in first-occurrence order.
-    .[NoDiscard]
-    export const ImmutableSet = class<T> implements Set<T> (
+    .[Final, NoDiscard]
+    export let ImmutableSet = class<T> implements Set<T> (
         /// @brief The private hash set storing distinct elements in first-occurrence order.
         last elements: hash_set.HashSet<T>;
 
         /// @brief Copies the supplied elements into a private hash set, dropping later duplicates.
-        export const init = func(seal: Seal, values: T[list]) {
+        export let init = func(seal: Seal, values: T[list]) {
             elements = hash_set.create<T>();
             elements.add_all(values);
         };
 
         /// @brief Returns the number of distinct elements.
-        export const size = func -> int => elements.size();
+        export let size = func -> int => elements.size();
 
         /// @brief Returns true when there are no distinct elements.
-        export const is_empty = func -> bool => elements.size() == 0;
+        export let is_empty = func -> bool => elements.size() == 0;
 
         /// @brief Tests membership using the element's hash and equality.
-        export const contains = func(value: T) -> bool => elements.contains(value);
+        export let contains = func(value: T) -> bool => elements.contains(value);
 
         /// @brief A new built-in list in iteration order.
-        export const to_list = func -> T[list] => elements.to_list();
+        export let to_list = func -> T[list] => elements.to_list();
 
         /// @brief Returns an iterator in first-occurrence order.
-        export const iterator = func -> Iterator<T> => elements.iterator();
+        export let iterator = func -> Iterator<T> => elements.iterator();
 
         /// @brief Calls `action` with each distinct element in first-occurrence order.
-        export const for_each = func(action: func(T) -> void) {
+        export let for_each = func(action: func(T) -> void) {
             elements.for_each(action);
         };
 
         /// @brief Another ImmutableSet of the same size whose elements this set all
         /// contains.
-        export override const equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other !is that: ImmutableSet<T>) {
                 return false;
             }
@@ -62,11 +62,11 @@ export let ImmutableSet = module (
         };
 
         /// @brief The wrapping sum of the element hashes.
-        export override const hash_code = func -> uint32 => elements.hash_code();
+        export override let hash_code = func -> uint32 => elements.hash_code();
 
         /// @brief `{a, b, c}` in iteration order. The elements exist before the set,
         /// so it can never contain itself.
-        export override const to_string = func -> string => elements.to_string();
+        export override let to_string = func -> string => elements.to_string();
     );
 
     /// @brief Creates a set from a shallow copy of `items`, dropping later duplicates.

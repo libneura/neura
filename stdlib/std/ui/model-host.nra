@@ -16,8 +16,8 @@ import Std.Ui as ui;
 .Since("0.3.0")
 export let ModelHost = module (
     /// @brief One scripted event.
-    .[NotThreadSafe]
-    const Step = class (
+    .[Final, NotThreadSafe]
+    let Step = class (
         export last listener: uint64;
         export last target: ui.Component;
         export last coalesce: bool;
@@ -26,27 +26,22 @@ export let ModelHost = module (
         export let special: func(ui.Root) -> void = new func(root: ui.Root) {};
         export let is_special: bool = false;
 
-        export const init = func(listener: uint64, coalesce: bool, deliver: func() -> void,
-            target: ui.Component = nil) {
-            instance.listener = listener;
-            instance.coalesce = coalesce;
-            instance.deliver = deliver;
-            instance.target = target;
-        };
+        export let init = func(listener: uint64, coalesce: bool, deliver: func() -> void,
+            target: ui.Component = nil) => set;
 
         /// @brief `Step(listener N)`.
-        export override const to_string = func -> string => "Step(listener " + listener.to_string() + ")";
+        export override let to_string = func -> string => "Step(listener " + listener.to_string() + ")";
     );
 
     /// @brief The steps posted by one `wait`.
-    .[NotThreadSafe]
-    const Batch = class (
+    .[Final, NotThreadSafe]
+    let Batch = class (
         export last steps: Step[list] = new;
         /// A barrier: the root waits here for a command to complete instead of taking events.
         export let barrier: bool = false;
 
         /// @brief `Batch(` the number of steps `)`.
-        export override const to_string = func -> string => "Batch(" + steps.length.to_string() + " steps)";
+        export override let to_string = func -> string => "Batch(" + steps.length.to_string() + " steps)";
     );
 
     /// @brief The modifier keys held during a scripted event: a test passes them to `click`, `pointer_move` and
@@ -64,8 +59,8 @@ export let ModelHost = module (
     };
 
     /// @brief A host whose document is memory and whose events are scripted.
-    .[NotThreadSafe]
-    export const Host = class implements ui.Host, ui.TaskHost, ui.HistoryHost, ui.FocusHost (
+    .[Final, NotThreadSafe]
+    export let Host = class implements ui.Host, ui.TaskHost, ui.HistoryHost, ui.FocusHost (
         let targets: string[list] = new;
         let open_roots: bool[list] = new;
         let batches: Batch[list] = new;
@@ -91,18 +86,18 @@ export let ModelHost = module (
 
         /// @brief Reconciles the commits of the roots opened after this call as the browser host does, and logs
         /// their operations, one line each.
-        export const reconcile_commits = func {
+        export let reconcile_commits = func {
             reconciling = true;
         };
 
         /// @brief Sets the number of live roots (U-9, default 16).
-        export const set_root_limit = func(limit: int) {
+        export let set_root_limit = func(limit: int) {
             root_limit = limit;
         };
 
         /// @brief Adds a click on `target`'s listener `listener` to the batch being scripted: by default button 0 at
         /// (1.0, 2.0), no key held, detail 1.
-        export const click = func(listener: uint64, target: ui.Component, handler: func(ui.ClickEvent) -> void,
+        export let click = func(listener: uint64, target: ui.Component, handler: func(ui.ClickEvent) -> void,
             button: uint8 = 0, x: float64 = 1.0, y: float64 = 2.0, keys: ui.Modifiers = nil, detail: int32 = 1) {
             last event = new ui.ClickEvent(button, x, y, held(keys), detail);
             scripting.steps.append(new Step(listener, false, new func() {
@@ -112,7 +107,7 @@ export let ModelHost = module (
 
         /// @brief Adds a pointer press to the batch being scripted: by default button 0 of a mouse, no key held.
         .Since("0.3.1")
-        export const pointer_down = func(listener: uint64, target: ui.Component, handler: func(ui.PointerEvent) -> void,
+        export let pointer_down = func(listener: uint64, target: ui.Component, handler: func(ui.PointerEvent) -> void,
             x: float64, y: float64, keys: ui.Modifiers = nil, button: uint8 = 0,
             kind: ui.PointerKind = ui.PointerKind.Mouse) {
             last event = new ui.PointerEvent(x, y, button, kind, held(keys));
@@ -123,7 +118,7 @@ export let ModelHost = module (
 
         /// @brief Adds a pointer release to the batch being scripted: by default button 0 of a mouse, no key held.
         .Since("0.3.1")
-        export const pointer_up = func(listener: uint64, target: ui.Component, handler: func(ui.PointerEvent) -> void,
+        export let pointer_up = func(listener: uint64, target: ui.Component, handler: func(ui.PointerEvent) -> void,
             x: float64, y: float64, keys: ui.Modifiers = nil, button: uint8 = 0,
             kind: ui.PointerKind = ui.PointerKind.Mouse) {
             last event = new ui.PointerEvent(x, y, button, kind, held(keys));
@@ -136,7 +131,7 @@ export let ModelHost = module (
         /// browser gives a move button 255, no button changed). A root coalesces moves per listener, keeping the
         /// later, and a listener is one element's registration for one event, so a test gives each scripted
         /// listener its own number.
-        export const pointer_move = func(listener: uint64, target: ui.Component, handler: func(ui.PointerEvent) -> void,
+        export let pointer_move = func(listener: uint64, target: ui.Component, handler: func(ui.PointerEvent) -> void,
             x: float64, y: float64, keys: ui.Modifiers = nil, button: uint8 = 0,
             kind: ui.PointerKind = ui.PointerKind.Mouse) {
             last event = new ui.PointerEvent(x, y, button, kind, held(keys));
@@ -147,7 +142,7 @@ export let ModelHost = module (
 
         /// @brief Adds an input event with `value` to the batch being scripted: by default not `checked` and not
         /// `composing` (text an input method is still composing).
-        export const input = func(listener: uint64, target: ui.Component, handler: func(ui.InputEvent) -> void,
+        export let input = func(listener: uint64, target: ui.Component, handler: func(ui.InputEvent) -> void,
             value: string, checked: bool = false, composing: bool = false) {
             last event = new ui.InputEvent(value, checked, composing);
             scripting.steps.append(new Step(listener, false, new func() {
@@ -156,7 +151,7 @@ export let ModelHost = module (
         };
 
         /// @brief Adds a change event with `value` and `checked` to the batch being scripted.
-        export const change = func(listener: uint64, target: ui.Component, handler: func(ui.ChangeEvent) -> void,
+        export let change = func(listener: uint64, target: ui.Component, handler: func(ui.ChangeEvent) -> void,
             value: string, checked: bool) {
             last event = new ui.ChangeEvent(value, checked);
             scripting.steps.append(new Step(listener, false, new func() {
@@ -166,7 +161,7 @@ export let ModelHost = module (
 
         /// @brief Adds a submit event to the batch being scripted, by the element whose `id` is `submitter` (by
         /// default none), as a browser gives it.
-        export const submit = func(listener: uint64, target: ui.Component, handler: func(ui.SubmitEvent) -> void,
+        export let submit = func(listener: uint64, target: ui.Component, handler: func(ui.SubmitEvent) -> void,
             submitter: string = "") {
             last event = new ui.SubmitEvent(submitter);
             scripting.steps.append(new Step(listener, false, new func() {
@@ -178,7 +173,7 @@ export let ModelHost = module (
         /// as "a" and "KeyA") to the batch being scripted; by default no modifier key is held and it is not a
         /// repeat.
         .Since("0.3.1")
-        export const key = func(listener: uint64, target: ui.Component, handler: func(ui.KeyEvent) -> void, key: string,
+        export let key = func(listener: uint64, target: ui.Component, handler: func(ui.KeyEvent) -> void, key: string,
             code: string, keys: ui.Modifiers = nil, repeat: bool = false) {
             last event = new ui.KeyEvent(key, code, held(keys), repeat);
             scripting.steps.append(new Step(listener, false, new func() {
@@ -190,7 +185,7 @@ export let ModelHost = module (
         /// per listener, keeping the later, and a listener is one element's registration for one event, so a test
         /// gives each scripted listener its own number.
         .Since("0.3.1")
-        export const scroll = func(listener: uint64, target: ui.Component, handler: func(ui.ScrollEvent) -> void,
+        export let scroll = func(listener: uint64, target: ui.Component, handler: func(ui.ScrollEvent) -> void,
             top: float64, left: float64) {
             last event = new ui.ScrollEvent(top, left);
             scripting.steps.append(new Step(listener, true, new func() {
@@ -201,7 +196,7 @@ export let ModelHost = module (
         /// @brief Adds a focus event, an element gaining focus, to the batch being scripted. (`focus` is the
         /// `ui.FocusHost` request that moves the focus.)
         .Since("0.3.1")
-        export const focus_in = func(listener: uint64, target: ui.Component, handler: func(ui.FocusEvent) -> void) {
+        export let focus_in = func(listener: uint64, target: ui.Component, handler: func(ui.FocusEvent) -> void) {
             last event = new ui.FocusEvent();
             scripting.steps.append(new Step(listener, false, new func() {
                 handler(event);
@@ -209,7 +204,7 @@ export let ModelHost = module (
         };
 
         /// @brief Adds a blur event to the batch being scripted.
-        export const blur = func(listener: uint64, target: ui.Component, handler: func(ui.FocusEvent) -> void) {
+        export let blur = func(listener: uint64, target: ui.Component, handler: func(ui.FocusEvent) -> void) {
             last event = new ui.FocusEvent();
             scripting.steps.append(new Step(listener, false, new func() {
                 handler(event);
@@ -219,7 +214,7 @@ export let ModelHost = module (
         /// @brief Adds a toggle event, a `details` or `dialog` element opening (`open`) or closing, to the batch
         /// being scripted.
         .Since("0.3.1")
-        export const toggle = func(listener: uint64, target: ui.Component, handler: func(ui.ToggleEvent) -> void,
+        export let toggle = func(listener: uint64, target: ui.Component, handler: func(ui.ToggleEvent) -> void,
             open: bool) {
             last event = new ui.ToggleEvent(open);
             scripting.steps.append(new Step(listener, false, new func() {
@@ -229,7 +224,7 @@ export let ModelHost = module (
 
         /// @brief Adds a close event of a `dialog` with its `return_value` to the batch being scripted.
         .Since("0.3.1")
-        export const close_dialog = func(listener: uint64, target: ui.Component, handler: func(ui.CloseEvent) -> void,
+        export let close_dialog = func(listener: uint64, target: ui.Component, handler: func(ui.CloseEvent) -> void,
             return_value: string) {
             last event = new ui.CloseEvent(return_value);
             scripting.steps.append(new Step(listener, false, new func() {
@@ -238,7 +233,7 @@ export let ModelHost = module (
         };
 
         /// @brief Adds an input event that the host posts when a root resynchronizes after an overflow.
-        export const input_on_resynchronize = func(listener: uint64, target: ui.Component,
+        export let input_on_resynchronize = func(listener: uint64, target: ui.Component,
             handler: func(ui.InputEvent) -> void, value: string) {
             last event = new ui.InputEvent(value, false, false);
             resync.steps.append(new Step(listener, false, new func() {
@@ -247,14 +242,14 @@ export let ModelHost = module (
         };
 
         /// @brief Ends the batch being scripted; the next `wait` of a root posts it.
-        export const end_batch = func {
+        export let end_batch = func {
             batches.append(scripting);
             scripting = new;
         };
 
         /// @brief Ends the batch being scripted, if it has steps, and adds a barrier: a root running
         /// commands waits there until one completes, before it takes the next batch.
-        export const await_completion = func {
+        export let await_completion = func {
             if (scripting.steps.length > 0) {
                 end_batch();
             }
@@ -264,7 +259,7 @@ export let ModelHost = module (
         };
 
         /// @brief Starts the history at `path`, as a page loaded at that address (a deep link).
-        export const start_at = func(path: string) {
+        export let start_at = func(path: string) {
             while (entries.length > 0) {
                 entries.remove_at(entries.length - 1);
             }
@@ -273,27 +268,27 @@ export let ModelHost = module (
         };
 
         /// @brief Makes links use history routing (`/parts/7`) instead of hash routing (`#/parts/7`).
-        export const use_history_routing = func {
+        export let use_history_routing = func {
             hash_routing = false;
         };
 
         /// @brief Adds a press of the browser's back button to the batch being scripted.
-        export const back = func {
+        export let back = func {
             add_navigation(-1, "");
         };
 
         /// @brief Adds a press of the browser's forward button to the batch being scripted.
-        export const forward = func {
+        export let forward = func {
             add_navigation(1, "");
         };
 
         /// @brief Adds a navigation the program did not make, such as an edited address, to the batch being scripted.
-        export const navigate_externally = func(path: string) {
+        export let navigate_externally = func(path: string) {
             add_navigation(0, path);
         };
 
         /// @brief The history entries, oldest first, with the current one in brackets.
-        export const history_text = func -> string {
+        export let history_text = func -> string {
             ensure_history();
             let text = "";
             for (let i = 0; i < entries.length; i++) {
@@ -309,7 +304,7 @@ export let ModelHost = module (
             return text;
         };
 
-        const add_navigation = func(direction: int, path: string) {
+        let add_navigation = func(direction: int, path: string) {
             last self = instance;
             last step = new Step(0, false, new func() {});
             step.special = new func(root: ui.Root) {
@@ -320,7 +315,7 @@ export let ModelHost = module (
         };
 
         .Internal
-        export const navigate_now = func(root: ui.Root, direction: int, path: string) {
+        export let navigate_now = func(root: ui.Root, direction: int, path: string) {
             ensure_history();
             if (direction == 0) {
                 push_entry(path);
@@ -336,14 +331,14 @@ export let ModelHost = module (
             root.post_navigation(entries[position]);
         };
 
-        const ensure_history = func {
+        let ensure_history = func {
             if (entries.length == 0) {
                 entries.append("/");
                 position = 0;
             }
         };
 
-        const push_entry = func(path: string) {
+        let push_entry = func(path: string) {
             while (entries.length > position + 1) {
                 entries.remove_at(entries.length - 1);
             }
@@ -351,36 +346,36 @@ export let ModelHost = module (
             position = entries.length - 1;
         };
 
-        export const location = func -> string {
+        export let location = func -> string {
             ensure_history();
             return entries[position];
         };
 
-        export const push_location = func(path: string) -> string {
+        export let push_location = func(path: string) -> string {
             ensure_history();
             push_entry(path);
             log.append("push " + path);
             return entries[position];
         };
 
-        export const replace_location = func(path: string) -> string {
+        export let replace_location = func(path: string) -> string {
             ensure_history();
             entries[position] = path;
             log.append("replace " + path);
             return path;
         };
 
-        export const link = func(path: string) -> string {
+        export let link = func(path: string) -> string {
             return if (hash_routing) "#" + path else path;
         };
 
-        export const focus = func(root: uint64, element_id: string) -> bool {
+        export let focus = func(root: uint64, element_id: string) -> bool {
             focused = element_id;
             log.append("focus #" + element_id + " on root " + root.to_string());
             return true;
         };
 
-        export const wait_with = func(root: ui.Root, completions: channels.Receiver<uint64>) -> ui.Wake {
+        export let wait_with = func(root: ui.Root, completions: channels.Receiver<uint64>) -> ui.Wake {
             if (batches.length == 0) {
                 return ui.Wake.Idle;
             }
@@ -397,29 +392,29 @@ export let ModelHost = module (
         /// @brief Stops recording the lines of opens, commits that the host neither refuses nor reconciles, and
         /// closes, which a long measurement such as budget B-W9 does not read: building each line copies text
         /// byte by byte and dominated the cost of a turn. Other requests are still recorded.
-        export const stop_logging = func {
+        export let stop_logging = func {
             logging = false;
         };
 
         /// @brief Forgets the recorded lines.
-        export const clear_log = func {
+        export let clear_log = func {
             while (log.length > 0) {
                 log.remove_at(log.length - 1);
             }
         };
 
         /// @brief Makes the next commit fail as a host failure while applying.
-        export const fail_next_commit = func {
+        export let fail_next_commit = func {
             fail_next = true;
         };
 
         /// @brief Makes the next commit be refused with a diagnostic of `kind`.
-        export const refuse_next_commit = func(kind: ui.DiagnosticKind) {
+        export let refuse_next_commit = func(kind: ui.DiagnosticKind) {
             invalid_next = true;
             invalid_kind = kind;
         };
 
-        export const open = func(target: string) -> result.Result<uint64> {
+        export let open = func(target: string) -> result.Result<uint64> {
             let live = 0;
             for (let i = 0; i < targets.length; i++) {
                 if (open_roots[i]) {
@@ -459,7 +454,7 @@ export let ModelHost = module (
             return result.Result<uint64>.Ok(handle);
         };
 
-        export const commit = func(root: uint64, batch: ui.Commit) -> result.Result<ui.RenderOutcome> {
+        export let commit = func(root: uint64, batch: ui.Commit) -> result.Result<ui.RenderOutcome> {
             let line = "";
             if (logging) {
                 line = "commit " + batch.sequence.to_string() + " on root " + root.to_string() + ": "
@@ -498,7 +493,7 @@ export let ModelHost = module (
 
         /// @brief Delivers `event` to the listener `handler` of the reconciled tree of `root`, through the root's
         /// queue, as the browser host does. False when no mounted listener has that handler.
-        export const dispatch_click = func(root: ui.Root, handler: uint64, event: ui.ClickEvent) -> bool {
+        export let dispatch_click = func(root: ui.Root, handler: uint64, event: ui.ClickEvent) -> bool {
             last reconciler = reconcilers[(root.host_handle() as int) - 1];
             last target = reconciler.target_of(handler);
             if (target == nil) {
@@ -509,7 +504,7 @@ export let ModelHost = module (
             });
         };
 
-        export const stats = func(root: uint64) -> ui.HostStats {
+        export let stats = func(root: uint64) -> ui.HostStats {
             last index = (root as int) - 1;
             if (index < 0 || index >= open_roots.length || !open_roots[index] || index >= reconcilers.length) {
                 return new ui.HostStats(0, 0, 0, 0);
@@ -519,7 +514,7 @@ export let ModelHost = module (
                 reconciler.template_count() as int64, 0);
         };
 
-        export const wait = func(root: ui.Root) -> bool {
+        export let wait = func(root: ui.Root) -> bool {
             if (batches.length == 0) {
                 return false;
             }
@@ -529,21 +524,21 @@ export let ModelHost = module (
             return true;
         };
 
-        export const resynchronize = func(root: ui.Root) {
+        export let resynchronize = func(root: ui.Root) {
             log.append("resynchronize root " + root.host_handle().to_string());
             last batch = resync;
             resync = new;
             post_all(root, batch);
         };
 
-        export const reset = func(root: uint64) {
+        export let reset = func(root: uint64) {
             if (reconciling && (root as int) <= reconcilers.length) {
                 reconcilers[(root as int) - 1].reset();
             }
             log.append("reset root " + root.to_string());
         };
 
-        export const close = func(root: uint64) {
+        export let close = func(root: uint64) {
             open_roots[(root as int) - 1] = false;
             if (reconciling && (root as int) <= reconcilers.length) {
                 reconcilers[(root as int) - 1] = new reconcile.Reconciler();
@@ -553,7 +548,7 @@ export let ModelHost = module (
             }
         };
 
-        const post_all = func(root: ui.Root, batch: Batch) {
+        let post_all = func(root: ui.Root, batch: Batch) {
             for (let i = 0; i < batch.steps.length; i++) {
                 last step = batch.steps[i];
                 if (step.is_special) {
@@ -566,6 +561,6 @@ export let ModelHost = module (
         };
 
         /// @brief `ModelHost(` the number of roots opened `)`.
-        export override const to_string = func -> string => "ModelHost(" + targets.length.to_string() + " roots)";
+        export override let to_string = func -> string => "ModelHost(" + targets.length.to_string() + " roots)";
     );
 );

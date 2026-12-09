@@ -1,6 +1,6 @@
 // Tuples, a payload enum, and a match, which need NeuraIR 1.2.
 export let Aggregates = module (
-    export const Shape = enum (Point, Circle(int32));
+    export let Shape = enum (Point, Circle(int32));
 
     export let area = func(shape: Shape) -> (int32, bool) {
         return match (shape) {

@@ -1,6 +1,6 @@
 // docs/design/Expressions030.md, `..=` as a statement: `..=` in the right
 // side is E0263 at that operator.
-const append = func(text: string) -> string {
+let append = func(text: string) -> string {
     let result = text;
     result ..= "a" ..= "b";
     return result;

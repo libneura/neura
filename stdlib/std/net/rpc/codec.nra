@@ -33,39 +33,41 @@ export let Codec = module (
     export let content_type = func<T>(codec: RpcCodec<T>) -> string => "application/grpc+" + codec.subtype();
 
     /// @brief Bytes as they are; subtype `proto` by default, since raw gRPC payloads are usually protobuf.
-    export const RawCodec = class implements RpcCodec<uint8[list]> (
+    .Final
+    export let RawCodec = class implements RpcCodec<uint8[list]> (
         /// @brief The subtype reported.
         last name: string;
 
         /// @brief A raw codec reporting `subtype_name`.
-        export const init = func(subtype_name: string) {
+        export let init = func(subtype_name: string) {
             name = subtype_name;
         };
 
         /// @brief The bytes unchanged.
-        export const encode = func(value: uint8[list]) -> uint8[list] => value;
+        export let encode = func(value: uint8[list]) -> uint8[list] => value;
 
         /// @brief The bytes unchanged.
-        export const decode = func(bytes: uint8[list]) -> Result<uint8[list]> => Result<uint8[list]>.Ok(bytes);
+        export let decode = func(bytes: uint8[list]) -> Result<uint8[list]> => Result<uint8[list]>.Ok(bytes);
 
         /// @brief The subtype given.
-        export const subtype = func -> string => name;
+        export let subtype = func -> string => name;
 
         /// @brief `RawCodec(subtype)`.
-        export override const to_string = func -> string => "RawCodec(" + name + ")";
+        export override let to_string = func -> string => "RawCodec(" + name + ")";
     );
 
     /// @brief JSON values as UTF-8 JSON text (RFC 8259), subtype `json`.
-    export const JsonCodec = class implements RpcCodec<JsonValue> (
+    .Final
+    export let JsonCodec = class implements RpcCodec<JsonValue> (
         /// @brief A JSON codec.
-        export const init = func {
+        export let init = func {
         };
 
         /// @brief The compact JSON text of the value.
-        export const encode = func(value: JsonValue) -> uint8[list] => strings.to_bytes(json.write(value));
+        export let encode = func(value: JsonValue) -> uint8[list] => strings.to_bytes(json.write(value));
 
         /// @brief Parses UTF-8 JSON text.
-        export const decode = func(bytes: uint8[list]) -> Result<JsonValue> {
+        export let decode = func(bytes: uint8[list]) -> Result<JsonValue> {
             last text = string.from_utf8(bytes);
             if (!text[0]) {
                 return Result<JsonValue>.Err(errors.Error.Encoding { offset: 0, message: "JSON message is not UTF-8" });
@@ -74,30 +76,31 @@ export let Codec = module (
         };
 
         /// @brief `json`.
-        export const subtype = func -> string => "json";
+        export let subtype = func -> string => "json";
 
         /// @brief `JsonCodec`.
-        export override const to_string = func -> string => "JsonCodec";
+        export override let to_string = func -> string => "JsonCodec";
     );
 
     /// @brief A type mapped to JSON through two functions, subtype `json`.
-    export const MappedJsonCodec = class<T> implements RpcCodec<T> (
+    .Final
+    export let MappedJsonCodec = class<T> implements RpcCodec<T> (
         /// @brief Maps a value to JSON.
         last to_json: func(T) -> JsonValue;
         /// @brief Maps JSON to a value or fails.
         last from_json: func(JsonValue) -> Result<T>;
 
         /// @brief A codec from the two mappings.
-        export const init = func(write: func(T) -> JsonValue, read: func(JsonValue) -> Result<T>) {
+        export let init = func(write: func(T) -> JsonValue, read: func(JsonValue) -> Result<T>) {
             to_json = write;
             from_json = read;
         };
 
         /// @brief The JSON text of the mapped value.
-        export const encode = func(value: T) -> uint8[list] => strings.to_bytes(json.write(to_json(value)));
+        export let encode = func(value: T) -> uint8[list] => strings.to_bytes(json.write(to_json(value)));
 
         /// @brief Parses JSON text, then maps it.
-        export const decode = func(bytes: uint8[list]) -> Result<T> {
+        export let decode = func(bytes: uint8[list]) -> Result<T> {
             last text = string.from_utf8(bytes);
             if (!text[0]) {
                 return Result<T>.Err(errors.Error.Encoding { offset: 0, message: "JSON message is not UTF-8" });
@@ -106,46 +109,48 @@ export let Codec = module (
         };
 
         /// @brief `json`.
-        export const subtype = func -> string => "json";
+        export let subtype = func -> string => "json";
 
         /// @brief `MappedJsonCodec`.
-        export override const to_string = func -> string => "MappedJsonCodec";
+        export override let to_string = func -> string => "MappedJsonCodec";
     );
 
     /// @brief A type mapped to protobuf through a writer function and a reader function, subtype `proto`.
-    export const ProtoCodec = class<T> implements RpcCodec<T> (
+    .Final
+    export let ProtoCodec = class<T> implements RpcCodec<T> (
         /// @brief Writes a value's fields.
         last writer: func(T, proto.ProtoWriter) -> void;
         /// @brief Reads a value from a message.
         last reader: func(proto.ProtoReader) -> Result<T>;
 
         /// @brief A codec from the two functions.
-        export const init = func(write: func(T, proto.ProtoWriter) -> void, read: func(proto.ProtoReader) -> Result<T>) {
+        export let init = func(write: func(T, proto.ProtoWriter) -> void, read: func(proto.ProtoReader) -> Result<T>) {
             writer = write;
             reader = read;
         };
 
         /// @brief The protobuf bytes of the value.
-        export const encode = func(value: T) -> uint8[list] {
+        export let encode = func(value: T) -> uint8[list] {
             last w = proto.writer();
             writer(value, w);
             return w.to_bytes();
         };
 
         /// @brief Reads the value from protobuf bytes.
-        export const decode = func(bytes: uint8[list]) -> Result<T> => reader(proto.reader(bytes));
+        export let decode = func(bytes: uint8[list]) -> Result<T> => reader(proto.reader(bytes));
 
         /// @brief `proto`.
-        export const subtype = func -> string => "proto";
+        export let subtype = func -> string => "proto";
 
         /// @brief `ProtoCodec`.
-        export override const to_string = func -> string => "ProtoCodec";
+        export override let to_string = func -> string => "ProtoCodec";
     );
 
     /// @brief A type mapped to a FlatBuffers table through a builder function and a reader function, subtype
     /// `flatbuffers`. The builder function writes the value's strings, vectors and tables and returns the root
     /// table's offset; the reader function reads the value from the root table.
-    export const FlatBuffersCodec = class<T> implements RpcCodec<T> (
+    .Final
+    export let FlatBuffersCodec = class<T> implements RpcCodec<T> (
         /// @brief The fully qualified table type, as the schema names it; informational.
         export last table: string;
         /// @brief Writes a value and returns its root table.
@@ -154,7 +159,7 @@ export let Codec = module (
         last reader: func(flat.FlatTable) -> Result<T>;
 
         /// @brief A codec for `table_name` from the two functions.
-        export const init = func(table_name: string, write: func(T, flat.FlatBuilder) -> int,
+        export let init = func(table_name: string, write: func(T, flat.FlatBuilder) -> int,
             read: func(flat.FlatTable) -> Result<T>) {
             table = table_name;
             writer = write;
@@ -162,26 +167,27 @@ export let Codec = module (
         };
 
         /// @brief The FlatBuffers buffer of the value.
-        export const encode = func(value: T) -> uint8[list] {
+        export let encode = func(value: T) -> uint8[list] {
             last builder = new flat.FlatBuilder();
             return builder.finish(writer(value, builder));
         };
 
         /// @brief Reads the value from a FlatBuffers buffer; a malformed buffer is a Parse error.
-        export const decode = func(bytes: uint8[list]) -> Result<T> => reader(flat.root(bytes)?);
+        export let decode = func(bytes: uint8[list]) -> Result<T> => reader(flat.root(bytes)?);
 
         /// @brief `flatbuffers`.
-        export const subtype = func -> string => "flatbuffers";
+        export let subtype = func -> string => "flatbuffers";
 
         /// @brief `FlatBuffersCodec(table)`.
-        export override const to_string = func -> string => "FlatBuffersCodec(" + table + ")";
+        export override let to_string = func -> string => "FlatBuffersCodec(" + table + ")";
     );
 
     /// @brief A type mapped to a Cap'n Proto message through a builder function and a reader function, subtype
     /// `capnp`. The builder function writes the value into the message's root struct, which it creates with
     /// `init_root`; the reader function reads the value from the root struct. Messages are framed with the stream
     /// segment table.
-    export const CapnProtoCodec = class<T> implements RpcCodec<T> (
+    .Final
+    export let CapnProtoCodec = class<T> implements RpcCodec<T> (
         /// @brief The fully qualified struct type, as the schema names it; informational.
         export last struct_name: string;
         /// @brief Writes a value into a message.
@@ -190,7 +196,7 @@ export let Codec = module (
         last reader: func(capnp.CapnpStruct) -> Result<T>;
 
         /// @brief A codec for `name` from the two functions.
-        export const init = func(name: string, write: func(T, capnp.CapnpBuilder) -> void,
+        export let init = func(name: string, write: func(T, capnp.CapnpBuilder) -> void,
             read: func(capnp.CapnpStruct) -> Result<T>) {
             struct_name = name;
             writer = write;
@@ -198,19 +204,19 @@ export let Codec = module (
         };
 
         /// @brief The framed message of the value.
-        export const encode = func(value: T) -> uint8[list] {
+        export let encode = func(value: T) -> uint8[list] {
             last builder = new capnp.CapnpBuilder();
             writer(value, builder);
             return builder.to_bytes();
         };
 
         /// @brief Reads the value from a framed message; a malformed message is a Parse error.
-        export const decode = func(bytes: uint8[list]) -> Result<T> => reader(capnp.read(bytes)?);
+        export let decode = func(bytes: uint8[list]) -> Result<T> => reader(capnp.read(bytes)?);
 
         /// @brief `capnp`.
-        export const subtype = func -> string => "capnp";
+        export let subtype = func -> string => "capnp";
 
         /// @brief `CapnProtoCodec(struct)`.
-        export override const to_string = func -> string => "CapnProtoCodec(" + struct_name + ")";
+        export override let to_string = func -> string => "CapnProtoCodec(" + struct_name + ")";
     );
 );

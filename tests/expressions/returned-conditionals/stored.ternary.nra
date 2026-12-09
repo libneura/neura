@@ -4,24 +4,24 @@
 import Std.Io.Console as console;
 import Std.Program as program;
 
-const note = func(text: string, value: int) -> int {
+let note = func(text: string, value: int) -> int {
     console.print_line(text);
     return value;
 };
 
-const sign = func(n: int) -> string {
+let sign = func(n: int) -> string {
     let text = "";
     text = if (n < 0) "negative" else if (n == 0) "zero" else "positive " + note("big", n).to_string();
     return text + "!";
 };
 
-const bump = func(start: int, again: bool) -> int {
+let bump = func(start: int, again: bool) -> int {
     let value = if (start > 0) note("start", start) else 0;
     value = if (again) value + note("again", 1) else 0;
     return value;
 };
 
-const clamp = func(n: int) -> int {
+let clamp = func(n: int) -> int {
     n = if (n > 10) note("high", 10) else if (n < 0) note("low", 0) else n;
     return n;
 };

@@ -11,19 +11,19 @@ let Item = class (
     };
 );
 
-const Outcome = enum (
+let Outcome = enum (
     Error(string),
     Found(Item),
 );
 
-const compute = func(item: Item, mode: int) -> Outcome {
+let compute = func(item: Item, mode: int) -> Outcome {
     if (mode < 0) {
         return Outcome.Error("negative");
     }
     return Outcome.Found(item);
 };
 
-const run_cases = func(item: Item, mode: int, seed: int) -> int64 {
+let run_cases = func(item: Item, mode: int, seed: int) -> int64 {
     last values: int[] = [1, 2, 3];
     let total: int64 = seed as int64;
     for (let i = 0; i < 4000; i++) {

@@ -15,8 +15,8 @@ import * from Std.Core.Optional;
 .Since("0.3.0")
 export let PrefixTrie = module (
     /// @brief A mutable map from `CidrBlock` keys to values of type `V`.
-    .[Since("0.3.0")]
-    export const PrefixTrie = class<V> (
+    .[Final, Since("0.3.0")]
+    export let PrefixTrie = class<V> (
         /// @brief The child for a 0 bit of each node, or -1.
         last zero: int[list];
         /// @brief The child for a 1 bit of each node, or -1.
@@ -27,7 +27,7 @@ export let PrefixTrie = module (
         let count: int = 0;
 
         /// @brief Creates an empty table: node 0 is the IPv4 root and node 1 the IPv6 root.
-        export const init = func {
+        export let init = func {
             zero = new;
             one = new;
             values = new;
@@ -41,7 +41,7 @@ export let PrefixTrie = module (
 
         /// @brief Stores `value` for `block`; returns true when the block was new and false when its value
         /// was replaced.
-        export const insert = func(block: cidr.CidrBlock, value: V) -> bool {
+        export let insert = func(block: cidr.CidrBlock, value: V) -> bool {
             let node = root(block.network);
             for (let depth = 0; depth < block.prefix_length; depth++) {
                 last bit = bit_at(block.network, depth);
@@ -68,7 +68,7 @@ export let PrefixTrie = module (
         };
 
         /// @brief Removes the value of `block`; returns whether there was one.
-        export const remove = func(block: cidr.CidrBlock) -> bool {
+        export let remove = func(block: cidr.CidrBlock) -> bool {
             last node = find(block);
             if (node < 0 || is_none<V>(values[node])) {
                 return false;
@@ -80,7 +80,7 @@ export let PrefixTrie = module (
 
         /// @brief The value of the longest stored block that contains `ip`, or None.
         .NoDiscard
-        export const longest_match = func(ip: ips.IpAddr) -> Optional<V> {
+        export let longest_match = func(ip: ips.IpAddr) -> Optional<V> {
             last depth = longest_depth(ip);
             return if (depth < 0) Optional<V>.None
                 else exact(cidr.of(ip, depth));
@@ -88,7 +88,7 @@ export let PrefixTrie = module (
 
         /// @brief The longest stored block that contains `ip`, or None.
         .NoDiscard
-        export const longest_match_block = func(ip: ips.IpAddr) -> Optional<cidr.CidrBlock> {
+        export let longest_match_block = func(ip: ips.IpAddr) -> Optional<cidr.CidrBlock> {
             last depth = longest_depth(ip);
             return if (depth < 0) Optional<cidr.CidrBlock>.None
                 else Optional<cidr.CidrBlock>.Some(cidr.of(ip, depth));
@@ -96,20 +96,20 @@ export let PrefixTrie = module (
 
         /// @brief The value stored for exactly `block`, or None.
         .NoDiscard
-        export const exact = func(block: cidr.CidrBlock) -> Optional<V> {
+        export let exact = func(block: cidr.CidrBlock) -> Optional<V> {
             last node = find(block);
             return if (node < 0) Optional<V>.None
                 else values[node];
         };
 
         /// @brief The number of stored blocks.
-        export const size = func -> int => count;
+        export let size = func -> int => count;
 
         /// @brief `PrefixTrie(size N)`; the entries are not listed.
-        export override const to_string = func -> string => "PrefixTrie(size " + count.to_string() + ")";
+        export override let to_string = func -> string => "PrefixTrie(size " + count.to_string() + ")";
 
         /// @brief The node of `block`, or -1 when the path is missing.
-        const find = func(block: cidr.CidrBlock) -> int {
+        let find = func(block: cidr.CidrBlock) -> int {
             let node = root(block.network);
             for (let depth = 0; depth < block.prefix_length && node >= 0; depth++) {
                 node = if (bit_at(block.network, depth)) one[node] else zero[node];
@@ -118,7 +118,7 @@ export let PrefixTrie = module (
         };
 
         /// @brief The prefix length of the deepest stored value on the path of `ip`, or -1.
-        const longest_depth = func(ip: ips.IpAddr) -> int {
+        let longest_depth = func(ip: ips.IpAddr) -> int {
             last limit = width(ip);
             let node = root(ip);
             let best = -1;

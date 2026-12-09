@@ -2,9 +2,7 @@
 // (docs/design/Expressions030.md, typeof, edge cases 19-23).
 import Std.Reflect.Core.TypeInfo as reflect;
 
-let Box = class<T> ( export let item: T; export let init = func(item: T) {
-    instance.item = item;
-}; );
+let Box = class<T> ( export let item: T; export let init = func(item: T) => set; );
 
 let name = typeof(3).name;
 let same: bool = typeof(1) === typeof(2);

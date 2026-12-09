@@ -5,21 +5,21 @@ import Std.Text.Strings as strings;
 /// ID never leaves the library.
 export let Socket = module (
     /// @brief Pairs a provider socket identifier with its address text.
-    .[Immutable]
-    export const Handle = class (
+    .[Final, Immutable]
+    export let Handle = class (
         /// @brief The provider's socket identifier.
         export last id: int64;
         /// @brief The address text retained for diagnostics.
         export last address: string;
 
         /// @brief Stores the provider identifier and address text.
-        export const init = func(host_id: int64, address_text: string) {
+        export let init = func(host_id: int64, address_text: string) {
             id = host_id;
             address = address_text;
         };
 
         /// @brief Equal when the identifier and the address text are equal.
-        export override const equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other !is that: Handle) {
                 return false;
             }
@@ -28,12 +28,12 @@ export let Socket = module (
 
         /// @brief Combines the identifier and the address text, consistent with equals.
         .Pure
-        export override const hash_code = func -> uint32 =>
+        export override let hash_code = func -> uint32 =>
             hashing.combine(hashing.of_int64(id), strings.hash(address));
 
         /// @brief `Handle(address)`; the provider identifier is not shown, as it never leaves the library.
         .Pure
-        export override const to_string = func -> string => "Handle(" + address + ")";
+        export override let to_string = func -> string => "Handle(" + address + ")";
     );
 
     /// @brief A port outside 0 through 65,535 traps.

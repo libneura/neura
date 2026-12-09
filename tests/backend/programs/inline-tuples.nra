@@ -8,7 +8,7 @@ import Std.Program as program;
 import Std.Core.Optional as optional;
 import Std.Core.Variadic as variadic;
 
-const Kind = enum (Pair((int, string)), Wide { left: (int, (bool, string)), right: int }, Plain(int), Nothing);
+let Kind = enum (Pair((int, string)), Wide { left: (int, (bool, string)), right: int }, Plain(int), Nothing);
 
 let Shape = interface (
     let bounds = func() -> (int, int);
@@ -49,7 +49,7 @@ let Cell = class (
 );
 
 // A tuple in a typed variadic parameter is an element of the packed array; in an untyped one it becomes its text.
-const total_of = func(first: int, rest: ...(int, string)) -> int {
+let total_of = func(first: int, rest: ...(int, string)) -> int {
     let total = first;
     for (let row: (int, string) in rest) {
         total += row[0] + row[1].byte_length;
@@ -57,7 +57,7 @@ const total_of = func(first: int, rest: ...(int, string)) -> int {
     return total;
 };
 
-const packed = func(items: ...) -> string {
+let packed = func(items: ...) -> string {
     let text = "";
     for (let argument in items) {
         text = text + match (argument) { variadic.Argument.Text(value) => value, _ => "other" } + "|";

@@ -1,8 +1,10 @@
 // A class must declare each requirement (edge case 98).
 let Additive = interface<T> (
-    static const zero = func() -> T;
-    static const add = func(left: T, right: T) -> T;
+    static let zero = func() -> T;
+    static let add = func(left: T, right: T) -> T;
 );
-let Money = class (export cents: int64) implements Additive<Money> (
-    export static const add = func(left: Money, right: Money) -> Money => left;
+let Money = class implements Additive<Money> (
+    export last cents: int64;
+    export let init = func(cents: int64) => set;
+    export static let add = func(left: Money, right: Money) -> Money => left;
 );

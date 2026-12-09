@@ -110,8 +110,8 @@ export let Huffman = module (
 
     /// @brief The code, with its tables built once. A connection's HPACK or QPACK codec keeps one; the module
     /// functions below build one per call.
-    .[NotThreadSafe]
-    export const Code = class (
+    .[Final, NotThreadSafe]
+    export let Code = class (
         /// @brief The code length of each symbol.
         last code_lengths: int[list];
         /// @brief The code of each symbol.
@@ -122,7 +122,7 @@ export let Huffman = module (
         last ordered: int[list];
 
         /// @brief The tables of Appendix B.
-        export const init = func {
+        export let init = func {
             code_lengths = lengths();
             code_values = codes();
             length_counts = counts();
@@ -131,7 +131,7 @@ export let Huffman = module (
 
         /// @brief The length of `data` once Huffman-coded, in octets, padding included.
         .NoDiscard
-        export const encoded_length = func(data: uint8[list]) -> int {
+        export let encoded_length = func(data: uint8[list]) -> int {
             let bits: int64 = 0;
             for (let b in data) {
                 bits += code_lengths[b as int] as int64;
@@ -141,7 +141,7 @@ export let Huffman = module (
 
         /// @brief Appends the Huffman coding of `data` to `out`, padded with ones to an octet boundary (section
         /// 5.2).
-        export const encode_into = func(data: uint8[list], out: uint8[list]) {
+        export let encode_into = func(data: uint8[list], out: uint8[list]) {
             let pending: int64 = 0;
             let count = 0;
             for (let b in data) {
@@ -165,7 +165,7 @@ export let Huffman = module (
         /// for padding longer than 7 bits, padding that is not all ones, or the EOS symbol, and with the Custom
         /// error `LimitCode` as soon as the output would exceed `limit` octets. A range outside the list traps.
         .NoDiscard
-        export const decode = func(input: uint8[list], from: int, to: int, limit: int) -> Result<uint8[list]> {
+        export let decode = func(input: uint8[list], from: int, to: int, limit: int) -> Result<uint8[list]> {
             if (from < 0 || to < from || to > input.length) {
                 trap_with_message("invalid argument: range");
             }
@@ -217,7 +217,7 @@ export let Huffman = module (
         };
 
         /// @brief "Huffman.Code".
-        export override const to_string = func -> string => "Huffman.Code";
+        export override let to_string = func -> string => "Huffman.Code";
     );
 
     /// @brief The length of `data` once Huffman-coded, in octets.

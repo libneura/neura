@@ -9,7 +9,7 @@
 export let Algorithm = module (
     /// @brief One algorithm. `to_string` gives the variant name.
     .Since("0.3.0")
-    export const Algorithm = enum (
+    export let Algorithm = enum (
         Md5, Sha1, Sha224, Sha256, Sha384, Sha512, Sha512_256,
         Sha3_224, Sha3_256, Sha3_384, Sha3_512, Shake128, Shake256, CShake128, CShake256,
         TupleHash128, TupleHash256, TurboShake128, TurboShake256, Blake3, MerkleTree,

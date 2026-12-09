@@ -16,15 +16,15 @@ import * from Std.Core.Result;
 .Since("0.3.0")
 export let SocketAddr = module (
     /// @brief An IP address and a port number 0 to 65535.
-    .[NoDiscard, Immutable, ThreadSafe, Since("0.3.0")]
-    export const SocketAddr = class implements NetAddress (
+    .[Final, NoDiscard, Immutable, ThreadSafe, Since("0.3.0")]
+    export let SocketAddr = class implements NetAddress (
         /// @brief The IP address.
         export last ip: ips.IpAddr;
         /// @brief The port, 0 to 65535.
         export last port: int;
 
         /// @brief Constructs the socket address; traps when the port is outside 0 to 65535.
-        export const init = func(address: ips.IpAddr, port_number: int) {
+        export let init = func(address: ips.IpAddr, port_number: int) {
             if (port_number < 0 || port_number > 65535) {
                 trap_with_message("SocketAddr: port outside 0 to 65535");
             }
@@ -34,14 +34,14 @@ export let SocketAddr = module (
 
         /// @brief The IP text without brackets (with any IPv6 zone), as `TcpStream.connect` takes a host.
         .Pure
-        export const host_text = func -> string => ips.to_string(ip);
+        export let host_text = func -> string => ips.to_string(ip);
 
         /// @brief The family of the IP address.
         .Pure
-        export const family = func -> AddressFamily => ips.family(ip);
+        export let family = func -> AddressFamily => ips.family(ip);
 
         /// @brief Tests whether another object is a `SocketAddr` with an equal address and the same port.
-        export override const equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other !is address: SocketAddr) {
                 return false;
             }
@@ -50,11 +50,11 @@ export let SocketAddr = module (
 
         /// @brief Combines the address hash with the port.
         .Pure
-        export override const hash_code = func -> uint32 => hashing.combine(ips.hash(ip), port as uint32);
+        export override let hash_code = func -> uint32 => hashing.combine(ips.hash(ip), port as uint32);
 
         /// @brief `a.b.c.d:port` or `[ipv6]:port`.
         .Pure
-        export override const to_string = func -> string => match (ip) {
+        export override let to_string = func -> string => match (ip) {
             ips.IpAddr.V4(a) => a.to_string() + ":" + port.to_string(),
             ips.IpAddr.V6(a) => "[" + a.to_string() + "]:" + port.to_string(),
         };

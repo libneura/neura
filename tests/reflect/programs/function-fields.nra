@@ -7,9 +7,13 @@ import Std.Program as program;
 import Std.Reflect.Type.TypeDescriptor as types;
 import Std.Reflect.Dynamic.Variant as variants;
 
-let Button = class (export label: string, export press: func() -> int32) (
+let Button = class (
+    export last label: string;
+    export last press: func() -> int32;
     export let on_hold: func() -> int32 = func -> int32 => 0;
     export let taps: int32 = 0;
+
+    export let init = func(label: string, press: func() -> int32) => set;
 
     export let handler = func -> func() -> int32 => press;
 );

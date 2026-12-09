@@ -10,7 +10,7 @@ synchronized let Counter = class (
     };
 );
 
-const run = func(owner: UniquePointer<Counter>, guard: LockedPointer<Counter>) {
+let run = func(owner: UniquePointer<Counter>, guard: LockedPointer<Counter>) {
     owner.with_mut(func(counter: Counter) {
         guard.update(func(old: Counter) -> Counter => counter);
     });

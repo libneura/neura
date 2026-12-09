@@ -11,11 +11,11 @@ let Point = class (
     };
 );
 
-const reset = func(point: Point) -> int64 {
+let reset = func(point: Point) -> int64 {
     point.x = 0;
     return 0;
 };
 
-const run = func(owner: UniquePointer<Point>) -> int64 {
+let run = func(owner: UniquePointer<Point>) -> int64 {
     return owner.with_read<int64>(reset);
 };

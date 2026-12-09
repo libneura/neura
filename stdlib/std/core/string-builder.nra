@@ -14,23 +14,23 @@ import Std.Internal.Kernels.Hash as hash_kernels;
 .Since("0.1.0")
 export let StringBuilder = module (
     /// @brief Restricts construction to the module's factories.
-    const Seal = enum (Token);
+    let Seal = enum (Token);
 
     /// @brief Accumulates mutable UTF-8 bytes and produces immutable string snapshots.
-    .[Since("0.1.0"), NotThreadSafe]
-    export const StringBuilder = class (
+    .[Final, Since("0.1.0"), NotThreadSafe]
+    export let StringBuilder = class (
         /// @brief Stores the current UTF-8 bytes.
         let bytes: uint8[list] = new;
         /// @brief Tracks the builder through a shared cell for bound operations that need its identity.
         last link: Cell<StringBuilder>;
 
         /// @brief Initializes a builder with the supplied backing bytes and construction token.
-        export const init = func(seal: Seal, owner: Cell<StringBuilder>) {
+        export let init = func(seal: Seal, owner: Cell<StringBuilder>) {
             link = owner;
         };
 
         /// @brief Appends the bytes of `s` and returns this builder.
-        export const append = func(s: string) -> StringBuilder {
+        export let append = func(s: string) -> StringBuilder {
             last count = s.byte_length;
             for (let i = 0; i < count; i++) {
                 bytes.append(s.byte_at(i));
@@ -40,7 +40,7 @@ export let StringBuilder = module (
 
         /// @brief Appends the UTF-8 encoding of a Unicode scalar value. Traps for a surrogate or a value above
         /// 0x10FFFF.
-        export const append_scalar = func(scalar: uint32) -> StringBuilder {
+        export let append_scalar = func(scalar: uint32) -> StringBuilder {
             if (scalar < 128) {
                 bytes.append(scalar as uint8);
             } else if (scalar < 2048) {
@@ -66,14 +66,14 @@ export let StringBuilder = module (
         };
 
         /// @brief Appends `s` and one LF.
-        export const append_line = func(s: string) -> StringBuilder {
+        export let append_line = func(s: string) -> StringBuilder {
             append(s);
             bytes.append(10);
             return link.value;
         };
 
         /// @brief Appends `count` copies of `s`. A negative count traps.
-        export const append_repeated = func(s: string, count: int) -> StringBuilder {
+        export let append_repeated = func(s: string, count: int) -> StringBuilder {
             if (count < 0) {
                 trap_with_message("invalid argument: negative count");
             }
@@ -84,21 +84,21 @@ export let StringBuilder = module (
         };
 
         /// @brief The scalar appends use the built-in decimal and float text (Stdlib.md sections 5.2 and 7.5).
-        export const append_int = func(v: int64) -> StringBuilder => append(v.to_string());
+        export let append_int = func(v: int64) -> StringBuilder => append(v.to_string());
 
         /// @brief Appends the decimal text of an unsigned integer.
-        export const append_uint = func(v: uint64) -> StringBuilder => append(v.to_string());
+        export let append_uint = func(v: uint64) -> StringBuilder => append(v.to_string());
 
         /// @brief Appends the primitive text representation of a floating-point value.
-        export const append_float = func(v: float64) -> StringBuilder => append(v.to_string());
+        export let append_float = func(v: float64) -> StringBuilder => append(v.to_string());
 
         /// @brief Appends lowercase Boolean text.
-        export const append_bool = func(v: bool) -> StringBuilder {
+        export let append_bool = func(v: bool) -> StringBuilder {
             return if (v) append("true") else append("false");
         };
 
         /// @brief Appends `value.to_string()`.
-        export const append_value = func<T>(value: T) -> StringBuilder => append(value.to_string());
+        export let append_value = func<T>(value: T) -> StringBuilder => append(value.to_string());
 
         /// @brief The number of accumulated UTF-8 bytes. The getter reads the byte list, so the field itself
         /// holds nothing.
@@ -108,11 +108,11 @@ export let StringBuilder = module (
 
         /// @brief Reports whether there are any accumulated bytes.
         .Pure
-        export const is_empty = func -> bool => bytes.length == 0;
+        export let is_empty = func -> bool => bytes.length == 0;
 
         /// @brief Keeps the first `new_length` bytes. The length must be between 0 and the current byte length
         /// and fall on a character boundary.
-        export const truncate = func(new_length: int) {
+        export let truncate = func(new_length: int) {
             last length = bytes.length;
             if (new_length < 0 || new_length > length) {
                 trap_with_message("invalid argument: byte length out of range");
@@ -133,13 +133,13 @@ export let StringBuilder = module (
         };
 
         /// @brief Removes all accumulated bytes.
-        export const clear = func {
+        export let clear = func {
             bytes = new;
         };
 
         /// @brief The current UTF-8 bytes determine equality and hashing.
         /// Reading the argument can run its class hook.
-        export override const equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other !is builder: StringBuilder) {
                 return false;
             }
@@ -148,11 +148,11 @@ export let StringBuilder = module (
 
         /// @brief Hashes the current text contents.
         .Pure
-        export override const hash_code = func -> uint32 => hash_kernels.list_u8(bytes);
+        export override let hash_code = func -> uint32 => hash_kernels.list_u8(bytes);
 
         /// @brief The accumulated text. The builder stays usable.
         .Pure
-        export override const to_string = func -> string {
+        export override let to_string = func -> string {
             let (valid, text) = string.from_utf8(bytes);
             if (!valid) {
                 trap_with_message("invalid state: string builder holds invalid UTF-8");
@@ -161,7 +161,7 @@ export let StringBuilder = module (
         };
 
         /// @brief Copies the requested prefix of the backing bytes.
-        const copy_prefix = func(count: int) -> uint8[list] {
+        let copy_prefix = func(count: int) -> uint8[list] {
             last kept: uint8[list] = new;
             for (let i = 0; i < count; i++) {
                 kept.append(bytes[i]);

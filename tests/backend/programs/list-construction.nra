@@ -7,12 +7,12 @@ let Bag = class (
     export let items: int[list] = new([1, 2, 3]);
 );
 
-const trace = func(label: string, value: int) -> int {
+let trace = func(label: string, value: int) -> int {
     console.print_line("eval " + label);
     return value;
 };
 
-const describe = func(label: string, values: int[list]) {
+let describe = func(label: string, values: int[list]) {
     let text = label + ":";
     for (let value in values) {
         text = text + " " + value.to_string();
@@ -20,11 +20,11 @@ const describe = func(label: string, values: int[list]) {
     console.print_line(text + " (" + values.length.to_string() + ")");
 };
 
-const upto = func(count: int) -> int[list] {
+let upto = func(count: int) -> int[list] {
     return new(0 .. count);
 };
 
-const wrap = func<T>(item: T) -> T[list] {
+let wrap = func<T>(item: T) -> T[list] {
     return new([item, item]);
 };
 

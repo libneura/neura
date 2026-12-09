@@ -10,14 +10,14 @@ import Std.Core.Result as result;
 import Std.Concurrent.Pending as pending;
 import * from Std.Core.Unit;
 
-const text_of = func(outcome: result.Result<Unit>) -> string => match (outcome) {
+let text_of = func(outcome: result.Result<Unit>) -> string => match (outcome) {
     result.Result.Ok(_) => "Ok",
     result.Result.Err(errors.Error.Io { kind, message: _, path: _ }) => errors.io_kind_name(kind),
     result.Result.Err(failure) => errors.message(failure),
 };
 
 // A ready request arm and a ready receive arm: the rotation takes each in turn.
-const rotation = func -> string {
+let rotation = func -> string {
     last sleeping = pending.start_sleep(durations.of_millis(0));
     last first = text_of(sleeping.wait());
     const (sender, receiver, _) = channels.open<int>(4);
@@ -39,7 +39,7 @@ const rotation = func -> string {
 };
 
 // A select parked on a request arm and an empty channel: the answer commits it.
-const parked = func -> string {
+let parked = func -> string {
     last sleeping = pending.start_sleep(durations.of_millis(3));
     const (_, receiver, _) = channels.open<int>(1);
     select {
@@ -53,7 +53,7 @@ const parked = func -> string {
 };
 
 // A `_` arm while the request is pending; the request is waited afterwards.
-const default_arm = func -> string {
+let default_arm = func -> string {
     last sleeping = pending.start_sleep(durations.of_millis(5));
     let text = "";
     select {
@@ -68,7 +68,7 @@ const default_arm = func -> string {
 };
 
 // cancel() before completion gives Cancelled; after completion it does nothing.
-const cancelling = func -> string {
+let cancelling = func -> string {
     last early = pending.start_sleep(durations.of_seconds(60));
     early.cancel();
     last late = pending.start_sleep(durations.of_millis(1));
@@ -78,7 +78,7 @@ const cancelling = func -> string {
 };
 
 // close() through `using` abandons the request at the end of the block.
-const abandon_by_using = func -> result.Result<Unit> {
+let abandon_by_using = func -> result.Result<Unit> {
     using (const scoped = pending.start_sleep(durations.of_seconds(60))) {
     }
     return result.Result<Unit>.Ok(Unit.Value);
@@ -86,7 +86,7 @@ const abandon_by_using = func -> result.Result<Unit> {
 
 // abandon() of a 60 s sleep: the program goes on at once, and so does it
 // after `using`. A wait after either fails, so none is called here.
-const abandoning = func -> string {
+let abandoning = func -> string {
     last given_up = pending.start_sleep(durations.of_seconds(60));
     given_up.abandon();
     last closed = text_of(abandon_by_using());
@@ -97,7 +97,7 @@ const abandoning = func -> string {
 // The task's context is cancelled: a select over a channel and a request
 // commits Cancelled on the channel arm, and the request reports Cancelled; a
 // select over the request alone waits for its answer.
-const in_cancelled_context = func -> string {
+let in_cancelled_context = func -> string {
     last sleeping = pending.start_sleep(durations.of_seconds(60));
     const (_, receiver, _) = channels.open<int>(1);
     let text = "cancelled context:";

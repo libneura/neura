@@ -1,7 +1,7 @@
 // A match arm that leaves a deferred `last` binding unassigned (E0441).
-const Shape = enum(Circle(int), Dot);
+let Shape = enum(Circle(int), Dot);
 
-const radius = func(shape: Shape) -> int {
+let radius = func(shape: Shape) -> int {
     last result: int;
     match (shape) {
         Shape.Circle(r) => {

@@ -3,8 +3,8 @@
 let Tally = class (
     export let count: int = 0;
 );
-const apply = func(step: func(int) -> void) {};
-const run = func() {
+let apply = func(step: func(int) -> void) {};
+let run = func() {
     let tally = new Tally();
     let add = new func(amount: int) -> void {
         tally.count = tally.count + amount;

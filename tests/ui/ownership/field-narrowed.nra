@@ -10,9 +10,9 @@ let Holder = class (
     export let owner: UniquePointer<Point> = nil;
 );
 
-const take = func(p: UniquePointer<Point>) -> int64 => 1;
+let take = func(p: UniquePointer<Point>) -> int64 => 1;
 
-const run = func(holder: Holder) -> int64 {
+let run = func(holder: Holder) -> int64 {
     if (holder.owner) {
         let x = holder.owner.with_read<int64>(func(point: Point) -> int64 => point.x);
         return x + take(holder.owner.move());

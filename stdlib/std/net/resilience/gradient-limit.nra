@@ -23,8 +23,8 @@ import Std.Math.Math as maths;
 .Since("0.3.0")
 export let GradientLimit = module (
     /// @brief A gradient adaptive limit.
-    .[NotThreadSafe]
-    export const GradientLimit = class implements limits.AdaptiveLimit (
+    .[Final, NotThreadSafe]
+    export let GradientLimit = class implements limits.AdaptiveLimit (
         /// @brief The smallest limit.
         last min_limit: int;
         /// @brief The largest limit.
@@ -44,7 +44,7 @@ export let GradientLimit = module (
 
         /// @brief A limit starting at `initial`. Traps with "invalid argument: <name>" unless 1 <= min <= initial <=
         /// max, 0 < smoothing <= 1, tolerance >= 1, 0 < backoff <= 1, and queue_floor >= 1.
-        export const init = func(initial: int, minimum: int, maximum: int, weight: float64, rtt_tolerance: float64,
+        export let init = func(initial: int, minimum: int, maximum: int, weight: float64, rtt_tolerance: float64,
             backoff: float64, floor: int) {
             if (minimum < 1 || minimum > maximum) {
                 trap_with_message("invalid argument: min_limit");
@@ -74,23 +74,23 @@ export let GradientLimit = module (
         };
 
         /// @brief The integer part of the estimate.
-        export const limit = func -> int => estimate as int;
+        export let limit = func -> int => estimate as int;
 
         /// @brief The estimate with its fraction.
-        export const estimated = func -> float64 => estimate;
+        export let estimated = func -> float64 => estimate;
 
         /// @brief The no-load RTT, zero before the first sample.
-        export const rtt_no_load = func -> durations.Duration => durations.of_nanos(rtt_noload);
+        export let rtt_no_load = func -> durations.Duration => durations.of_nanos(rtt_noload);
 
         /// @brief The queue allowance for the current estimate.
-        export const queue_size = func -> int {
+        export let queue_size = func -> int {
             last root = maths.sqrt((estimate as int) as float64) as int;
             return if (root > queue_floor) root else queue_floor;
         };
 
         /// @brief Updates the estimate as described for the module. A non-positive RTT traps with "invalid argument:
         /// rtt".
-        export const on_sample = func(rtt: durations.Duration, in_flight: int, dropped: bool) {
+        export let on_sample = func(rtt: durations.Duration, in_flight: int, dropped: bool) {
             last sample = rtt.to_nanos();
             if (sample <= 0) {
                 trap_with_message("invalid argument: rtt");
@@ -117,14 +117,14 @@ export let GradientLimit = module (
         };
 
         /// @brief Forgets the no-load RTT and cuts the estimate to `max(min_limit, queue)`, as Netflix's probe does.
-        export const reset_rtt_noload = func {
+        export let reset_rtt_noload = func {
             last queue = queue_size();
             estimate = (if (queue > min_limit) queue else min_limit) as float64;
             rtt_noload = 0;
         };
 
         /// @brief Text such as "GradientLimit(limit 50)".
-        export override const to_string = func -> string => "GradientLimit(limit " + limit().to_string() + ")";
+        export override let to_string = func -> string => "GradientLimit(limit " + limit().to_string() + ")";
     );
 
     /// @brief Netflix's defaults: initial 50, min 1, max 1000, smoothing 0.2, tolerance 2, backoff 0.9, queue floor 4.

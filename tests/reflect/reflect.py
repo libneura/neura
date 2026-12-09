@@ -38,7 +38,7 @@ FOREIGN = ('Std.DynamicForeign', 'Std.Reflect.Ffi')
 
 LIBRARY = '''
 export let Accounts = module (
-    export const Owner = record (name: string, age: int32);
+    export let Owner = record (name: string, age: int32);
     export let Account = class (
         export let owner: Owner = nil;
         .SerialName("total")
@@ -258,7 +258,10 @@ class ReflectBoundaryTests(unittest.TestCase):
         source = '''import Std.Io.Console as console;
 import Std.Program as program;
 import Std.Reflect.Dynamic.Variant as variants;
-let Button = class (export press: func() -> int32);
+let Button = class (
+    export last press: func() -> int32;
+    export let init = func(press: func() -> int32) => set;
+);
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line("before");
@@ -288,7 +291,9 @@ let App = module:program.Entry (
             'invoke': ('''import Std.Io.Console as console;
 import Std.Program as program;
 import Std.Reflect.Dynamic.Variant as variants;
-let Button = class (export press: func() -> int32) (
+let Button = class (
+    export last press: func() -> int32;
+    export let init = func(press: func() -> int32) => set;
     export let handler = func -> func() -> int32 => press;
 );
 let App = module:program.Entry (

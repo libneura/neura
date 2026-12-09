@@ -6,7 +6,8 @@ import Std.DynamicForeign.Internal.Native as native;
 /// arena's memory and unloads its libraries; every later access through the scope traps.
 export let Scope = module (
     /// @brief One arena's lifetime. The global scope is never closed.
-    export const Scope = class (
+    .Final
+    export let Scope = class (
         /// @brief The host arena identifier: 0 for the global arena, -1 until a confined arena first allocates.
         let host_id: int64 = -1;
         /// @brief Whether the scope may still be used.
@@ -15,7 +16,7 @@ export let Scope = module (
         last global_scope: bool;
 
         /// @brief A confined scope when `global` is false, otherwise the global scope.
-        export const init = func(global: bool) {
+        export let init = func(global: bool) {
             global_scope = global;
             if (global) {
                 host_id = 0;
@@ -24,22 +25,22 @@ export let Scope = module (
 
         /// @brief Whether the scope is still open.
         .Pure
-        export const is_alive = func -> bool => open_now;
+        export let is_alive = func -> bool => open_now;
 
         /// @brief Whether this is the global scope.
         .Pure
-        export const is_global = func -> bool => global_scope;
+        export let is_global = func -> bool => global_scope;
 
         /// @brief Traps with "invalid state: arena closed" after close.
         .Pure
-        export const check_alive = func {
+        export let check_alive = func {
             if (!open_now) {
                 trap_with_message("invalid state: arena closed");
             }
         };
 
         /// @brief The host arena identifier, opening the host arena on first use.
-        export const id = func -> int64 {
+        export let id = func -> int64 {
             check_alive();
             if (host_id < 0) {
                 host_id = native.open_arena();
@@ -48,7 +49,7 @@ export let Scope = module (
         };
 
         /// @brief Closes the scope. Closing twice or closing the global scope traps.
-        export const close = func {
+        export let close = func {
             if (global_scope) {
                 trap_with_message("invalid state: the global arena cannot be closed");
             }
@@ -60,7 +61,7 @@ export let Scope = module (
         };
 
         /// @brief Names the scope and whether it is open.
-        export override const to_string = func -> string => "Scope(" + (if (open_now) "open" else "closed") + ")";
+        export override let to_string = func -> string => "Scope(" + (if (open_now) "open" else "closed") + ")";
     );
 
     /// @brief The single global scope of the run.

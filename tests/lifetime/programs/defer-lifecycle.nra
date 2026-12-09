@@ -5,7 +5,7 @@
 import Std.Io.Console as console;
 import Std.Program as program;
 
-const show = func(values: int[]) -> void {
+let show = func(values: int[]) -> void {
     console.print_line("deferred " + values[1].to_string());
 };
 

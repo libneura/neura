@@ -355,7 +355,8 @@ export let Mp = module (
     /// Elements are numbers of n limbs below m. `mul` and `sqr` take and give Montgomery forms (x R mod m);
     /// `add`, `sub` and `neg` work in either form. `to_mont` and `from_mont` convert. Every operation is
     /// branch-free in source.
-    export const Modulus = class (
+    .Final
+    export let Modulus = class (
         /// @brief The limb count n.
         export last n: int;
         /// @brief The modulus m.
@@ -374,7 +375,7 @@ export let Mp = module (
         let u: uint64[list] = new;
 
         /// @brief Takes an odd modulus above 1; an even one traps.
-        export const init = func(modulus: uint32[list]) {
+        export let init = func(modulus: uint32[list]) {
             if ((modulus[0] & 1) == 0 || bit_length(modulus) < 2) {
                 trap_with_message("invalid argument: Montgomery modulus must be odd and above 1");
             }
@@ -406,7 +407,7 @@ export let Mp = module (
 
         /// @brief The Montgomery product a b R^-1 mod m, for a below R and b below m (CIOS with the product and
         /// the reduction in one inner loop: each sum is at most (2^32 - 1)^2 + 2 (2^32 - 1) = 2^64 - 1).
-        export const mul = func(a: uint32[list], b: uint32[list]) -> uint32[list] {
+        export let mul = func(a: uint32[list], b: uint32[list]) -> uint32[list] {
             for (let i = 0; i <= n; i++) {
                 t[i] = 0;
             }
@@ -433,7 +434,7 @@ export let Mp = module (
 
         /// @brief The low n limbs of `value` less m when the value (with `high` as limb n) is at least m,
         /// otherwise the low n limbs; the value must be below 2m.
-        const reduce_once = func(value: uint64[list], high: uint32) -> uint32[list] {
+        let reduce_once = func(value: uint64[list], high: uint32) -> uint32[list] {
             let out: uint32[list] = new;
             let borrow: uint64 = 0;
             for (let i = 0; i < n; i++) {
@@ -450,10 +451,10 @@ export let Mp = module (
         };
 
         /// @brief a^2 R^-1 mod m.
-        export const sqr = func(a: uint32[list]) -> uint32[list] => mul(a, a);
+        export let sqr = func(a: uint32[list]) -> uint32[list] => mul(a, a);
 
         /// @brief a + b mod m.
-        export const add = func(a: uint32[list], b: uint32[list]) -> uint32[list] {
+        export let add = func(a: uint32[list], b: uint32[list]) -> uint32[list] {
             let carry: uint64 = 0;
             for (let i = 0; i < n; i++) {
                 last s = (a[i] as uint64) + (b[i] as uint64) + carry;
@@ -464,7 +465,7 @@ export let Mp = module (
         };
 
         /// @brief a - b mod m.
-        export const sub = func(a: uint32[list], b: uint32[list]) -> uint32[list] {
+        export let sub = func(a: uint32[list], b: uint32[list]) -> uint32[list] {
             let out: uint32[list] = new;
             let borrow: uint64 = 0;
             for (let i = 0; i < n; i++) {
@@ -484,19 +485,19 @@ export let Mp = module (
         };
 
         /// @brief -a mod m.
-        export const neg = func(a: uint32[list]) -> uint32[list] => sub(zeros(n), a);
+        export let neg = func(a: uint32[list]) -> uint32[list] => sub(zeros(n), a);
 
         /// @brief The Montgomery form a R mod m of any number a of n limbs (a may exceed m).
-        export const to_mont = func(a: uint32[list]) -> uint32[list] => mul(a, r2);
+        export let to_mont = func(a: uint32[list]) -> uint32[list] => mul(a, r2);
 
         /// @brief The ordinary value of a Montgomery form.
-        export const from_mont = func(a: uint32[list]) -> uint32[list] => mul(a, small(1, n));
+        export let from_mont = func(a: uint32[list]) -> uint32[list] => mul(a, small(1, n));
 
         /// @brief a mod m for a number of n limbs that may exceed m.
-        export const reduce_limbs = func(a: uint32[list]) -> uint32[list] => mul(a, one);
+        export let reduce_limbs = func(a: uint32[list]) -> uint32[list] => mul(a, one);
 
         /// @brief a mod m for a number of any length, as n limbs (Horner's rule over n-limb chunks).
-        export const reduce = func(a: uint32[list]) -> uint32[list] {
+        export let reduce = func(a: uint32[list]) -> uint32[list] {
             last chunks = (a.length + n - 1) / n;
             let acc = zeros(n);
             for (let c = chunks - 1; c >= 0; c--) {
@@ -512,16 +513,16 @@ export let Mp = module (
         };
 
         /// @brief The big-endian bytes reduced mod m, as n limbs.
-        export const reduce_bytes_be = func(bytes: uint8[list]) -> uint32[list] =>
+        export let reduce_bytes_be = func(bytes: uint8[list]) -> uint32[list] =>
             reduce(from_bytes_be(bytes, (bytes.length + 3) / 4 + 1));
 
         /// @brief The little-endian bytes reduced mod m, as n limbs.
-        export const reduce_bytes_le = func(bytes: uint8[list]) -> uint32[list] =>
+        export let reduce_bytes_le = func(bytes: uint8[list]) -> uint32[list] =>
             reduce(from_bytes_le(bytes, (bytes.length + 3) / 4 + 1));
 
         /// @brief base^exponent in Montgomery form for a Montgomery `base` and an exponent of any limb count,
         /// with a fixed 4-bit window and a table scan, so that the steps depend only on the exponent's length.
-        export const pow = func(base: uint32[list], exponent: uint32[list]) -> uint32[list] {
+        export let pow = func(base: uint32[list], exponent: uint32[list]) -> uint32[list] {
             let table: uint32[list][list] = new;
             table.append(one);
             table.append(base);
@@ -543,7 +544,7 @@ export let Mp = module (
 
         /// @brief base^exponent in Montgomery form by square-and-multiply over a public exponent; not
         /// branch-free in the exponent.
-        export const pow_public = func(base: uint32[list], exponent: int) -> uint32[list] {
+        export let pow_public = func(base: uint32[list], exponent: int) -> uint32[list] {
             let acc = one;
             let started = false;
             for (let i in 30 ..= 0 : -1) {
@@ -559,9 +560,9 @@ export let Mp = module (
         };
 
         /// @brief a^-1 in Montgomery form by Fermat's little theorem, a^(m-2); m must be prime. Zero gives zero.
-        export const inv = func(a: uint32[list]) -> uint32[list] => pow(a, plain_sub(m, small(2, n)));
+        export let inv = func(a: uint32[list]) -> uint32[list] => pow(a, plain_sub(m, small(2, n)));
 
         /// @brief A fixed display for the modulus.
-        export override const to_string = func -> string => "Modulus(<redacted>)";
+        export override let to_string = func -> string => "Modulus(<redacted>)";
     );
 );

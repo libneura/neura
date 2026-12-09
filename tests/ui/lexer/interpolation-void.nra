@@ -1,4 +1,4 @@
 // A hole of type void (edge case 81).
-const nothing = func {
+let nothing = func {
 };
 let text = $"{nothing()}";

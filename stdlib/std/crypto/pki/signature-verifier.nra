@@ -13,7 +13,7 @@ import * from Std.Crypto.Pki.PublicKeyInfo;
 export let SignatureVerifier = module (
     /// @brief The outcome of one signature check.
     .Since("0.3.0")
-    export const SignatureCheck = enum (Valid, Invalid, UnsupportedAlgorithm);
+    export let SignatureCheck = enum (Valid, Invalid, UnsupportedAlgorithm);
 
     /// @brief Checks one signature.
     .Since("0.3.0")

@@ -1,7 +1,7 @@
 // A target-typed 'new' of a fields-only anonymous class whose field
 // initializer is a lambda with many locals is accepted. Lowering the lambda
 // adds a symbol for each local while the field's type is being checked.
-const make = func() -> int {
+let make = func() -> int {
     let made: class (
         export let f: func() -> int = func() -> int {
             let l0 = 0;

@@ -15,7 +15,7 @@ import Std.Core.Unit as unit;
 .Since("0.1.0")
 export let TreeSet = module (
     /// @brief A private token type that restricts construction to module factories.
-    const Seal = enum (Token);
+    let Seal = enum (Token);
 
     /// @brief A mutable set that identifies and orders elements using its comparator.
     .NotThreadSafe

@@ -8,11 +8,11 @@ let Point = class (
     export let x: int64 = 0;
 );
 
-const bump = func(value: &int64) {
+let bump = func(value: &int64) {
     value = value + 1;
 };
 
-const run = func(owner: UniquePointer<Point>) -> int64 {
+let run = func(owner: UniquePointer<Point>) -> int64 {
     return owner.with_read<int64>(func(point: Point) -> int64 {
         bump(&point.x);
         return point.x;
@@ -25,4 +25,4 @@ let Other = class (
     export let n: int64 = 0;
 );
 
-const touch = func(other: Other) -> int64 => other.n;
+let touch = func(other: Other) -> int64 => other.n;

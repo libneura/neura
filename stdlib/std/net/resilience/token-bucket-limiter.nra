@@ -12,8 +12,8 @@ import Std.Net.Resilience.TokenBucket as buckets;
 .Since("0.3.0")
 export let TokenBucketLimiter = module (
     /// @brief One token bucket per key.
-    .[NotThreadSafe]
-    export const TokenBucketLimiter = class implements limiters.RateLimiter (
+    .[Final, NotThreadSafe]
+    export let TokenBucketLimiter = class implements limiters.RateLimiter (
         /// @brief The capacity of each bucket.
         last capacity: int;
         /// @brief Tokens added per period.
@@ -28,7 +28,7 @@ export let TokenBucketLimiter = module (
 
         /// @brief A limiter whose buckets hold `size` tokens and gain `refill` tokens per `refill_period`. The
         /// arguments are checked as for `TokenBucket`.
-        export const init = func(size: int, refill: int, refill_period: durations.Duration, source: Clock) {
+        export let init = func(size: int, refill: int, refill_period: durations.Duration, source: Clock) {
             // Validate once, so a bad configuration traps at construction rather than at the first request.
             let _ = new buckets.TokenBucket(size, refill, refill_period, source);
             capacity = size;
@@ -38,7 +38,7 @@ export let TokenBucketLimiter = module (
         };
 
         /// @brief Takes `permits` tokens from the key's bucket.
-        export const try_acquire = func(key: string, permits: int) -> Result<limiters.RateDecision> {
+        export let try_acquire = func(key: string, permits: int) -> Result<limiters.RateDecision> {
             last existing = buckets_by_key.get(key);
             return match (existing) {
                 optional.Optional.Some(bucket) => bucket.try_acquire(permits),
@@ -47,22 +47,22 @@ export let TokenBucketLimiter = module (
         };
 
         /// @brief The number of keys with a bucket.
-        export const size = func -> int => buckets_by_key.size();
+        export let size = func -> int => buckets_by_key.size();
 
         /// @brief Drops the bucket of `key`; its next request starts full. Returns whether it had one.
-        export const forget = func(key: string) -> bool => buckets_by_key.delete(key);
+        export let forget = func(key: string) -> bool => buckets_by_key.delete(key);
 
         /// @brief Drops every bucket.
-        export const clear = func {
+        export let clear = func {
             buckets_by_key.clear();
         };
 
         /// @brief Text such as "TokenBucketLimiter(capacity 10, 2 keys)".
-        export override const to_string = func -> string =>
+        export override let to_string = func -> string =>
             "TokenBucketLimiter(capacity " + capacity.to_string() + ", " + buckets_by_key.size().to_string() + " keys)";
 
         /// @brief Creates and stores a full bucket for `key`.
-        const fresh = func(key: string) -> buckets.TokenBucket {
+        let fresh = func(key: string) -> buckets.TokenBucket {
             last bucket = new buckets.TokenBucket(capacity, tokens, period, clock);
             buckets_by_key.set(key, bucket);
             return bucket;

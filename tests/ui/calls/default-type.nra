@@ -1,2 +1,2 @@
 // A default of the wrong type (edge case 27).
-const f = func(a: int = "x") -> int => a;
+let f = func(a: int = "x") -> int => a;

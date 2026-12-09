@@ -18,42 +18,42 @@ import Std.Crypto.Internal.Words as words;
 .Since("0.3.0")
 export let ChaCha20Poly1305 = module (
     /// @brief The AEAD under a 32-byte key.
-    .[Since("0.3.0")]
-    export const ChaCha20Poly1305 = class implements AeadCipher<SymmetricKey<ChaCha20Poly1305>, uint8[list], uint8[list]> (
+    .[Final, Since("0.3.0")]
+    export let ChaCha20Poly1305 = class implements AeadCipher<SymmetricKey<ChaCha20Poly1305>, uint8[list], uint8[list]> (
         let key_bytes: uint8[list] = new;
 
         /// @brief Keys the cipher with a 32-byte key (typed, or raw bytes); another length traps.
-        export const init = func(key: SymmetricKey<ChaCha20Poly1305>) {
+        export let init = func(key: SymmetricKey<ChaCha20Poly1305>) {
             setup(key.expose());
         } or func(key: uint8[list]) {
             setup(key);
         };
 
-        const setup = func(key: uint8[list]) {
+        let setup = func(key: uint8[list]) {
             aead.check_key(key.length == 32, "ChaCha20-Poly1305", "32");
             crypto_policy.require(Algorithm.ChaCha20Poly1305);
             key_bytes = words.copy(key);
         };
 
         /// @brief `ChaCha20Poly1305`.
-        export const algorithm = func -> Algorithm => Algorithm.ChaCha20Poly1305;
+        export let algorithm = func -> Algorithm => Algorithm.ChaCha20Poly1305;
         /// @brief 12.
-        export const nonce_length = func -> int => 12;
+        export let nonce_length = func -> int => 12;
         /// @brief 16.
-        export const tag_length = func -> int => 16;
+        export let tag_length = func -> int => 16;
 
-        export const seal = func(nonce: uint8[list], plaintext: uint8[list], associated_data: uint8[list]) -> uint8[list] {
+        export let seal = func(nonce: uint8[list], plaintext: uint8[list], associated_data: uint8[list]) -> uint8[list] {
             aead.check_nonce(nonce, 12, "ChaCha20-Poly1305");
             return seal_with(key_bytes, nonce, plaintext, associated_data);
         };
 
-        export const open = func(nonce: uint8[list], sealed_bytes: uint8[list], associated_data: uint8[list])
+        export let open = func(nonce: uint8[list], sealed_bytes: uint8[list], associated_data: uint8[list])
             -> Result<uint8[list]> {
             aead.check_nonce(nonce, 12, "ChaCha20-Poly1305");
             return open_with(key_bytes, nonce, sealed_bytes, associated_data);
         };
 
-        export override const to_string = func -> string => "ChaCha20Poly1305(<redacted>)";
+        export override let to_string = func -> string => "ChaCha20Poly1305(<redacted>)";
     );
 
     /// @brief The tag of RFC 8439, section 2.8: Poly1305 under the first 32 bytes of block 0, over the data,

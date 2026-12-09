@@ -2,7 +2,7 @@
 // parameter, so the error is at the program's call, as it is for `let a: any = f`.
 import Std.Program as program;
 import Std.Reflect.Dynamic.Variant as variant;
-const f = func -> int => 3;
+let f = func -> int => 3;
 export let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let _ = variant.of(f);

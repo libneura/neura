@@ -1,4 +1,4 @@
 // Edge case 68: a parameter of type any takes no default.
 import * from Std.Core.Optional;
 let Shape = class ( export let sides: int = 0; );
-const show = func(v: any = 1) => 1;
+let show = func(v: any = 1) => 1;

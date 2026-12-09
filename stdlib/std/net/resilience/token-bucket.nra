@@ -15,8 +15,8 @@ import * from Std.Core.Result;
 .Since("0.3.0")
 export let TokenBucket = module (
     /// @brief One token bucket over an injected clock.
-    .[NotThreadSafe]
-    export const TokenBucket = class (
+    .[Final, NotThreadSafe]
+    export let TokenBucket = class (
         /// @brief The most tokens the bucket holds.
         last capacity: int;
         /// @brief Tokens added per period.
@@ -32,7 +32,7 @@ export let TokenBucket = module (
 
         /// @brief A full bucket. `capacity` and `tokens` must be positive and `period` positive, else the
         /// constructor traps with "invalid argument: <name>".
-        export const init = func(size: int, tokens: int, refill_period: durations.Duration, source: Clock) {
+        export let init = func(size: int, tokens: int, refill_period: durations.Duration, source: Clock) {
             if (size < 1) {
                 trap_with_message("invalid argument: capacity");
             }
@@ -52,7 +52,7 @@ export let TokenBucket = module (
         /// @brief Takes `permits` tokens when the bucket holds them. `permits` must be from 1 through the capacity,
         /// else the call traps with "invalid argument: permits". Err only when the clock fails.
         .NoDiscard
-        export const try_acquire = func(permits: int) -> Result<limiters.RateDecision> {
+        export let try_acquire = func(permits: int) -> Result<limiters.RateDecision> {
             if (permits < 1 || permits > capacity) {
                 trap_with_message("invalid argument: permits");
             }
@@ -67,16 +67,16 @@ export let TokenBucket = module (
 
         /// @brief The whole tokens available now. Err only when the clock fails.
         .NoDiscard
-        export const available = func -> Result<int> {
+        export let available = func -> Result<int> {
             refill()?;
             return Result<int>.Ok((level / period) as int);
         };
 
         /// @brief Text such as "TokenBucket(capacity 10)".
-        export override const to_string = func -> string => "TokenBucket(capacity " + capacity.to_string() + ")";
+        export override let to_string = func -> string => "TokenBucket(capacity " + capacity.to_string() + ")";
 
         /// @brief Adds the units earned since the last refill.
-        const refill = func -> Result<bool> {
+        let refill = func -> Result<bool> {
             last reading = clock.monotonic()?;
             last now = reading.to_nanos();
             if (stamp >= 0 && now > stamp) {
@@ -93,13 +93,13 @@ export let TokenBucket = module (
         };
 
         /// @brief The level of a full bucket.
-        const full = func -> int64 => (capacity as int64) * period;
+        let full = func -> int64 => (capacity as int64) * period;
 
         /// @brief Nanoseconds until `units` more units have been earned, rounded up.
-        const wait_for = func(units: int64) -> int64 => (units + rate - 1) / rate;
+        let wait_for = func(units: int64) -> int64 => (units + rate - 1) / rate;
 
         /// @brief The decision for the current level.
-        const decision = func(granted: bool, retry: int64) -> limiters.RateDecision =>
+        let decision = func(granted: bool, retry: int64) -> limiters.RateDecision =>
             new limiters.RateDecision(granted, (level / period) as int, durations.of_nanos(retry),
                 durations.of_nanos(wait_for(full() - level)));
     );

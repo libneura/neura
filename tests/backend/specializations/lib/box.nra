@@ -1,16 +1,17 @@
 // Generic module functions and a generic method. Their specializations for
 // two classes named Row are both named, for example, copy_of_list<Row>.
 export let Box = module (
-    export const Holder = class<T> (
+    .Final
+    export let Holder = class<T> (
         last storage: T[list];
 
-        export const init = func(values: T[list]) {
+        export let init = func(values: T[list]) {
             storage = values;
         };
 
-        export const get = func(index: int) -> T => storage[index];
+        export let get = func(index: int) -> T => storage[index];
 
-        export const paired = func<U>(other: U) -> (T, U) => (storage[0], other);
+        export let paired = func<U>(other: U) -> (T, U) => (storage[0], other);
     );
 
     export let copy_of_list = func<T>(source: T[list]) -> Holder<T> => new Holder<T>(source);

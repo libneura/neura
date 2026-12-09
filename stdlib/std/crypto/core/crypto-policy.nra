@@ -15,7 +15,7 @@ export let CryptoPolicy = module (
     /// SHA-1 and RSA-1024. `Fips140_3` allows only FIPS-approved algorithms. `Cnsa2_0` allows only the
     /// CNSA 2.0 suite (AES-256, SHA-384 and SHA-512, ML-KEM-1024 and ML-DSA-87) and the constructions over it.
     .Since("0.3.0")
-    export const Policy = enum (Modern, Fips140_3, Cnsa2_0);
+    export let Policy = enum (Modern, Fips140_3, Cnsa2_0);
 
     /// @brief The current policy's code: 0 Modern, 1 Fips140_3, 2 Cnsa2_0.
     last current: atomics.AtomicInt64 = atomics.create(0);

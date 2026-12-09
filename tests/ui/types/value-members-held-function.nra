@@ -4,13 +4,13 @@
 import Std.Io.Console as console;
 import Std.Program as program;
 
-const J = enum (A(K), B(M), C(func() -> int));
-const K = enum (A(P), B(J));
-const P = enum (A(K));
-const M = enum (A(P));
-const H = enum<X, Y> (V(Y));
+let J = enum (A(K), B(M), C(func() -> int));
+let K = enum (A(P), B(J));
+let P = enum (A(K));
+let M = enum (A(P));
+let H = enum<X, Y> (V(Y));
 
-const one = func() -> int => 1;
+let one = func() -> int => 1;
 
 let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

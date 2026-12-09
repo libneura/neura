@@ -2,7 +2,7 @@ import Std.Io.Console as console;
 import Std.Math.Math as math;
 import Std.Program as program;
 
-const sum_roots = func(values: float64[], left: int, right: int, rounds: int, report: bool) -> uint64 {
+let sum_roots = func(values: float64[], left: int, right: int, rounds: int, report: bool) -> uint64 {
     let total = -0.0;
     for (let round = 0; round < rounds; round = round + 1) {
         total = total + math.sqrt(values[left]);

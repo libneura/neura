@@ -7,9 +7,9 @@ import Std.Io.Console as console;
 let theme = "light";
 let seen: string[list] = new();
 
-const label = func(name: string, count: int32) -> string => name + " (" + count.to_string() + ")";
+let label = func(name: string, count: int32) -> string => name + " (" + count.to_string() + ")";
 
-const total = func(counts: int32[]) -> int32 {
+let total = func(counts: int32[]) -> int32 {
     let sum: int32 = 0;
     for (let count in counts) {
         sum += count;

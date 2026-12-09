@@ -4,7 +4,7 @@ let Shape = class ( export let sides: int = 0; );
 let Wrapper = class ( export let items: int[list] = new int[list](); );
 let Holder = class ( export let value: any = nil; );
 let global: any = 1;
-const log_all = func(values: ...any) -> int {
+let log_all = func(values: ...any) -> int {
     let integers = 0;
     for (let value: any in values) {
         if (value is int64) {
@@ -13,13 +13,13 @@ const log_all = func(values: ...any) -> int {
     }
     return integers;
 };
-const f = func(x: int32) -> int {
+let f = func(x: int32) -> int {
     return 1;
 } or func(x: any) -> int {
     return 2;
 };
-const identity = func<T>(value: T) -> T => value;
-const forms = func(ready: bool, shape: Shape, sequence: int[]) {
+let identity = func<T>(value: T) -> T => value;
+let forms = func(ready: bool, shape: Shape, sequence: int[]) {
     let v: any = 7;
     let w: any = 7 as int64;
     let u = 7 as any;

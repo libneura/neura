@@ -7,13 +7,13 @@ import Std.Core.Error as error;
 import Std.Program as program;
 import Std.Core.Result as result;
 
-const State = enum<O> (Idle, Running, Succeeded(O), Failed(error.PortableError), Cancelled);
+let State = enum<O> (Idle, Running, Succeeded(O), Failed(error.PortableError), Cancelled);
 
 let latest: State<int32> = State<int32>.Succeeded(7);
 
-const describe = func(state: State<int32>) -> string => state.to_string();
+let describe = func(state: State<int32>) -> string => state.to_string();
 
-const generic = func<T>(state: State<T>) -> string => state.to_string();
+let generic = func<T>(state: State<T>) -> string => state.to_string();
 
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

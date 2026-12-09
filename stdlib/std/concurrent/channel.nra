@@ -4,46 +4,47 @@
 .Since("0.1.0")
 export let Channel = module (
     /// @brief What a send reports. Closure and cancellation are expected events, not errors.
-    export const SendOutcome = enum (Sent, Closed, Cancelled);
+    export let SendOutcome = enum (Sent, Closed, Cancelled);
 
     /// @brief What a send that never waits reports.
-    export const TrySendOutcome = enum (Sent, Full, Closed);
+    export let TrySendOutcome = enum (Sent, Full, Closed);
 
     /// @brief What a receive reports: the value, or why there is none.
-    export const Received = enum<T> (Value(T), Closed, Cancelled);
+    export let Received = enum<T> (Value(T), Closed, Cancelled);
 
     /// @brief What a receive that never waits reports.
-    export const TryReceived = enum<T> (Value(T), Empty, Closed);
+    export let TryReceived = enum<T> (Value(T), Empty, Closed);
 
     /// @brief Restricts the construction of a channel's identity and ends to open, so that every end has the
     /// element type its channel was opened with.
-    const Seal = enum (Token);
+    let Seal = enum (Token);
 
     /// @brief The identity the scheduler keeps a channel's buffer and waiters under. The three ends of one
     /// channel share one State; the scheduler releases the channel when the State is collected.
-    export const State = class (
+    .Final
+    export let State = class (
         /// @brief Creates an identity that open has yet to register. Only open creates one.
-        export const init = func(seal: Seal) {};
+        export let init = func(seal: Seal) {};
 
         /// @brief Names the channel identity.
-        export override const to_string = func -> string => "State";
+        export override let to_string = func -> string => "State";
     );
 
     /// @brief The sending end of a channel of T.
-    .[ThreadSafe]
-    export const Sender = class<T> (
+    .[Final, ThreadSafe]
+    export let Sender = class<T> (
         last state: State;
 
         /// @brief Wraps a channel's identity. Only open creates an end, with the channel's element type.
-        export const init = func(seal: Seal, shared: State) {
+        export let init = func(seal: Seal, shared: State) {
             state = shared;
         };
 
         /// @brief Sends the value. Waits while the buffer is full, or with capacity 0 until a receiver takes it.
-        export const send = func(value: T) -> SendOutcome => send_selected(raw_send<T>(state, value));
+        export let send = func(value: T) -> SendOutcome => send_selected(raw_send<T>(state, value));
 
         /// @brief Sends the value if that needs no waiting.
-        export const try_send = func(value: T) -> TrySendOutcome {
+        export let try_send = func(value: T) -> TrySendOutcome {
             last code = raw_try_send<T>(state, value);
             if (code == 0) {
                 return TrySendOutcome.Sent;
@@ -53,11 +54,11 @@ export let Channel = module (
 
         /// @brief What a select waits on for this end. Used by the select statement.
         .Hidden
-        export const select_handle = func -> State => state;
+        export let select_handle = func -> State => state;
 
         /// @brief The outcome of a send that a select committed. Used by the select statement.
         .Hidden
-        export const send_selected = func(code: uint32) -> SendOutcome {
+        export let send_selected = func(code: uint32) -> SendOutcome {
             if (code == 0) {
                 return SendOutcome.Sent;
             }
@@ -65,25 +66,25 @@ export let Channel = module (
         };
 
         /// @brief Names the sending end.
-        export override const to_string = func -> string => "Sender";
+        export override let to_string = func -> string => "Sender";
     );
 
     /// @brief The receiving end of a channel of T.
-    .[ThreadSafe]
-    export const Receiver = class<T> (
+    .[Final, ThreadSafe]
+    export let Receiver = class<T> (
         last state: State;
 
         /// @brief Wraps a channel's identity. Only open creates an end, with the channel's element type.
-        export const init = func(seal: Seal, shared: State) {
+        export let init = func(seal: Seal, shared: State) {
             state = shared;
         };
 
         /// @brief Receives the next value in the order the sends committed. Waits while the channel is empty
         /// and open. Values already buffered are still received after the channel closes.
-        export const receive = func -> Received<T> => receive_selected(raw_receive(state));
+        export let receive = func -> Received<T> => receive_selected(raw_receive(state));
 
         /// @brief Receives a value if one is there.
-        export const try_receive = func -> TryReceived<T> {
+        export let try_receive = func -> TryReceived<T> {
             last code = raw_try_receive(state);
             if (code == 0) {
                 return TryReceived<T>.Value(take<T>());
@@ -93,11 +94,11 @@ export let Channel = module (
 
         /// @brief What a select waits on for this end. Used by the select statement.
         .Hidden
-        export const select_handle = func -> State => state;
+        export let select_handle = func -> State => state;
 
         /// @brief The outcome of a receive that a select committed. Used by the select statement.
         .Hidden
-        export const receive_selected = func(code: uint32) -> Received<T> {
+        export let receive_selected = func(code: uint32) -> Received<T> {
             if (code == 0) {
                 return Received<T>.Value(take<T>());
             }
@@ -105,28 +106,28 @@ export let Channel = module (
         };
 
         /// @brief Names the receiving end.
-        export override const to_string = func -> string => "Receiver";
+        export override let to_string = func -> string => "Receiver";
     );
 
     /// @brief Closes a channel. A coordinator keeps the closer, so a task that only sends or receives cannot.
-    .[ThreadSafe]
-    export const Closer = class<T> (
+    .[Final, ThreadSafe]
+    export let Closer = class<T> (
         last state: State;
 
         /// @brief Wraps a channel's identity. Only open creates an end, with the channel's element type.
-        export const init = func(seal: Seal, shared: State) {
+        export let init = func(seal: Seal, shared: State) {
             state = shared;
         };
 
         /// @brief Closes the channel. Closing again does nothing. Afterwards a send reports Closed; parked
         /// senders wake with Closed and their values are not delivered; receivers see Closed once the buffer
         /// is empty.
-        export const close = func {
+        export let close = func {
             raw_close(state);
         };
 
         /// @brief Names the closing end.
-        export override const to_string = func -> string => "Closer";
+        export override let to_string = func -> string => "Closer";
     );
 
     /// @brief Opens a channel that buffers `capacity` values of the transferable type T. Capacity 0 is a

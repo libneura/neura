@@ -9,7 +9,7 @@ let App = module:program.Entry (
     };
 );
 
-const Shape = enum (Empty, Square(int32), Pair(int32, string));
+let Shape = enum (Empty, Square(int32), Pair(int32, string));
 
 console.print_line("start");
 

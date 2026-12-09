@@ -7,14 +7,14 @@ import Std.Io.Console as console;
 import Std.Program as program;
 
 let Additive = interface<T> (
-    static const zero = func() -> T;
-    static const add = func(left: T, right: T) -> T;
+    static let zero = func() -> T;
+    static let add = func(left: T, right: T) -> T;
 );
 let Monoid = interface<T> (
-    static const zero = func() -> T;
+    static let zero = func() -> T;
 );
 
-const announce = func(text: string) -> int64 {
+let announce = func(text: string) -> int64 {
     console.print_line(text);
     return 0;
 };
@@ -22,11 +22,9 @@ const announce = func(text: string) -> int64 {
 let Money = class implements Additive<Money>, Monoid<Money> (
     export static let base: int64 = announce("Money is initialized");
     export last cents: int64;
-    export let init = func(cents: int64) {
-        instance.cents = cents;
-    };
-    export static const zero = func() -> Money => new Money(base);
-    export static const add = func(left: Money, right: Money) -> Money {
+    export let init = func(cents: int64) => set;
+    export static let zero = func() -> Money => new Money(base);
+    export static let add = func(left: Money, right: Money) -> Money {
         console.print_line("add " + left.cents.to_string() + " " + right.cents.to_string());
         return new Money(left.cents + right.cents);
     };
@@ -40,21 +38,21 @@ let Box = class (
     export let zero = func() -> int => 7;
 );
 
-const sum = func<T: Additive<T>>(items: T[]) -> T {
+let sum = func<T: Additive<T>>(items: T[]) -> T {
     let total = T.zero();
     for (let item in items) {
         total = T.add(total, item);
     }
     return total;
 };
-const first = func<T: [Additive<T>, Monoid<T>]>() -> T => T.zero();
-const traced = func(label: string, value: Money) -> Money {
+let first = func<T: [Additive<T>, Monoid<T>]>() -> T => T.zero();
+let traced = func(label: string, value: Money) -> Money {
     console.print_line(label);
     return value;
 };
-const reversed = func<T: Additive<Money>>() -> Money =>
+let reversed = func<T: Additive<Money>>() -> Money =>
     T.add(right: traced("right", new Money(2)), left: traced("left", new Money(1)));
-const shadowed = func<T: Additive<T>>() -> int {
+let shadowed = func<T: Additive<T>>() -> int {
     let T = new Box();
     return T.zero();
 };

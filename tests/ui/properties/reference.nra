@@ -4,6 +4,6 @@ let Counter = interface (
         | get;
         | set;
 );
-const refer = func(value: Counter) {
+let refer = func(value: Counter) {
     let r: &int = value.count;
 };

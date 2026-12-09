@@ -1,3 +1,3 @@
 // Case 40. Value equality on a payload enum uses ===.
-const Choice = enum (Number(int));
-const equal = func(left: Choice, right: Choice) -> bool => left == right;
+let Choice = enum (Number(int));
+let equal = func(left: Choice, right: Choice) -> bool => left == right;

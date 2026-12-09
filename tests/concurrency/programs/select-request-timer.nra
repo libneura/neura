@@ -16,14 +16,14 @@ import Std.Concurrent.Pending as pending;
 import Std.Concurrent.Timer as timers;
 import * from Std.Core.Unit;
 
-const text_of = func(outcome: result.Result<Unit>) -> string => match (outcome) {
+let text_of = func(outcome: result.Result<Unit>) -> string => match (outcome) {
     result.Result.Ok(_) => "Ok",
     result.Result.Err(_) => "Err",
 };
 
 // One select over a sleep of `request_ms` and a timer of `timer_ms`, then a
 // second one over what is left. Returns what committed, in order.
-const race = func(request_ms: int64, timer_ms: int64) -> string {
+let race = func(request_ms: int64, timer_ms: int64) -> string {
     last sleeping = pending.start_sleep(durations.of_millis(request_ms));
     last timer = result.expect<timers.Timer>(timers.after(durations.of_millis(timer_ms)), "timer");
     let order = "";
@@ -42,7 +42,7 @@ const race = func(request_ms: int64, timer_ms: int64) -> string {
     return order;
 };
 
-const races = func -> string {
+let races = func -> string {
     let lines = "case 1 (timer due first): " + race(10, 5) + "\n";
     lines = lines + "case 2 (request due first): " + race(5, 10) + "\n";
     last taken = pending.start_sleep(durations.of_millis(1));

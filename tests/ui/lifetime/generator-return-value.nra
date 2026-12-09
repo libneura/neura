@@ -1,5 +1,5 @@
 // Edge case 62: 'return' only ends a generator.
-const numbers = iterator() -> int {
+let numbers = iterator() -> int {
     yield 1;
     return 1;
 };

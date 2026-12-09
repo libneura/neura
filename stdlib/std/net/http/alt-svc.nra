@@ -26,8 +26,8 @@ export let AltSvc = module (
     export const DefaultMaxAge: int64 = 86400;
 
     /// @brief One alternative service: a protocol, an optional host, a port and the parameters.
-    .[NotThreadSafe]
-    export const Alternative = class (
+    .[Final, NotThreadSafe]
+    export let Alternative = class (
         /// @brief The protocol-id as written (percent-encoded).
         export last protocol_id: string;
         /// @brief The decoded ALPN protocol name.
@@ -46,7 +46,7 @@ export let AltSvc = module (
         export last parameter_values: string[list] = new;
 
         /// @brief Stores the fields; the parameter lists are copied.
-        export const init = func(written_id: string, decoded: uint8[list], alt_host: string, alt_port: int, ma: int64,
+        export let init = func(written_id: string, decoded: uint8[list], alt_host: string, alt_port: int, ma: int64,
             keep: bool, names: string[list], values: string[list]) {
             protocol_id = written_id;
             protocol = new;
@@ -64,7 +64,7 @@ export let AltSvc = module (
         };
 
         /// @brief The alternative as written in a field value, with `ma` only when it is not the default.
-        export override const to_string = func -> string {
+        export override let to_string = func -> string {
             let text = protocol_id + "=" + cc.quote(host + ":" + port.to_string());
             if (max_age != DefaultMaxAge) {
                 text += "; ma=" + max_age.to_string();
@@ -80,7 +80,7 @@ export let AltSvc = module (
         };
 
         /// @brief Equal written forms.
-        export override const equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other !is that: Alternative) {
                 return false;
             }
@@ -88,24 +88,24 @@ export let AltSvc = module (
         };
 
         /// @brief The hash of the written form.
-        export override const hash_code = func -> uint32 => hashing.combine(17, strings.hash(to_string()));
+        export override let hash_code = func -> uint32 => hashing.combine(17, strings.hash(to_string()));
     );
 
     /// @brief A parsed `Alt-Svc` field: `clear`, or the alternatives in preference order.
-    .[NotThreadSafe]
-    export const AltSvc = class (
+    .[Final, NotThreadSafe]
+    export let AltSvc = class (
         /// @brief Whether the field is `clear`.
         export last clear: bool;
         /// @brief The alternatives (empty when `clear`).
         last alternatives: Alternative[list] = new;
 
         /// @brief A `clear` value or an empty list of alternatives.
-        export const init = func(is_clear: bool) {
+        export let init = func(is_clear: bool) {
             clear = is_clear;
         };
 
         /// @brief Appends an alternative; traps with "invalid argument: clear" on a `clear` value.
-        export const add = func(alternative: Alternative) {
+        export let add = func(alternative: Alternative) {
             if (clear) {
                 trap_with_message("invalid argument: clear");
             }
@@ -113,13 +113,13 @@ export let AltSvc = module (
         };
 
         /// @brief The number of alternatives.
-        export const size = func -> int => alternatives.length;
+        export let size = func -> int => alternatives.length;
 
         /// @brief Alternative `index`.
-        export const at = func(index: int) -> Alternative => alternatives[index];
+        export let at = func(index: int) -> Alternative => alternatives[index];
 
         /// @brief The field value: `clear`, or the alternatives joined with ", ".
-        export override const to_string = func -> string {
+        export override let to_string = func -> string {
             if (clear) {
                 return "clear";
             }
@@ -131,7 +131,7 @@ export let AltSvc = module (
         };
 
         /// @brief Equal field values.
-        export override const equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other !is that: AltSvc) {
                 return false;
             }
@@ -139,7 +139,7 @@ export let AltSvc = module (
         };
 
         /// @brief The hash of the field value.
-        export override const hash_code = func -> uint32 => hashing.combine(17, strings.hash(to_string()));
+        export override let hash_code = func -> uint32 => hashing.combine(17, strings.hash(to_string()));
     );
 
     /// @brief Parses an `Alt-Svc` field value (section 3); see the module description for the errors.

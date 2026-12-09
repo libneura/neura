@@ -3,9 +3,7 @@ let Shapes = module (
         export last x: int32;
 
         .Internal
-        export let init = func(x: int32) {
-            instance.x = x;
-        };
+        export let init = func(x: int32) => set;
     );
 
     export let Origin = class (

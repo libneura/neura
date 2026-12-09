@@ -1,8 +1,8 @@
 error[E0452]: primitive borrow returned without a long-lived owner
  --> $DIR/borrow-parameter-return.nra:2:5
   |
-1 | const escape = func(value: &int) -> &int {
-  |                     ----- borrow starts here
+1 | let escape = func(value: &int) -> &int {
+  |                   ----- borrow starts here
 2 |     return &value;
   |     ^^^^^^^^^^^^^^
   |

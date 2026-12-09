@@ -1,11 +1,11 @@
 // A group of names takes one type; a later group does not reach back.
-const distance = func(x, y: float64, label: string) -> string {
+let distance = func(x, y: float64, label: string) -> string {
     return label;
 };
-const mixed = func(a: int, b, c: string) -> string {
+let mixed = func(a: int, b, c: string) -> string {
     return c;
 };
-const nested = func(
+let nested = func(
     // a comment before the first group
     first, second: (int, string)[],
     .Note("callbacks") f, g: func(int, int) -> int, // after a group
@@ -13,10 +13,10 @@ const nested = func(
 ) -> int {
     return f(1, 2);
 };
-const tupled = func(p, q: (int, (string, float64))) {};
-const generic = func<T>(a, b: T) -> T {
+let tupled = func(p, q: (int, (string, float64))) {};
+let generic = func<T>(a, b: T) -> T {
     return a;
 };
-const lambda = func(a, b: int) -> int => a + b;
-const apply = func(f: func(int, int) -> int) -> int => f(1, 2);
+let lambda = func(a, b: int) -> int => a + b;
+let apply = func(f: func(int, int) -> int) -> int => f(1, 2);
 let total = apply(func(a, b: int) -> int { return a + b; });

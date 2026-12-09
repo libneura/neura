@@ -1,23 +1,23 @@
 // The 'if' expression (CoreLanguage.md, Conditional values): it stands
 // wherever an expression does but at the start of a statement, an arm
 // extends as far right as it can, and 'else if' nests to the right.
-const pick = func(a: int32, b: int32) -> int32 => if (a > b) a else b;
-const grade = func(x: int32) -> string {
+let pick = func(a: int32, b: int32) -> int32 => if (a > b) a else b;
+let grade = func(x: int32) -> string {
     return if (x > 9) "high" else if (x > 4) "mid" else "low";
 };
-const twice = func(x: int32) -> int32 {
+let twice = func(x: int32) -> int32 {
     let y = 1 + (if (x > 0) x else -x) * 2;
     let z = if (x > 0) [x][0] else (x);
     return if (y > z) y else z + 1;
 };
-const ranges = func(c: bool) -> int32 {
+let ranges = func(c: bool) -> int32 {
     let total = 0;
     for (let i in if (c) ({0 .. 3}) else ({1 .. 4})) {
         total += i;
     }
     return total;
 };
-const spread = func(c: bool, a: int32, b: int32) -> int32 {
+let spread = func(c: bool, a: int32, b: int32) -> int32 {
     let x = if (c) // the first
         a
         else b;

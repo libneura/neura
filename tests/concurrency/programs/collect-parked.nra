@@ -9,16 +9,16 @@ import Std.Concurrent.Channel as channels;
 const Parked = 120;
 const Buffered = 40;
 
-const note = func(id: int) -> string {
+let note = func(id: int) -> string {
     return "message " + id.to_string() + " " + "padding".slice(0, 3 + id % 4);
 };
 
-const send_note = func(out: channels.Sender<string>, id: int) -> void {
+let send_note = func(out: channels.Sender<string>, id: int) -> void {
     out.send(note(id));
 };
 
 // Allocates lists and strings that are dead as soon as the round ends.
-const churn = func(rounds: int) -> int {
+let churn = func(rounds: int) -> int {
     let kept = 0;
     for (let round: int = 0; round < rounds; round++) {
         let garbage: string[list] = new;

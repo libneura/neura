@@ -1,5 +1,5 @@
 // `return unless;` returns a binding named `unless`, the name it may not
 // be: E0284 with its rename, not the guard's expected '('.
-const g = func(unless: int32) -> int32 {
+let g = func(unless: int32) -> int32 {
     return unless;
 };

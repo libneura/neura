@@ -14,8 +14,8 @@ let Box = class<T> (
 let Iterator = interface<T> (
     let next = func -> T;
 );
-const take = func(flag: bool, scale: int) -> bool => flag;
-const first = func(a: Shape, b: Shape, ready: bool) -> int {
+let take = func(flag: bool, scale: int) -> bool => flag;
+let first = func(a: Shape, b: Shape, ready: bool) -> int {
     if (ready && a is p: Circle && b is q: Circle && p.radius == q.radius) {
         return p.radius + q.radius;
     } else if (a is c: Circle) {
@@ -23,7 +23,7 @@ const first = func(a: Shape, b: Shape, ready: bool) -> int {
     }
     return 0;
 };
-const second = func(value: class, text: string, held: any) -> int {
+let second = func(value: class, text: string, held: any) -> int {
     if (value is boxed: Box<Iterator<int>>) {
         return boxed.count;
     }
@@ -35,7 +35,7 @@ const second = func(value: class, text: string, held: any) -> int {
     }
     return 0;
 };
-const third = func(shape: Shape, c: bool) -> bool {
+let third = func(shape: Shape, c: bool) -> bool {
     if (if (c) shape is Circle else false) {
         return take(flag: shape is Circle, scale: 1);
     }
@@ -45,7 +45,7 @@ const third = func(shape: Shape, c: bool) -> bool {
         return circle.radius > 0;
     }
 };
-const fourth = func(shape: Shape) -> int {
+let fourth = func(shape: Shape) -> int {
     if (shape !is circle: Circle) {
         return 0;
     }

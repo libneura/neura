@@ -20,7 +20,7 @@ export let BiscuitExpr = module (
     export let fail = func<T>(code: string, message: string) -> Result<T> =>
         Result<T>.Err(errors.custom(code, message));
 
-    export const Kind = enum (Variable, Text, Integer, Date, Boolean, Bytes, Set, Null, Array, Map);
+    export let Kind = enum (Variable, Text, Integer, Date, Boolean, Bytes, Set, Null, Array, Map);
 
     // Scalars retain their exact canonical text. Sets and arrays use items, and maps add parallel keys.
     export let Term = class (
@@ -83,7 +83,7 @@ export let BiscuitExpr = module (
         export override let to_string = func -> string => "Biscuit Term";
     );
 
-    export const OperationKind = enum (Value, Unary, Binary, Closure);
+    export let OperationKind = enum (Value, Unary, Binary, Closure);
 
     // Unary and binary codes are the assigned protocol numbers.
     export let Operation = class (

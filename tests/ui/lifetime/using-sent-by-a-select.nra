@@ -10,7 +10,7 @@ synchronized let Log = class implements closeable.Closeable (
     export let close = func -> Result<Unit> => Result<Unit>.Ok(Unit.Value);
 );
 
-const work = func(out: channels.Sender<Log>) -> Result<int> {
+let work = func(out: channels.Sender<Log>) -> Result<int> {
     using (const log = new Log()) {
         select {
             let sent = out.send(log) => {},

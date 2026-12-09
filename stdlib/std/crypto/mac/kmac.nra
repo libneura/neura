@@ -22,14 +22,14 @@ export let Kmac = module (
 
     /// @brief KMAC128 with a tag of a length fixed at construction (32 bytes by default for KMAC128, 64 for
     /// KMAC256, or any length of at least 4). `finish_xof(length)` and `squeeze` give KMACXOF128 instead.
-    .[Since("0.3.0")]
-    export const Kmac128 = class implements Authenticator (
+    .[Final, Since("0.3.0")]
+    export let Kmac128 = class implements Authenticator (
         let sponge: keccak.Sponge;
         last length: int;
         let done: bool = false;
 
         /// @brief KMAC128 under the key with customization string S and a tag of `output_length` bytes.
-        export const init = func(key: uint8[list], customization: uint8[list], output_length: int) {
+        export let init = func(key: uint8[list], customization: uint8[list], output_length: int) {
             crypto_policy.require(Algorithm.Kmac128);
             if (output_length < 4) {
                 trap_with_message("invalid argument: KMAC tag must be at least 4 bytes");
@@ -43,17 +43,17 @@ export let Kmac = module (
         };
 
         /// @brief `Algorithm.Kmac128`.
-        export const algorithm = func -> Algorithm => Algorithm.Kmac128;
-        export const tag_length = func -> int => length;
+        export let algorithm = func -> Algorithm => Algorithm.Kmac128;
+        export let tag_length = func -> int => length;
 
-        export const update = func(bytes: uint8[list]) {
+        export let update = func(bytes: uint8[list]) {
             if (done) {
                 trap_with_message("invalid state: mac finished");
             }
             sponge.absorb(bytes);
         };
 
-        export const finish = func -> uint8[list] {
+        export let finish = func -> uint8[list] {
             if (done) {
                 trap_with_message("invalid state: mac finished");
             }
@@ -63,7 +63,7 @@ export let Kmac = module (
         };
 
         /// @brief The first `count` bytes of KMACXOF128; `squeeze` continues. Ends the MAC like `finish`.
-        export const finish_xof = func(count: int) -> uint8[list] {
+        export let finish_xof = func(count: int) -> uint8[list] {
             if (done) {
                 trap_with_message("invalid state: mac finished");
             }
@@ -73,16 +73,16 @@ export let Kmac = module (
         };
 
         /// @brief The next `count` bytes of KMACXOF128 output after `finish_xof`.
-        export const squeeze = func(count: int) -> uint8[list] {
+        export let squeeze = func(count: int) -> uint8[list] {
             if (!sponge.is_squeezing()) {
                 trap_with_message("invalid state: call finish_xof first");
             }
             return sponge.squeeze(count);
         };
 
-        export const verify = func(tag: uint8[list]) -> bool => constant_time.ct_eq(finish(), tag);
+        export let verify = func(tag: uint8[list]) -> bool => constant_time.ct_eq(finish(), tag);
 
-        export override const to_string = func -> string => "Kmac128(<redacted>)";
+        export override let to_string = func -> string => "Kmac128(<redacted>)";
     );
 
     /// @brief KMAC128(key, data, length, customization).
@@ -104,14 +104,14 @@ export let Kmac = module (
 
     /// @brief KMAC256 with a tag of a length fixed at construction (32 bytes by default for KMAC128, 64 for
     /// KMAC256, or any length of at least 4). `finish_xof(length)` and `squeeze` give KMACXOF256 instead.
-    .[Since("0.3.0")]
-    export const Kmac256 = class implements Authenticator (
+    .[Final, Since("0.3.0")]
+    export let Kmac256 = class implements Authenticator (
         let sponge: keccak.Sponge;
         last length: int;
         let done: bool = false;
 
         /// @brief KMAC256 under the key with customization string S and a tag of `output_length` bytes.
-        export const init = func(key: uint8[list], customization: uint8[list], output_length: int) {
+        export let init = func(key: uint8[list], customization: uint8[list], output_length: int) {
             crypto_policy.require(Algorithm.Kmac256);
             if (output_length < 4) {
                 trap_with_message("invalid argument: KMAC tag must be at least 4 bytes");
@@ -125,17 +125,17 @@ export let Kmac = module (
         };
 
         /// @brief `Algorithm.Kmac256`.
-        export const algorithm = func -> Algorithm => Algorithm.Kmac256;
-        export const tag_length = func -> int => length;
+        export let algorithm = func -> Algorithm => Algorithm.Kmac256;
+        export let tag_length = func -> int => length;
 
-        export const update = func(bytes: uint8[list]) {
+        export let update = func(bytes: uint8[list]) {
             if (done) {
                 trap_with_message("invalid state: mac finished");
             }
             sponge.absorb(bytes);
         };
 
-        export const finish = func -> uint8[list] {
+        export let finish = func -> uint8[list] {
             if (done) {
                 trap_with_message("invalid state: mac finished");
             }
@@ -145,7 +145,7 @@ export let Kmac = module (
         };
 
         /// @brief The first `count` bytes of KMACXOF256; `squeeze` continues. Ends the MAC like `finish`.
-        export const finish_xof = func(count: int) -> uint8[list] {
+        export let finish_xof = func(count: int) -> uint8[list] {
             if (done) {
                 trap_with_message("invalid state: mac finished");
             }
@@ -155,16 +155,16 @@ export let Kmac = module (
         };
 
         /// @brief The next `count` bytes of KMACXOF256 output after `finish_xof`.
-        export const squeeze = func(count: int) -> uint8[list] {
+        export let squeeze = func(count: int) -> uint8[list] {
             if (!sponge.is_squeezing()) {
                 trap_with_message("invalid state: call finish_xof first");
             }
             return sponge.squeeze(count);
         };
 
-        export const verify = func(tag: uint8[list]) -> bool => constant_time.ct_eq(finish(), tag);
+        export let verify = func(tag: uint8[list]) -> bool => constant_time.ct_eq(finish(), tag);
 
-        export override const to_string = func -> string => "Kmac256(<redacted>)";
+        export override let to_string = func -> string => "Kmac256(<redacted>)";
     );
 
     /// @brief KMAC256(key, data, length, customization).

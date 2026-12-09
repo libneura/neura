@@ -17,6 +17,6 @@ let Point = class:Base (
     export let y: int64 = 0;
 );
 
-const run = func(owner: UniquePointer<Point>) -> int64 {
+let run = func(owner: UniquePointer<Point>) -> int64 {
     return owner.with_read<int64>(func(point: Point) -> int64 => point.y);
 };

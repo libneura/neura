@@ -33,7 +33,7 @@ export let Ebpf = module (
     export const MaxInstructions: int = 1000000;
 
     /// @brief Where a socket program runs.
-    export const AttachPoint = enum (
+    export let AttachPoint = enum (
         /// @brief `BPF_PROG_TYPE_SOCK_OPS` on a cgroup: sees TCP socket events, can add sockets to a redirect map.
         SockOps,
             /// @brief `BPF_PROG_TYPE_SK_MSG` on a redirect map: sees each sendmsg and can redirect it to another socket.
@@ -43,7 +43,7 @@ export let Ebpf = module (
     );
 
     /// @brief The kind of socket redirect map.
-    export const MapKind = enum (
+    export let MapKind = enum (
         /// @brief `BPF_MAP_TYPE_SOCKMAP`: sockets indexed by a 4-byte key.
         SockMap,
             /// @brief `BPF_MAP_TYPE_SOCKHASH`: sockets indexed by a key of any fixed size.
@@ -51,7 +51,8 @@ export let Ebpf = module (
     );
 
     /// @brief An eBPF socket program: a name, an attach point, its license, and its bytecode.
-    export const EbpfProgram = class (
+    .Final
+    export let EbpfProgram = class (
         /// @brief The program name.
         export last name: string;
         /// @brief Where it attaches.
@@ -62,7 +63,7 @@ export let Ebpf = module (
         export last instructions: uint8[list];
 
         /// @brief A program (the bytecode is copied). Use `validate` before loading.
-        export const init = func(program_name: string, point: AttachPoint, program_license: string, code: uint8[list]) {
+        export let init = func(program_name: string, point: AttachPoint, program_license: string, code: uint8[list]) {
             name = program_name;
             attach_point = point;
             license = program_license;
@@ -74,10 +75,10 @@ export let Ebpf = module (
 
         /// @brief The number of instructions.
         .NoDiscard
-        export const instruction_count = func -> int => instructions.length / InstructionBytes;
+        export let instruction_count = func -> int => instructions.length / InstructionBytes;
 
         /// @brief Equal when the name, attach point, license and bytecode are.
-        export override const equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other !is that: EbpfProgram) {
                 return false;
             }
@@ -94,7 +95,7 @@ export let Ebpf = module (
         };
 
         /// @brief Combines the name and the bytecode.
-        export override const hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let hash = strings.hash(name);
             for (let b in instructions) {
                 hash = hashing.combine(hash, b as uint32);
@@ -103,13 +104,13 @@ export let Ebpf = module (
         };
 
         /// @brief Text such as "EbpfProgram(redirect, SkMsg, 12 instructions)".
-        export override const to_string = func -> string => "EbpfProgram(" + name + ", " + attach_point.to_string()
+        export override let to_string = func -> string => "EbpfProgram(" + name + ", " + attach_point.to_string()
             + ", " + instruction_count().to_string() + " instructions)";
     );
 
     /// @brief A socket redirect map description.
-    .[Immutable]
-    export const RedirectMap = class (
+    .[Final, Immutable]
+    export let RedirectMap = class (
         /// @brief The map name.
         export last name: string;
         /// @brief The map kind.
@@ -120,7 +121,7 @@ export let Ebpf = module (
         export last max_entries: int;
 
         /// @brief A map description. Use `validate_map` before creating it.
-        export const init = func(map_name: string, map_kind: MapKind, key_bytes: int, capacity: int) {
+        export let init = func(map_name: string, map_kind: MapKind, key_bytes: int, capacity: int) {
             name = map_name;
             kind = map_kind;
             key_size = key_bytes;
@@ -128,7 +129,7 @@ export let Ebpf = module (
         };
 
         /// @brief Equal when every field is.
-        export override const equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other !is that: RedirectMap) {
                 return false;
             }
@@ -137,29 +138,29 @@ export let Ebpf = module (
         };
 
         /// @brief Combines the fields.
-        export override const hash_code = func -> uint32 => strings.hash(to_string());
+        export override let hash_code = func -> uint32 => strings.hash(to_string());
 
         /// @brief Text such as "RedirectMap(socks, SockHash, key 12 bytes, 1024 entries)".
-        export override const to_string = func -> string => "RedirectMap(" + name + ", " + kind.to_string() + ", key "
+        export override let to_string = func -> string => "RedirectMap(" + name + ", " + kind.to_string() + ", key "
             + key_size.to_string() + " bytes, " + max_entries.to_string() + " entries)";
     );
 
     /// @brief A program loaded into the kernel, by its host handle.
-    .[Immutable]
-    export const LoadedProgram = class (
+    .[Final, Immutable]
+    export let LoadedProgram = class (
         /// @brief The host's handle (a file descriptor on Linux).
         export last handle: int64;
         /// @brief The program's attach point.
         export last attach_point: AttachPoint;
 
         /// @brief Wraps a host handle.
-        export const init = func(host_handle: int64, point: AttachPoint) {
+        export let init = func(host_handle: int64, point: AttachPoint) {
             handle = host_handle;
             attach_point = point;
         };
 
         /// @brief Equal when the handles are.
-        export override const equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other !is that: LoadedProgram) {
                 return false;
             }
@@ -167,29 +168,29 @@ export let Ebpf = module (
         };
 
         /// @brief The low bits of the handle.
-        export override const hash_code = func -> uint32 => (handle & 4294967295) as uint32;
+        export override let hash_code = func -> uint32 => (handle & 4294967295) as uint32;
 
         /// @brief Text such as "LoadedProgram(7, SkMsg)".
-        export override const to_string = func -> string =>
+        export override let to_string = func -> string =>
             "LoadedProgram(" + handle.to_string() + ", " + attach_point.to_string() + ")";
     );
 
     /// @brief A redirect map created in the kernel, by its host handle.
-    .[Immutable]
-    export const LoadedMap = class (
+    .[Final, Immutable]
+    export let LoadedMap = class (
         /// @brief The host's handle.
         export last handle: int64;
         /// @brief The map description.
         export last map: RedirectMap;
 
         /// @brief Wraps a host handle.
-        export const init = func(host_handle: int64, description: RedirectMap) {
+        export let init = func(host_handle: int64, description: RedirectMap) {
             handle = host_handle;
             map = description;
         };
 
         /// @brief Equal when the handles are.
-        export override const equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other !is that: LoadedMap) {
                 return false;
             }
@@ -197,10 +198,10 @@ export let Ebpf = module (
         };
 
         /// @brief The low bits of the handle.
-        export override const hash_code = func -> uint32 => (handle & 4294967295) as uint32;
+        export override let hash_code = func -> uint32 => (handle & 4294967295) as uint32;
 
         /// @brief Text such as "LoadedMap(8, socks)".
-        export override const to_string = func -> string => "LoadedMap(" + handle.to_string() + ", " + map.name + ")";
+        export override let to_string = func -> string => "LoadedMap(" + handle.to_string() + ", " + map.name + ")";
     );
 
     /// @brief Checks a program: a name of 1 to 15 bytes of letters, digits, `_` and `.`; a non-empty license
@@ -356,11 +357,11 @@ export let Ebpf = module (
 
     /// @brief The verifier's outcome (0 loaded, 1 rejected), the program's ID when loaded, and the verifier log
     /// when rejected, or an unsigned host error code.
-    const LoadOutcome = enum (Ok((int, int64, string)), Error(uint32));
+    let LoadOutcome = enum (Ok((int, int64, string)), Error(uint32));
     /// @brief A host ID, or an unsigned host error code.
-    const IdOutcome = enum (Ok(int64), Error(uint32));
+    let IdOutcome = enum (Ok(int64), Error(uint32));
     /// @brief Success without a value, or an unsigned host error code.
-    const DoneOutcome = enum (Ok, Error(uint32));
+    let DoneOutcome = enum (Ok, Error(uint32));
 
     /// @brief Loads a program: attach point 0 SockOps, 1 SkMsg, 2 SkLookup (`bpf(BPF_PROG_LOAD)`).
     let host_load = func(point: int, name: string, license: string, code: uint8[list]) -> LoadOutcome

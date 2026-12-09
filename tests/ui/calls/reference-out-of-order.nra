@@ -1,9 +1,9 @@
 // A primitive reference argument out of parameter order is rejected rather
 // than copied into a hidden local.
-const bump = func(target: &int, by: int) {
+let bump = func(target: &int, by: int) {
     target += by;
 };
-const use = func {
+let use = func {
     let count = 1;
     bump(by: 2, target: &count);
 };

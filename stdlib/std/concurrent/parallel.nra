@@ -10,8 +10,8 @@ export let Parallel = module (
 
     /// @brief The limits each item of a map runs under, the same under any number of workers. An item that
     /// exceeds one traps as that item. The fields are read-only.
-    .[Immutable, ThreadSafe]
-    export const ItemLimits = class (
+    .[Final, Immutable, ThreadSafe]
+    export let ItemLimits = class (
         /// @brief The most steps one item may execute.
         export last max_steps: int64;
         /// @brief The most heap cells one item may hold at once, the copies of the program's constants it
@@ -19,7 +19,7 @@ export let Parallel = module (
         export last max_heap_cells: int64;
 
         /// @brief Limits of the given steps and heap cells, both positive.
-        export const init = func(steps: int64, heap_cells: int64) {
+        export let init = func(steps: int64, heap_cells: int64) {
             if (steps <= 0) {
                 trap_with_message("invalid argument: steps");
             }
@@ -31,7 +31,7 @@ export let Parallel = module (
         };
 
         /// @brief Formats the limits with both bounds.
-        export override const to_string = func -> string =>
+        export override let to_string = func -> string =>
             "ItemLimits(" + max_steps.to_string() + " steps, " + max_heap_cells.to_string() + " heap cells)";
     );
 

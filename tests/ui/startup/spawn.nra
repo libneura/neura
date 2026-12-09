@@ -1,5 +1,5 @@
 // Case 66: spawn needs a scope block in a function body.
-const work = func() -> void { };
+let work = func() -> void { };
 
 static scope {
     spawn work();

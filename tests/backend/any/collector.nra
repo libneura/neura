@@ -5,9 +5,9 @@ let Payload = class (export let value: int = 39;);
 let Garbage = class (export let value: int = 0;);
 let stored: any = nil;
 
-const place = func { stored = new Payload(); };
-const score = func -> int => match.is (stored) { p: Payload => p.value, _ => 0, };
-const churn = func {
+let place = func { stored = new Payload(); };
+let score = func -> int => match.is (stored) { p: Payload => p.value, _ => 0, };
+let churn = func {
     for (let i in 0..2500) {
         let unused: Garbage = new;
     }

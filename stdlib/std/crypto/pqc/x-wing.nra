@@ -45,15 +45,15 @@ export let XWing = module (
 
     /// @brief A 1216-byte X-Wing public key containing the ML-KEM-768 encapsulation key followed by the X25519 share.
     /// @see [Std.Crypto.Pqc.XWing](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pqc-XWing)
-    .[Since("0.3.0")]
-    export const XWingPublicKey = class (
+    .[Final, Since("0.3.0")]
+    export let XWingPublicKey = class (
         last encoded: uint8[list];
 
         /// @brief Validates and copies the public key. Invalid bytes trap. Use `parse_public_key` for
         /// untrusted input.
         /// @see [Std.Crypto.Pqc.XWing](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pqc-XWing)
         .Since("0.3.0")
-        export const init = func(bytes: uint8[list]) {
+        export let init = func(bytes: uint8[list]) {
             crypto_policy.require(Algorithm.XWing);
             match (hybrid.validate_public_key(bytes, true)) {
                 Result.Err(e) => {
@@ -67,12 +67,12 @@ export let XWing = module (
         /// @brief A copy of the encoded key.
         /// @see [Std.Crypto.Pqc.XWing](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pqc-XWing)
         .[NoDiscard, Since("0.3.0")]
-        export const to_bytes = func -> uint8[list] => words.copy(encoded);
+        export let to_bytes = func -> uint8[list] => words.copy(encoded);
 
         /// @brief Whether the other key has the same type and bytes.
         /// @see [Std.Crypto.Pqc.XWing](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pqc-XWing)
         .Since("0.3.0")
-        export override const equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other !is that: XWingPublicKey) {
                 return false;
             }
@@ -82,7 +82,7 @@ export let XWing = module (
         /// @brief A hash of the encoded key bytes.
         /// @see [Std.Crypto.Pqc.XWing](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pqc-XWing)
         .Since("0.3.0")
-        export override const hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let h: uint32 = 768;
             for (let b in encoded) {
                 h = hashing.combine(h, b as uint32);
@@ -93,20 +93,20 @@ export let XWing = module (
         /// @brief The type and size, without the key contents.
         /// @see [Std.Crypto.Pqc.XWing](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pqc-XWing)
         .Since("0.3.0")
-        export override const to_string = func -> string => "XWingPublicKey(1216 bytes)";
+        export override let to_string = func -> string => "XWingPublicKey(1216 bytes)";
     );
 
     /// @brief A private key stored as X-Wing's 32-byte private-key encoding.
     /// @see [Std.Crypto.Pqc.XWing](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pqc-XWing)
-    .[Since("0.3.0")]
-    export const XWingPrivateKey = class implements PrivateKey<XWing> (
+    .[Final, Since("0.3.0")]
+    export let XWingPrivateKey = class implements PrivateKey<XWing> (
         last material: SecretBytes;
         last public_encoded: uint8[list];
 
         /// @brief Derives the key from the 32-byte X-Wing seed. A wrong length traps.
         /// @see [Std.Crypto.Pqc.XWing](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pqc-XWing)
         .Since("0.3.0")
-        export const init = func(seed: uint8[list]) {
+        export let init = func(seed: uint8[list]) {
             crypto_policy.require(Algorithm.XWing);
             let expanded = hybrid.expand(seed, true);
             material = new(seed);
@@ -117,43 +117,43 @@ export let XWing = module (
         /// @brief A copy of the private-key seed. Traps after wiping.
         /// @see [Std.Crypto.Pqc.XWing](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pqc-XWing)
         .Since("0.3.0")
-        export const expose = func -> uint8[list] => words.copy(material.expose());
+        export let expose = func -> uint8[list] => words.copy(material.expose());
 
         /// @brief Overwrites the stored seed and invalidates it.
         /// @see [Std.Crypto.Pqc.XWing](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pqc-XWing)
         .Since("0.3.0")
-        export const wipe = func => material.wipe();
+        export let wipe = func => material.wipe();
 
         /// @brief Whether the private-key seed has been invalidated.
         /// @see [Std.Crypto.Pqc.XWing](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pqc-XWing)
         .Since("0.3.0")
-        export const is_wiped = func -> bool => material.is_wiped();
+        export let is_wiped = func -> bool => material.is_wiped();
 
         /// @brief Requests the same storage lock as SecretBytes.
         /// @see [Std.Crypto.Pqc.XWing](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pqc-XWing)
         .Since("0.3.0")
-        export const lock = func => material.lock();
+        export let lock = func => material.lock();
 
         /// @brief A copy of the encoded public key.
         /// @see [Std.Crypto.Pqc.XWing](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pqc-XWing)
         .Since("0.3.0")
-        export const public_key_bytes = func -> uint8[list] => words.copy(public_encoded);
+        export let public_key_bytes = func -> uint8[list] => words.copy(public_encoded);
 
         /// @brief The matching X-Wing public key.
         /// @see [Std.Crypto.Pqc.XWing](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pqc-XWing)
         .[NoDiscard, Since("0.3.0")]
-        export const public_key = func -> XWingPublicKey => new(public_encoded);
+        export let public_key = func -> XWingPublicKey => new(public_encoded);
 
         /// @brief A fixed placeholder for the private key.
         /// @see [Std.Crypto.Pqc.XWing](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pqc-XWing)
         .Since("0.3.0")
-        export override const to_string = func -> string => "XWingPrivateKey(<redacted>)";
+        export override let to_string = func -> string => "XWingPrivateKey(<redacted>)";
     );
 
     /// @brief X-Wing key generation, encapsulation and decapsulation.
     /// @see [Std.Crypto.Pqc.XWing](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pqc-XWing)
-    .[Since("0.3.0")]
-    export const XWing = class implements KeyEncapsulation<XWingPublicKey, XWingPrivateKey,
+    .[Final, Since("0.3.0")]
+    export let XWing = class implements KeyEncapsulation<XWingPublicKey, XWingPrivateKey,
         SecretBytes, uint8[list]> (
         let generator: drbg.ChaCha20Drbg;
         let has_generator: bool = false;
@@ -161,7 +161,7 @@ export let XWing = module (
         /// @brief Uses OS entropy or a caller's generator.
         /// @see [Std.Crypto.Pqc.XWing](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pqc-XWing)
         .Since("0.3.0")
-        export const init = func {
+        export let init = func {
             crypto_policy.require(Algorithm.XWing);
         } or func(random: drbg.ChaCha20Drbg) {
             crypto_policy.require(Algorithm.XWing);
@@ -172,9 +172,9 @@ export let XWing = module (
         /// @brief The policy identifier.
         /// @see [Std.Crypto.Pqc.XWing](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pqc-XWing)
         .Since("0.3.0")
-        export const algorithm = func -> Algorithm => Algorithm.XWing;
+        export let algorithm = func -> Algorithm => Algorithm.XWing;
 
-        const random_bytes = func(count: int) -> Result<uint8[list]> {
+        let random_bytes = func(count: int) -> Result<uint8[list]> {
             if (has_generator) {
                 return Result<uint8[list]>.Ok(generator.fill(count));
             }
@@ -184,12 +184,12 @@ export let XWing = module (
         /// @brief Deterministic key generation from the 32-byte X-Wing seed. A wrong length traps.
         /// @see [Std.Crypto.Pqc.XWing](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pqc-XWing)
         .[NoDiscard, Since("0.3.0")]
-        export const key_pair_from_seed = func(seed: uint8[list]) -> XWingPrivateKey => new(seed);
+        export let key_pair_from_seed = func(seed: uint8[list]) -> XWingPrivateKey => new(seed);
 
         /// @brief Generates a private key, or reports an entropy failure.
         /// @see [Std.Crypto.Pqc.XWing](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pqc-XWing)
         .[NoDiscard, Since("0.3.0")]
-        export const generate_key_pair = func -> Result<XWingPrivateKey> {
+        export let generate_key_pair = func -> Result<XWingPrivateKey> {
             let seed = random_bytes(PrivateKeyLength)?;
             last key = key_pair_from_seed(seed);
             words.wipe(seed);
@@ -199,7 +199,7 @@ export let XWing = module (
         /// @brief Checks a received public key's length and ML-KEM modulus. Returns a Result error on failure.
         /// @see [Std.Crypto.Pqc.XWing](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pqc-XWing)
         .[NoDiscard, Since("0.3.0")]
-        export const parse_public_key = func(bytes: uint8[list]) -> Result<XWingPublicKey> {
+        export let parse_public_key = func(bytes: uint8[list]) -> Result<XWingPublicKey> {
             hybrid.validate_public_key(bytes, true)?;
             return Result<XWingPublicKey>.Ok(new XWingPublicKey(bytes));
         };
@@ -208,13 +208,13 @@ export let XWing = module (
         /// 32-byte ephemeral X25519 scalar. Another length traps.
         /// @see [Std.Crypto.Pqc.XWing](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pqc-XWing)
         .[NoDiscard, Since("0.3.0")]
-        export const encapsulate_with = func(public_key: XWingPublicKey, seed: uint8[list])
+        export let encapsulate_with = func(public_key: XWingPublicKey, seed: uint8[list])
             -> Encapsulation<SecretBytes, uint8[list]> => hybrid.encapsulate(public_key.to_bytes(), seed, true);
 
         /// @brief Encapsulates with fresh randomness, or reports an entropy failure.
         /// @see [Std.Crypto.Pqc.XWing](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pqc-XWing)
         .[NoDiscard, Since("0.3.0")]
-        export const try_encapsulate = func(public_key: XWingPublicKey) -> Result<Encapsulation<SecretBytes, uint8[list]>> {
+        export let try_encapsulate = func(public_key: XWingPublicKey) -> Result<Encapsulation<SecretBytes, uint8[list]>> {
             let seed = random_bytes(hybrid.EncapsulationSeedLength)?;
             last result = encapsulate_with(public_key, seed);
             words.wipe(seed);
@@ -225,7 +225,7 @@ export let XWing = module (
         /// to handle that failure.
         /// @see [Std.Crypto.Pqc.XWing](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pqc-XWing)
         .Since("0.3.0")
-        export const encapsulate = func(public_key: XWingPublicKey) -> Encapsulation<SecretBytes, uint8[list]> {
+        export let encapsulate = func(public_key: XWingPublicKey) -> Encapsulation<SecretBytes, uint8[list]> {
             match (try_encapsulate(public_key)) {
                 Result.Ok(value) => {
                     return value;
@@ -239,7 +239,7 @@ export let XWing = module (
         /// @brief Recovers the shared secret, or returns an error for a wrong-length ciphertext.
         /// @see [Std.Crypto.Pqc.XWing](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pqc-XWing)
         .Since("0.3.0")
-        export const decapsulate = func(private_key: XWingPrivateKey, ciphertext: uint8[list]) -> Result<SecretBytes> {
+        export let decapsulate = func(private_key: XWingPrivateKey, ciphertext: uint8[list]) -> Result<SecretBytes> {
             if (ciphertext.length != CiphertextLength) {
                 return Result<SecretBytes>.Err(error.custom("crypto.invalid_ciphertext", "X-Wing ciphertext must be 1120 bytes"));
             }
@@ -254,6 +254,6 @@ export let XWing = module (
         /// @brief A fixed placeholder for the encapsulation state.
         /// @see [Std.Crypto.Pqc.XWing](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pqc-XWing)
         .Since("0.3.0")
-        export override const to_string = func -> string => "XWing(<redacted>)";
+        export override let to_string = func -> string => "XWing(<redacted>)";
     );
 );

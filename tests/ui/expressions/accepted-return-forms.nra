@@ -3,15 +3,15 @@
 // guard on a value, on a `return if` and on a `return match`, and `unless`
 // as a member's name.
 let Names = module (export let unless = func(x: int) -> int => x;);
-const Mode = enum (Plain, Loud);
+let Mode = enum (Plain, Loud);
 
-const sign = func(x: int) -> string {
+let sign = func(x: int) -> string {
     return if (x > 0) "Positive"
            else if (x == 0) "Zero"
            else "Negative";
 };
 
-const spread = func(x: int, quiet: bool, mode: Mode) -> int {
+let spread = func(x: int, quiet: bool, mode: Mode) -> int {
     return unless (quiet) if (x > 0) // positive
         x
         else -x;

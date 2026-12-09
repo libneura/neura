@@ -9,4 +9,4 @@ let Pet = class (
     export let owner: Owner = nil;
     export let age: int = 0;
 );
-const size = func(count: int32) => count?.abs();
+let size = func(count: int32) => count?.abs();

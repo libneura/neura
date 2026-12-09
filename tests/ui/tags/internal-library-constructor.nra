@@ -4,5 +4,5 @@
 import Std.Crypto.Pki.Certificate as certificate;
 import * from Std.Core.Result;
 
-const read = func(bytes: uint8[list]) -> Result<certificate.Certificate> => certificate.parse(bytes);
-const made = func -> certificate.Certificate => new certificate.Certificate(new);
+let read = func(bytes: uint8[list]) -> Result<certificate.Certificate> => certificate.parse(bytes);
+let made = func -> certificate.Certificate => new certificate.Certificate(new);

@@ -1,6 +1,6 @@
 // Edge case 86: a view cannot emit.
 import Std.Events.Event as events;
 
-const send = func(event: events.Event<int>) {
+let send = func(event: events.Event<int>) {
     event.view().emit(1);
 };

@@ -1,5 +1,5 @@
 // Edge case 4: the deferred call needs its ';'.
-const log = func() -> void {};
-const work = func() -> void {
+let log = func() -> void {};
+let work = func() -> void {
     defer log();
 };

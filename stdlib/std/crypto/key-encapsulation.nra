@@ -7,21 +7,21 @@ import * from Std.Crypto.CryptographicPrimitive;
 .Since("0.3.0")
 export let KeyEncapsulation = module (
     /// @brief The result of `encapsulate`: the shared secret to keep and the ciphertext to send.
-    .[Since("0.3.0")]
-    export const Encapsulation = class<SharedSecret, Ciphertext> (
+    .[Final, Since("0.3.0")]
+    export let Encapsulation = class<SharedSecret, Ciphertext> (
         /// @brief The shared secret.
         export last shared_secret: SharedSecret;
         /// @brief The ciphertext for the holder of the private key.
         export last ciphertext: Ciphertext;
 
         /// @brief Stores both parts.
-        export const init = func(secret: SharedSecret, encapsulated: Ciphertext) {
+        export let init = func(secret: SharedSecret, encapsulated: Ciphertext) {
             shared_secret = secret;
             ciphertext = encapsulated;
         };
 
         /// @brief A fixed text: the shared secret is never printed.
-        export override const to_string = func -> string => "Encapsulation(<redacted>)";
+        export override let to_string = func -> string => "Encapsulation(<redacted>)";
     );
 
     /// @brief Establishes a shared secret for the holder of a key pair, classically or post-quantum. The

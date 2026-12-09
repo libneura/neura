@@ -5,7 +5,7 @@ import * from Std.Core.Unit;
 let Resource = class implements closeable.Closeable (
     export let close = func -> Result<Unit> => Result<Unit>.Ok(Unit.Value);
 );
-const numbers = iterator() -> int {
+let numbers = iterator() -> int {
     using (const source = new Resource()) {
         yield 1;
     }

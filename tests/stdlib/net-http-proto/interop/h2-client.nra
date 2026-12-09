@@ -14,13 +14,13 @@ import Std.Program as program;
 import Std.Core.Result as result;
 import Std.Text.Strings as strings;
 
-const describe = func(response: messages.HttpResponse<uint8[list]>) -> string {
+let describe = func(response: messages.HttpResponse<uint8[list]>) -> string {
     last length = optional.value_or<string>(response.headers.get("x-body-length"), "-");
     last first = if (response.body.length > 0) strings.from_bytes_lossy(new([response.body[0]])) else "";
     return response.status.to_string() + " " + response.body.length.to_string() + " " + length + " " + first;
 };
 
-const run = func(client: h2.H2Client) -> result.Result<int> {
+let run = func(client: h2.H2Client) -> result.Result<int> {
     last get = new messages.HttpRequest<uint8[list]>(methods.HttpMethod.Get, "/hello", new headers.Headers(), new,
         messages.Version.Http2);
     console.print_line("hello " + describe(client.exchange(get, 1000000)?));
@@ -40,7 +40,7 @@ const run = func(client: h2.H2Client) -> result.Result<int> {
     return result.Result<int>.Ok(0);
 };
 
-const open = func(args: string[]) -> result.Result<h2.H2Client> {
+let open = func(args: string[]) -> result.Result<h2.H2Client> {
     if (args[0] == "tls") {
         last builder = config.builder();
         builder.set_alpn(new(["h2"]));

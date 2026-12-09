@@ -8,7 +8,7 @@ let Circle = class : Shape (
 let Other = class (
     export let value: int = 0;
 );
-const check = func(pair: (int, int)) -> int {
+let check = func(pair: (int, int)) -> int {
     if (pair is first: int) {
         return first;
     }

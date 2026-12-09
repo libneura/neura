@@ -9,7 +9,7 @@ import Std.Concurrent.Channel as channels;
 const messages: int = 200000;
 
 // A few steps of arithmetic per message.
-const work = func(value: int) -> int {
+let work = func(value: int) -> int {
     let x = value;
     for (let round: int = 0; round < 4; round++) {
         x = (x * 31 + 7) % 1000003;
@@ -17,14 +17,14 @@ const work = func(value: int) -> int {
     return x;
 };
 
-const produce = func(jobs: channels.Sender<int>, done: channels.Closer<int>) {
+let produce = func(jobs: channels.Sender<int>, done: channels.Closer<int>) {
     for (let i: int = 0; i < messages; i++) {
         jobs.send(i);
     }
     done.close();
 };
 
-const serve = func(jobs: channels.Receiver<int>, results: channels.Sender<int>) {
+let serve = func(jobs: channels.Receiver<int>, results: channels.Sender<int>) {
     loop {
         match (jobs.receive()) {
             channels.Received.Value(value) => {

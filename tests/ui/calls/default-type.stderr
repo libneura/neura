@@ -1,7 +1,7 @@
 error[E0403]: expected int32, got string
- --> $DIR/default-type.nra:2:25
+ --> $DIR/default-type.nra:2:23
   |
-2 | const f = func(a: int = "x") -> int => a;
-  |                         ^^^ expected int32, found string
+2 | let f = func(a: int = "x") -> int => a;
+  |                       ^^^ expected int32, found string
 
 For more information about this error, try `neura explain E0403`.

@@ -2,7 +2,7 @@
 import Std.Io.Console as console;
 import Std.Program as program;
 
-const wait = func(depth: int) -> int {
+let wait = func(depth: int) -> int {
     if (depth == 0) {
         return 0;
     }

@@ -14,17 +14,17 @@ export let Shapes = module (
     export let Named = interface ( export let label = func -> string; );
     export let Circle = class implements Named ( export let label = func -> string => "c"; );
     export let Ring = class : Circle ( );
-    export const Color = enum (Red, Green);
+    export let Color = enum (Red, Green);
 );
 
-const show = func(label: string, info: reflect.TypeInfo) {
+let show = func(label: string, info: reflect.TypeInfo) {
     console.print_line(label + ": " + info.kind.to_string() + " " + info.name + " " + info.qualified_name);
 };
 
-const generic = func<T>(value: T) -> reflect.TypeInfo => typeof(T);
+let generic = func<T>(value: T) -> reflect.TypeInfo => typeof(T);
 
 let count = 0;
-const next = func -> int {
+let next = func -> int {
     count = count + 1;
     return count;
 };

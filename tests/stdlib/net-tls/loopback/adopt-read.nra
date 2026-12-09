@@ -15,12 +15,12 @@ import Std.Core.Result as result;
 import Std.Net.Core.SocketAddr as socket_addr;
 import Std.Net.Tls.TlsStream as streams;
 
-const describe = func(failure: errors.Error) -> string => match (failure) {
+let describe = func(failure: errors.Error) -> string => match (failure) {
     errors.Error.Io { kind, message: _, path: _ } => kind.to_string(),
     _ => "other",
 };
 
-const run = func(certificate: string, key: string) -> result.Result<string> {
+let run = func(certificate: string, key: string) -> result.Result<string> {
     last builder = config.builder();
     builder.set_certificate(certificate, key);
     builder.set_handshake_timeout(duration.of_seconds(10));

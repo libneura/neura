@@ -19,7 +19,7 @@ import Std.Text.Strings as strings;
 import Std.Net.TcpStream as tcp_streams;
 import Std.Net.Tls.TlsStream as tls_streams;
 
-const handle = func(request: messages.HttpRequest<uint8[list]>) -> result.Result<messages.HttpResponse<uint8[list]>> {
+let handle = func(request: messages.HttpRequest<uint8[list]>) -> result.Result<messages.HttpResponse<uint8[list]>> {
     last fields = new headers.Headers();
     let body: uint8[list] = strings.to_bytes("hello");
     let target = request.target;
@@ -50,7 +50,7 @@ const handle = func(request: messages.HttpRequest<uint8[list]>) -> result.Result
     return result.Result<messages.HttpResponse<uint8[list]>>.Ok(response);
 };
 
-const serve_tcp = func(connection: accepted.AcceptedConnection) {
+let serve_tcp = func(connection: accepted.AcceptedConnection) {
     match (tcp_streams.adopt(connection)) {
         result.Result.Ok(stream) => {
             match (h2.serve_connection(new h2.TcpTransport(stream), handle, new h2.H2Settings())) {
@@ -64,7 +64,7 @@ const serve_tcp = func(connection: accepted.AcceptedConnection) {
     }
 };
 
-const serve_tls = func(connection: accepted.AcceptedConnection) {
+let serve_tls = func(connection: accepted.AcceptedConnection) {
     match (tls_streams.adopt(connection)) {
         result.Result.Ok(stream) => {
             match (h2.serve_connection(stream, handle, new h2.H2Settings())) {
@@ -79,7 +79,7 @@ const serve_tls = func(connection: accepted.AcceptedConnection) {
     }
 };
 
-const serve_h2c = func -> result.Result<int> {
+let serve_h2c = func -> result.Result<int> {
     last listener = listeners.bind("127.0.0.1", 0)?;
     console.print_line("127.0.0.1:" + listener.local_port.to_string());
     scope {
@@ -91,7 +91,7 @@ const serve_h2c = func -> result.Result<int> {
     return result.Result<int>.Ok(0);
 };
 
-const serve_https = func(certificate: string, key: string) -> result.Result<int> {
+let serve_https = func(certificate: string, key: string) -> result.Result<int> {
     last builder = config.builder();
     builder.set_certificate(certificate, key);
     builder.set_alpn(new(["h2"]));

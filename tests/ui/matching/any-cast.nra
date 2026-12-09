@@ -1,4 +1,4 @@
 // Edge case 51: 'as' out of an any.
 import * from Std.Core.Optional;
 let Shape = class ( export let sides: int = 0; );
-const read = func(v: any) -> int64 => v as int64;
+let read = func(v: any) -> int64 => v as int64;

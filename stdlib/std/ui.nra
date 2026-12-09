@@ -11,8 +11,8 @@ import * from Std.Core.Error;
 /// @brief Values produced by native HTML factories.
 export let Ui = module (
     /// @brief One rendered fragment and its evaluated slot values.
-    .[NotThreadSafe]
-    export const View = class (
+    .[Final, NotThreadSafe]
+    export let View = class (
         .Internal
         export last descriptor: string;
         .Internal
@@ -28,28 +28,22 @@ export let Ui = module (
         export let pass: uint64 = 0;
 
         .Internal
-        export const init = func(descriptor: string, fragment: uint32, last_slot: storage.Slot = nil) {
-            instance.descriptor = descriptor;
-            instance.fragment = fragment;
-            instance.last_slot = last_slot;
-        };
+        export let init = func(descriptor: string, fragment: uint32, last_slot: storage.Slot = nil) => set;
 
-        export override const to_string = func -> string => "View(fragment " + fragment.to_string() + ")";
+        export override let to_string = func -> string => "View(fragment " + fragment.to_string() + ")";
     );
 
     /// @brief A URL checked for use in a template attribute.
-    .[Immutable]
-    export const Url = class (
+    .[Final, Immutable]
+    export let Url = class (
         .Internal
         export last text: string;
 
         .Internal
-        export const init = func(text: string) {
-            instance.text = text;
-        };
+        export let init = func(text: string) => set;
 
         /// @brief Equal when every component is equal.
-        export override const equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other !is that: Url) {
                 return false;
             }
@@ -57,34 +51,31 @@ export let Ui = module (
         };
 
         /// @brief Combines every component into a hash that agrees with equals.
-        export override const hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let code = hashing.combine(17, text.hash_code());
             return code;
         };
 
         /// @brief Formats the component values.
-        export override const to_string = func -> string =>
+        export override let to_string = func -> string =>
             "Url(text=" +
             text +
             ")";
     );
 
     /// @brief A numeric CSS custom property value and its unit.
-    .[Immutable]
-    export const CssValue = class (
+    .[Final, Immutable]
+    export let CssValue = class (
         .Internal
         export last value: float64;
         .Internal
         export last unit: string;
 
         .Internal
-        export const init = func(value: float64, unit: string) {
-            instance.value = value;
-            instance.unit = unit;
-        };
+        export let init = func(value: float64, unit: string) => set;
 
         /// @brief Equal when every component is equal.
-        export override const equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other !is that: CssValue) {
                 return false;
             }
@@ -93,14 +84,14 @@ export let Ui = module (
         };
 
         /// @brief Combines every component into a hash that agrees with equals.
-        export override const hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let code = hashing.combine(17, value.hash_code());
             code = hashing.combine(code, unit.hash_code());
             return code;
         };
 
         /// @brief Formats the component values.
-        export override const to_string = func -> string =>
+        export override let to_string = func -> string =>
             "CssValue(value=" +
             value.to_string() +
             ", unit=" +
@@ -111,64 +102,60 @@ export let Ui = module (
     /// @brief A stylesheet that the build wrote beside the image, named by the SHA-256 of its text.
     /// @note The text is not in the image. The bundle links the file from `index.html`; holding the
     /// value keeps nothing alive and registers nothing at run time.
-    .[Immutable]
+    .[Final, Immutable]
     .Since("0.3.0")
-    export const Stylesheet = class (
+    export let Stylesheet = class (
         /// @brief The lowercase hexadecimal SHA-256 of the written file.
         export last digest: string;
 
         .Internal
-        export const init = func(digest: string) {
-            instance.digest = digest;
-        };
+        export let init = func(digest: string) => set;
 
         /// @brief The bundle path of the file, `styles/<digest>.css`.
-        export const path = func -> string => "styles/" + digest + ".css";
+        export let path = func -> string => "styles/" + digest + ".css";
 
-        export override const to_string = func -> string => "Stylesheet(" + digest + ")";
+        export override let to_string = func -> string => "Stylesheet(" + digest + ")";
 
-        export override const equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other !is that: Stylesheet) {
                 return false;
             }
             return that.digest == digest;
         };
 
-        export override const hash_code = func -> uint32 => digest.hash_code();
+        export override let hash_code = func -> uint32 => digest.hash_code();
     );
 
     /// @brief A CSS module the build wrote beside the image, with its class and keyframes names scoped.
     /// @note Use the constant's `class_name("name")` and `keyframes_name("name")`, which the compiler
     /// replaces with the scoped names; their argument is a string literal naming a declared export.
-    .[Immutable]
+    .[Final, Immutable]
     .Since("0.3.0")
-    export const StyleModule = class (
+    export let StyleModule = class (
         /// @brief The lowercase hexadecimal SHA-256 of the written file.
         export last digest: string;
 
         .Internal
-        export const init = func(digest: string) {
-            instance.digest = digest;
-        };
+        export let init = func(digest: string) => set;
 
         /// @brief The bundle path of the file, `styles/<digest>.css`.
-        export const path = func -> string => "styles/" + digest + ".css";
+        export let path = func -> string => "styles/" + digest + ".css";
 
-        export override const to_string = func -> string => "StyleModule(" + digest + ")";
+        export override let to_string = func -> string => "StyleModule(" + digest + ")";
 
-        export override const equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other !is that: StyleModule) {
                 return false;
             }
             return that.digest == digest;
         };
 
-        export override const hash_code = func -> uint32 => digest.hash_code();
+        export override let hash_code = func -> uint32 => digest.hash_code();
     );
 
     /// @brief Why a commit was refused before anything changed.
     .Since("0.3.0")
-    export const DiagnosticKind = enum (
+    export let DiagnosticKind = enum (
         /// A view object appears twice in the committed tree, or is already mounted.
         ViewReused,
             /// Two items of one `@for` have equal keys.
@@ -178,9 +165,9 @@ export let Ui = module (
     );
 
     /// @brief A refused commit: what, which slot, and for a keyed item its position and key.
-    .[Immutable]
+    .[Final, Immutable]
     .Since("0.3.0")
-    export const Diagnostic = class (
+    export let Diagnostic = class (
         export last kind: DiagnosticKind;
         export last message: string;
         /// @brief The slot of the template whose value was refused.
@@ -191,19 +178,13 @@ export let Ui = module (
         export last key: string;
 
         .Internal
-        export const init = func(kind: DiagnosticKind, message: string, slot: uint32, index: int64, key: string) {
-            instance.kind = kind;
-            instance.message = message;
-            instance.slot = slot;
-            instance.index = index;
-            instance.key = key;
-        };
+        export let init = func(kind: DiagnosticKind, message: string, slot: uint32, index: int64, key: string) => set;
 
         /// @brief The message, which names the refused rule.
-        export override const to_string = func -> string => message;
+        export override let to_string = func -> string => message;
 
         /// @brief Another diagnostic with equal fields.
-        export override const equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other !is that: Diagnostic) {
                 return false;
             }
@@ -212,13 +193,13 @@ export let Ui = module (
         };
 
         /// @brief Combines the hashes of the fields.
-        export override const hash_code = func -> uint32 =>
+        export override let hash_code = func -> uint32 =>
             kind.hash_code() ^ message.hash_code() ^ slot.hash_code() ^ index.hash_code() ^ key.hash_code();
     );
 
     /// @brief The outcome of a commit that did not fail in the host.
     .Since("0.3.0")
-    export const RenderOutcome = enum (
+    export let RenderOutcome = enum (
         /// The view is mounted.
         Committed,
             /// The view was refused; the previous view stays mounted and live.
@@ -280,25 +261,20 @@ export let Ui = module (
     export let percent = func(value: float64) -> CssValue => css_value(value, "%");
 
     /// @brief The device that supplied a pointer event.
-    export const PointerKind = enum (Mouse, Pen, Touch, Other);
+    export let PointerKind = enum (Mouse, Pen, Touch, Other);
 
-    .[Immutable]
-    export const Modifiers = class (
+    .[Final, Immutable]
+    export let Modifiers = class (
         export last alt: bool;
         export last ctrl: bool;
         export last meta: bool;
         export last shift: bool;
 
         .Internal
-        export const init = func(alt: bool, ctrl: bool, meta: bool, shift: bool) {
-            instance.alt = alt;
-            instance.ctrl = ctrl;
-            instance.meta = meta;
-            instance.shift = shift;
-        };
+        export let init = func(alt: bool, ctrl: bool, meta: bool, shift: bool) => set;
 
         /// @brief Equal when every component is equal.
-        export override const equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other !is that: Modifiers) {
                 return false;
             }
@@ -309,7 +285,7 @@ export let Ui = module (
         };
 
         /// @brief Combines every component into a hash that agrees with equals.
-        export override const hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let code = hashing.combine(17, alt.hash_code());
             code = hashing.combine(code, ctrl.hash_code());
             code = hashing.combine(code, meta.hash_code());
@@ -318,7 +294,7 @@ export let Ui = module (
         };
 
         /// @brief Formats the component values.
-        export override const to_string = func -> string =>
+        export override let to_string = func -> string =>
             "Modifiers(alt=" +
             alt.to_string() +
             ", ctrl=" +
@@ -330,8 +306,8 @@ export let Ui = module (
             ")";
     );
 
-    .[Immutable]
-    export const ClickEvent = class (
+    .[Final, Immutable]
+    export let ClickEvent = class (
         export last button: uint8;
         export last x: float64;
         export last y: float64;
@@ -339,16 +315,10 @@ export let Ui = module (
         export last detail: int32;
 
         .Internal
-        export const init = func(button: uint8, x: float64, y: float64, modifiers: Modifiers, detail: int32) {
-            instance.button = button;
-            instance.x = x;
-            instance.y = y;
-            instance.modifiers = modifiers;
-            instance.detail = detail;
-        };
+        export let init = func(button: uint8, x: float64, y: float64, modifiers: Modifiers, detail: int32) => set;
 
         /// @brief Equal when every component is equal.
-        export override const equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other !is that: ClickEvent) {
                 return false;
             }
@@ -360,7 +330,7 @@ export let Ui = module (
         };
 
         /// @brief Combines every component into a hash that agrees with equals.
-        export override const hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let code = hashing.combine(17, button.hash_code());
             code = hashing.combine(code, x.hash_code());
             code = hashing.combine(code, y.hash_code());
@@ -370,7 +340,7 @@ export let Ui = module (
         };
 
         /// @brief Formats the component values.
-        export override const to_string = func -> string =>
+        export override let to_string = func -> string =>
             "ClickEvent(button=" +
             button.to_string() +
             ", x=" +
@@ -384,21 +354,17 @@ export let Ui = module (
             ")";
     );
 
-    .[Immutable]
-    export const InputEvent = class (
+    .[Final, Immutable]
+    export let InputEvent = class (
         export last value: string;
         export last checked: bool;
         export last composing: bool;
 
         .Internal
-        export const init = func(value: string, checked: bool, composing: bool) {
-            instance.value = value;
-            instance.checked = checked;
-            instance.composing = composing;
-        };
+        export let init = func(value: string, checked: bool, composing: bool) => set;
 
         /// @brief Equal when every component is equal.
-        export override const equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other !is that: InputEvent) {
                 return false;
             }
@@ -408,7 +374,7 @@ export let Ui = module (
         };
 
         /// @brief Combines every component into a hash that agrees with equals.
-        export override const hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let code = hashing.combine(17, value.hash_code());
             code = hashing.combine(code, checked.hash_code());
             code = hashing.combine(code, composing.hash_code());
@@ -416,7 +382,7 @@ export let Ui = module (
         };
 
         /// @brief Formats the component values.
-        export override const to_string = func -> string =>
+        export override let to_string = func -> string =>
             "InputEvent(value=" +
             value +
             ", checked=" +
@@ -426,19 +392,16 @@ export let Ui = module (
             ")";
     );
 
-    .[Immutable]
-    export const ChangeEvent = class (
+    .[Final, Immutable]
+    export let ChangeEvent = class (
         export last value: string;
         export last checked: bool;
 
         .Internal
-        export const init = func(value: string, checked: bool) {
-            instance.value = value;
-            instance.checked = checked;
-        };
+        export let init = func(value: string, checked: bool) => set;
 
         /// @brief Equal when every component is equal.
-        export override const equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other !is that: ChangeEvent) {
                 return false;
             }
@@ -447,14 +410,14 @@ export let Ui = module (
         };
 
         /// @brief Combines every component into a hash that agrees with equals.
-        export override const hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let code = hashing.combine(17, value.hash_code());
             code = hashing.combine(code, checked.hash_code());
             return code;
         };
 
         /// @brief Formats the component values.
-        export override const to_string = func -> string =>
+        export override let to_string = func -> string =>
             "ChangeEvent(value=" +
             value +
             ", checked=" +
@@ -462,17 +425,15 @@ export let Ui = module (
             ")";
     );
 
-    .[Immutable]
-    export const SubmitEvent = class (
+    .[Final, Immutable]
+    export let SubmitEvent = class (
         export last submitter: string;
 
         .Internal
-        export const init = func(submitter: string) {
-            instance.submitter = submitter;
-        };
+        export let init = func(submitter: string) => set;
 
         /// @brief Equal when every component is equal.
-        export override const equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other !is that: SubmitEvent) {
                 return false;
             }
@@ -480,35 +441,30 @@ export let Ui = module (
         };
 
         /// @brief Combines every component into a hash that agrees with equals.
-        export override const hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let code = hashing.combine(17, submitter.hash_code());
             return code;
         };
 
         /// @brief Formats the component values.
-        export override const to_string = func -> string =>
+        export override let to_string = func -> string =>
             "SubmitEvent(submitter=" +
             submitter +
             ")";
     );
 
-    .[Immutable]
-    export const KeyEvent = class (
+    .[Final, Immutable]
+    export let KeyEvent = class (
         export last key: string;
         export last code: string;
         export last modifiers: Modifiers;
         export last repeat: bool;
 
         .Internal
-        export const init = func(key: string, code: string, modifiers: Modifiers, repeat: bool) {
-            instance.key = key;
-            instance.code = code;
-            instance.modifiers = modifiers;
-            instance.repeat = repeat;
-        };
+        export let init = func(key: string, code: string, modifiers: Modifiers, repeat: bool) => set;
 
         /// @brief Equal when every component is equal.
-        export override const equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other !is that: KeyEvent) {
                 return false;
             }
@@ -519,7 +475,7 @@ export let Ui = module (
         };
 
         /// @brief Combines every component into a hash that agrees with equals.
-        export override const hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             // Not named `code`, which would hide the field of that name.
             let hash = hashing.combine(17, key.hash_code());
             hash = hashing.combine(hash, code.hash_code());
@@ -529,7 +485,7 @@ export let Ui = module (
         };
 
         /// @brief Formats the component values.
-        export override const to_string = func -> string =>
+        export override let to_string = func -> string =>
             "KeyEvent(key=" +
             key +
             ", code=" +
@@ -541,20 +497,20 @@ export let Ui = module (
             ")";
     );
 
-    .[Immutable]
-    export const FocusEvent = class (
+    .[Final, Immutable]
+    export let FocusEvent = class (
         /// @brief Every focus event is equal: it carries no data.
-        export override const equals = func(other: class) -> bool => other is FocusEvent;
+        export override let equals = func(other: class) -> bool => other is FocusEvent;
 
         /// @brief A constant, as every focus event is equal.
-        export override const hash_code = func -> uint32 => 41;
+        export override let hash_code = func -> uint32 => 41;
 
         /// @brief Names the event.
-        export override const to_string = func -> string => "FocusEvent";
+        export override let to_string = func -> string => "FocusEvent";
     );
 
-    .[Immutable]
-    export const PointerEvent = class (
+    .[Final, Immutable]
+    export let PointerEvent = class (
         export last x: float64;
         export last y: float64;
         export last button: uint8;
@@ -562,16 +518,10 @@ export let Ui = module (
         export last modifiers: Modifiers;
 
         .Internal
-        export const init = func(x: float64, y: float64, button: uint8, kind: PointerKind, modifiers: Modifiers) {
-            instance.x = x;
-            instance.y = y;
-            instance.button = button;
-            instance.kind = kind;
-            instance.modifiers = modifiers;
-        };
+        export let init = func(x: float64, y: float64, button: uint8, kind: PointerKind, modifiers: Modifiers) => set;
 
         /// @brief Equal when every component is equal.
-        export override const equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other !is that: PointerEvent) {
                 return false;
             }
@@ -583,7 +533,7 @@ export let Ui = module (
         };
 
         /// @brief Combines every component into a hash that agrees with equals.
-        export override const hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let code = hashing.combine(17, x.hash_code());
             code = hashing.combine(code, y.hash_code());
             code = hashing.combine(code, button.hash_code());
@@ -593,7 +543,7 @@ export let Ui = module (
         };
 
         /// @brief Formats the component values.
-        export override const to_string = func -> string =>
+        export override let to_string = func -> string =>
             "PointerEvent(x=" +
             x.to_string() +
             ", y=" +
@@ -607,19 +557,16 @@ export let Ui = module (
             ")";
     );
 
-    .[Immutable]
-    export const ScrollEvent = class (
+    .[Final, Immutable]
+    export let ScrollEvent = class (
         export last top: float64;
         export last left: float64;
 
         .Internal
-        export const init = func(top: float64, left: float64) {
-            instance.top = top;
-            instance.left = left;
-        };
+        export let init = func(top: float64, left: float64) => set;
 
         /// @brief Equal when every component is equal.
-        export override const equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other !is that: ScrollEvent) {
                 return false;
             }
@@ -628,14 +575,14 @@ export let Ui = module (
         };
 
         /// @brief Combines every component into a hash that agrees with equals.
-        export override const hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let code = hashing.combine(17, top.hash_code());
             code = hashing.combine(code, left.hash_code());
             return code;
         };
 
         /// @brief Formats the component values.
-        export override const to_string = func -> string =>
+        export override let to_string = func -> string =>
             "ScrollEvent(top=" +
             top.to_string() +
             ", left=" +
@@ -643,17 +590,15 @@ export let Ui = module (
             ")";
     );
 
-    .[Immutable]
-    export const ToggleEvent = class (
+    .[Final, Immutable]
+    export let ToggleEvent = class (
         export last open: bool;
 
         .Internal
-        export const init = func(open: bool) {
-            instance.open = open;
-        };
+        export let init = func(open: bool) => set;
 
         /// @brief Equal when every component is equal.
-        export override const equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other !is that: ToggleEvent) {
                 return false;
             }
@@ -661,29 +606,27 @@ export let Ui = module (
         };
 
         /// @brief Combines every component into a hash that agrees with equals.
-        export override const hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let code = hashing.combine(17, open.hash_code());
             return code;
         };
 
         /// @brief Formats the component values.
-        export override const to_string = func -> string =>
+        export override let to_string = func -> string =>
             "ToggleEvent(open=" +
             open.to_string() +
             ")";
     );
 
-    .[Immutable]
-    export const CloseEvent = class (
+    .[Final, Immutable]
+    export let CloseEvent = class (
         export last return_value: string;
 
         .Internal
-        export const init = func(return_value: string) {
-            instance.return_value = return_value;
-        };
+        export let init = func(return_value: string) => set;
 
         /// @brief Equal when every component is equal.
-        export override const equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other !is that: CloseEvent) {
                 return false;
             }
@@ -691,13 +634,13 @@ export let Ui = module (
         };
 
         /// @brief Combines every component into a hash that agrees with equals.
-        export override const hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let code = hashing.combine(17, return_value.hash_code());
             return code;
         };
 
         /// @brief Formats the component values.
-        export override const to_string = func -> string =>
+        export override let to_string = func -> string =>
             "CloseEvent(return_value=" +
             return_value +
             ")";
@@ -706,20 +649,20 @@ export let Ui = module (
     // State, components and roots (docs/apps/Components.md).
 
     /// @brief Stops one subscriber of a `State`. `close()` may be called any number of times.
-    .[NotThreadSafe]
-    export const Subscription = class (
+    .[Final, NotThreadSafe]
+    export let Subscription = class (
         let open: bool = true;
 
         /// @brief Stops the notifications. Later calls do nothing.
-        export const close = func {
+        export let close = func {
             open = false;
         };
 
         /// @brief Reports whether the subscriber is still notified.
-        export const is_open = func -> bool => open;
+        export let is_open = func -> bool => open;
 
         /// @brief `Subscription(open)` or `Subscription(closed)`.
-        export override const to_string = func -> string {
+        export override let to_string = func -> string {
             if (open) {
                 return "Subscription(open)";
             }
@@ -728,10 +671,15 @@ export let Ui = module (
     );
 
     /// @brief One subscriber of a state and the handle that closes it.
-    .[NotThreadSafe]
-    const Subscriber = class<T> (export handle: Subscription, export listener: func(T) -> void) (
+    .[Final, NotThreadSafe]
+    let Subscriber = class<T> (
+        export last handle: Subscription;
+        export last listener: func(T) -> void;
+
+        export let init = func(handle: Subscription, listener: func(T) -> void) => set;
+
         /// @brief `Subscriber(` and its subscription `)`.
-        export override const to_string = func -> string => "Subscriber(" + handle.to_string() + ")";
+        export override let to_string = func -> string => "Subscriber(" + handle.to_string() + ")";
     );
 
     /// @brief One value of a deeply immutable type, observed by subscribers in one task.
@@ -741,8 +689,8 @@ export let Ui = module (
     /// reports the two equal. A `set` made while the state is notifying replaces the value and
     /// queues its notification, which runs when the current round ends; more than 100 rounds in
     /// one notification traps with `state update loop`.
-    .[NotThreadSafe, Frozen]
-    export const State = class<T> (
+    .[Final, NotThreadSafe, Frozen]
+    export let State = class<T> (
         let value: T;
         let equal: func(T, T) -> bool;
         let has_equal: bool = false;
@@ -751,16 +699,16 @@ export let Ui = module (
         let notifying: bool = false;
 
         /// @brief A state holding `initial` that notifies on every accepted update.
-        export const init = func(initial: T) {
+        export let init = func(initial: T) {
             value = initial;
             equal = new func(a: T, b: T) -> bool => false;
         };
 
         /// @brief Returns the current value.
-        export const get = func -> T => value;
+        export let get = func -> T => value;
 
         /// @brief Replaces the value and notifies, unless the `equal` function given to `with_equality` reports the old and new values equal.
-        export const set = func(next: T) {
+        export let set = func(next: T) {
             if (has_equal) {
                 last same = equal;
                 if (same(value, next)) {
@@ -788,19 +736,19 @@ export let Ui = module (
         };
 
         /// @brief Calls `change` once with the current value and sets its result. `change` is not retained.
-        export const update = func(change: func(T) -> T) {
+        export let update = func(change: func(T) -> T) {
             set(change(value));
         };
 
         /// @brief Adds a subscriber that is notified after each accepted update until its subscription is closed.
-        export const subscribe = func(listener: func(T) -> void) -> Subscription {
+        export let subscribe = func(listener: func(T) -> void) -> Subscription {
             last handle = new Subscription();
             subscribers.append(new Subscriber<T>(handle, listener));
             return handle;
         };
 
         /// @brief The number of subscribers whose subscription is open.
-        export const subscriber_count = func -> int {
+        export let subscriber_count = func -> int {
             let count = 0;
             for (let i = 0; i < subscribers.length; i++) {
                 if (subscribers[i].handle.is_open()) {
@@ -812,12 +760,12 @@ export let Ui = module (
 
         /// @brief Suppresses the notification of an update whose value `same` reports equal to the current one. `same` is retained.
         .Internal
-        export const use_equality = func(same: func(T, T) -> bool) {
+        export let use_equality = func(same: func(T, T) -> bool) {
             equal = same;
             has_equal = true;
         };
 
-        const deliver = func(current: T) {
+        let deliver = func(current: T) {
             last count = subscribers.length;
             for (let i = 0; i < count; i++) {
                 last entry = subscribers[i];
@@ -837,7 +785,7 @@ export let Ui = module (
         };
 
         /// @brief `State(` and the value's text `)`.
-        export override const to_string = func -> string => "State(" + value.to_string() + ")";
+        export override let to_string = func -> string => "State(" + value.to_string() + ")";
     );
 
     /// @brief A state holding `initial` whose updates notify only when `same(old, new)` is false. `same` is retained.
@@ -850,8 +798,8 @@ export let Ui = module (
     /// @brief A state and the function that renders a view of its value, mounted at most once at a time.
     /// Build one with `component`. It renders when it is mounted and after each turn in which its state
     /// notified; unmounting closes its subscription and raises its generation.
-    .[NotThreadSafe]
-    export const Component = class (
+    .[Final, NotThreadSafe]
+    export let Component = class (
         last render_view: func() -> View;
         last attach: func(Component) -> Subscription;
         .Internal
@@ -883,26 +831,23 @@ export let Ui = module (
         export let unmount_actions: (func() -> void)[list] = new;
 
         .Internal
-        export const init = func(render_view: func() -> View, attach: func(Component) -> Subscription) {
-            instance.render_view = render_view;
-            instance.attach = attach;
-        };
+        export let init = func(render_view: func() -> View, attach: func(Component) -> Subscription) => set;
 
         /// @brief Raised by each unmount; a completion or event that carries an older generation is discarded.
-        export const generation = func -> uint64 => generation_count;
+        export let generation = func -> uint64 => generation_count;
 
         /// @brief Reports whether the component is part of a root.
-        export const is_mounted = func -> bool => owner != nil;
+        export let is_mounted = func -> bool => owner != nil;
 
         /// @brief The number of times the component has rendered.
-        export const render_count = func -> int64 => render_total;
+        export let render_count = func -> int64 => render_total;
 
         /// @brief The view of the last render, or nil before the first.
-        export const current_view = func -> View => view;
+        export let current_view = func -> View => view;
 
         /// @brief Marks the component for rendering at the end of the turn, when it is mounted.
         .Internal
-        export const invalidate = func {
+        export let invalidate = func {
             if (let root = owner; root) {
                 dirty = true;
                 root.invalidated();
@@ -910,7 +855,7 @@ export let Ui = module (
         };
 
         .Internal
-        export const render_now = func -> View {
+        export let render_now = func -> View {
             last render = render_view;
             last next = render();
             view = next;
@@ -920,7 +865,7 @@ export let Ui = module (
         };
 
         .Internal
-        export const attach_to = func(root: Root) {
+        export let attach_to = func(root: Root) {
             owner = root;
             last subscribe = attach;
             subscription = subscribe(instance);
@@ -932,7 +877,7 @@ export let Ui = module (
         };
 
         .Internal
-        export const detach = func {
+        export let detach = func {
             for (let i = 0; i < children.length; i++) {
                 children[i].detach();
             }
@@ -954,7 +899,7 @@ export let Ui = module (
         };
 
         /// @brief `Component(generation N, mounted)` or `Component(generation N)`.
-        export override const to_string = func -> string {
+        export override let to_string = func -> string {
             if (owner != nil) {
                 return "Component(generation " + generation_count.to_string() + ", mounted)";
             }
@@ -978,45 +923,38 @@ export let Ui = module (
 
     /// @brief A failed commit, as given to a root's render-failure handler. `Fault` means the host
     /// failed while applying: the root stops taking events until `reset`.
-    export const RenderFailure = enum (Invalid(Diagnostic), Fault(Error));
+    export let RenderFailure = enum (Invalid(Diagnostic), Fault(Error));
 
     /// @brief A root-level event: events were dropped while the root was overloaded.
-    export const RootEvent = enum (InputOverflow(uint32));
+    export let RootEvent = enum (InputOverflow(uint32));
 
     /// @brief One component and the view it rendered in a turn.
-    .[NotThreadSafe]
-    export const Rendered = class (
+    .[Final, NotThreadSafe]
+    export let Rendered = class (
         export last component: Component;
         export last view: View;
 
         .Internal
-        export const init = func(component: Component, view: View) {
-            instance.component = component;
-            instance.view = view;
-        };
+        export let init = func(component: Component, view: View) => set;
 
         /// @brief `Rendered(` the component `)`.
-        export override const to_string = func -> string => "Rendered(" + component.to_string() + ")";
+        export override let to_string = func -> string => "Rendered(" + component.to_string() + ")";
     );
 
     /// @brief The renders of one turn, parents before children, sent to the host as one request. A host that
     /// reconciles builds the root's tree from `top`: the components that did not render keep their views.
-    .[NotThreadSafe]
-    export const Commit = class (
+    .[Final, NotThreadSafe]
+    export let Commit = class (
         export last sequence: uint64;
         export last rendered: Rendered[list];
         /// @brief The component the root was mounted with.
         export last top: Component;
 
         .Internal
-        export const init = func(sequence: uint64, rendered: Rendered[list], top: Component) {
-            instance.sequence = sequence;
-            instance.rendered = rendered;
-            instance.top = top;
-        };
+        export let init = func(sequence: uint64, rendered: Rendered[list], top: Component) => set;
 
         /// @brief `Commit(` the sequence number and the number of renders `)`.
-        export override const to_string = func -> string =>
+        export override let to_string = func -> string =>
             "Commit(" + sequence.to_string() + ", " + rendered.length.to_string() + " renders)";
     );
 
@@ -1041,15 +979,22 @@ export let Ui = module (
 
     /// @brief What a host holds for one root (budget B-W9): its nodes (the container excluded), installed
     /// listeners, registered templates and queued events. A host that keeps no document reports zeros.
-    .[Immutable]
-    export const HostStats = class (export nodes: int64, export listeners: int64, export templates: int64, export queued: int64) (
+    .[Final, Immutable]
+    export let HostStats = class (
+        export last nodes: int64;
+        export last listeners: int64;
+        export last templates: int64;
+        export last queued: int64;
+
+        export let init = func(nodes: int64, listeners: int64, templates: int64, queued: int64) => set;
+
         /// @brief Every count, by name.
-        export override const to_string = func -> string =>
+        export override let to_string = func -> string =>
             "nodes " + nodes.to_string() + ", listeners " + listeners.to_string() + ", templates "
             + templates.to_string() + ", queued " + queued.to_string();
 
         /// @brief Other stats with equal counts.
-        export override const equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other !is that: HostStats) {
                 return false;
             }
@@ -1058,13 +1003,13 @@ export let Ui = module (
         };
 
         /// @brief Combines the hashes of the counts.
-        export override const hash_code = func -> uint32 =>
+        export override let hash_code = func -> uint32 =>
             nodes.hash_code() ^ listeners.hash_code() ^ templates.hash_code() ^ queued.hash_code();
     );
 
     /// @brief One event waiting in a root's queue.
-    .[NotThreadSafe]
-    const QueuedEvent = class (
+    .[Final, NotThreadSafe]
+    let QueuedEvent = class (
         export last listener: uint64;
         export last target: Component;
         export last generation: uint64;
@@ -1072,18 +1017,11 @@ export let Ui = module (
         export let deliver: func() -> void;
         export last overflow: uint32;
 
-        export const init = func(listener: uint64, generation: uint64, coalesce: bool, deliver: func() -> void,
-            overflow: uint32, target: Component = nil) {
-            instance.listener = listener;
-            instance.generation = generation;
-            instance.coalesce = coalesce;
-            instance.deliver = deliver;
-            instance.overflow = overflow;
-            instance.target = target;
-        };
+        export let init = func(listener: uint64, generation: uint64, coalesce: bool, deliver: func() -> void,
+            overflow: uint32, target: Component = nil) => set;
 
         /// @brief `QueuedEvent(` the listener, or the overflow count `)`.
-        export override const to_string = func -> string {
+        export override let to_string = func -> string {
             if (overflow > 0) {
                 return "QueuedEvent(overflow " + overflow.to_string() + ")";
             }
@@ -1095,21 +1033,32 @@ export let Ui = module (
     let navigation_listener: uint64 = 18446744073709551615;
 
     /// Starts one command run; its only use is to give a run's start function a type of its own.
-    .[Immutable]
+    .[Final, Immutable]
     .Internal
-    export const Launch = class (export ticket: uint64) (
+    export let Launch = class (
+        export last ticket: uint64;
+
+        export let init = func(ticket: uint64) => set;
+
         /// @brief `Launch(` the ticket `)`.
-        export override const to_string = func -> string => "Launch(" + ticket.to_string() + ")";
+        export override let to_string = func -> string => "Launch(" + ticket.to_string() + ")";
     );
 
     /// One command run registered with a root.
-    .[NotThreadSafe]
+    .[Final, NotThreadSafe]
     .Internal
-    export const Ticket = class (export id: uint64, export launch: func(Launch, channels.Sender<uint64>) -> void, export finish: func(uint64) -> bool, export cancel: func() -> void) (
+    export let Ticket = class (
+        export last id: uint64;
+        export last launch: func(Launch, channels.Sender<uint64>) -> void;
+        export last finish: func(uint64) -> bool;
+        export last cancel: func() -> void;
         export let stopped: bool = false;
 
+        export let init = func(id: uint64, launch: func(Launch, channels.Sender<uint64>) -> void,
+            finish: func(uint64) -> bool, cancel: func() -> void) => set;
+
         /// Asks the run to cancel, once.
-        export const stop = func {
+        export let stop = func {
             if (!stopped) {
                 stopped = true;
                 last request = cancel;
@@ -1118,12 +1067,12 @@ export let Ui = module (
         };
 
         /// @brief `Ticket(` the id `)`.
-        export override const to_string = func -> string => "Ticket(" + id.to_string() + ")";
+        export override let to_string = func -> string => "Ticket(" + id.to_string() + ")";
     );
 
     /// What one turn's renders changed in the component tree, so that a refused commit can undo it.
-    .[NotThreadSafe]
-    const Journal = class (
+    .[Final, NotThreadSafe]
+    let Journal = class (
         export last nodes: Component[list] = new;
         export last old_children: (Component[list])[list] = new;
         export last old_views: View[list] = new;
@@ -1131,14 +1080,14 @@ export let Ui = module (
         export last removed: Component[list] = new;
 
         /// Records `node`'s children and view before it renders.
-        export const rendering = func(node: Component) {
+        export let rendering = func(node: Component) {
             nodes.append(node);
             old_children.append(node.children);
             old_views.append(node.view);
         };
 
         /// Reports whether `child` was dropped earlier in this turn, and takes it off that list.
-        export const moved = func(child: Component) -> bool {
+        export let moved = func(child: Component) -> bool {
             for (let i = 0; i < removed.length; i++) {
                 if (removed[i] == child) {
                     removed.remove_at(i);
@@ -1149,7 +1098,7 @@ export let Ui = module (
         };
 
         /// Unmounts the children this turn mounted and restores every rendered component's children and view.
-        export const roll_back = func {
+        export let roll_back = func {
             for (let i = attached.length - 1; i >= 0; i--) {
                 if (attached[i].owner != nil) {
                     attached[i].detach();
@@ -1162,14 +1111,14 @@ export let Ui = module (
         };
 
         /// @brief `Journal(` the numbers of renders, mounts and unmounts `)`.
-        export override const to_string = func -> string =>
+        export override let to_string = func -> string =>
             "Journal(" + nodes.length.to_string() + " renders, " + attached.length.to_string() + " mounted, "
             + removed.length.to_string() + " unmounted)";
     );
 
     /// @brief Counts that show what a root holds and has done.
-    .[Immutable]
-    export const RootStats = class (
+    .[Final, Immutable]
+    export let RootStats = class (
         export last components: int32;
         export last subscriptions: int32;
         export last queued: int32;
@@ -1180,26 +1129,17 @@ export let Ui = module (
         export last discarded: uint64;
 
         .Internal
-        export const init = func(components: int32, subscriptions: int32, queued: int32, turns: uint64, renders: uint64,
-            commits: uint64, dropped: uint64, discarded: uint64) {
-            instance.components = components;
-            instance.subscriptions = subscriptions;
-            instance.queued = queued;
-            instance.turns = turns;
-            instance.renders = renders;
-            instance.commits = commits;
-            instance.dropped = dropped;
-            instance.discarded = discarded;
-        };
+        export let init = func(components: int32, subscriptions: int32, queued: int32, turns: uint64, renders: uint64,
+            commits: uint64, dropped: uint64, discarded: uint64) => set;
 
         /// @brief Every count, by name.
-        export override const to_string = func -> string =>
+        export override let to_string = func -> string =>
             "components " + components.to_string() + ", subscriptions " + subscriptions.to_string() + ", queued "
             + queued.to_string() + ", turns " + turns.to_string() + ", renders " + renders.to_string() + ", commits "
             + commits.to_string() + ", dropped " + dropped.to_string() + ", discarded " + discarded.to_string();
 
         /// @brief Other stats with equal counts.
-        export override const equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other !is that: RootStats) {
                 return false;
             }
@@ -1207,14 +1147,14 @@ export let Ui = module (
         };
 
         /// @brief The hash of the counts' text.
-        export override const hash_code = func -> uint32 => to_string().hash_code();
+        export override let hash_code = func -> uint32 => to_string().hash_code();
     );
 
     /// @brief A mounted component tree and its event loop. One turn takes the next event, calls its
     /// handler, renders each component whose state notified, once, parents before children, and
     /// commits the renders as one host request.
-    .[NotThreadSafe]
-    export const Root = class (
+    .[Final, NotThreadSafe]
+    export let Root = class (
         last host: Host;
         last handle: uint64;
         last top: Component;
@@ -1252,7 +1192,7 @@ export let Ui = module (
         let invalidated_while_rendering: bool = false;
 
         .Internal
-        export const init = func(host: Host, handle: uint64, top: Component) {
+        export let init = func(host: Host, handle: uint64, top: Component) {
             instance.host = host;
             instance.handle = handle;
             instance.top = top;
@@ -1263,18 +1203,18 @@ export let Ui = module (
         };
 
         /// @brief Replaces the handler of failed commits. The default prints the failure and keeps the previous view.
-        export const on_render_failure = func(handler: func(RenderFailure) -> void) {
+        export let on_render_failure = func(handler: func(RenderFailure) -> void) {
             failure_handler = handler;
         };
 
         /// @brief Sets the handler of `RootEvent.InputOverflow`, delivered before the first event accepted after an overflow.
-        export const on_overflow = func(handler: func(RootEvent) -> void) {
+        export let on_overflow = func(handler: func(RootEvent) -> void) {
             overflow_handler = handler;
             has_overflow_handler = true;
         };
 
         /// @brief Sets the number of queued events at which the root is overloaded (U-7, default 1,024; at most 65,536).
-        export const set_queue_limit = func(limit: int) {
+        export let set_queue_limit = func(limit: int) {
             if (limit < 1 || limit > 65536) {
                 trap_with_message("invalid argument: a queue limit is 1 to 65,536 events");
             }
@@ -1282,25 +1222,25 @@ export let Ui = module (
         };
 
         /// @brief The host's handle of this root.
-        export const host_handle = func -> uint64 => handle;
+        export let host_handle = func -> uint64 => handle;
 
         /// @brief The component the root was mounted with.
-        export const component = func -> Component => top;
+        export let component = func -> Component => top;
 
         /// @brief Reports whether the root stopped after a host failure.
-        export const is_faulted = func -> bool => faulted;
+        export let is_faulted = func -> bool => faulted;
 
         /// @brief Reports whether the root was closed.
-        export const is_closed = func -> bool => closed;
+        export let is_closed = func -> bool => closed;
 
         /// @brief Reports whether events are being dropped because the queue is full.
-        export const is_overloaded = func -> bool => dropped > 0;
+        export let is_overloaded = func -> bool => dropped > 0;
 
         /// @brief Queues an event for `listener` of `target`, called by a host. A coalesced event
         /// replaces the queued one of the same listener and keeps its place. Over the queue limit an
         /// event that cannot be coalesced is dropped and counted, and false is returned. An event whose
         /// component unmounted before its turn is discarded.
-        export const post = func(listener: uint64, target: Component, coalesce: bool, deliver: func() -> void) -> bool {
+        export let post = func(listener: uint64, target: Component, coalesce: bool, deliver: func() -> void) -> bool {
             if (closed) {
                 return false;
             }
@@ -1335,7 +1275,7 @@ export let Ui = module (
         /// @brief Queues the notice that the host dropped `dropped` events while the root was overloaded. It is
         /// delivered to `on_overflow` before the events posted after it. Called by a host that queues events itself.
         .Internal
-        export const post_overflow = func(dropped: uint32) {
+        export let post_overflow = func(dropped: uint32) {
             if (closed || dropped == 0) {
                 return;
             }
@@ -1344,10 +1284,10 @@ export let Ui = module (
         };
 
         /// @brief The host's counts for this root: nodes, listeners, templates and queued events.
-        export const host_stats = func -> HostStats => host.stats(handle);
+        export let host_stats = func -> HostStats => host.stats(handle);
 
         /// @brief Runs one turn. Returns false when the root is closed or faulted, or the host has no more events.
-        export const turn = func -> bool {
+        export let turn = func -> bool {
             if (closed || faulted) {
                 return false;
             }
@@ -1393,7 +1333,7 @@ export let Ui = module (
         /// @brief Runs turns until the root is closed or faulted, or the host has no more events. A root
         /// whose components run commands is run by `Std.Ui.Commands.run` instead: a command started
         /// under `run` traps with `a command needs Std.Ui.Commands.run(root)`.
-        export const run = func {
+        export let run = func {
             while (true) {
                 if (launches.length > 0) {
                     trap_with_message("a command needs Std.Ui.Commands.run(root)");
@@ -1406,7 +1346,7 @@ export let Ui = module (
 
         /// Marks the root as running commands; false when it already is.
         .Internal
-        export const begin_commands = func -> bool {
+        export let begin_commands = func -> bool {
             if (running_commands) {
                 return false;
             }
@@ -1416,7 +1356,7 @@ export let Ui = module (
 
         /// The next run to start under `Std.Ui.Commands.run`, taken off the list, or nil.
         .Internal
-        export const next_launch = func -> Ticket {
+        export let next_launch = func -> Ticket {
             if (launches.length == 0) {
                 return nil;
             }
@@ -1427,19 +1367,19 @@ export let Ui = module (
 
         /// Reports whether the loop of `Std.Ui.Commands.run` should stop: the root is closed or faulted.
         .Internal
-        export const is_stopped = func -> bool => closed || faulted;
+        export let is_stopped = func -> bool => closed || faulted;
 
         /// Reports whether an event is queued.
         .Internal
-        export const has_queued = func -> bool => queue.length > 0;
+        export let has_queued = func -> bool => queue.length > 0;
 
         /// Waits for host events with `wait`, or with `TaskHost.wait_with` when the host is one.
         .Internal
-        export const wait_for_events = func -> bool => host.wait(instance);
+        export let wait_for_events = func -> bool => host.wait(instance);
 
         /// The host as a `TaskHost`, or nil.
         .Internal
-        export const task_host = func -> TaskHost {
+        export let task_host = func -> TaskHost {
             if (host is TaskHost) {
                 return host as TaskHost;
             }
@@ -1448,7 +1388,7 @@ export let Ui = module (
 
         /// Asks every run in flight to cancel and forgets the runs not started.
         .Internal
-        export const stop_commands = func {
+        export let stop_commands = func {
             for (let i = 0; i < tickets.length; i++) {
                 tickets[i].stop();
             }
@@ -1457,7 +1397,7 @@ export let Ui = module (
 
         /// After every command task has finished: applies what the remaining runs reported, outside any turn.
         .Internal
-        export const end_commands = func {
+        export let end_commands = func {
             last remaining = tickets;
             tickets = new;
             for (let i = 0; i < remaining.length; i++) {
@@ -1470,7 +1410,7 @@ export let Ui = module (
         };
 
         /// @brief Sets the number of commands in flight at which `Std.Ui.Commands.Command.run` is rejected (U-10, default 32; at most 1,024).
-        export const set_command_limit = func(limit: int) {
+        export let set_command_limit = func(limit: int) {
             if (limit < 1 || limit > 1024) {
                 trap_with_message("invalid argument: a command limit is 1 to 1,024 commands");
             }
@@ -1478,13 +1418,13 @@ export let Ui = module (
         };
 
         /// @brief The number of command runs started and not yet finished, the stopped ones included.
-        export const commands_in_flight = func -> int32 => tickets.length as int32;
+        export let commands_in_flight = func -> int32 => tickets.length as int32;
 
         /// @brief How many command completions were discarded because their generation was old.
-        export const stale_completions = func -> uint64 => stale_total;
+        export let stale_completions = func -> uint64 => stale_total;
 
         /// @brief The host as a `HistoryHost`, or nil when it keeps no history.
-        export const history = func -> HistoryHost {
+        export let history = func -> HistoryHost {
             if (host is HistoryHost) {
                 return host as HistoryHost;
             }
@@ -1493,7 +1433,7 @@ export let Ui = module (
 
         /// @brief Adds a listener for navigations the program did not make (back, forward, an edited
         /// address), which the host reports with `post_navigation`.
-        export const on_navigation = func(listener: func(string) -> void) -> Subscription {
+        export let on_navigation = func(listener: func(string) -> void) -> Subscription {
             last handle = new Subscription();
             navigation.append(new Subscriber<string>(handle, listener));
             return handle;
@@ -1501,7 +1441,7 @@ export let Ui = module (
 
         /// @brief Queues a navigation to `path`, called by a host. A queued navigation is replaced by a
         /// later one, and navigations are never dropped by the queue limit.
-        export const post_navigation = func(path: string) {
+        export let post_navigation = func(path: string) {
             if (closed) {
                 return;
             }
@@ -1521,7 +1461,7 @@ export let Ui = module (
         /// @brief Reports whether a listener added with `on_navigation` is still open, so that a host waits for
         /// the document's navigations only for a root that uses them.
         .Internal
-        export const listens_for_navigation = func -> bool {
+        export let listens_for_navigation = func -> bool {
             for (let i = 0; i < navigation.length; i++) {
                 if (navigation[i].handle.is_open()) {
                     return true;
@@ -1532,7 +1472,7 @@ export let Ui = module (
 
         /// Called by `Component.invalidate`.
         .Internal
-        export const invalidated = func {
+        export let invalidated = func {
             if (rendering) {
                 invalidated_while_rendering = true;
             }
@@ -1542,7 +1482,7 @@ export let Ui = module (
         /// again before the turn commits, so the page never shows the first renders. The router calls it when it
         /// learns, as it mounts, that links rendered earlier in the turn used another routing form.
         .Internal
-        export const render_all_again = func {
+        export let render_all_again = func {
             invalidate_all(top);
             if (rendering) {
                 render_before_commit = true;
@@ -1551,12 +1491,12 @@ export let Ui = module (
 
         /// @brief Asks the host to focus the element whose `id` is `element_id` once the current turn has
         /// committed. A later request in the same turn replaces it; a host that is not a `FocusHost` ignores it.
-        export const request_focus = func(element_id: string) {
+        export let request_focus = func(element_id: string) {
             pending_focus = element_id;
         };
 
         .Internal
-        export const navigated = func(path: string) {
+        export let navigated = func(path: string) {
             last count = navigation.length;
             for (let i = 0; i < count; i++) {
                 last entry = navigation[i];
@@ -1577,12 +1517,12 @@ export let Ui = module (
 
         /// @brief Reports whether another command may start: fewer than the limit are in flight.
         .Internal
-        export const can_launch = func -> bool => tickets.length < command_limit;
+        export let can_launch = func -> bool => tickets.length < command_limit;
 
         /// @brief Registers a command run; `launch` starts its task under `Std.Ui.Commands.run`, `finish`
         /// applies its completion in a turn, and `stop` asks it to cancel.
         .Internal
-        export const launch = func(start: func(Launch, channels.Sender<uint64>) -> void, finish: func(uint64) -> bool,
+        export let launch = func(start: func(Launch, channels.Sender<uint64>) -> void, finish: func(uint64) -> bool,
             stop: func() -> void) -> uint64 {
             ticket_count += 1;
             last ticket = new Ticket(ticket_count, start, finish, stop);
@@ -1594,7 +1534,7 @@ export let Ui = module (
         /// @brief Asks the run `id` to cancel. A run not started yet is dropped, never completes, and
         /// true is returned.
         .Internal
-        export const stop_ticket = func(id: uint64) -> bool {
+        export let stop_ticket = func(id: uint64) -> bool {
             for (let i = 0; i < launches.length; i++) {
                 if (launches[i].id == id) {
                     launches.remove_at(i);
@@ -1611,7 +1551,7 @@ export let Ui = module (
             return true;
         };
 
-        const remove_ticket = func(id: uint64) -> Ticket {
+        let remove_ticket = func(id: uint64) -> Ticket {
             for (let i = 0; i < tickets.length; i++) {
                 if (tickets[i].id == id) {
                     last found = tickets[i];
@@ -1624,7 +1564,7 @@ export let Ui = module (
 
         /// One turn: the completion of the run `id`.
         .Internal
-        export const complete = func(id: uint64) {
+        export let complete = func(id: uint64) {
             last ticket = remove_ticket(id);
             if (ticket == nil || closed || faulted) {
                 return;
@@ -1638,7 +1578,7 @@ export let Ui = module (
         };
 
         /// @brief Clears a fault: the host empties the root, every component renders again and the root takes events.
-        export const reset = func {
+        export let reset = func {
             if (closed) {
                 return;
             }
@@ -1649,7 +1589,7 @@ export let Ui = module (
         };
 
         /// @brief Unmounts the component tree and closes the root on the host.
-        export const close = func {
+        export let close = func {
             if (closed) {
                 return;
             }
@@ -1660,7 +1600,7 @@ export let Ui = module (
         };
 
         /// @brief The root's counts.
-        export const stats = func -> RootStats {
+        export let stats = func -> RootStats {
             last counts: int32[] = [0, 0];
             count_tree(top, counts);
             return new RootStats(counts[0], counts[1], queue.length, turn_total, render_total, commit_total,
@@ -1668,12 +1608,12 @@ export let Ui = module (
         };
 
         .Internal
-        export const start = func {
+        export let start = func {
             top.attach_to(instance);
             flush();
         };
 
-        const count_tree = func(node: Component, counts: int32[]) {
+        let count_tree = func(node: Component, counts: int32[]) {
             if (node.owner == nil) {
                 return;
             }
@@ -1686,14 +1626,14 @@ export let Ui = module (
             }
         };
 
-        const invalidate_all = func(node: Component) {
+        let invalidate_all = func(node: Component) {
             node.dirty = true;
             for (let i = 0; i < node.children.length; i++) {
                 invalidate_all(node.children[i]);
             }
         };
 
-        const flush = func {
+        let flush = func {
             if (closed || faulted) {
                 return;
             }
@@ -1718,7 +1658,7 @@ export let Ui = module (
         // Renders the dirty components and commits them. The children a render embeds are mounted
         // at once, and the ones it drops are unmounted only when the host commits; a refused or failed
         // commit unmounts the new children and restores each rendered component's children and view.
-        const commit_renders = func {
+        let commit_renders = func {
             last journal = new Journal();
             last rendered: Rendered[list] = new;
             invalidated_while_rendering = false;
@@ -1781,7 +1721,7 @@ export let Ui = module (
             }
         };
 
-        const render_tree = func(node: Component, out: Rendered[list], journal: Journal) {
+        let render_tree = func(node: Component, out: Rendered[list], journal: Journal) {
             if (node.dirty) {
                 journal.rendering(node);
                 last view = node.render_now();
@@ -1816,7 +1756,7 @@ export let Ui = module (
         };
 
         /// @brief `Root(handle N)` with its state.
-        export override const to_string = func -> string {
+        export override let to_string = func -> string {
             let text = "Root(handle " + handle.to_string();
             if (closed) {
                 text += ", closed";
@@ -1863,7 +1803,7 @@ export let Ui = module (
     // Commands and the optional host services (docs/apps/Components.md#commands).
 
     /// @brief What a root's `TaskHost.wait_with` saw first.
-    export const Wake = enum (
+    export let Wake = enum (
         /// The host posted events to the root.
         Events,
             /// A command run finished; its ticket, received from the completions channel.

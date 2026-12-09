@@ -2,8 +2,8 @@
 // transferable, and the answer does not depend on which is asked about first.
 // `peek` asks about A first.
 let Cycle = module (
-    const A = enum (Nil, X(B), Y(int));
-    const B = enum (Z(A), W(int));
+    let A = enum (Nil, X(B), Y(int));
+    let B = enum (Z(A), W(int));
 
     const g: A = A.Nil;
 

@@ -3,7 +3,7 @@ let Counter = class (
     export let value: int = 0;
 );
 
-const bump = func(counter: Counter) -> int {
+let bump = func(counter: Counter) -> int {
     counter.value += 1;
     return counter.value;
 };

@@ -9,7 +9,7 @@ error[E0917]: .Pure function 'area' is not pure: it reaches 'count_call', which 
 ...
 14 | .Pure
    | ^^^^^ the function is marked .Pure here
-15 | const area = func(width: int64, height: int64) -> int64 {
+15 | let area = func(width: int64, height: int64) -> int64 {
 16 |     return scale(width) * height;
    |            ------------ calls 'scale'
    |

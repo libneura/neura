@@ -7,7 +7,7 @@ let Point = class (
     export let parts: Point[list] = new();
 );
 
-const run = func(owner: UniquePointer<Point>) {
+let run = func(owner: UniquePointer<Point>) {
     owner.with_mut(func(point: Point) {
         let local = point.parts;
         if (local.length > 0) {

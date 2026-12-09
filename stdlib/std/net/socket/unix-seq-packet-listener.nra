@@ -20,8 +20,8 @@ import * from Std.Core.Unit;
 .Since("0.3.1")
 export let UnixSeqPacketListener = module (
     /// @brief A listening Unix-domain sequenced-packet socket.
-    .[NoDiscard(reason: "a listener must be closed"), NotThreadSafe]
-    export const UnixSeqPacketListener = class implements Listener<UnixAddr, UnixSeqPacketSocket> (
+    .[Final, NoDiscard(reason: "a listener must be closed"), NotThreadSafe]
+    export let UnixSeqPacketListener = class implements Listener<UnixAddr, UnixSeqPacketSocket> (
         /// @brief The host's listener ID.
         last id: int64;
         /// @brief The bound address.
@@ -31,18 +31,18 @@ export let UnixSeqPacketListener = module (
 
         /// @brief Use `bind`; the ID comes from the library.
         .Internal
-        export const init = func(opened: int64, address: UnixAddr) {
+        export let init = func(opened: int64, address: UnixAddr) {
             id = opened;
             bound = address;
         };
 
         /// @brief The bound address.
-        export const address = func -> UnixAddr => bound;
+        export let address = func -> UnixAddr => bound;
 
         /// @brief Waits for the next connection; its local address is this listener's, and its peer is the address
         /// the peer bound, or `None` for an unnamed peer (the usual case).
         .NoDiscard
-        export const accept = func -> Result<UnixSeqPacketSocket> {
+        export let accept = func -> Result<UnixSeqPacketSocket> {
             return unless (open_now) Result<UnixSeqPacketSocket>.Err(bytes.closed("listener", bound.to_string()));
             return match (host.accept(id)) {
                 host.PeerOutcome.Ok(accepted) => Result<UnixSeqPacketSocket>.Ok(accepted_socket(accepted)),
@@ -52,7 +52,7 @@ export let UnixSeqPacketListener = module (
         };
 
         /// @brief Releases the listener. Closing again returns Ok.
-        export const close = func -> Result<Unit> {
+        export let close = func -> Result<Unit> {
             return unless (open_now) bytes.ok();
             open_now = false;
             return match (host.close(id)) {
@@ -63,10 +63,10 @@ export let UnixSeqPacketListener = module (
         };
 
         /// @brief Text such as "UnixSeqPacketListener(@bus)".
-        export override const to_string = func -> string => "UnixSeqPacketListener(" + bound.to_string() + ")";
+        export override let to_string = func -> string => "UnixSeqPacketListener(" + bound.to_string() + ")";
 
         /// @brief The socket of an accepted connection, with the peer's bound address when it has one.
-        const accepted_socket = func(accepted: (int64, string, int)) -> UnixSeqPacketSocket {
+        let accepted_socket = func(accepted: (int64, string, int)) -> UnixSeqPacketSocket {
             let (accepted_id, path, _) = accepted;
             last peer = match (unix_addrs.parse(path)) {
                 Result.Ok(named) => Optional<UnixAddr>.Some(named),

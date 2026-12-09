@@ -14,7 +14,7 @@ let Aggregates = module:program.Entry (
         };
     );
 
-    const Tree = enum (
+    let Tree = enum (
         Empty,
         Leaf(int),
         Node { left: TreeLink, right: TreeLink, label: string },

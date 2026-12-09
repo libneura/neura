@@ -2,8 +2,8 @@
 // another element type (E0407): only `open` makes an end, so a value received
 // always has the type the channel was opened with.
 import Std.Concurrent.Channel as channels;
-const Colour = enum (Red, Green);
-const run = func() {
+let Colour = enum (Red, Green);
+let run = func() {
     let (out, incoming, closer) = channels.open<uint32>(4);
     let colours = new channels.Receiver<Colour>(incoming.select_handle());
 };

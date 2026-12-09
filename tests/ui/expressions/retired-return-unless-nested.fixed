@@ -1,7 +1,7 @@
 // A retired form inside a retired `return v unless g;` (E0280): the guard's
 // `not` (E0277) and the value's conditional operator (E0278) are fixed with
 // it, and the fixed file holds none of the three.
-const f = func(ready: bool, a: bool, b: bool) -> int {
+let f = func(ready: bool, a: bool, b: bool) -> int {
     return unless (!ready) 1;
     return unless (b) if (a) 1 else 2;
     return 0;

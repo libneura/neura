@@ -5,7 +5,7 @@ let Shape = class (
         return side * side;
     };
 );
-const pair = func(a, b: int) -> int {
+let pair = func(a, b: int) -> int {
     return a;
 } or func(a, b: string) -> string {
     return a;

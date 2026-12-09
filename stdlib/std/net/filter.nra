@@ -21,69 +21,71 @@ export let Filter = module (
     export let SimpleFilter = interface<Req, Resp>:Filter<Req, Resp, Req, Resp> ();
 
     /// @brief A filter bound to the service it calls: a service again.
-    export const FilteredService = class<Req, Resp, In, Out> implements Service<Req, Resp> (
+    .Final
+    export let FilteredService = class<Req, Resp, In, Out> implements Service<Req, Resp> (
         /// @brief The filter applied to each request.
         last filter: Filter<Req, Resp, In, Out>;
         /// @brief The service the filter calls.
         last next: Service<In, Out>;
 
         /// @brief Binds `outer` to `inner`.
-        export const init = func(outer: Filter<Req, Resp, In, Out>, inner: Service<In, Out>) {
+        export let init = func(outer: Filter<Req, Resp, In, Out>, inner: Service<In, Out>) {
             filter = outer;
             next = inner;
         };
 
         /// @brief Applies the filter with the bound service.
-        export const call = func(request: Req) -> Result<Resp> => filter.apply(request, next);
+        export let call = func(request: Req) -> Result<Resp> => filter.apply(request, next);
 
         /// @brief The fixed text "FilteredService".
-        export override const to_string = func -> string => "FilteredService";
+        export override let to_string = func -> string => "FilteredService";
     );
 
     /// @brief Two filters run one inside the other: `outer` sees the request first and `inner` calls the service.
-    export const ComposedFilter = class<A, B, C, D, E, F> implements Filter<A, B, E, F> (
+    .Final
+    export let ComposedFilter = class<A, B, C, D, E, F> implements Filter<A, B, E, F> (
         /// @brief The filter that sees the request first.
         last outer: Filter<A, B, C, D>;
         /// @brief The filter that calls the service.
         last inner: Filter<C, D, E, F>;
 
         /// @brief Composes `first` around `second`.
-        export const init = func(first: Filter<A, B, C, D>, second: Filter<C, D, E, F>) {
+        export let init = func(first: Filter<A, B, C, D>, second: Filter<C, D, E, F>) {
             outer = first;
             inner = second;
         };
 
         /// @brief Applies `outer` with `inner` bound to `next`.
-        export const apply = func(request: A, next: Service<E, F>) -> Result<B> =>
+        export let apply = func(request: A, next: Service<E, F>) -> Result<B> =>
             outer.apply(request, new FilteredService<C, D, E, F>(inner, next));
 
         /// @brief The fixed text "ComposedFilter".
-        export override const to_string = func -> string => "ComposedFilter";
+        export override let to_string = func -> string => "ComposedFilter";
     );
 
     /// @brief Simple filters run in list order around a service: the first filter added sees each request first
     /// and each response last.
-    .[NotThreadSafe]
-    export const FilterChain = class<Req, Resp> (
+    .[Final, NotThreadSafe]
+    export let FilterChain = class<Req, Resp> (
         /// @brief The filters in the order they run.
         last filters: SimpleFilter<Req, Resp>[list] = new;
 
         /// @brief An empty chain.
-        export const init = func {
+        export let init = func {
         };
 
         /// @brief Appends a filter; it runs after the filters added before it.
-        export const add = func(filter: SimpleFilter<Req, Resp>) {
+        export let add = func(filter: SimpleFilter<Req, Resp>) {
             filters.append(filter);
         };
 
         /// @brief The number of filters.
-        export const size = func -> int => filters.length;
+        export let size = func -> int => filters.length;
 
         /// @brief The service that runs every filter, in order, around `service`. Later changes to the chain do
         /// not affect a service already built.
         .NoDiscard
-        export const then = func(service: Service<Req, Resp>) -> Service<Req, Resp> {
+        export let then = func(service: Service<Req, Resp>) -> Service<Req, Resp> {
             let current = service;
             for (let i = filters.length - 1; i >= 0; i--) {
                 current = new FilteredService<Req, Resp, Req, Resp>(filters[i], current);
@@ -92,7 +94,7 @@ export let Filter = module (
         };
 
         /// @brief The text "FilterChain(N filters)".
-        export override const to_string = func -> string => "FilterChain(" + filters.length.to_string() + " filters)";
+        export override let to_string = func -> string => "FilterChain(" + filters.length.to_string() + " filters)";
     );
 
     /// @brief `filter` bound to `service`.

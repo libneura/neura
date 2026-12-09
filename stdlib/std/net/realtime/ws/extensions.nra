@@ -16,21 +16,21 @@ import Std.Text.Strings as strings;
 .Since("0.3.0")
 export let Extensions = module (
     /// @brief One extension parameter: a name and an optional value.
-    .[Immutable]
-    export const ExtensionParam = class (
+    .[Final, Immutable]
+    export let ExtensionParam = class (
         /// @brief The parameter name.
         export last name: string;
         /// @brief The value, unquoted, or `None` for a parameter without one.
         export last value: Optional<string>;
 
         /// @brief Stores the name and value.
-        export const init = func(param_name: string, param_value: Optional<string>) {
+        export let init = func(param_name: string, param_value: Optional<string>) {
             name = param_name;
             value = param_value;
         };
 
         /// @brief Equal when the name and value are.
-        export override const equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other !is that: ExtensionParam) {
                 return false;
             }
@@ -38,32 +38,33 @@ export let Extensions = module (
         };
 
         /// @brief Combines the name and value.
-        export override const hash_code = func -> uint32 =>
+        export override let hash_code = func -> uint32 =>
             hashing.combine(strings.hash(name), optionals.hash<string>(value));
 
         /// @brief `name` or `name=value`.
-        export override const to_string = func -> string => match (value) {
+        export override let to_string = func -> string => match (value) {
             Optional.Some(text) => name + "=" + text,
             Optional.None => name,
         };
     );
 
     /// @brief One element of the list: an extension name and its parameters.
-    export const Extension = class (
+    .Final
+    export let Extension = class (
         /// @brief The extension token, such as `permessage-deflate`.
         export last name: string;
         /// @brief The parameters in order.
         export last params: ExtensionParam[list];
 
         /// @brief Stores the name and parameters.
-        export const init = func(token: string, parameters: ExtensionParam[list]) {
+        export let init = func(token: string, parameters: ExtensionParam[list]) {
             name = token;
             params = parameters;
         };
 
         /// @brief How many parameters are named `param_name`.
         .NoDiscard
-        export const count = func(param_name: string) -> int {
+        export let count = func(param_name: string) -> int {
             let n = 0;
             for (let param in params) {
                 if (param.name == param_name) {
@@ -74,7 +75,7 @@ export let Extensions = module (
         };
 
         /// @brief Equal when the names and parameter lists are.
-        export override const equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other !is that: Extension) {
                 return false;
             }
@@ -88,7 +89,7 @@ export let Extensions = module (
         };
 
         /// @brief Combines the name and parameters.
-        export override const hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let hash = strings.hash(name);
             for (let param in params) {
                 hash = hashing.combine(hash, param.hash_code());
@@ -97,7 +98,7 @@ export let Extensions = module (
         };
 
         /// @brief The element as it is written in the header.
-        export override const to_string = func -> string {
+        export override let to_string = func -> string {
             let text = name;
             for (let param in params) {
                 text += "; " + param.to_string();

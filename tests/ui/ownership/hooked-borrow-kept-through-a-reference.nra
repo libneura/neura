@@ -10,13 +10,13 @@ let Point = class (
 
 let later: func() -> void = func() {};
 
-const keep = func(value: &int64) {
+let keep = func(value: &int64) {
     later = new func() {
         value = 42;
     };
 };
 
-const run = func(owner: UniquePointer<Point>) {
+let run = func(owner: UniquePointer<Point>) {
     owner.with_mut(func(point: Point) {
         keep(&point.x);
     });
@@ -28,4 +28,4 @@ let Other = class (
     export let n: int64 = 0;
 );
 
-const touch = func(other: Other) -> int64 => other.n;
+let touch = func(other: Other) -> int64 => other.n;

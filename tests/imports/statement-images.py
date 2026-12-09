@@ -43,7 +43,7 @@ ROWS = [
 ]
 
 WORDS = """let Words = module (
-    export extension const shout = func(text: string, marks: int = 1) -> string {
+    export extension let shout = func(text: string, marks: int = 1) -> string {
         return text + "!";
     };
 );

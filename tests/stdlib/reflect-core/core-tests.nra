@@ -12,7 +12,7 @@ import Std.Reflect.Type.TypeDescriptor as types;
 import Std.Reflect.Type.TypeKind as kinds;
 import Std.Test as test;
 
-const Point = record (x: int32, y: int32);
+let Point = record (x: int32, y: int32);
 
 let Shape = interface (
     export let area = func -> float64;
@@ -47,8 +47,8 @@ let Layout = class implements policies.Layout (
     export let hidden = func -> int32 => kept;
 );
 
-const Color = enum (Red, Green, Blue);
-const Tree = enum (Leaf(int32), Node { value: int32, weight: float64 });
+let Color = enum (Red, Green, Blue);
+let Tree = enum (Leaf(int32), Node { value: int32, weight: float64 });
 
 let Box = class<T> (
     export let item: T;

@@ -38,11 +38,11 @@ import Std.Crypto.Pki.DerWriter as writer;
 export let Transparency = module (
     /// @brief LogEntryType of RFC 6962, section 3.1.
     .Since("0.3.0")
-    export const EntryType = enum (X509Entry, PrecertEntry);
+    export let EntryType = enum (X509Entry, PrecertEntry);
 
     /// @brief One SignedCertificateTimestamp (version v1).
-    .[Since("0.3.0")]
-    export const SignedCertificateTimestamp = class (
+    .[Final, Since("0.3.0")]
+    export let SignedCertificateTimestamp = class (
         export last version: int;
         /// @brief The log's ID: SHA-256 of its public key's SubjectPublicKeyInfo.
         export last log_id: uint8[list];
@@ -57,7 +57,7 @@ export let Transparency = module (
         /// @brief The serialized SCT.
         export last encoded: uint8[list];
 
-        export const init = func(sct_version: int, id: uint8[list], time: uint64, ext: uint8[list], hash: int, sig_alg: int,
+        export let init = func(sct_version: int, id: uint8[list], time: uint64, ext: uint8[list], hash: int, sig_alg: int,
             sig: uint8[list], bytes: uint8[list]) {
             version = sct_version;
             log_id = id;
@@ -70,20 +70,20 @@ export let Transparency = module (
         };
 
         /// @brief The AlgorithmIdentifier of the signature, when RFC 6962 allows the pair.
-        export const algorithm = func -> Optional<AlgorithmIdentifier> => algorithm_of(hash_algorithm, signature_algorithm);
+        export let algorithm = func -> Optional<AlgorithmIdentifier> => algorithm_of(hash_algorithm, signature_algorithm);
 
-        export override const equals = func(other: class) -> bool => other is SignedCertificateTimestamp
+        export override let equals = func(other: class) -> bool => other is SignedCertificateTimestamp
             && same((other as SignedCertificateTimestamp).encoded, encoded);
 
-        export override const hash_code = func -> uint32 => der.hash_range(encoded, 0, encoded.length);
+        export override let hash_code = func -> uint32 => der.hash_range(encoded, 0, encoded.length);
 
-        export override const to_string = func -> string => "SignedCertificateTimestamp(log " + hex_prefix(log_id) + ", "
+        export override let to_string = func -> string => "SignedCertificateTimestamp(log " + hex_prefix(log_id) + ", "
             + timestamp.to_string() + ")";
     );
 
     /// @brief A signed tree head (the get-sth response of RFC 6962, section 4.3).
-    .[Since("0.3.0")]
-    export const SignedTreeHead = class (
+    .[Final, Since("0.3.0")]
+    export let SignedTreeHead = class (
         export last tree_size: int64;
         export last timestamp: uint64;
         export last root_hash: uint8[list];
@@ -91,7 +91,7 @@ export let Transparency = module (
         export last signature_algorithm: int;
         export last signature: uint8[list];
 
-        export const init = func(size: int64, time: uint64, root: uint8[list], hash: int, sig_alg: int, sig: uint8[list]) {
+        export let init = func(size: int64, time: uint64, root: uint8[list], hash: int, sig_alg: int, sig: uint8[list]) {
             tree_size = size;
             timestamp = time;
             root_hash = root;
@@ -101,7 +101,7 @@ export let Transparency = module (
         };
 
         /// @brief The TreeHeadSignature input: version v1, tree_hash, timestamp, tree_size and the root.
-        export const signed_data = func -> uint8[list] {
+        export let signed_data = func -> uint8[list] {
             let out: uint8[list] = new([0, 1]);
             words.append64_be(out, timestamp);
             words.append64_be(out, tree_size as uint64);
@@ -109,7 +109,7 @@ export let Transparency = module (
             return out;
         };
 
-        export override const equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other !is that: SignedTreeHead) {
                 return false;
             }
@@ -117,9 +117,9 @@ export let Transparency = module (
                 && same(that.signature, signature);
         };
 
-        export override const hash_code = func -> uint32 => der.hash_range(root_hash, 0, root_hash.length);
+        export override let hash_code = func -> uint32 => der.hash_range(root_hash, 0, root_hash.length);
 
-        export override const to_string = func -> string => $"SignedTreeHead(size {tree_size}, {timestamp})";
+        export override let to_string = func -> string => $"SignedTreeHead(size {tree_size}, {timestamp})";
     );
 
     let same = func(a: uint8[list], b: uint8[list]) -> bool {

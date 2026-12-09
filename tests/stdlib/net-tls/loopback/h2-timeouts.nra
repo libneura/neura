@@ -13,9 +13,9 @@ import Std.Net.Rpc.GrpcServer as serving;
 import Std.Net.Core.SocketAddr as socket_addr;
 import Std.Core.Unit as unit;
 
-const make_server = func() -> grpc.GrpcServer => new grpc.GrpcServer(4194304);
+let make_server = func() -> grpc.GrpcServer => new grpc.GrpcServer(4194304);
 
-const run = func(certificate: string, key: string) -> result.Result<unit.Unit> {
+let run = func(certificate: string, key: string) -> result.Result<unit.Unit> {
     last builder = config.builder();
     builder.set_certificate(certificate, key);
     builder.set_alpn(new(["h2"]));

@@ -6,14 +6,14 @@ let Resource = class implements closeable.Closeable (
     export let flush = func() -> void {};
     export let close = func -> Result<Unit> => Result<Unit>.Ok(Unit.Value);
 );
-const open = func() -> Resource => new Resource();
+let open = func() -> Resource => new Resource();
 let Reader = class (
     let resource: Resource;
     export let init = func(target: Resource) -> void {
         resource = target;
     };
 );
-const work = func() -> Result<Reader> {
+let work = func() -> Result<Reader> {
     using (const source = open()) {
         last reader = new Reader(source);
         return Result<Reader>.Ok(reader);

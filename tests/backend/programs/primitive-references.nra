@@ -4,24 +4,27 @@ import Std.Program as program;
 let global_count: int = 10;
 const global_alias: &int = &global_count;
 
-const write_before_initialization = func {
+let write_before_initialization = func {
     delayed_count = 2;
 };
 write_before_initialization();
 let delayed_count: int = 3 + 4;
 
-const increment = func(value: &int) {
+let increment = func(value: &int) {
     ++value;
 };
 
-let Cell = class (export let value: int);
+let Cell = class (
+    export let value: int;
+    export let init = func(value: int) => set;
+);
 
-const retained = func(value: int) -> &int {
+let retained = func(value: int) -> &int {
     last cell: Cell = new(value);
     return &cell.value;
 };
 
-const choose = func(value: int) -> string => "value"
+let choose = func(value: int) -> string => "value"
     or func(value: &int) -> string => "reference";
 
 let Counter = class (

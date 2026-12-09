@@ -6,7 +6,7 @@ import Std.Program as program;
 import Std.Reflect.Type.TypeDescriptor as types;
 import Std.Reflect.Dynamic.Variant as variants;
 
-const Point = record (x: int32, y: int32);
+let Point = record (x: int32, y: int32);
 
 export let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

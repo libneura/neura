@@ -5,8 +5,8 @@ import Std.Concurrent.Parallel as parallel;
 
 const shared = atomics.create(100);
 
-const bump = func(n: int64) -> int64 => shared.add(n);
+let bump = func(n: int64) -> int64 => shared.add(n);
 
-const run = func() {
+let run = func() {
     let _ = parallel.map<int64, int64>([1, 2, 3], bump, parallel.limits(1000, 1000));
 };

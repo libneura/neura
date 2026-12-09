@@ -10,7 +10,7 @@ export let TypeId = module (
     /// @brief The fingerprint as two 64-bit halves, most significant first. As a record it compares, hashes and
     /// prints by value.
     .Since("0.3.0")
-    export const TypeId = record (high: uint64, low: uint64);
+    export let TypeId = record (high: uint64, low: uint64);
 
     /// @brief The fingerprint of an identity string.
     .Since("0.3.0")

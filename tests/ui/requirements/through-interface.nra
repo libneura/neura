@@ -1,6 +1,6 @@
 // A requirement is not called through its interface (edge case 105).
 let Additive = interface<T> (
-    static const zero = func() -> T;
-    static const add = func(left: T, right: T) -> T;
+    static let zero = func() -> T;
+    static let add = func(left: T, right: T) -> T;
 );
 let x = Additive<int>.zero();

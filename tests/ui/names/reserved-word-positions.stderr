@@ -15,18 +15,18 @@ error[E0284]: 'select' is a reserved word
   = help: a class, record, interface, enum, type alias or module never takes a reserved word, even as a member; choose another name
 
 error[E0284]: 'record' is a reserved word
-  --> $DIR/reserved-word-positions.nra:11:21
+  --> $DIR/reserved-word-positions.nra:11:19
    |
-11 | const Shape = enum (record, Square);
-   |                     ^^^^^^ a reserved word names only a member
+11 | let Shape = enum (record, Square);
+   |                   ^^^^^^ a reserved word names only a member
    |
    = help: a reserved word may name a value member of a class, record, interface or module; choose a name that says what the value is
 
 error[E0284]: 'last' is a reserved word
-  --> $DIR/reserved-word-positions.nra:15:19
+  --> $DIR/reserved-word-positions.nra:15:17
    |
-15 | const pick = func<last>(x: last) -> last => x;
-   |                   ^^^^ a reserved word names only a member
+15 | let pick = func<last>(x: last) -> last => x;
+   |                 ^^^^ a reserved word names only a member
    |
    = help: a reserved word may name a value member of a class, record, interface or module; choose a name that says what the value is
 
@@ -47,10 +47,10 @@ error[E0284]: 'extension' is a reserved word
    = help: a class, record, interface, enum, type alias or module never takes a reserved word, even as a member; choose another name
 
 error[E0284]: 'loop' is a reserved word
-  --> $DIR/reserved-word-positions.nra:32:18
+  --> $DIR/reserved-word-positions.nra:32:16
    |
-32 |     export const loop = enum (One, Two);
-   |                  ^^^^ a reserved word names only a member
+32 |     export let loop = enum (One, Two);
+   |                ^^^^ a reserved word names only a member
    |
    = help: a class, record, interface, enum, type alias or module never takes a reserved word, even as a member; choose another name
 

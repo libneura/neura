@@ -1,4 +1,4 @@
 // Duplicate names are diagnosed after expansion, with the existing code.
-const add = func(a, b, a: int) -> int {
+let add = func(a, b, a: int) -> int {
     return b;
 };

@@ -12,12 +12,12 @@ import Std.Core.Result as result;
 import Std.Concurrent.Pending as pending;
 import * from Std.Core.Unit;
 
-const ok = func(outcome: result.Result<Unit>) -> bool => match (outcome) {
+let ok = func(outcome: result.Result<Unit>) -> bool => match (outcome) {
     result.Result.Ok(_) => true,
     result.Result.Err(_) => false,
 };
 
-const compute = func(rounds: int) -> string {
+let compute = func(rounds: int) -> string {
     const (_, receiver, _) = channels.open<int>(1);
     let total: int64 = 0;
     let started = 0;

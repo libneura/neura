@@ -8,4 +8,4 @@ let Handler = class implements proxies.InvocationHandler (
     export let invoke = func(context: proxies.MethodCallContext) -> variants.Variant => variants.of(0 as int32);
 );
 
-const make = func -> Plain => proxies.create<Plain>(new Handler());
+let make = func -> Plain => proxies.create<Plain>(new Handler());

@@ -1,5 +1,5 @@
 // A misspelled parameter (E0304): the compiler suggests the visible name
 // with the closest spelling.
-const total = func(count: int) -> int {
+let total = func(count: int) -> int {
     return cuont;
 };

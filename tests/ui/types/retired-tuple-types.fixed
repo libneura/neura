@@ -1,10 +1,10 @@
 // A tuple type in square brackets is retired (E0276), with the fix that
 // writes parentheses, or '(A,)' for one element. Each position has a
 // comment and a line break inside its brackets.
-const id = func<T>(value: T) -> T => value;
+let id = func<T>(value: T) -> T => value;
 
 // A parameter, a result and a function type.
-const swap = func(pair: (int32,
+let swap = func(pair: (int32,
                        // the label
                        string)) -> (string, int32) => (pair[1], pair[0]);
 let apply: func((int32, string)) -> (string, int32) = swap;

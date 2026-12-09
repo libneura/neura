@@ -1,7 +1,7 @@
 import Std.Io.Console as console;
 import Std.Program as program;
 
-const write = func(text: string) {
+let write = func(text: string) {
     write(text, text.byte_length);
 } or func(text: string, byte_count: int) {
     console.print_line(text.substring(0, byte_count));

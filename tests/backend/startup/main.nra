@@ -48,12 +48,12 @@ let Lazy = class (
     export static let scale: int32 = trace("main: Lazy statics", 3);
 );
 
-const trace = func(text: string, value: int32) -> int32 {
+let trace = func(text: string, value: int32) -> int32 {
     console.print_line(text);
     return value;
 };
 
-const describe = func(text: string) -> string {
+let describe = func(text: string) -> string {
     console.print_line("main: " + text);
     return text;
 };

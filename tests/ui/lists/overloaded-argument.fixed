@@ -1,10 +1,10 @@
 // An overloaded callee reports the missing `new`, not a missing overload.
-const total = func(values: int[list]) -> int {
+let total = func(values: int[list]) -> int {
     return values.length;
 } or func(values: int[list], extra: int) -> int {
     return values.length + extra;
 };
 
-const use = func() -> int {
+let use = func() -> int {
     return total(new([1, 2]));
 };

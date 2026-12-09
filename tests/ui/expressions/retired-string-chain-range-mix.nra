@@ -1,4 +1,4 @@
 // A chain whose first operand is an integer is not a string chain, so it is
 // E1100 at the integer alone, with no E0287: the first operand of '..'
 // decides, and an integer makes a range bound.
-const range = func() -> string => 1 .. "a";
+let range = func() -> string => 1 .. "a";

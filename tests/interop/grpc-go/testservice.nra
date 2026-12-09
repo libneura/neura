@@ -21,9 +21,9 @@ import Std.Core.Unit as unit;
 
 const TestService: string = "grpc.testing.TestService";
 
-const method = func(name: string) -> calls.MethodPath => new calls.MethodPath(TestService, name);
+let method = func(name: string) -> calls.MethodPath => new calls.MethodPath(TestService, name);
 
-const zeros = func(size: int) -> uint8[list] {
+let zeros = func(size: int) -> uint8[list] {
     last out: uint8[list] = new;
     for (let i = 0; i < size; i++) {
         out.append(0);
@@ -32,7 +32,7 @@ const zeros = func(size: int) -> uint8[list] {
 };
 
 // Payload { type = 1; body = 2 }.
-const payload = func(size: int) -> proto.ProtoWriter {
+let payload = func(size: int) -> proto.ProtoWriter {
     last w = proto.writer();
     w.write_bytes(2, zeros(size));
     return w;
@@ -47,7 +47,7 @@ let Ask = class (
     export let init = func {};
 );
 
-const payload_size_of = func(reader: proto.ProtoReader) -> result.Result<int> {
+let payload_size_of = func(reader: proto.ProtoReader) -> result.Result<int> {
     let size = 0;
     while (reader.has_next()) {
         last key = reader.read_key()?;
@@ -62,7 +62,7 @@ const payload_size_of = func(reader: proto.ProtoReader) -> result.Result<int> {
 
 // Reads SimpleRequest (response_size = 2, payload = 3, response_status = 7) or StreamingOutputCallRequest
 // (response_parameters = 2, payload = 3, response_status = 7), or StreamingInputCallRequest (payload = 1).
-const read_ask = func(bytes: uint8[list], streaming_output: bool, input: bool) -> result.Result<Ask> {
+let read_ask = func(bytes: uint8[list], streaming_output: bool, input: bool) -> result.Result<Ask> {
     last ask = new Ask();
     last reader = proto.reader(bytes);
     while (reader.has_next()) {
@@ -103,17 +103,17 @@ const read_ask = func(bytes: uint8[list], streaming_output: bool, input: bool) -
 };
 
 // SimpleResponse or StreamingOutputCallResponse: payload = 1.
-const response_of = func(size: int) -> uint8[list] {
+let response_of = func(size: int) -> uint8[list] {
     last w = proto.writer();
     w.write_message(1, payload(size));
     return w.to_bytes();
 };
 
-const failure = func(ask: Ask) -> errors.Error => statuses.error(optional.value_or<statuses.Code>(
+let failure = func(ask: Ask) -> errors.Error => statuses.error(optional.value_or<statuses.Code>(
     statuses.of_number(ask.status_code), statuses.Code.Unknown), ask.status_message);
 
 // Echoes the interop metadata keys: the initial one into the response headers, the trailing one into the trailers.
-const echo_metadata = func(from: meta.Metadata, headers: meta.Metadata, trailers: meta.Metadata) {
+let echo_metadata = func(from: meta.Metadata, headers: meta.Metadata, trailers: meta.Metadata) {
     match (from.get("x-grpc-test-echo-initial")) {
         optional.Optional.Some(value) => {
             headers.add_raw("x-grpc-test-echo-initial", value);
@@ -139,10 +139,10 @@ let Unary = class implements Service<calls.RpcRequest, calls.RpcResponse> (
     export override let to_string = func -> string => "Unary";
 );
 
-const empty_call = func(request: calls.RpcRequest) -> result.Result<calls.RpcResponse> =>
+let empty_call = func(request: calls.RpcRequest) -> result.Result<calls.RpcResponse> =>
     result.Result<calls.RpcResponse>.Ok(calls.unary_response(new));
 
-const unary_call = func(request: calls.RpcRequest) -> result.Result<calls.RpcResponse> {
+let unary_call = func(request: calls.RpcRequest) -> result.Result<calls.RpcResponse> {
     last ask = read_ask(request.messages[0], false, false)?;
     last headers = meta.empty();
     last trailers = meta.empty();
@@ -156,7 +156,7 @@ const unary_call = func(request: calls.RpcRequest) -> result.Result<calls.RpcRes
     return result.Result<calls.RpcResponse>.Ok(new calls.RpcResponse(headers, messages, statuses.ok(), trailers));
 };
 
-const streaming_input = func(stream: grpc.ServerStream) -> result.Result<unit.Unit> {
+let streaming_input = func(stream: grpc.ServerStream) -> result.Result<unit.Unit> {
     let total = 0;
     while (true) {
         match (stream.receive()) {
@@ -174,7 +174,7 @@ const streaming_input = func(stream: grpc.ServerStream) -> result.Result<unit.Un
     return result.Result<unit.Unit>.Ok(unit.Unit.Value);
 };
 
-const streaming_output = func(stream: grpc.ServerStream) -> result.Result<unit.Unit> {
+let streaming_output = func(stream: grpc.ServerStream) -> result.Result<unit.Unit> {
     match (stream.receive()) {
         optional.Optional.Some(message) => {
             last ask = read_ask(message, true, false)?;
@@ -190,7 +190,7 @@ const streaming_output = func(stream: grpc.ServerStream) -> result.Result<unit.U
     return result.Result<unit.Unit>.Ok(unit.Unit.Value);
 };
 
-const full_duplex = func(stream: grpc.ServerStream) -> result.Result<unit.Unit> {
+let full_duplex = func(stream: grpc.ServerStream) -> result.Result<unit.Unit> {
     echo_metadata(stream.request.metadata, stream.headers, stream.trailers);
     while (true) {
         match (stream.receive()) {
@@ -211,7 +211,7 @@ const full_duplex = func(stream: grpc.ServerStream) -> result.Result<unit.Unit> 
     return result.Result<unit.Unit>.Ok(unit.Unit.Value);
 };
 
-const make_server = func() -> grpc.GrpcServer {
+let make_server = func() -> grpc.GrpcServer {
     last server = new grpc.GrpcServer(4194304);
     server.add_unary(method("EmptyCall"), new Unary(empty_call));
     server.add_unary(method("UnaryCall"), new Unary(unary_call));
@@ -225,12 +225,12 @@ const make_server = func() -> grpc.GrpcServer {
 
 // The client side.
 
-const check = func(ok: bool, what: string) -> result.Result<unit.Unit> => if (ok) result.Result<unit.Unit>.Ok(unit.Unit.Value)
+let check = func(ok: bool, what: string) -> result.Result<unit.Unit> => if (ok) result.Result<unit.Unit>.Ok(unit.Unit.Value)
     else result.Result<unit.Unit>.Err(errors.custom("interop.check", what));
 
-const none = func -> optional.Optional<duration.Duration> => optional.Optional<duration.Duration>.None;
+let none = func -> optional.Optional<duration.Duration> => optional.Optional<duration.Duration>.None;
 
-const simple_request = func(response_size: int, payload_size: int, code: int, message: string) -> uint8[list] {
+let simple_request = func(response_size: int, payload_size: int, code: int, message: string) -> uint8[list] {
     last w = proto.writer();
     w.write_int32(2, response_size as int32);
     w.write_message(3, payload(payload_size));
@@ -243,7 +243,7 @@ const simple_request = func(response_size: int, payload_size: int, code: int, me
     return w.to_bytes();
 };
 
-const output_request = func(sizes: int[list], payload_size: int, code: int, message: string) -> uint8[list] {
+let output_request = func(sizes: int[list], payload_size: int, code: int, message: string) -> uint8[list] {
     last w = proto.writer();
     for (let size in sizes) {
         last parameters = proto.writer();
@@ -262,7 +262,7 @@ const output_request = func(sizes: int[list], payload_size: int, code: int, mess
     return w.to_bytes();
 };
 
-const response_size = func(bytes: uint8[list]) -> result.Result<int> {
+let response_size = func(bytes: uint8[list]) -> result.Result<int> {
     last reader = proto.reader(bytes);
     let size = 0;
     while (reader.has_next()) {
@@ -276,7 +276,7 @@ const response_size = func(bytes: uint8[list]) -> result.Result<int> {
     return result.Result<int>.Ok(size);
 };
 
-const one = func(values: int[]) -> int[list] {
+let one = func(values: int[]) -> int[list] {
     last out: int[list] = new;
     for (let v in values) {
         out.append(v);
@@ -284,7 +284,7 @@ const one = func(values: int[]) -> int[list] {
     return out;
 };
 
-const next_size = func(call: grpc.ClientCall) -> result.Result<int> {
+let next_size = func(call: grpc.ClientCall) -> result.Result<int> {
     match (call.receive()?) {
         optional.Optional.Some(message) => {
             return response_size(message);
@@ -295,17 +295,17 @@ const next_size = func(call: grpc.ClientCall) -> result.Result<int> {
     }
 };
 
-const expect_end = func(call: grpc.ClientCall) -> result.Result<unit.Unit> {
+let expect_end = func(call: grpc.ClientCall) -> result.Result<unit.Unit> {
     check(!optional.is_some<uint8[list]>(call.receive()?), "more responses than expected")?;
     return result.Result<unit.Unit>.Ok(unit.Unit.Value);
 };
 
-const code_of = func(outcome: result.Result<uint8[list]>) -> int => match (outcome) {
+let code_of = func(outcome: result.Result<uint8[list]>) -> int => match (outcome) {
     result.Result.Ok(_) => 0,
     result.Result.Err(e) => statuses.number(statuses.of_error(e).code),
 };
 
-const run_case = func(channel: grpc.GrpcChannel, name: string) -> result.Result<unit.Unit> {
+let run_case = func(channel: grpc.GrpcChannel, name: string) -> result.Result<unit.Unit> {
     if (name == "empty_unary") {
         last reply = channel.unary(method("EmptyCall"), new, meta.empty(), none())?;
         return check(reply.length == 0, "a non-empty Empty");

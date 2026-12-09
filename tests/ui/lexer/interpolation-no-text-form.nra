@@ -1,3 +1,3 @@
 // A hole of a type without a text form (edge case 81).
-const f = func(a: int) -> int => a;
+let f = func(a: int) -> int => a;
 let text = $"{f}";

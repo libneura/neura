@@ -1,8 +1,8 @@
 error[E0403]: expected string, got int32
-   --> $DIR/idna-mapping-type.nra:3:60
+   --> $DIR/idna-mapping-type.nra:3:58
     |
-  3 | export const wrong_type = func -> string => idna.map_uts46(42);
-    |                                                            ^^ expected string, found int32
+  3 | export let wrong_type = func -> string => idna.map_uts46(42);
+    |                                                          ^^ expected string, found int32
    ::: $ROOT/stdlib/std/net/core/idna.nra:107:33
     |
 107 |     export let map_uts46 = func(domain: string) -> string => mapping.map_name(domain);

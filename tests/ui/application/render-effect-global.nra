@@ -1,7 +1,7 @@
 // A hole that assigns a module binding (E1010).
 let renders = 0;
 
-const count_render = func() -> int {
+let count_render = func() -> int {
     renders = renders + 1;
     return renders;
 };

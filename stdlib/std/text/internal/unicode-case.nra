@@ -6,7 +6,7 @@ import Std.Text.Strings as strings;
 /// @brief Applies generated Unicode case mappings with locale-specific context rules.
 export let UnicodeCase = module (
     /// @brief Selects root, Turkic, or Lithuanian casing rules.
-    const CasingLocale = enum (Root, Turkic, Lithuanian);
+    let CasingLocale = enum (Root, Turkic, Lithuanian);
 
     /// @brief Converts to lowercase using full mappings and applicable contextual rules.
     .Pure

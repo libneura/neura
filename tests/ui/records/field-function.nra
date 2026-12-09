@@ -1,2 +1,2 @@
 // A function has no value equality (edge case 19).
-const P = record (f: func() -> int);
+let P = record (f: func() -> int);

@@ -1,4 +1,4 @@
 // A replacement has the field's type (edge case 48).
-const User = record (id: int64, name: string, active: bool);
+let User = record (id: int64, name: string, active: bool);
 let user = new User(7, "Ada", true);
 let copy = with(user) { id: "seven" };

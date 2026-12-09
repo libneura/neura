@@ -4,17 +4,17 @@
 import Std.Io.Console as console;
 import Std.Program as program;
 
-const note = func(text: string, value: int) -> int {
+let note = func(text: string, value: int) -> int {
     console.print_line("evaluate " + text);
     return value;
 };
 
-const fail = func(items: int[]) -> int {
+let fail = func(items: int[]) -> int {
     console.print_line("evaluate b");
     return items[3];
 };
 
-const three = func(a: int, b: int, c: int) -> int {
+let three = func(a: int, b: int, c: int) -> int {
     console.print_line("call");
     return a + b + c;
 };

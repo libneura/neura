@@ -20,14 +20,14 @@ let panel_view = html(title: string, child: ui.View) {
 };
 
 // Doubles its input; a negative input fails.
-const double = func(value: int32) -> result.Result<int32> {
+let double = func(value: int32) -> result.Result<int32> {
     if (value < 0) {
         return result.Result<int32>.Err(error.custom("ui.negative", "the input is negative"));
     }
     return result.Result<int32>.Ok(value * 2);
 };
 
-const describe = func(state: commands.CommandState<int32>) -> string => match (state) {
+let describe = func(state: commands.CommandState<int32>) -> string => match (state) {
     commands.CommandState.Idle => "idle",
     commands.CommandState.Running => "running",
     commands.CommandState.Succeeded(value) => "succeeded " + value.to_string(),

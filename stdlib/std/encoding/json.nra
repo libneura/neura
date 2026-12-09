@@ -25,7 +25,7 @@ import * from Std.Collections.StringMap;
 export let Json = module (
     /// @brief Represents null, booleans, number text, strings, arrays, and ordered object members.
     .Since("0.1.0")
-    export const JsonValue = enum (
+    export let JsonValue = enum (
         Null,
         Boolean(bool),
         Number(string),
@@ -263,7 +263,8 @@ export let Json = module (
     /// read, or -1 after recording the first failure. Values and strings are returned through the fields
     /// `value` and `text_value`. Offsets travel as arguments rather than fields because every field access is
     /// an NVM step.
-    const Parser = class (
+    .Final
+    let Parser = class (
         /// @brief The parsed JSON value, initially Null.
         export let value: JsonValue = JsonValue.Null;
         /// @brief The last string decoded by the parser.
@@ -278,11 +279,11 @@ export let Json = module (
         export let failure_message: string = "";
 
         /// @brief Initializes a parser with an empty result and no recorded failure.
-        export const init = func {
+        export let init = func {
         };
 
         /// @brief Parses the whole text; afterwards `value` or the failure fields hold the outcome.
-        export const document = func(text: string) {
+        export let document = func(text: string) {
             last count = text.byte_length;
             let p = skip_whitespace(text, count, 0);
             if (p == count) {
@@ -300,7 +301,7 @@ export let Json = module (
         };
 
         /// @brief Records only the first parse failure and returns the failure sentinel.
-        const fail = func(kind: ParseErrorKind, offset: int, message: string) -> int {
+        let fail = func(kind: ParseErrorKind, offset: int, message: string) -> int {
             if (!failed) {
                 failed = true;
                 failure_kind = kind;
@@ -311,12 +312,12 @@ export let Json = module (
         };
 
         /// @brief Reports premature end at the input's byte length.
-        const end_of_input = func(count: int) -> int =>
+        let end_of_input = func(count: int) -> int =>
             fail(ParseErrorKind.UnexpectedEnd, count, "unexpected end of input");
 
         /// @brief The value at the first non-whitespace byte at or after `start`; `depth` arrays and objects
         /// enclose it.
-        const value_at = func(text: string, count: int, start: int, depth: int) -> int {
+        let value_at = func(text: string, count: int, start: int, depth: int) -> int {
             let p = start;
             if (p == count) {
                 return end_of_input(count);
@@ -366,7 +367,7 @@ export let Json = module (
         };
 
         /// @brief Matches a JSON literal and reports the first mismatch or premature end.
-        const literal = func(text: string, count: int, p: int, word: string) -> int {
+        let literal = func(text: string, count: int, p: int, word: string) -> int {
             last length = word.byte_length;
             last end = p + length;
             // The slice is valid when its end is a character boundary.
@@ -388,7 +389,7 @@ export let Json = module (
         };
 
         /// @brief The failure for a number whose grammar breaks at `at`.
-        const number_failure = func(text: string, count: int, at: int) -> int {
+        let number_failure = func(text: string, count: int, at: int) -> int {
             if (at == count) {
                 return end_of_input(count);
             }
@@ -400,7 +401,7 @@ export let Json = module (
         };
 
         /// @brief Parses an array, enforcing the nesting limit and rejecting trailing commas.
-        const array_at = func(text: string, count: int, start: int, depth: int) -> int {
+        let array_at = func(text: string, count: int, start: int, depth: int) -> int {
             if (depth > MaxDepth) {
                 return fail(ParseErrorKind.OutOfRange, start, "nesting deeper than 512");
             }
@@ -439,7 +440,7 @@ export let Json = module (
         };
 
         /// @brief Parses an object, replacing a duplicate name's value at its original position.
-        const object_at = func(text: string, count: int, start: int, depth: int) -> int {
+        let object_at = func(text: string, count: int, start: int, depth: int) -> int {
             if (depth > MaxDepth) {
                 return fail(ParseErrorKind.OutOfRange, start, "nesting deeper than 512");
             }
@@ -538,7 +539,7 @@ export let Json = module (
 
         /// @brief The string whose opening quote is at `start`, into `text_value`. Text without escapes is one
         /// slice; otherwise the bytes are copied and the escapes decoded.
-        const string_at = func(text: string, count: int, start: int) -> int {
+        let string_at = func(text: string, count: int, start: int) -> int {
             last first = start + 1;
             let i = plain_end(text, count, first);
             if (i < count && text.byte_at(i) == 34) {
@@ -597,7 +598,7 @@ export let Json = module (
 
         /// @brief Decodes the \u escape whose backslash is at `at`, and the low half of a surrogate pair after
         /// it, into `out`. Returns the offset after the escape or pair.
-        const unicode_escape = func(out: uint8[list], text: string, count: int, at: int) -> int {
+        let unicode_escape = func(out: uint8[list], text: string, count: int, at: int) -> int {
             last unit = hex_unit(text, count, at);
             if (unit < 0) {
                 return -1;
@@ -631,7 +632,7 @@ export let Json = module (
 
         /// @brief The 16-bit value of the four hex digits after the \u at `at`, or -1 after recording a
         /// failure.
-        const hex_unit = func(text: string, count: int, at: int) -> int {
+        let hex_unit = func(text: string, count: int, at: int) -> int {
             let unit = 0;
             for (let k = 2; k < 6; k++) {
                 if (at + k >= count) {
@@ -655,7 +656,7 @@ export let Json = module (
         };
 
         /// @brief Names the parser and whether it has failed.
-        export override const to_string = func -> string => "Parser(" + (if (failed) "failed" else "ok") + ")";
+        export override let to_string = func -> string => "Parser(" + (if (failed) "failed" else "ok") + ")";
     );
 
     /// @brief The first offset at or after `start` that is not JSON whitespace (space, tab, LF, CR), or
@@ -1175,10 +1176,10 @@ export let Json = module (
 
     /// @brief Static signatures of a compiler-derived JSON codec for T.
     export let Codec = interface<T> (
-        static const to_json = func(value: T) -> Result<JsonValue>;
-        static const encode = func(value: T) -> Result<string>;
-        static const from_json = func(value: JsonValue) -> Result<T>;
-        static const decode = func(text: string) -> Result<T>;
+        static let to_json = func(value: T) -> Result<JsonValue>;
+        static let encode = func(value: T) -> Result<string>;
+        static let from_json = func(value: JsonValue) -> Result<T>;
+        static let decode = func(text: string) -> Result<T>;
     );
 
     /// @brief Parses the JSON grammar while preserving every object member in encounter order.
@@ -1206,21 +1207,22 @@ export let Json = module (
 
     // The ordinary parser keeps its original class, code, and source locations.
     // This parser shares its token scanners and asks it to decode escaped strings.
-    const OrderedParser = class (
+    .Final
+    let OrderedParser = class (
         export let value: JsonValue = JsonValue.Null;
         let string_value: string = "";
         let escaped_string: Parser = nil;
 
-        export const init = func {
+        export let init = func {
         };
 
-        export const document = func(text: string) -> bool {
+        export let document = func(text: string) -> bool {
             last count = text.byte_length;
             last end = value_at(text, count, 0, 0);
             return end >= 0 && skip_whitespace(text, count, end) == count;
         };
 
-        const value_at = func(text: string, count: int, start: int, depth: int) -> int {
+        let value_at = func(text: string, count: int, start: int, depth: int) -> int {
             last p = skip_whitespace(text, count, start);
             if (p == count) {
                 return -1;
@@ -1261,7 +1263,7 @@ export let Json = module (
             return -1;
         };
 
-        const literal = func(text: string, count: int, start: int, word: string) -> int {
+        let literal = func(text: string, count: int, start: int, word: string) -> int {
             last length = word.byte_length;
             if (length > count - start) {
                 return -1;
@@ -1274,7 +1276,7 @@ export let Json = module (
             return start + length;
         };
 
-        const array_at = func(text: string, count: int, start: int, depth: int) -> int {
+        let array_at = func(text: string, count: int, start: int, depth: int) -> int {
             if (depth > MaxDepth) {
                 return -1;
             }
@@ -1307,7 +1309,7 @@ export let Json = module (
             return -1;
         };
 
-        const object_at = func(text: string, count: int, start: int, depth: int) -> int {
+        let object_at = func(text: string, count: int, start: int, depth: int) -> int {
             if (depth > MaxDepth) {
                 return -1;
             }
@@ -1349,7 +1351,7 @@ export let Json = module (
             return -1;
         };
 
-        const string_at = func(text: string, count: int, start: int) -> int {
+        let string_at = func(text: string, count: int, start: int) -> int {
             last first = start + 1;
             let p = plain_end(text, count, first);
             if (p < count && text.byte_at(p) == 34) {
@@ -1385,6 +1387,6 @@ export let Json = module (
         };
 
         /// @brief Names the parser.
-        export override const to_string = func -> string => "OrderedParser";
+        export override let to_string = func -> string => "OrderedParser";
     );
 );

@@ -18,7 +18,7 @@ import Std.Core.Result as result;
 import Std.Net.Core.SocketAddr as socket_addr;
 import Std.Time.SystemClock as system_clock;
 
-const ask = func(port: int, server_name: string, ca_file: string, ready: channels.Sender<string>) -> string {
+let ask = func(port: int, server_name: string, ca_file: string, ready: channels.Sender<string>) -> string {
     let transport = new doq.DoqTransport(socket_addr.of_v4(ipv4.localhost(), port), server_name, ca_file);
     let name = result.expect<names.DnsName>(names.parse("www.example.com"), "name");
     ready.send("asking");

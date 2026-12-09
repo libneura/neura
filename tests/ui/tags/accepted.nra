@@ -14,12 +14,13 @@ let Geometry = module (
         let area = func() -> int32;
     );
 
-    export const Square = class implements Shape (
+    .Final
+    export let Square = class implements Shape (
         .Unit("px")
         export let side: int32 = 2;
 
         .[Hot, Inline(always: true)]
-        export const area = func() -> int32 {
+        export let area = func() -> int32 {
             return side * side;
         };
     );
@@ -34,7 +35,7 @@ let Geometry = module (
         return 0;
     };
 
-    export const Direction = enum (
+    export let Direction = enum (
         .Likely North,
         .Unlikely South,
         .Removed("0.3.0") East,

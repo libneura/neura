@@ -1,8 +1,8 @@
 error[E0571]: field 'f' has type 'func<int32>', which a record cannot hold
- --> $DIR/field-function.nra:2:22
+ --> $DIR/field-function.nra:2:20
   |
-2 | const P = record (f: func() -> int);
-  |                      ^^^^^^^^^^^^^ 'func<int32>' is a function, which has no value equality
+2 | let P = record (f: func() -> int);
+  |                    ^^^^^^^^^^^^^ 'func<int32>' is a function, which has no value equality
   |
   = help: hold a record, a tuple or an enum of eligible types, or declare 'P' as an .Immutable class and not as a record
 

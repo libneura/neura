@@ -1,12 +1,12 @@
 error[E0290]: a character literal is retired; write a byte literal
- --> $DIR/character-retired-generic.nra:3:44
+ --> $DIR/character-retired-generic.nra:3:42
   |
-3 | const never = func<T>(value: T) -> byte => 'A';
-  |                                            ^^^ write b'A'
+3 | let never = func<T>(value: T) -> byte => 'A';
+  |                                          ^^^ write b'A'
   |
 help: write the byte literal
   |
-3 | const never = func<T>(value: T) -> byte => b'A';
-  |                                            ~~~~
+3 | let never = func<T>(value: T) -> byte => b'A';
+  |                                          ~~~~
 
 For more information about this error, try `neura explain E0290`.

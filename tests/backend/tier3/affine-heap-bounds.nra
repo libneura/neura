@@ -2,7 +2,7 @@ import Std.Io.Console as console;
 import Std.Program as program;
 
 // The guard must admit side 181 and leave side 182 to the checked int16 arithmetic.
-const grid = func(values: int[list], n: int16) -> int {
+let grid = func(values: int[list], n: int16) -> int {
     let total = 0;
     for (let i: int16 = 0; i < n; i = i + 1) {
         for (let j: int16 = 0; j < n; j = j + 1) {
@@ -15,7 +15,7 @@ const grid = func(values: int[list], n: int16) -> int {
     return total;
 };
 
-const drive = func(values: int[list], reps: int, last_: int16) -> int {
+let drive = func(values: int[list], reps: int, last_: int16) -> int {
     let total = 0;
     for (let lane = 0; lane < reps; lane = lane + 1) {
         let side: int16 = 8;

@@ -4,7 +4,7 @@ import Std.Io.Console as console;
 import Std.Program as program;
 
 let Holder = class (
-    export static const Inner = record (value: int, flag: bool);
+    export static let Inner = record (value: int, flag: bool);
 );
 
 export let Main = module : program.Entry (

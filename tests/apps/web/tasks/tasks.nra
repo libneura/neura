@@ -39,7 +39,11 @@ let page_view = html(title: string) {
 // The command's input: how long the load waits. A class of its own gives the work a function type no other closure
 // of the program shares (docs/apps/Components.md, "Commands").
 .Immutable
-let Delay = class (export millis: int64) (
+let Delay = class (
+    export last millis: int64;
+
+    export let init = func(millis: int64) => set;
+
     export override let to_string = func -> string => "Delay(" + millis.to_string() + ")";
 
     export override let equals = func(other: class) -> bool => other is Delay && (other as Delay).millis == millis;
@@ -48,7 +52,7 @@ let Delay = class (export millis: int64) (
 );
 
 // Task-safe work: waits on the page's clock, then answers 42. A cancelled wait ends it early.
-const slow_load = func(delay: Delay) -> result.Result<int32> {
+let slow_load = func(delay: Delay) -> result.Result<int32> {
     match (system_clock.create().sleep(durations.of_millis(delay.millis))) {
         result.Result.Ok(_) => {
             return result.Result<int32>.Ok(42);
@@ -59,7 +63,7 @@ const slow_load = func(delay: Delay) -> result.Result<int32> {
     }
 };
 
-const describe = func(state: commands.CommandState<int32>) -> string => match (state) {
+let describe = func(state: commands.CommandState<int32>) -> string => match (state) {
     commands.CommandState.Idle => "Not loaded",
     commands.CommandState.Running => "Loading",
     commands.CommandState.Succeeded(value) => "Loaded " + value.to_string(),
@@ -67,7 +71,7 @@ const describe = func(state: commands.CommandState<int32>) -> string => match (s
     commands.CommandState.Cancelled => "Cancelled",
 };
 
-const page = func(title: string) -> ui.Component =>
+let page = func(title: string) -> ui.Component =>
     ui.component<string>(new ui.State<string>(title), new func(text: string) -> ui.View {
         console.print_line("page " + text);
         return page_view(text);

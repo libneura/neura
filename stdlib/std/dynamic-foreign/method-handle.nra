@@ -20,8 +20,8 @@ import Std.DynamicForeign.Internal.Scope as scopes;
 .Since("0.1.0")
 export let MethodHandle = module (
     /// @brief A native function address bound to a descriptor.
-    .[NotThreadSafe]
-    export const MethodHandle = class (
+    .[Final, NotThreadSafe]
+    export let MethodHandle = class (
         /// @brief The function's address and the scope of the library that holds it.
         last target: MemorySegment;
         /// @brief The C signature.
@@ -32,7 +32,7 @@ export let MethodHandle = module (
         last encoded: uint8[list];
 
         /// @brief Use Linker.downcall_handle.
-        export const init = func(symbol: MemorySegment, descriptor: FunctionDescriptor, variadic_index: int) {
+        export let init = func(symbol: MemorySegment, descriptor: FunctionDescriptor, variadic_index: int) {
             if (symbol.is_null()) {
                 trap_with_message("invalid argument: null function address");
             }
@@ -44,26 +44,26 @@ export let MethodHandle = module (
 
         /// @brief The C signature.
         .Pure
-        export const descriptor = func -> FunctionDescriptor => signature;
+        export let descriptor = func -> FunctionDescriptor => signature;
 
         /// @brief The function's address.
         .Pure
-        export const address = func -> MemorySegment => target;
+        export let address = func -> MemorySegment => target;
 
         /// @brief Calls the function. Integers, floats, and booleans convert to the declared layouts when they
         /// fit; a string passes a NUL-terminated copy that lives for the call; a MemorySegment passes its address,
         /// or its bytes for a struct; nil passes a null pointer.
-        export const invoke = func(args: ...) -> ForeignValue => invoke_arguments(global(), listed(args));
+        export let invoke = func(args: ...) -> ForeignValue => invoke_arguments(global(), listed(args));
 
         /// @brief invoke, copying a struct result into `allocator`.
-        export const invoke_with = func(allocator: Arena, args: ...) -> ForeignValue =>
+        export let invoke_with = func(allocator: Arena, args: ...) -> ForeignValue =>
             invoke_arguments(allocator, listed(args));
 
         /// @brief Calls a variadic C function whose named parameters `fixed` describes with `args`: the named
         /// arguments, then the variadic ones. Each variadic argument takes the layout C's default argument
         /// promotions give it: an int when an integer fits one and a long long (or unsigned long long) otherwise,
         /// a double for a float, an int for a bool, and an address for a string, a MemorySegment, or nil.
-        export static const call_variadic = func(symbol: MemorySegment, fixed: FunctionDescriptor, args: Argument[list])
+        export static let call_variadic = func(symbol: MemorySegment, fixed: FunctionDescriptor, args: Argument[list])
             -> ForeignValue {
             last layouts = fixed.argument_layouts();
             last named = layouts.length;
@@ -108,7 +108,7 @@ export let MethodHandle = module (
         };
 
         /// @brief Converts packed arguments and calls the function.
-        const invoke_arguments = func(allocator: Arena, args: Argument[list]) -> ForeignValue {
+        let invoke_arguments = func(allocator: Arena, args: Argument[list]) -> ForeignValue {
             last layouts = signature.argument_layouts();
             if (args.length != layouts.length) {
                 trap_with_message("invalid argument: expected " + layouts.length.to_string() + " arguments, got " +
@@ -140,11 +140,11 @@ export let MethodHandle = module (
         };
 
         /// @brief Calls the function with values already tagged by carrier; each must match its layout exactly.
-        export const invoke_values = func(values: ForeignValue[list]) -> ForeignValue =>
+        export let invoke_values = func(values: ForeignValue[list]) -> ForeignValue =>
             invoke_values_with(global(), values);
 
         /// @brief invoke_values, copying a struct result into `allocator`.
-        export const invoke_values_with = func(allocator: Arena, values: ForeignValue[list]) -> ForeignValue {
+        export let invoke_values_with = func(allocator: Arena, values: ForeignValue[list]) -> ForeignValue {
             target.scope().check_alive();
             last layouts = signature.argument_layouts();
             if (values.length != layouts.length) {
@@ -163,7 +163,7 @@ export let MethodHandle = module (
         };
 
         /// @brief Names the handle with its signature and target.
-        export override const to_string = func -> string =>
+        export override let to_string = func -> string =>
             "MethodHandle(" + signature.to_string() + " at " + target.to_string() + ")";
     );
 

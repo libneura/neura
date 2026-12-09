@@ -1,14 +1,14 @@
 error[E0577]: ambiguous static requirement
- --> $DIR/ambiguous.nra:9:59
+ --> $DIR/ambiguous.nra:9:57
   |
-3 |     static const zero = func() -> T;
-  |                  ---- required by 'Additive<T>' here
+3 |     static let zero = func() -> T;
+  |                ---- required by 'Additive<T>' here
 ...
-7 |     static const zero = func() -> int;
-  |                  ---- and by 'Counted<T>' here
+7 |     static let zero = func() -> int;
+  |                ---- and by 'Counted<T>' here
 8 | );
-9 | const make = func<T: [Additive<T>, Counted<T>]>() -> T => T.zero();
-  |                                                           ^^^^^^ 'zero' is required by 'Additive<T>' and by 'Counted<T>' with different signatures
+9 | let make = func<T: [Additive<T>, Counted<T>]>() -> T => T.zero();
+  |                                                         ^^^^^^ 'zero' is required by 'Additive<T>' and by 'Counted<T>' with different signatures
   |
   = help: call it through one bound only, or rename one of the requirements
 

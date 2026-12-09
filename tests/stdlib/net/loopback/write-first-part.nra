@@ -21,13 +21,13 @@ import * from Std.Core.Unit;
 const Size = 4194304;
 
 // The outcome's error message, or "Ok".
-const text_of = func(outcome: result.Result<Unit>) -> string => match (outcome) {
+let text_of = func(outcome: result.Result<Unit>) -> string => match (outcome) {
     result.Result.Ok(_) => "Ok",
     result.Result.Err(failure) => errors.message(failure),
 };
 
 // The N of "stream write timed out after N bytes", or -1 when the outcome is not a timeout.
-const timed_out_after = func(outcome: result.Result<Unit>) -> int {
+let timed_out_after = func(outcome: result.Result<Unit>) -> int {
     match (outcome) {
         result.Result.Err(errors.Error.Io { kind, message, path: _ }) => {
             last start = strings.index_of(message, "timed out after ");
@@ -47,7 +47,7 @@ const timed_out_after = func(outcome: result.Result<Unit>) -> int {
 };
 
 // A connected pair: the client, and the accepted peer, which never reads.
-const connected = func(listener: tcp_listener.TcpListener) -> (tcp_stream.TcpStream, tcp_stream.TcpStream) {
+let connected = func(listener: tcp_listener.TcpListener) -> (tcp_stream.TcpStream, tcp_stream.TcpStream) {
     last client = result.expect<tcp_stream.TcpStream>(tcp_stream.connect("127.0.0.1", listener.local_port,
         duration.of_seconds(5)), "connect");
     last peer = result.expect<tcp_stream.TcpStream>(listener.accept(), "accept");

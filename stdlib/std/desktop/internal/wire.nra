@@ -53,7 +53,8 @@ export let Wire = module (
 
     /// @brief A cursor over a received body. A read past the end, or a text that is not UTF-8, marks the
     /// cursor failed and answers zero or the empty text; the caller checks `failed` once at the end.
-    export const Cursor = class (
+    .Final
+    export let Cursor = class (
         /// @brief The body being read.
         last body: uint8[list];
         /// @brief The offset of the next unread byte.
@@ -62,12 +63,12 @@ export let Wire = module (
         export let failed: bool = false;
 
         /// @brief Reads `source` from its first byte.
-        export const init = func(source: uint8[list]) {
+        export let init = func(source: uint8[list]) {
             body = source;
         };
 
         /// @brief The next four bytes as a little-endian `uint32`.
-        export const u32 = func -> uint32 {
+        export let u32 = func -> uint32 {
             if (offset + 4 > body.length) {
                 failed = true;
                 offset = body.length;
@@ -80,7 +81,7 @@ export let Wire = module (
         };
 
         /// @brief The next eight bytes as a little-endian two's-complement `int64`.
-        export const i64 = func -> int64 {
+        export let i64 = func -> int64 {
             if (offset + 8 > body.length) {
                 failed = true;
                 offset = body.length;
@@ -95,7 +96,7 @@ export let Wire = module (
         };
 
         /// @brief The next text: a `uint32` byte count and that many UTF-8 bytes.
-        export const text = func -> string {
+        export let text = func -> string {
             last count = u32() as int;
             if (failed || count > body.length - offset) {
                 failed = true;
@@ -112,16 +113,16 @@ export let Wire = module (
         };
 
         /// @brief Every byte not yet read.
-        export const rest = func -> uint8[list] {
+        export let rest = func -> uint8[list] {
             last value = bytes.copy_range(body, offset, body.length);
             offset = body.length;
             return value;
         };
 
         /// @brief Whether every byte has been read and no read failed.
-        export const finished = func -> bool => !failed && offset == body.length;
+        export let finished = func -> bool => !failed && offset == body.length;
 
-        export override const to_string = func -> string =>
+        export override let to_string = func -> string =>
             "Cursor(" + offset.to_string() + "/" + body.length.to_string() + ")";
     );
 
@@ -143,24 +144,26 @@ export let Wire = module (
     };
 
     /// @brief One received frame.
-    export const Frame = class (
+    .Final
+    export let Frame = class (
         /// @brief The kind byte.
         export last kind: uint8;
         /// @brief The body after the kind byte.
         export last body: uint8[list];
 
         /// @brief A frame of `frame_kind` carrying `frame_body`.
-        export const init = func(frame_kind: uint8, frame_body: uint8[list]) {
+        export let init = func(frame_kind: uint8, frame_body: uint8[list]) {
             kind = frame_kind;
             body = frame_body;
         };
 
-        export override const to_string = func -> string =>
+        export override let to_string = func -> string =>
             "Frame(" + (kind as int).to_string() + ", " + body.length.to_string() + " bytes)";
     );
 
     /// @brief Splits a byte stream into frames. It keeps only the bytes of frames not yet complete.
-    export const Reader = class (
+    .Final
+    export let Reader = class (
         /// @brief Received bytes not yet returned as frames.
         let buffer: uint8[list] = new;
         /// @brief The offset in `buffer` of the first unread byte.
@@ -171,13 +174,13 @@ export let Wire = module (
         export let broken: bool = false;
 
         /// @brief A reader that refuses frames larger than `frame_limit` bytes.
-        export const init = func(frame_limit: int) {
+        export let init = func(frame_limit: int) {
             limit = frame_limit;
         };
 
         /// @brief Adds received bytes. The bytes of frames already returned are dropped first, so the buffer
         /// holds at most one incomplete frame and the chunk.
-        export const feed = func(chunk: uint8[list]) {
+        export let feed = func(chunk: uint8[list]) {
             if (start > 0) {
                 buffer = bytes.copy_range(buffer, start, buffer.length);
                 start = 0;
@@ -187,7 +190,7 @@ export let Wire = module (
 
         /// @brief The next complete frame, if the bytes received so far hold one. A length of zero, or one
         /// beyond the limit, marks the reader broken and answers None from then on.
-        export const next = func -> Optional<Frame> {
+        export let next = func -> Optional<Frame> {
             if (broken || buffer.length - start < 4) {
                 return Optional<Frame>.None;
             }
@@ -213,9 +216,9 @@ export let Wire = module (
         };
 
         /// @brief Whether bytes of an incomplete frame remain.
-        export const partial = func -> bool => buffer.length > start;
+        export let partial = func -> bool => buffer.length > start;
 
-        export override const to_string = func -> string =>
+        export override let to_string = func -> string =>
             "Reader(" + (buffer.length - start).to_string() + " bytes pending)";
     );
 );

@@ -22,8 +22,8 @@ export let AesCmac = module (
     };
 
     /// @brief AES-CMAC under a 16-, 24- or 32-byte key, with a 16-byte tag.
-    .[Since("0.3.0")]
-    export const AesCmac = class implements Authenticator (
+    .[Final, Since("0.3.0")]
+    export let AesCmac = class implements Authenticator (
         let cipher: aes.Cipher;
         let k1: uint8[list];
         let k2: uint8[list];
@@ -32,7 +32,7 @@ export let AesCmac = module (
         let done: bool = false;
 
         /// @brief Keys the MAC; a key of another length traps.
-        export const init = func(key: uint8[list]) {
+        export let init = func(key: uint8[list]) {
             crypto_policy.require(Algorithm.AesCmac);
             cipher = new(key);
             k1 = double(cipher.encrypt(words.zeros(16), 0));
@@ -41,11 +41,11 @@ export let AesCmac = module (
         };
 
         /// @brief `Algorithm.AesCmac`.
-        export const algorithm = func -> Algorithm => Algorithm.AesCmac;
+        export let algorithm = func -> Algorithm => Algorithm.AesCmac;
         /// @brief 16.
-        export const tag_length = func -> int => 16;
+        export let tag_length = func -> int => 16;
 
-        export const update = func(bytes: uint8[list]) {
+        export let update = func(bytes: uint8[list]) {
             if (done) {
                 trap_with_message("invalid state: mac finished");
             }
@@ -59,7 +59,7 @@ export let AesCmac = module (
             }
         };
 
-        export const finish = func -> uint8[list] {
+        export let finish = func -> uint8[list] {
             if (done) {
                 trap_with_message("invalid state: mac finished");
             }
@@ -78,9 +78,9 @@ export let AesCmac = module (
             return cipher.encrypt(words.xor(chain, final_block), 0);
         };
 
-        export const verify = func(tag: uint8[list]) -> bool => constant_time.ct_eq(finish(), tag);
+        export let verify = func(tag: uint8[list]) -> bool => constant_time.ct_eq(finish(), tag);
 
-        export override const to_string = func -> string => "AesCmac(<redacted>)";
+        export override let to_string = func -> string => "AesCmac(<redacted>)";
     );
 
     /// @brief The 16-byte AES-CMAC tag of the message under the key.

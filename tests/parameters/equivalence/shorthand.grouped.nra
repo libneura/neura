@@ -8,10 +8,7 @@ let Point = class (
         return x + y;
     };
 
-    export let init = func(x, y: int) {
-        instance.x = x;
-        instance.y = y;
-    };
+    export let init = func(x, y: int) => set;
 );
 let Base = class (
     export let id: int = 7;
@@ -20,11 +17,7 @@ let Tagged = class : Base (
     export last tag: string;
     export let size: int = 1;
 
-    export let init = func(tag: string, size: int) {
-        super.init();
-        instance.tag = tag;
-        instance.size = size;
-    };
+    export let init = func(tag: string, size: int) => set;
 );
 let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

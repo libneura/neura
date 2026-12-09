@@ -5,12 +5,12 @@
 import Std.Io.Console as console;
 import Std.Program as program;
 
-const note = func(text: string) -> string {
+let note = func(text: string) -> string {
     console.print_line("eval " + text);
     return text;
 };
 
-const shout = func(text: string) -> string => text + "!";
+let shout = func(text: string) -> string => text + "!";
 
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

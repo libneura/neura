@@ -1,8 +1,8 @@
 error[E0912]: class 'Q' extends the class 'P', which is declared 'const'
  --> $DIR/extend.nra:3:17
   |
-2 | const P = record (x: int);
-  |           ------ 'P' is declared 'const' here
+2 | let P = record (x: int);
+  |         ------ 'P' is declared 'const' here
 3 | let Q = class : P ();
   |                 ^ extends a class declared 'const'
   |

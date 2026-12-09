@@ -1,13 +1,13 @@
 error[E0286]: a place bound as a reference is written with '&'
-  --> $DIR/reference-mark-missing.nra:15:30
+  --> $DIR/reference-mark-missing.nra:15:28
    |
-15 | const kept = func -> &int => total;
-   |                              ^^^^^ bound as a reference here
+15 | let kept = func -> &int => total;
+   |                            ^^^^^ bound as a reference here
    |
 help: write '&' before it
    |
-15 | const kept = func -> &int => &total;
-   |                              +
+15 | let kept = func -> &int => &total;
+   |                            +
 
 error[E0286]: a place bound as a reference is written with '&'
   --> $DIR/reference-mark-missing.nra:17:12

@@ -1,8 +1,8 @@
 error[E1300]: the type Plain cannot be proxied
-  --> $DIR/proxy-class.nra:11:31
+  --> $DIR/proxy-class.nra:11:29
    |
-11 | const make = func -> Plain => proxies.create<Plain>(new Handler());
-   |                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ only an interface can be proxied
+11 | let make = func -> Plain => proxies.create<Plain>(new Handler());
+   |                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ only an interface can be proxied
    |
    = help: proxy an interface whose requirements are non-generic instance methods
 

@@ -7,5 +7,5 @@ export let HookCalls = module (
 
         export let init = func(label: string) { log += label; };
     );
-    export extension const greet = func(receiver: Session, left, right: Session) { log += "c"; };
+    export extension let greet = func(receiver: Session, left, right: Session) { log += "c"; };
 );

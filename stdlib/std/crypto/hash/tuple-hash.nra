@@ -16,41 +16,41 @@ import Std.Crypto.Internal.Words as words;
 export let TupleHash = module (
     /// @brief A running TupleHash128: `add` each item, then `finish(length)` for TupleHash128 or
     /// `finish_xof(length)` and `squeeze` for TupleHashXOF128. A second finish, or an `add` after one, traps.
-    .[Since("0.3.0")]
-    export const TupleHash128 = class (
+    .[Final, Since("0.3.0")]
+    export let TupleHash128 = class (
         /// @brief The cSHAKE128 sponge.
         let sponge: keccak.Sponge;
 
         /// @brief An empty tuple with the customization string S.
-        export const init = func(customization: uint8[list]) {
+        export let init = func(customization: uint8[list]) {
             crypto_policy.require(Algorithm.TupleHash128);
             sponge = sha3.start(168, words.utf8("TupleHash"), customization);
         };
 
         /// @brief `Algorithm.TupleHash128`.
-        export const algorithm = func -> Algorithm => Algorithm.TupleHash128;
+        export let algorithm = func -> Algorithm => Algorithm.TupleHash128;
 
         /// @brief Appends one item to the tuple.
-        export const add = func(item: uint8[list]) {
+        export let add = func(item: uint8[list]) {
             sponge.absorb(sp800_185.encode_string(item));
         };
 
         /// @brief TupleHash128 with an output of `length` bytes.
-        export const finish = func(length: int) -> uint8[list] {
+        export let finish = func(length: int) -> uint8[list] {
             sponge.absorb(sp800_185.right_encode((length as uint64) * 8));
             return sponge.squeeze(length);
         };
 
         /// @brief The first `length` bytes of TupleHashXOF128; `squeeze` continues.
-        export const finish_xof = func(length: int) -> uint8[list] {
+        export let finish_xof = func(length: int) -> uint8[list] {
             sponge.absorb(sp800_185.right_encode(0));
             return sponge.squeeze(length);
         };
 
         /// @brief The next `count` bytes after `finish_xof`.
-        export const squeeze = func(count: int) -> uint8[list] => sponge.squeeze(count);
+        export let squeeze = func(count: int) -> uint8[list] => sponge.squeeze(count);
 
-        export override const to_string = func -> string => "TupleHash128";
+        export override let to_string = func -> string => "TupleHash128";
     );
 
     /// @brief TupleHash128(items, length, customization).
@@ -76,41 +76,41 @@ export let TupleHash = module (
 
     /// @brief A running TupleHash256: `add` each item, then `finish(length)` for TupleHash256 or
     /// `finish_xof(length)` and `squeeze` for TupleHashXOF256. A second finish, or an `add` after one, traps.
-    .[Since("0.3.0")]
-    export const TupleHash256 = class (
+    .[Final, Since("0.3.0")]
+    export let TupleHash256 = class (
         /// @brief The cSHAKE256 sponge.
         let sponge: keccak.Sponge;
 
         /// @brief An empty tuple with the customization string S.
-        export const init = func(customization: uint8[list]) {
+        export let init = func(customization: uint8[list]) {
             crypto_policy.require(Algorithm.TupleHash256);
             sponge = sha3.start(136, words.utf8("TupleHash"), customization);
         };
 
         /// @brief `Algorithm.TupleHash256`.
-        export const algorithm = func -> Algorithm => Algorithm.TupleHash256;
+        export let algorithm = func -> Algorithm => Algorithm.TupleHash256;
 
         /// @brief Appends one item to the tuple.
-        export const add = func(item: uint8[list]) {
+        export let add = func(item: uint8[list]) {
             sponge.absorb(sp800_185.encode_string(item));
         };
 
         /// @brief TupleHash256 with an output of `length` bytes.
-        export const finish = func(length: int) -> uint8[list] {
+        export let finish = func(length: int) -> uint8[list] {
             sponge.absorb(sp800_185.right_encode((length as uint64) * 8));
             return sponge.squeeze(length);
         };
 
         /// @brief The first `length` bytes of TupleHashXOF256; `squeeze` continues.
-        export const finish_xof = func(length: int) -> uint8[list] {
+        export let finish_xof = func(length: int) -> uint8[list] {
             sponge.absorb(sp800_185.right_encode(0));
             return sponge.squeeze(length);
         };
 
         /// @brief The next `count` bytes after `finish_xof`.
-        export const squeeze = func(count: int) -> uint8[list] => sponge.squeeze(count);
+        export let squeeze = func(count: int) -> uint8[list] => sponge.squeeze(count);
 
-        export override const to_string = func -> string => "TupleHash256";
+        export override let to_string = func -> string => "TupleHash256";
     );
 
     /// @brief TupleHash256(items, length, customization).

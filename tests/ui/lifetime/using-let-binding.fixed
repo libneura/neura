@@ -6,12 +6,12 @@ import * from Std.Core.Unit;
 let Resource = class implements closeable.Closeable (
     export let close = func -> Result<Unit> => Result<Unit>.Ok(Unit.Value);
 );
-const work = func() -> Result<int> {
+let work = func() -> Result<int> {
     using (const source = new Resource()) {
     }
     return Result<int>.Ok(0);
 };
-const later = func() -> Result<int> {
+let later = func() -> Result<int> {
     using (const source = new Resource()) {
     }
     return Result<int>.Ok(0);

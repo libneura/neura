@@ -1,2 +1,2 @@
 // The receiver cannot be variadic (E0488).
-extension const count = func(items: ...int) -> int => items.length;
+extension let count = func(items: ...int) -> int => items.length;

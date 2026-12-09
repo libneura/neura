@@ -23,7 +23,8 @@ import * from Std.Net.Tls.TlsStream;
 .Since("0.3.0")
 export let TlsConnector = module (
     /// @brief Dials `address()` and completes a TLS client handshake for each `connect`.
-    export const TlsConnector = class implements Connector<SocketAddr, TlsStream> (
+    .Final
+    export let TlsConnector = class implements Connector<SocketAddr, TlsStream> (
         /// @brief The address dialed.
         last target: SocketAddr;
         /// @brief The client configuration.
@@ -31,7 +32,7 @@ export let TlsConnector = module (
 
         /// @brief A connector for `address`. A server configuration traps with "invalid argument: a TLS
         /// connector needs a client configuration".
-        export const init = func(address: SocketAddr, client: TlsConfig) {
+        export let init = func(address: SocketAddr, client: TlsConfig) {
             if (client.role != TlsRole.Client) {
                 trap_with_message("invalid argument: a TLS connector needs a client configuration");
             }
@@ -40,11 +41,11 @@ export let TlsConnector = module (
         };
 
         /// @brief The address this connector dials.
-        export const address = func -> SocketAddr => target;
+        export let address = func -> SocketAddr => target;
 
         /// @brief Opens a TLS stream to `address()`; fails with Unsupported in a build without TLS.
         .NoDiscard
-        export const connect = func -> Result<TlsStream> {
+        export let connect = func -> Result<TlsStream> {
             last text = target.to_string();
             last nanos = support.timeout_nanos(config.handshake_timeout);
             last outcome = if (config.is_mutual() || !config.allows_both_versions() || config.kernel_offload)
@@ -62,7 +63,7 @@ export let TlsConnector = module (
         };
 
         /// @brief Text such as "TlsConnector(192.0.2.1:443)".
-        export override const to_string = func -> string => "TlsConnector(" + target.to_string() + ")";
+        export override let to_string = func -> string => "TlsConnector(" + target.to_string() + ")";
     );
 
     /// @brief The host's version number: 12 or 13.

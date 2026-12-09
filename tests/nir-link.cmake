@@ -51,7 +51,7 @@ let Shared = module (
         export let.as int = func -> int => value;
     );
 
-    export const single = singleton (
+    export let single = singleton (
         export let value: int = 7;
     );
 
@@ -186,7 +186,7 @@ neura(check "${artifacts}/plain-app.nra")
 # source.
 file(WRITE "${source}/defaults.nra" [=[
 let Defaults = module (
-    export const Mode = enum (Fast, Careful);
+    export let Mode = enum (Fast, Careful);
     export let schedule = func(job: string, retries: int = 3, mode: Mode = Mode.Careful, ratio: float32 = 0.5) -> string {
         return job + " " + retries.to_string() + " " + (mode as int).to_string() + " " + ratio.to_string();
     };
@@ -227,7 +227,7 @@ reject("defaults-label.nra:2:[0-9]+: error\\[E0482\\]: no parameter named 'retry
 # records function.extension, and an importer enables it.
 file(WRITE "${source}/texts.nra" [=[
 let Texts = module (
-    export extension const shout = func(text: string, marks: int = 1) -> string => text + "!";
+    export extension let shout = func(text: string, marks: int = 1) -> string => text + "!";
 );
 ]=])
 neura(emit-ir "${source}/texts.nra" -o "${artifacts}/texts.nir")
@@ -538,13 +538,12 @@ let Tagged = module (
     .Internal
     export let secret = func() -> int => 4;
     export let open = func() -> int => secret();
-    export const Sealed = class ();
+    .Final
+    export let Sealed = class ();
     export let Locked = class (
         export last x: int;
         .Internal
-        export let init = func(x: int) {
-            instance.x = x;
-        };
+        export let init = func(x: int) => set;
     );
     export let locked = func() -> Locked => new Locked(5);
 );

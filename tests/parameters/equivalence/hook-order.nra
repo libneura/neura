@@ -3,7 +3,7 @@ import Std.Io.Console as console;
 import Std.Program as program;
 
 let log: string = "";
-const record_ = func(line: string) {
+let record_ = func(line: string) {
     if (log != "") { log += "\n"; }
     log += line;
 };
@@ -24,10 +24,10 @@ let LastDefault = class (
     | set: { record_("admit last default"); return value; };
 );
 
-const call = func(first: Session, second: Session, third: Session) {
+let call = func(first: Session, second: Session, third: Session) {
     record_("call");
 };
-const defaults = func(first: FirstDefault = nil, written: Session, last_: LastDefault = nil) {
+let defaults = func(first: FirstDefault = nil, written: Session, last_: LastDefault = nil) {
     record_("call defaults");
 };
 

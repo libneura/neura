@@ -2,11 +2,11 @@
 // Otherwise `with` is the name it may not be: a function named `with` and
 // its call are E0284, whose fix renames both, and the copy beside them
 // still reads as a copy.
-const User = record (id: int64, name: string);
-const with = func(x: int32) -> int32 => x;
+let User = record (id: int64, name: string);
+let with = func(x: int32) -> int32 => x;
 let y = with(3);
 let z = with((3 + 4) * 2);
-const copy = func(u: User) -> User => with(u) {
+let copy = func(u: User) -> User => with(u) {
     // a comment inside the copy
     name: "b"
 };

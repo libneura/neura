@@ -28,7 +28,7 @@ synchronized let Mailbox = class (
     export let visit_count = func -> int64 => visits;
 );
 
-const check = func(mailbox: Mailbox, entered: channels.Sender<int64>, letters: channels.Receiver<int64>,
+let check = func(mailbox: Mailbox, entered: channels.Sender<int64>, letters: channels.Receiver<int64>,
                  name: string) {
     console.print_line(mailbox.wait_for_letter(entered, letters, name));
 };

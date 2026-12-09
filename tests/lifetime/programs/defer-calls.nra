@@ -22,17 +22,17 @@ let Counter = class (
 );
 
 let Registry = class (
-    export static const clear = func() -> void {
+    export static let clear = func() -> void {
         console.print_line("registry cleared");
     };
 );
 
-const trace = func(text: string, value: int) -> int {
+let trace = func(text: string, value: int) -> int {
     console.print_line("evaluate " + text);
     return value;
 };
 
-const sum = func(values: int[]) -> void {
+let sum = func(values: int[]) -> void {
     let total = 0;
     for (let value: int in values) {
         total = total + value;
@@ -40,7 +40,7 @@ const sum = func(values: int[]) -> void {
     console.print_line("sum " + total.to_string());
 };
 
-const drop = func<T>(value: T) -> void {
+let drop = func<T>(value: T) -> void {
     console.print_line("drop " + value.to_string());
 };
 

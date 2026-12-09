@@ -7,7 +7,7 @@ import Std.Fs.Path as paths;
 import * from Std.Core.Result;
 import * from Std.Core.Unit;
 
-const first_bytes = func(path: paths.Path) -> Result<int> {
+let first_bytes = func(path: paths.Path) -> Result<int> {
     using (const source = files.open(path, files.OpenMode.Read)?) {
         let data = source.read(16)?;
         return Result<int>.Ok(data.length);
@@ -33,11 +33,11 @@ let Reader = class (
     };
 );
 
-const work = func(log: Log) -> void {
+let work = func(log: Log) -> void {
     log.write("task");
 };
 
-const forms = func() -> Result<int> {
+let forms = func() -> Result<int> {
     using (
         const log = new Log()
     )
@@ -58,7 +58,7 @@ const forms = func() -> Result<int> {
 };
 
 // A lambda that returns a Result may hold a `using` in a void function.
-const outer = func() -> void {
+let outer = func() -> void {
     let inner = func() -> Result<int> {
         using (const log = new Log()) {
             return Result<int>.Ok(1);
@@ -73,7 +73,7 @@ let Config = class (
 
 let Tools = module (export let using = func(a: Config, b: int) -> Config => a;);
 
-const names = func(config: Config) -> void {
+let names = func(config: Config) -> void {
     let kept = Tools.using(config, 1);
     Tools.using(config, 2).run();
 };

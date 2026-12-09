@@ -3,9 +3,9 @@ import Std.Io.Console as console;
 import Std.Program as program;
 import * from Std.Core.Pointer;
 
-const make_pointer = func(value: int64) -> Pointer<int64> => new(cell.of<int64>(value));
+let make_pointer = func(value: int64) -> Pointer<int64> => new(cell.of<int64>(value));
 
-const make_view = func -> ListPointer<int64> {
+let make_view = func -> ListPointer<int64> {
     let backing: int64[] = [1, 2, 3];
     return new(backing, 0, 3);
 };

@@ -38,26 +38,26 @@ import Std.Crypto.Pki.DerWriter as writer;
 export let Ocsp = module (
     /// @brief The CertID hash.
     .Since("0.3.0")
-    export const CertIdHash = enum (Sha1, Sha256, Sha384, Sha512);
+    export let CertIdHash = enum (Sha1, Sha256, Sha384, Sha512);
 
     /// @brief The responseStatus values of RFC 6960, section 4.2.1 (4 is unused).
     .Since("0.3.0")
-    export const ResponseStatus = enum (Successful, MalformedRequest, InternalError, TryLater, SigRequired, Unauthorized);
+    export let ResponseStatus = enum (Successful, MalformedRequest, InternalError, TryLater, SigRequired, Unauthorized);
 
     /// @brief The certStatus of a SingleResponse.
     .Since("0.3.0")
-    export const CertStatus = enum (Good, Revoked, Unknown);
+    export let CertStatus = enum (Good, Revoked, Unknown);
 
     /// @brief A CertID: hash algorithm, issuer name hash, issuer key hash and serial number. Compared by value.
-    .[Since("0.3.0")]
-    export const CertId = class (
+    .[Final, Since("0.3.0")]
+    export let CertId = class (
         export last hash_algorithm: Oid;
         export last issuer_name_hash: uint8[list];
         export last issuer_key_hash: uint8[list];
         /// @brief The serial number's two's-complement content bytes.
         export last serial: uint8[list];
 
-        export const init = func(algorithm: Oid, name_hash: uint8[list], key_hash: uint8[list], serial_number: uint8[list]) {
+        export let init = func(algorithm: Oid, name_hash: uint8[list], key_hash: uint8[list], serial_number: uint8[list]) {
             hash_algorithm = algorithm;
             issuer_name_hash = name_hash;
             issuer_key_hash = key_hash;
@@ -65,13 +65,13 @@ export let Ocsp = module (
         };
 
         /// @brief The DER of the CertID (hash parameters NULL, as openssl and RFC 6960 examples write them).
-        export const encode = func -> uint8[list] => writer.sequence(new([writer.sequence(new([writer.oid(hash_algorithm),
+        export let encode = func -> uint8[list] => writer.sequence(new([writer.sequence(new([writer.oid(hash_algorithm),
             writer.null()])), writer.octet_string(issuer_name_hash), writer.octet_string(issuer_key_hash),
             writer.tlv(0, false, 2, serial)]));
 
         /// @brief Whether this CertID names the certificate issued by the issuer (with this CertID's hash). Both
         /// certificates are read from their encodings; an encoding that does not parse names nothing.
-        export const matches = func(certificate: Certificate, issuer: Certificate) -> bool {
+        export let matches = func(certificate: Certificate, issuer: Certificate) -> bool {
             last hash = hash_of(hash_algorithm.dotted);
             match (hash) {
                 Optional.Some(h) => {
@@ -95,7 +95,7 @@ export let Ocsp = module (
             return false;
         };
 
-        export override const equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other !is that: CertId) {
                 return false;
             }
@@ -103,16 +103,16 @@ export let Ocsp = module (
                 && same(that.issuer_key_hash, issuer_key_hash) && same(that.serial, serial);
         };
 
-        export override const hash_code = func -> uint32 => der.hash_range(issuer_key_hash, 0, issuer_key_hash.length)
+        export override let hash_code = func -> uint32 => der.hash_range(issuer_key_hash, 0, issuer_key_hash.length)
             ^ der.hash_range(serial, 0, serial.length);
 
-        export override const to_string = func -> string => "CertId(" + oids.name_of(hash_algorithm.dotted) + ", serial "
+        export override let to_string = func -> string => "CertId(" + oids.name_of(hash_algorithm.dotted) + ", serial "
             + hex_of(serial) + ")";
     );
 
     /// @brief One SingleResponse.
-    .[Since("0.3.0")]
-    export const SingleResponse = class (
+    .[Final, Since("0.3.0")]
+    export let SingleResponse = class (
         export last cert_id: CertId;
         export last status: CertStatus;
         /// @brief The revocationTime of a revoked certificate.
@@ -122,7 +122,7 @@ export let Ocsp = module (
         export last this_update: instant.Instant;
         export last next_update: Optional<instant.Instant>;
 
-        export const init = func(id: CertId, cert_status: CertStatus, revoked_at: Optional<instant.Instant>, reason: int,
+        export let init = func(id: CertId, cert_status: CertStatus, revoked_at: Optional<instant.Instant>, reason: int,
             this_time: instant.Instant, next_time: Optional<instant.Instant>) {
             cert_id = id;
             status = cert_status;
@@ -133,7 +133,7 @@ export let Ocsp = module (
         };
 
         /// @brief Equal when the CertID, status, reason and times are.
-        export override const equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other !is that: SingleResponse) {
                 return false;
             }
@@ -142,17 +142,17 @@ export let Ocsp = module (
                 && same_time(that.revocation_time, revocation_time);
         };
 
-        export override const hash_code = func -> uint32 => cert_id.hash_code() ^ this_update.hash_code();
+        export override let hash_code = func -> uint32 => cert_id.hash_code() ^ this_update.hash_code();
 
-        export override const to_string = func -> string {
+        export override let to_string = func -> string {
             last word = if (status == CertStatus.Good) "good" else (if (status == CertStatus.Revoked) "revoked" else "unknown");
             return "SingleResponse(" + word + ", " + this_update.to_string() + ")";
         };
     );
 
     /// @brief A BasicOCSPResponse.
-    .[Since("0.3.0")]
-    export const BasicResponse = class (
+    .[Final, Since("0.3.0")]
+    export let BasicResponse = class (
         /// @brief The DER of ResponseData, which the signature covers.
         export last tbs_bytes: uint8[list];
         /// @brief The responder by name, or None when it is named by key hash.
@@ -168,7 +168,7 @@ export let Ocsp = module (
         /// @brief The certificates sent with the response (such as a delegated responder's).
         export last certificates: Certificate[list];
 
-        export const init = func(tbs: uint8[list], by_name: Optional<Name>, by_key: uint8[list], produced: instant.Instant,
+        export let init = func(tbs: uint8[list], by_name: Optional<Name>, by_key: uint8[list], produced: instant.Instant,
             items: SingleResponse[list], exts: Extension[list], algorithm: AlgorithmIdentifier, signature_bytes: uint8[list],
             certs: Certificate[list]) {
             tbs_bytes = tbs;
@@ -183,7 +183,7 @@ export let Ocsp = module (
         };
 
         /// @brief The nonce extension's value (the OCTET STRING contents), or empty.
-        export const nonce = func -> uint8[list] {
+        export let nonce = func -> uint8[list] {
             for (let e in extensions) {
                 if (e.oid.matches(oids.OcspNonce)) {
                     match (der.parse(e.value)) {
@@ -201,55 +201,55 @@ export let Ocsp = module (
         };
 
         /// @brief Equal when the signed data and the signature are.
-        export override const equals = func(other: class) -> bool => other is BasicResponse
+        export override let equals = func(other: class) -> bool => other is BasicResponse
             && same((other as BasicResponse).tbs_bytes, tbs_bytes) && same((other as BasicResponse).signature, signature);
 
-        export override const hash_code = func -> uint32 => der.hash_range(tbs_bytes, 0, tbs_bytes.length);
+        export override let hash_code = func -> uint32 => der.hash_range(tbs_bytes, 0, tbs_bytes.length);
 
-        export override const to_string = func -> string => $"BasicResponse({responses.length} responses)";
+        export override let to_string = func -> string => $"BasicResponse({responses.length} responses)";
     );
 
     /// @brief An OCSPResponse: the status and, when successful, the basic response.
-    .[Since("0.3.0")]
-    export const OcspResponse = class (
+    .[Final, Since("0.3.0")]
+    export let OcspResponse = class (
         export last status: ResponseStatus;
         export last basic: Optional<BasicResponse>;
         export last der_bytes: uint8[list];
 
-        export const init = func(response_status: ResponseStatus, body: Optional<BasicResponse>, encoded: uint8[list]) {
+        export let init = func(response_status: ResponseStatus, body: Optional<BasicResponse>, encoded: uint8[list]) {
             status = response_status;
             basic = body;
             der_bytes = encoded;
         };
 
-        export override const equals = func(other: class) -> bool => other is OcspResponse
+        export override let equals = func(other: class) -> bool => other is OcspResponse
             && same((other as OcspResponse).der_bytes, der_bytes);
 
-        export override const hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
+        export override let hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
 
-        export override const to_string = func -> string => $"OcspResponse({der_bytes.length} bytes)";
+        export override let to_string = func -> string => $"OcspResponse({der_bytes.length} bytes)";
     );
 
     /// @brief A parsed OCSPRequest (unsigned requests; a signature is kept but not checked).
-    .[Since("0.3.0")]
-    export const OcspRequest = class (
+    .[Final, Since("0.3.0")]
+    export let OcspRequest = class (
         export last cert_ids: CertId[list];
         /// @brief The nonce, or empty.
         export last nonce: uint8[list];
         export last der_bytes: uint8[list];
 
-        export const init = func(ids: CertId[list], nonce_bytes: uint8[list], encoded: uint8[list]) {
+        export let init = func(ids: CertId[list], nonce_bytes: uint8[list], encoded: uint8[list]) {
             cert_ids = ids;
             nonce = nonce_bytes;
             der_bytes = encoded;
         };
 
-        export override const equals = func(other: class) -> bool => other is OcspRequest
+        export override let equals = func(other: class) -> bool => other is OcspRequest
             && same((other as OcspRequest).der_bytes, der_bytes);
 
-        export override const hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
+        export override let hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
 
-        export override const to_string = func -> string => $"OcspRequest({cert_ids.length} certificates)";
+        export override let to_string = func -> string => $"OcspRequest({cert_ids.length} certificates)";
     );
 
     let same = func(a: uint8[list], b: uint8[list]) -> bool {

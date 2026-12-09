@@ -6,21 +6,21 @@
 // returns, are not places bound here and need none.
 import Std.Ui as ui;
 let total: int = 3;
-const increment = func(value: &int) {
+let increment = func(value: &int) {
     ++value;
 };
-const shown = func(value: &int) -> string => value.to_string();
-const choose = func(value: int) -> string => "value"
+let shown = func(value: &int) -> string => value.to_string();
+let choose = func(value: int) -> string => "value"
     or func(value: &int) -> string => "reference";
-const kept = func -> &int => total;
-const again = func -> &int {
+let kept = func -> &int => total;
+let again = func -> &int {
     return total;
 };
 let Holder = class (
     let backing: int = 5;
     export let alias: &int = backing;
 );
-const run = func {
+let run = func {
     let count = 1;
     increment(count);
     increment(value: count);

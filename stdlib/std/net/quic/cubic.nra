@@ -32,8 +32,8 @@ export let Cubic = module (
     const MaxOffsetMillis: int64 = 2000000;
 
     /// @brief One connection's CUBIC state.
-    .[NotThreadSafe]
-    export const Cubic = class implements CongestionController (
+    .[Final, NotThreadSafe]
+    export let Cubic = class implements CongestionController (
         /// @brief The maximum datagram size (SMSS) in bytes.
         export last max_datagram_size: int64;
         /// @brief True when fast convergence (section 4.7) is enabled.
@@ -61,7 +61,7 @@ export let Cubic = module (
 
         /// @brief A controller for a path with this maximum datagram size (1,200 through 65,527 bytes, else a
         /// trap), with or without fast convergence.
-        export const init = func(datagram_size: int64, use_fast_convergence: bool) {
+        export let init = func(datagram_size: int64, use_fast_convergence: bool) {
             check_datagram_size(datagram_size);
             max_datagram_size = datagram_size;
             fast_convergence = use_fast_convergence;
@@ -69,38 +69,38 @@ export let Cubic = module (
         };
 
         /// @brief The congestion window.
-        export const window = func -> int64 => cwnd;
+        export let window = func -> int64 => cwnd;
 
         /// @brief The slow-start threshold.
         .Pure
-        export const ssthresh = func -> int64 => threshold;
+        export let ssthresh = func -> int64 => threshold;
 
         /// @brief W_max in bytes (0 before the first congestion event or epoch).
         .Pure
-        export const max_window = func -> int64 => w_max;
+        export let max_window = func -> int64 => w_max;
 
         /// @brief K of the current epoch in milliseconds.
         .Pure
-        export const k_of_epoch = func -> int64 => k;
+        export let k_of_epoch = func -> int64 => k;
 
         /// @brief W_est in bytes.
         .Pure
-        export const reno_estimate = func -> int64 => w_est;
+        export let reno_estimate = func -> int64 => w_est;
 
         /// @brief The bytes in flight.
-        export const bytes_in_flight = func -> int64 => in_flight;
+        export let bytes_in_flight = func -> int64 => in_flight;
 
         /// @brief True when `bytes` more fit in the window.
-        export const can_send = func(bytes: int64) -> bool => in_flight + bytes <= cwnd;
+        export let can_send = func(bytes: int64) -> bool => in_flight + bytes <= cwnd;
 
         /// @brief Adds a sent packet to the bytes in flight.
-        export const on_packet_sent = func(bytes: int64, sent_nanos: int64) {
+        export let on_packet_sent = func(bytes: int64, sent_nanos: int64) {
             check_event(bytes, sent_nanos);
             in_flight += bytes;
         };
 
         /// @brief Grows the window for an acknowledgment; `delay_nanos` is the smoothed RTT.
-        export const on_packet_acked = func(bytes: int64, sent_nanos: int64, now_nanos: int64, delay_nanos: int64) {
+        export let on_packet_acked = func(bytes: int64, sent_nanos: int64, now_nanos: int64, delay_nanos: int64) {
             check_event(bytes, now_nanos);
             in_flight = remove_in_flight(in_flight, bytes);
             if (app_limited || sent_nanos <= recovery_start) {
@@ -141,14 +141,14 @@ export let Cubic = module (
         };
 
         /// @brief Removes lost bytes and reacts as to a congestion event.
-        export const on_packets_lost = func(bytes: int64, latest_sent_nanos: int64, now_nanos: int64) {
+        export let on_packets_lost = func(bytes: int64, latest_sent_nanos: int64, now_nanos: int64) {
             check_event(bytes, now_nanos);
             in_flight = remove_in_flight(in_flight, bytes);
             on_congestion_event(latest_sent_nanos, now_nanos);
         };
 
         /// @brief Multiplicative decrease with fast convergence (sections 4.6 and 4.7).
-        export const on_congestion_event = func(sent_nanos: int64, now_nanos: int64) {
+        export let on_congestion_event = func(sent_nanos: int64, now_nanos: int64) {
             check_event(0, now_nanos);
             if (sent_nanos <= recovery_start) {
                 return;
@@ -168,22 +168,22 @@ export let Cubic = module (
         };
 
         /// @brief Sets the minimum window, ends recovery and the epoch.
-        export const on_persistent_congestion = func {
+        export let on_persistent_congestion = func {
             cwnd = minimum_window(max_datagram_size);
             recovery_start = -1;
             epoch_start = -1;
         };
 
         /// @brief Whether the sender is application- or flow-control-limited.
-        export const set_app_limited = func(limited: bool) {
+        export let set_app_limited = func(limited: bool) {
             app_limited = limited;
         };
 
         /// @brief "Cubic".
-        export const name = func -> string => "Cubic";
+        export let name = func -> string => "Cubic";
 
         /// @brief Text such as "Cubic(window 12000, in flight 0)".
-        export override const to_string = func -> string =>
+        export override let to_string = func -> string =>
             "Cubic(window " + cwnd.to_string() + ", in flight " + in_flight.to_string() + ")";
     );
 

@@ -4,7 +4,7 @@ import Std.Program as program;
 import Std.Reflect.Type.TypeDescriptor as types;
 import Std.Reflect.Dynamic.Variant as variants;
 
-const Point = record (x: int32, y: int32);
+let Point = record (x: int32, y: int32);
 let Shape = class (
     export let label: string = "shape";
     export let area = func -> int32 => 0;

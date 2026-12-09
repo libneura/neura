@@ -6,7 +6,7 @@ let Resource = class implements closeable.Closeable (
     export let flush = func() -> void {};
     export let close = func -> Result<Unit> => Result<Unit>.Ok(Unit.Value);
 );
-const open = func() -> Resource => new Resource();
+let open = func() -> Resource => new Resource();
 let Owner = class (
     export let kept: Resource = nil;
     export let work = func() -> Result<int> {

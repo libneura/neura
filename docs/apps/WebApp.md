@@ -50,7 +50,7 @@ let page_view = html(title: string, counter: ui.View) {
     </main>
 };
 
-const make_counter = func -> ui.Component {
+let make_counter = func -> ui.Component {
     last count = new ui.State<int32>(0);
     last add = new func(event: ui.ClickEvent) {
         count.update(func(value: int32) -> int32 => value + 1);

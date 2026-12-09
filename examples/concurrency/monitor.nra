@@ -22,7 +22,7 @@ let Reading = class (
 /// Fahrenheit, rounded down. Pure: it depends only on its argument, so the
 /// optimizer may reuse a result, and the compiler checks the promise.
 .Pure
-const fahrenheit = func(celsius: int64) -> int64 => celsius * 9 / 5 + 32;
+let fahrenheit = func(celsius: int64) -> int64 => celsius * 9 / 5 + 32;
 
 /// The statistics of every reading, shared by the tasks that record them.
 /// Every exported method runs under the instance's guard.
@@ -62,7 +62,7 @@ synchronized let Statistics = class (
 
 /// Task-safe: it touches no module state, which the compiler checks.
 .ThreadSafe
-const measure = func(statistics: Statistics, sensor: string, base: int64) -> int64 =>
+let measure = func(statistics: Statistics, sensor: string, base: int64) -> int64 =>
     statistics.record_all(new Reading(sensor, base), new Reading(sensor, base + 2));
 
 let Main = module:program.Entry (

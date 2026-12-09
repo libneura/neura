@@ -10,9 +10,9 @@ let Box = class (
 
 let counter: int = 0;
 
-const call = func(make: func() -> Box) -> Box => make();
+let call = func(make: func() -> Box) -> Box => make();
 
-const run = func() {
+let run = func() {
     let made = call(func -> Box {
         counter += 1;
         return new Box();

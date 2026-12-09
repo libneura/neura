@@ -13,24 +13,27 @@ import Std.Ui as ui;
 .Since("0.3.0")
 export let Web = module (
     /// @brief Reads the event encoding, version 1.
-    .[NotThreadSafe]
-    const Reader = class (bytes: uint8[list]) (
+    .[Final, NotThreadSafe]
+    let Reader = class (
+        last bytes: uint8[list];
         let at: int = 0;
 
-        const need = func(count: int) {
+        export let init = func(bytes: uint8[list]) => set;
+
+        let need = func(count: int) {
             if (at + count > bytes.length) {
                 trap_with_message("invalid UI event batch: truncated");
             }
         };
 
-        export const u8 = func -> uint8 {
+        export let u8 = func -> uint8 {
             need(1);
             last value = bytes[at];
             at += 1;
             return value;
         };
 
-        export const u32 = func -> uint32 {
+        export let u32 = func -> uint32 {
             need(4);
             last value = (bytes[at] as uint32) | ((bytes[at + 1] as uint32) << 8) | ((bytes[at + 2] as uint32) << 16)
                 | ((bytes[at + 3] as uint32) << 24);
@@ -38,7 +41,7 @@ export let Web = module (
             return value;
         };
 
-        export const i32 = func -> int32 {
+        export let i32 = func -> int32 {
             last raw = u32();
             if (raw >= 2147483648) {
                 return ((raw as int64) - 4294967296) as int32;
@@ -46,17 +49,17 @@ export let Web = module (
             return raw as int32;
         };
 
-        export const u64 = func -> uint64 {
+        export let u64 = func -> uint64 {
             last low = u32() as uint64;
             last high = u32() as uint64;
             return low | (high << 32);
         };
 
-        export const f64 = func -> float64 => float64.from_bits(u64());
+        export let f64 = func -> float64 => float64.from_bits(u64());
 
-        export const flag = func -> bool => u8() != 0;
+        export let flag = func -> bool => u8() != 0;
 
-        export const text = func -> string {
+        export let text = func -> string {
             last count = u32() as int;
             need(count);
             last part: uint8[list] = new;
@@ -71,25 +74,24 @@ export let Web = module (
             return decoded[1];
         };
 
-        export const modifiers = func -> ui.Modifiers {
+        export let modifiers = func -> ui.Modifiers {
             last bits = u8();
             return new ui.Modifiers((bits & 1) != 0, (bits & 2) != 0, (bits & 4) != 0, (bits & 8) != 0);
         };
 
-        export const done = func -> bool => at == bytes.length;
+        export let done = func -> bool => at == bytes.length;
 
         /// @brief `Reader(` the position and the length `)`.
-        export override const to_string = func -> string =>
+        export override let to_string = func -> string =>
             "Reader(" + at.to_string() + " of " + bytes.length.to_string() + ")";
     );
 
     /// @brief What the browser host keeps for one root.
-    .[NotThreadSafe]
-    const Mounted = class (
-        export selector: string,
+    .[Final, NotThreadSafe]
+    let Mounted = class (
+        export last selector: string;
         /// The handle the browser issued; it changes when a reset reopens the root.
-        export let provider: int64,
-    ) (
+        export let provider: int64;
         export let reconciler: reconcile.Reconciler = new reconcile.Reconciler();
         /// Set when the browser's event wait failed with an error other than a cancellation: no event will come.
         export let failed: bool = false;
@@ -97,8 +99,10 @@ export let Web = module (
         export let registered: int = 0;
         export let open: bool = true;
 
+        export let init = func(selector: string, provider: int64) => set;
+
         /// @brief `Mounted(` the selector and the browser's handle `)`.
-        export override const to_string = func -> string =>
+        export override let to_string = func -> string =>
             "Mounted(" + selector + ", " + provider.to_string() + (if (open) ")" else ", closed)");
     );
 
@@ -139,15 +143,15 @@ export let Web = module (
 
     // What one race saw. `posted` events or a navigation, a `completed` command ticket, a `failed` event wait or a
     // closed root, or nothing (a navigation wait that ended without a navigation): the caller races again.
-    .[NotThreadSafe]
-    const RaceResult = class (
+    .[Final, NotThreadSafe]
+    let RaceResult = class (
         export let posted: bool = false;
         export let completed: bool = false;
         export let ticket: uint64 = 0;
         export let failed: bool = false;
 
         /// @brief `RaceResult(` what the race saw `)`.
-        export override const to_string = func -> string =>
+        export override let to_string = func -> string =>
             "RaceResult(" + (if (posted) "posted" else "") + (if (completed) " completed " + ticket.to_string() else "")
             + (if (failed) " failed" else "") + ")";
     );
@@ -158,14 +162,14 @@ export let Web = module (
     /// `ui.TaskHost`: a root waits for the browser's events, the page's navigations (back, forward, an edited
     /// address) and command completions together, so neither a running command nor a pending navigation holds
     /// the others.
-    .[NotThreadSafe]
-    export const Host = class implements ui.Host, ui.HistoryHost, ui.FocusHost, ui.TaskHost (
+    .[Final, NotThreadSafe]
+    export let Host = class implements ui.Host, ui.HistoryHost, ui.FocusHost, ui.TaskHost (
         let roots: Mounted[list] = new;
         // Set when the page refused a navigation wait (no history service, or another root of the page already
         // waits): this host's roots stop listening for navigations.
         let history_off: bool = false;
 
-        const path_of = func(outcome: host.PathOutcome, fallback: string) -> string {
+        let path_of = func(outcome: host.PathOutcome, fallback: string) -> string {
             match (outcome) {
                 host.PathOutcome.Ok(path) => {
                     return path;
@@ -177,22 +181,22 @@ export let Web = module (
         };
 
         /// @brief The page's current path, or `/` when the page keeps no history.
-        export const location = func -> string => path_of(host.current_path(), "/");
+        export let location = func -> string => path_of(host.current_path(), "/");
 
         /// @brief Adds a history entry for `path` without loading a page; returns the current path.
-        export const push_location = func(path: string) -> string => path_of(host.push_path(path), path);
+        export let push_location = func(path: string) -> string => path_of(host.push_path(path), path);
 
         /// @brief Replaces the current history entry with `path`; returns the current path.
-        export const replace_location = func(path: string) -> string => path_of(host.replace_path(path), path);
+        export let replace_location = func(path: string) -> string => path_of(host.replace_path(path), path);
 
         /// @brief The `href` of a link to `path` in the page's routing mode (`neura.history.link`): `#/parts/7`
         /// with hash routing, `/parts/7` below the bundle's base with history routing; the hash form when the page
         /// keeps no history.
-        export const link = func(path: string) -> string => path_of(host.link_path(path), "#" + path);
+        export let link = func(path: string) -> string => path_of(host.link_path(path), "#" + path);
 
         /// @brief Moves the keyboard focus to the element of the root whose `id` is `element_id`
         /// (`neura.ui.focus`); false when the root is closed or holds no such element.
-        export const focus = func(root: uint64, element_id: string) -> bool {
+        export let focus = func(root: uint64, element_id: string) -> bool {
             last mounted = entry(root);
             if (!mounted.open) {
                 return false;
@@ -207,7 +211,7 @@ export let Web = module (
             }
         };
 
-        const entry = func(root: uint64) -> Mounted {
+        let entry = func(root: uint64) -> Mounted {
             last index = (root as int) - 1;
             if (index < 0 || index >= roots.length) {
                 trap_with_message("invalid argument: not a root of this host");
@@ -216,7 +220,7 @@ export let Web = module (
         };
 
         /// @brief Opens a root on the first element `target` (a CSS selector) matches.
-        export const open = func(target: string) -> result.Result<uint64> {
+        export let open = func(target: string) -> result.Result<uint64> {
             match (host.open_root(target)) {
                 host.HandleOutcome.Ok(handle) => {
                     roots.append(new Mounted(target, handle));
@@ -230,7 +234,7 @@ export let Web = module (
 
         /// @brief Reconciles the turn's renders with the mounted tree, registers new templates, and applies the
         /// encoded operations. A refused tree changes nothing; a browser failure faults the root.
-        export const commit = func(root: uint64, batch: ui.Commit) -> result.Result<ui.RenderOutcome> {
+        export let commit = func(root: uint64, batch: ui.Commit) -> result.Result<ui.RenderOutcome> {
             last mounted = entry(root);
             if (!mounted.open) {
                 return result.Result<ui.RenderOutcome>.Err(error.custom("ui.web", "the root is closed"));
@@ -265,7 +269,7 @@ export let Web = module (
         /// @brief Waits for the browser's next events, decodes them and posts each to its listener's component.
         /// A root whose router listens for navigations waits for the page's next navigation at the same time and
         /// posts it with `post_navigation`. False when the root was closed or the wait failed.
-        export const wait = func(root: ui.Root) -> bool {
+        export let wait = func(root: ui.Root) -> bool {
             last mounted = entry(root.host_handle());
             if (!mounted.open || mounted.failed) {
                 return false;
@@ -300,7 +304,7 @@ export let Web = module (
         /// navigation, `Completed(ticket)`, or `Idle` when the event wait failed and only completions remain.
         /// Each wait is a cancellable host request in a scope of its own; the losers are cancelled, and an answer
         /// that arrived meanwhile is posted too, so no event is lost.
-        export const wait_with = func(root: ui.Root, completions: channels.Receiver<uint64>) -> ui.Wake {
+        export let wait_with = func(root: ui.Root, completions: channels.Receiver<uint64>) -> ui.Wake {
             last mounted = entry(root.host_handle());
             if (!mounted.open || mounted.failed) {
                 return ui.Wake.Idle;
@@ -321,7 +325,7 @@ export let Web = module (
         };
 
         // One race between the root's event wait, a navigation wait and `completions`.
-        const race = func(root: ui.Root, mounted: Mounted, completions: channels.Receiver<uint64>) -> RaceResult {
+        let race = func(root: ui.Root, mounted: Mounted, completions: channels.Receiver<uint64>) -> RaceResult {
             last seen = new RaceResult();
             last listen = !history_off && root.listens_for_navigation();
             last provider = mounted.provider;
@@ -365,7 +369,7 @@ export let Web = module (
             return seen;
         };
 
-        const take_events = func(root: ui.Root, mounted: Mounted, got: host.BytesOutcome, seen: RaceResult) {
+        let take_events = func(root: ui.Root, mounted: Mounted, got: host.BytesOutcome, seen: RaceResult) {
             match (got) {
                 host.BytesOutcome.Ok(bytes) => {
                     if (post_batch(root, mounted, bytes) > 0) {
@@ -384,7 +388,7 @@ export let Web = module (
             }
         };
 
-        const take_path = func(root: ui.Root, moved: host.PathOutcome, seen: RaceResult) {
+        let take_path = func(root: ui.Root, moved: host.PathOutcome, seen: RaceResult) {
             match (moved) {
                 host.PathOutcome.Ok(path) => {
                     root.post_navigation(path);
@@ -399,10 +403,10 @@ export let Web = module (
         };
 
         /// @brief Nothing to do: the browser queues the changed inputs after its overflow record.
-        export const resynchronize = func(root: ui.Root) {};
+        export let resynchronize = func(root: ui.Root) {};
 
         /// @brief Empties a faulted root by closing it and opening a new one on the same element.
-        export const reset = func(root: uint64) {
+        export let reset = func(root: uint64) {
             last mounted = entry(root);
             if (!mounted.open) {
                 return;
@@ -421,7 +425,7 @@ export let Web = module (
         };
 
         /// @brief Closes the root: the browser empties its element and detaches its listeners.
-        export const close = func(root: uint64) {
+        export let close = func(root: uint64) {
             last mounted = entry(root);
             if (!mounted.open) {
                 return;
@@ -432,7 +436,7 @@ export let Web = module (
         };
 
         /// @brief The browser's counts for the root (`neura.ui.stats`); zeros once it is closed.
-        export const stats = func(root: uint64) -> ui.HostStats {
+        export let stats = func(root: uint64) -> ui.HostStats {
             last mounted = entry(root);
             if (mounted.open) {
                 match (host.stats(mounted.provider)) {
@@ -445,7 +449,7 @@ export let Web = module (
             return new ui.HostStats(0, 0, 0, 0);
         };
 
-        const deliver = func<E>(root: ui.Root, mounted: Mounted, handler: uint64, coalesce: bool, event: E) {
+        let deliver = func<E>(root: ui.Root, mounted: Mounted, handler: uint64, coalesce: bool, event: E) {
             last target = mounted.reconciler.target_of(handler);
             if (target == nil) {
                 // The listener was removed by a commit after the browser queued the event.
@@ -458,7 +462,7 @@ export let Web = module (
         };
 
         // Posts the records of one event batch in order; returns the number of records.
-        const post_batch = func(root: ui.Root, mounted: Mounted, bytes: uint8[list]) -> int {
+        let post_batch = func(root: ui.Root, mounted: Mounted, bytes: uint8[list]) -> int {
             last reader = new Reader(bytes);
             if (reader.u8() != 1) {
                 trap_with_message("invalid UI event batch: unknown encoding");
@@ -531,7 +535,7 @@ export let Web = module (
         };
 
         /// @brief `WebHost(` the number of roots opened `)`.
-        export override const to_string = func -> string => "WebHost(" + roots.length.to_string() + " roots)";
+        export override let to_string = func -> string => "WebHost(" + roots.length.to_string() + " roots)";
     );
 
     /// @brief Mounts `component` on the first element that `selector` matches and commits its first render.

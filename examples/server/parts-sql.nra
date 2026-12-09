@@ -41,7 +41,8 @@ let PartsSql = module:program.Entry (
     };
 
     /// @brief One stored part.
-    const Part = class (
+    .Final
+    let Part = class (
         /// @brief The database's identifier.
         export last id: int64;
         /// @brief The unique code.
@@ -52,7 +53,7 @@ let PartsSql = module:program.Entry (
         export last note: Optional<string>;
 
         /// @brief Builds a part.
-        export const init = func(id_value: int64, code_value: string, quantity_value: int64,
+        export let init = func(id_value: int64, code_value: string, quantity_value: int64,
             note_value: Optional<string>) {
             id = id_value;
             code = code_value;
@@ -61,7 +62,7 @@ let PartsSql = module:program.Entry (
         };
 
         /// @brief The part as a JSON object.
-        export const to_json = func -> json.JsonValue {
+        export let to_json = func -> json.JsonValue {
             last members: (string, json.JsonValue)[list] = new;
             members.append(("id", json.number_of_int64(id)));
             members.append(("code", json.JsonValue.Text(code)));
@@ -74,21 +75,22 @@ let PartsSql = module:program.Entry (
         };
 
         /// @brief The code and identifier.
-        export override const to_string = func -> string => "Part(" + id.to_string() + ", " + code + ")";
+        export override let to_string = func -> string => "Part(" + id.to_string() + ", " + code + ")";
     );
 
     /// @brief The SQL of the parts; the only place that knows the table.
-    const PartRepository = class (
+    .Final
+    let PartRepository = class (
         /// @brief The host's pool.
         last pool: sql.Pool;
 
         /// @brief Uses `parts_pool`.
-        export const init = func(parts_pool: sql.Pool) {
+        export let init = func(parts_pool: sql.Pool) {
             pool = parts_pool;
         };
 
         /// @brief At most 100 parts in identifier order.
-        export const list = func -> Result<Part[list]> {
+        export let list = func -> Result<Part[list]> {
             match (pool.query_page("SELECT id, code, quantity, note FROM parts ORDER BY id", 100)) {
                 Result.Err(problem) => {
                     return Result<Part[list]>.Err(problem);
@@ -111,7 +113,7 @@ let PartsSql = module:program.Entry (
         };
 
         /// @brief The part `id`, or an error of kind NotFound.
-        export const find = func(id: int64) -> Result<Part> {
+        export let find = func(id: int64) -> Result<Part> {
             return match (pool.query_one("SELECT id, code, quantity, note FROM parts WHERE id = $1", id)) {
                 Result.Err(problem) => Result<Part>.Err(problem),
                 Result.Ok(row) => part_of(row),
@@ -119,7 +121,7 @@ let PartsSql = module:program.Entry (
         };
 
         /// @brief Stores a new part and returns it with its identifier.
-        export const create = func(code: string, quantity: int64, note: Optional<string>) -> Result<Part> {
+        export let create = func(code: string, quantity: int64, note: Optional<string>) -> Result<Part> {
             last row = pool.query_one(
                 "INSERT INTO parts (code, quantity, note) VALUES ($1, $2, $3) RETURNING id, code, quantity, note",
                 code, quantity, note_value(note));
@@ -130,7 +132,7 @@ let PartsSql = module:program.Entry (
         };
 
         /// @brief Changes a part's quantity and note in one transaction; NotFound when it does not exist.
-        export const update = func(id: int64, quantity: int64, note: Optional<string>) -> Result<Part> {
+        export let update = func(id: int64, quantity: int64, note: Optional<string>) -> Result<Part> {
             return sql.in_transaction<Part>(pool, new func(transaction: sql.Transaction) -> Result<Part> {
                 last changed = transaction.execute("UPDATE parts SET quantity = $2, note = $3 WHERE id = $1",
                     id, quantity, note_value(note));
@@ -152,7 +154,7 @@ let PartsSql = module:program.Entry (
         };
 
         /// @brief Deletes a part: whether it existed.
-        export const delete = func(id: int64) -> Result<bool> {
+        export let delete = func(id: int64) -> Result<bool> {
             return match (pool.execute("DELETE FROM parts WHERE id = $1", id)) {
                 Result.Err(problem) => Result<bool>.Err(problem),
                 Result.Ok(count) => Result<bool>.Ok(count > 0),
@@ -160,7 +162,7 @@ let PartsSql = module:program.Entry (
         };
 
         /// @brief A fixed description; never the pool's URL.
-        export override const to_string = func -> string => "PartRepository(" + pool.name + ")";
+        export override let to_string = func -> string => "PartRepository(" + pool.name + ")";
     );
 
     /// @brief The SQL value of an optional note.

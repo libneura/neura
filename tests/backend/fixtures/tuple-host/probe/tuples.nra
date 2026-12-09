@@ -1,7 +1,7 @@
 // A test service in a trusted library tree: a host call that takes and gives a tuple, and a callback that takes
 // and gives one. The host sees one word for each value, a tuple in its heap layout.
 export let Tuples = module (
-    export const Reply = enum (Ok((int, (string, bool))), Error(uint32));
+    export let Reply = enum (Ok((int, (string, bool))), Error(uint32));
 
     /// The host returns its argument after calling `visit` on a pair.
     export let echo = func(pair: (int, (string, bool))) -> Reply host("neura.test.echo", 1);

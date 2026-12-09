@@ -9,6 +9,6 @@ let Box = class (
 
 let held: Box = new Box();
 
-const run = func() {
+let run = func() {
     let guard = guards.create<Box>(func -> Box => held);
 };

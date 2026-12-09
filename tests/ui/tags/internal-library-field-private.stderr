@@ -1,8 +1,8 @@
 error[E0911]: field 'core' is internal to its library
-   --> $DIR/internal-library-field-private.nra:6:59
+   --> $DIR/internal-library-field-private.nra:6:57
     |
-  6 | const numbers = func(key: rsa.RsaPrivateKey) -> string => key.core.to_string();
-    |                                                           ^^^^^^^^ used outside the library that declares it
+  6 | let numbers = func(key: rsa.RsaPrivateKey) -> string => key.core.to_string();
+    |                                                         ^^^^^^^^ used outside the library that declares it
    ::: $ROOT/stdlib/std/crypto/asymmetric/rsa.nra:127:9
     |
 127 |         .Internal

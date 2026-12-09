@@ -3,5 +3,5 @@ import * from Std.Core.Optional;
 import * from Std.Core.Result;
 import Std.Core.Error as errors;
 import * from Std.Core.Error;
-const parse = func(text: string) -> Result<int> => Result<int>.Ok(1);
+let parse = func(text: string) -> Result<int> => Result<int>.Ok(1);
 let value = parse("1")?;

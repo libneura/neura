@@ -19,11 +19,11 @@ import Std.Net.Quic.QuicStream as streams;
 import Std.Net.Quic.SessionTicket as tickets;
 import Std.Net.Tls.TlsConfig as tls;
 
-const idle = func(incoming: channels.Receiver<int>) {
+let idle = func(incoming: channels.Receiver<int>) {
     let _ = incoming.receive();
 };
 
-const compute = func {
+let compute = func {
     console.print_line("client computing");
     let spins = 0;
     while (true) {

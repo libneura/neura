@@ -1,5 +1,5 @@
 // Every accepted way to construct a list, and an array literal that stays an array.
-const total = func(values: int[list]) -> int {
+let total = func(values: int[list]) -> int {
     return values.length;
 };
 
@@ -7,11 +7,11 @@ let Bag = class (
     export let items: int[list] = new([1, 2, 3]);
 );
 
-const make = func(count: int) -> int[list] {
+let make = func(count: int) -> int[list] {
     return new(0 .. count);
 };
 
-const wrap = func<T>(item: T) -> T[list] {
+let wrap = func<T>(item: T) -> T[list] {
     return new([item]);
 };
 
@@ -23,19 +23,19 @@ let Pair = class (
 );
 
 // `new(...)` chooses the class or the list from the parameter that it fits.
-const measure = func(pair: Pair) -> int {
+let measure = func(pair: Pair) -> int {
     return pair.a;
 } or func(items: int[list]) -> int {
     return items.length;
 };
 
-const kind = func(items: int[list]) -> int {
+let kind = func(items: int[list]) -> int {
     return items.length;
 } or func(items: string[list]) -> int {
     return items.length + 10;
 };
 
-const main = func() -> int {
+let main = func() -> int {
     let by_class = measure(new(1, 2));
     let by_list = measure(new int[list](0 .. 4));
     let by_type = kind(new([1, 2])) + kind(new(["a"]));

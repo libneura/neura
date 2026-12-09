@@ -234,7 +234,7 @@ let App = module:program.Entry (
         # to_string (the getter and the override would print).
         path = self.source('records.nra', '''import Std.Io.Console as console;
 import Std.Program as program;
-const User = record (id: int64, name: string);
+let User = record (id: int64, name: string);
 let Badge = class (
     export let label: string = "stored";
         | get: {
@@ -366,9 +366,9 @@ let Box = class (
     export let item: any = nil;
     export let last_value: int = 5;
 );
-const one32 = func -> uint32 => 1;
-const one64 = func -> uint64 => 1;
-const blank = func -> string => "";
+let one32 = func -> uint32 => 1;
+let one64 = func -> uint64 => 1;
+let blank = func -> string => "";
 let Group = module (
     export let tag: uint32 = one32();
     export let bits: uint64 = one64();
@@ -823,8 +823,8 @@ let App = module:program.Entry (
         # (docs/lang/Types.md, "Recursive enums").
         source = """import Std.Program as program;
 import Std.Io.Console as console;
-const Tree = enum (Leaf(int), Node(Tree, Tree));
-const sum = func(tree: Tree) -> int => match (tree) {
+let Tree = enum (Leaf(int), Node(Tree, Tree));
+let sum = func(tree: Tree) -> int => match (tree) {
     Tree.Leaf(value) => value,
     Tree.Node(left, right) => sum(left) + sum(right),
 };
@@ -855,13 +855,13 @@ let App = module:program.Entry (
 
     VALUE_MEMBERS = """import Std.Program as program;
 import Std.Io.Console as console;
-const Tree = enum (Leaf(int), Node(Tree, Tree));
-const Flat = enum (Leaf(int), Pair(int, int));
-const sum = func(tree: Tree) -> int => match (tree) {
+let Tree = enum (Leaf(int), Node(Tree, Tree));
+let Flat = enum (Leaf(int), Pair(int, int));
+let sum = func(tree: Tree) -> int => match (tree) {
     Tree.Leaf(value) => value,
     Tree.Node(left, right) => sum(left) + sum(right),
 };
-const show = func(flat: Flat) -> string => flat.to_string();
+let show = func(flat: Flat) -> string => flat.to_string();
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let tree = Tree.Node(Tree.Leaf(1), Tree.Node(Tree.Leaf(2), Tree.Leaf(3)));
@@ -972,7 +972,7 @@ let App = module:program.Entry (
         # the stack trace have no source and line 0.
         source = """import Std.Program as program;
 import Std.Io.Console as console;
-const Tree = enum (Leaf(int), Node(Tree, Tree));
+let Tree = enum (Leaf(int), Node(Tree, Tree));
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let tree = Tree.Leaf(0);
@@ -1013,7 +1013,7 @@ let Label = class (
     export let text: string = "";
     export override let to_string = func -> string => "<" + text + ">";
 );
-const Tag = enum (Plain(int), Named(Label));
+let Tag = enum (Plain(int), Named(Label));
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let label: Label = new;
@@ -1069,7 +1069,7 @@ let App = module:program.Entry (
     def test_spawned_task_has_real_threads_frames_and_values(self):
         source = """import Std.Program as program;
 import Std.Io.Console as console;
-const do_work = func(input: int32) -> int32 {
+let do_work = func(input: int32) -> int32 {
     let result = input + 1;
     return result;
 };

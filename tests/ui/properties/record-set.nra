@@ -4,4 +4,4 @@ let Renamable = interface (
         | get;
         | set;
 );
-const User = record implements Renamable (name: string);
+let User = record implements Renamable (name: string);

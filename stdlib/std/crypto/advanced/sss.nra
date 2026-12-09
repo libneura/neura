@@ -45,8 +45,8 @@ export let Sss = module (
     /// @brief A GF(2^8) share: the x-coordinate (1 to 255) and one y byte per secret byte, in secret memory.
     /// `to_string` never prints the y bytes. Equality is identity, as for `SecretBytes`.
     /// @see [Std.Crypto.Advanced.Sss](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Sss)
-    .[Since("0.3.0")]
-    export const Gf256Share = class (
+    .[Final, Since("0.3.0")]
+    export let Gf256Share = class (
         /// @brief The x-coordinate, from 1 to 255.
         /// @see [Std.Crypto.Advanced.Sss](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Sss)
         .Since("0.3.0")
@@ -56,7 +56,7 @@ export let Sss = module (
         /// @brief A share from its x-coordinate and y bytes; x = 0 or no y bytes trap.
         /// @see [Std.Crypto.Advanced.Sss](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Sss)
         .Since("0.3.0")
-        export const init = func(share_x: uint8, y: uint8[list]) {
+        export let init = func(share_x: uint8, y: uint8[list]) {
             crypto_policy.require(Algorithm.Shamir);
             if (share_x == 0 || y.length == 0) {
                 trap_with_message("invalid argument: a Shamir share needs x from 1 to 255 and at least one y byte");
@@ -68,19 +68,19 @@ export let Sss = module (
         /// @brief The number of y bytes, which is the secret's length.
         /// @see [Std.Crypto.Advanced.Sss](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Sss)
         .Since("0.3.0")
-        export const length = func -> int => value.length();
+        export let length = func -> int => value.length();
 
         /// @brief The y bytes.
         /// @see [Std.Crypto.Advanced.Sss](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Sss)
         .NoDiscard
         .Since("0.3.0")
-        export const expose = func -> uint8[list] => value.expose();
+        export let expose = func -> uint8[list] => value.expose();
 
         /// @brief Vault's layout: the y bytes followed by the x byte.
         /// @see [Std.Crypto.Advanced.Sss](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Sss)
         .NoDiscard
         .Since("0.3.0")
-        export const to_bytes = func -> uint8[list] {
+        export let to_bytes = func -> uint8[list] {
             let out = words.copy(value.expose());
             out.append(x);
             return out;
@@ -89,19 +89,19 @@ export let Sss = module (
         /// @brief Overwrites the y bytes.
         /// @see [Std.Crypto.Advanced.Sss](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Sss)
         .Since("0.3.0")
-        export const wipe = func => value.wipe();
+        export let wipe = func => value.wipe();
 
         /// @brief A fixed display that redacts the share.
         /// @see [Std.Crypto.Advanced.Sss](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Sss)
         .Since("0.3.0")
-        export override const to_string = func -> string => "Gf256Share(<redacted>)";
+        export override let to_string = func -> string => "Gf256Share(<redacted>)";
     );
 
     /// @brief A prime-field share: the x-coordinate (at least 1) and the 66-byte big-endian value f(x) below
     /// 2^521 - 1, in secret memory. `to_string` never prints the value. Equality is identity.
     /// @see [Std.Crypto.Advanced.Sss](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Sss)
-    .[Since("0.3.0")]
-    export const PrimeShare = class (
+    .[Final, Since("0.3.0")]
+    export let PrimeShare = class (
         /// @brief The x-coordinate, at least 1.
         /// @see [Std.Crypto.Advanced.Sss](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Sss)
         .Since("0.3.0")
@@ -112,7 +112,7 @@ export let Sss = module (
         /// p trap (use `parse_prime_share` for outside input).
         /// @see [Std.Crypto.Advanced.Sss](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Sss)
         .Since("0.3.0")
-        export const init = func(share_x: int, y: uint8[list]) {
+        export let init = func(share_x: int, y: uint8[list]) {
             crypto_policy.require(Algorithm.Shamir);
             if (share_x < 1 || y.length != PrimeValueBytes || mp.less(mp.from_bytes_be(y, 17), mp.from_hex(PrimeHex, 17)) == 0) {
                 trap_with_message("invalid argument: a prime-field share needs x >= 1 and a 66-byte value below 2^521 - 1");
@@ -125,13 +125,13 @@ export let Sss = module (
         /// @see [Std.Crypto.Advanced.Sss](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Sss)
         .NoDiscard
         .Since("0.3.0")
-        export const expose = func -> uint8[list] => value.expose();
+        export let expose = func -> uint8[list] => value.expose();
 
         /// @brief x as 4 big-endian bytes followed by the 66 value bytes.
         /// @see [Std.Crypto.Advanced.Sss](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Sss)
         .NoDiscard
         .Since("0.3.0")
-        export const to_bytes = func -> uint8[list] {
+        export let to_bytes = func -> uint8[list] {
             let out: uint8[list] = new;
             words.append32_be(out, x as uint32);
             words.append_all(out, value.expose());
@@ -141,12 +141,12 @@ export let Sss = module (
         /// @brief Overwrites the value bytes.
         /// @see [Std.Crypto.Advanced.Sss](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Sss)
         .Since("0.3.0")
-        export const wipe = func => value.wipe();
+        export let wipe = func => value.wipe();
 
         /// @brief A fixed display that redacts the share.
         /// @see [Std.Crypto.Advanced.Sss](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Sss)
         .Since("0.3.0")
-        export override const to_string = func -> string => "PrimeShare(<redacted>)";
+        export override let to_string = func -> string => "PrimeShare(<redacted>)";
     );
 
     /// @brief a b in GF(2^8) modulo 0x11B, by shift and add with masks.

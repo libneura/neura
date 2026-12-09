@@ -11,28 +11,29 @@ import * from Std.Core.Unit;
 .Since("0.1.0")
 export let Scope = module (
     /// @brief A scope's cancellation signal and deadline.
-    export const Scope = class (
+    .Final
+    export let Scope = class (
         last id: uint64;
 
-        const init = func(scope_id: uint64) {
+        let init = func(scope_id: uint64) {
             id = scope_id;
         };
 
         /// @brief Requests cancellation of the scope's tasks and all their descendants. Idempotent, and it
         /// cannot be undone. It wakes their parked channel operations and cancellable host requests; it never
         /// interrupts a running task, and the scope's exit still waits for every task.
-        export const cancel = func {
+        export let cancel = func {
             cancel_scope(id);
         };
 
         /// @brief Whether cancellation of this scope was requested, by cancel or by its deadline.
-        export const is_cancelled = func -> bool => scope_cancelled(id);
+        export let is_cancelled = func -> bool => scope_cancelled(id);
 
         /// @brief Cancels the scope once the duration has passed on the monotonic clock. Needs the clock
         /// capability. A later call replaces this scope's own deadline; its tasks still observe the earlier
         /// of it and any deadline they inherited.
         .NoDiscard(reason: "without the clock capability no deadline is set")
-        export const cancel_after = func(span: duration.Duration) -> result.Result<Unit> =>
+        export let cancel_after = func(span: duration.Duration) -> result.Result<Unit> =>
             match (system_clock.create().monotonic()) {
                 result.Result.Ok(now) => arm(now.to_nanos() + span.to_nanos()),
                 result.Result.Err(error) => result.Result<Unit>.Err(error),
@@ -40,7 +41,7 @@ export let Scope = module (
 
         /// @brief Cancels the scope at the instant. Needs the clock capability.
         .NoDiscard(reason: "without the clock capability no deadline is set")
-        export const cancel_at = func(moment: instant.Instant) -> result.Result<Unit> {
+        export let cancel_at = func(moment: instant.Instant) -> result.Result<Unit> {
             last clock = system_clock.create();
             return match (clock.now()) {
                 result.Result.Ok(wall) => cancel_after(moment.duration_since(wall)),
@@ -50,7 +51,7 @@ export let Scope = module (
 
         /// @brief The reading of the monotonic clock at which the scope's tasks are cancelled: the earlier of
         /// this scope's deadline and the one it inherited, or None.
-        export const deadline = func -> optional.Optional<duration.Duration> {
+        export let deadline = func -> optional.Optional<duration.Duration> {
             last at = scope_deadline(id);
             if (at == 9223372036854775807) {
                 return optional.Optional<duration.Duration>.None;
@@ -58,13 +59,13 @@ export let Scope = module (
             return optional.Optional<duration.Duration>.Some(duration.of_nanos(at));
         };
 
-        const arm = func(at: int64) -> result.Result<Unit> {
+        let arm = func(at: int64) -> result.Result<Unit> {
             set_scope_deadline(id, at);
             return result.Result<Unit>.Ok(Unit.Value);
         };
 
         /// @brief Names the scope and its identifier.
-        export override const to_string = func -> string => "Scope(" + id.to_string() + ")";
+        export override let to_string = func -> string => "Scope(" + id.to_string() + ")";
     );
 
     let cancel_scope = func(scope_id: uint64) scheduler("scope.cancel");

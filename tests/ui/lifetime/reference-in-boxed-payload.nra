@@ -2,7 +2,7 @@
 // local (E0452), even one used only here. A borrow of a global is accepted.
 import Std.Program as program;
 
-const Chain = enum (Empty, Borrow(&int), Wrap(Chain));
+let Chain = enum (Empty, Borrow(&int), Wrap(Chain));
 
 let total: int = 5;
 

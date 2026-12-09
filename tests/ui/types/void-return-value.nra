@@ -1,4 +1,4 @@
 // A function without a result type that returns a value (E0406).
-const label = func(text: string) {
+let label = func(text: string) {
     return text;
 };

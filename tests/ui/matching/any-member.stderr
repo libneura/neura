@@ -1,8 +1,8 @@
 error[E0493]: operation is not defined for any
- --> $DIR/any-member.nra:4:30
+ --> $DIR/any-member.nra:4:28
   |
-4 | const read = func(v: any) => v.name;
-  |                              ^^^^^^ member access is not defined for any
+4 | let read = func(v: any) => v.name;
+  |                            ^^^^^^ member access is not defined for any
   |
   = help: match the value first, with 'match.is'
 

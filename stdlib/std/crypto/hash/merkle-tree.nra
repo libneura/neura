@@ -55,41 +55,41 @@ export let MerkleTree = module (
     };
 
     /// @brief An append-only tree of leaf hashes over the digest H.
-    .[Since("0.3.0")]
-    export const MerkleTree = class<H: StreamingDigest<H>> (
+    .[Final, Since("0.3.0")]
+    export let MerkleTree = class<H: StreamingDigest<H>> (
         /// @brief The leaf hashes, in order.
         let leaves: uint8[list][list] = new;
 
         /// @brief An empty tree. Checks the policy for MerkleTree (and, at the first hash, for H).
-        export const init = func {
+        export let init = func {
             crypto_policy.require(Algorithm.MerkleTree);
         };
 
         /// @brief The number of leaves.
-        export const size = func -> int => leaves.length;
+        export let size = func -> int => leaves.length;
 
         /// @brief Appends a leaf with the data and returns its index.
-        export const append = func(data: uint8[list]) -> int {
+        export let append = func(data: uint8[list]) -> int {
             leaves.append(leaf_hash<H>(data));
             return leaves.length - 1;
         };
 
         /// @brief The leaf hash at the index.
-        export const leaf = func(index: int) -> uint8[list] => leaves[index];
+        export let leaf = func(index: int) -> uint8[list] => leaves[index];
 
         /// @brief The root of the whole tree.
-        export const root = func -> uint8[list] => subtree<H>(leaves, 0, leaves.length);
+        export let root = func -> uint8[list] => subtree<H>(leaves, 0, leaves.length);
 
         /// @brief The root of the tree of the first `tree_size` leaves. Traps with "invalid argument: tree
         /// size" unless 0 <= tree_size <= size().
-        export const root_at = func(tree_size: int) -> uint8[list] {
+        export let root_at = func(tree_size: int) -> uint8[list] {
             check_size(tree_size);
             return subtree<H>(leaves, 0, tree_size);
         };
 
         /// @brief The audit path of leaf `index` in the tree of the first `tree_size` leaves (RFC 6962 PATH).
         /// Traps unless index < tree_size <= size().
-        export const inclusion_proof = func(index: int, tree_size: int) -> uint8[list][list] {
+        export let inclusion_proof = func(index: int, tree_size: int) -> uint8[list][list] {
             check_size(tree_size);
             if (index < 0 || index >= tree_size) {
                 trap_with_message("invalid argument: leaf index");
@@ -102,7 +102,7 @@ export let MerkleTree = module (
         /// @brief The proof that the tree of `old_size` leaves is a prefix of the tree of `new_size` leaves
         /// (RFC 6962 PROOF). Empty when old_size is 0 or equals new_size. Traps unless
         /// 0 <= old_size <= new_size <= size().
-        export const consistency_proof = func(old_size: int, new_size: int) -> uint8[list][list] {
+        export let consistency_proof = func(old_size: int, new_size: int) -> uint8[list][list] {
             check_size(new_size);
             if (old_size < 0 || old_size > new_size) {
                 trap_with_message("invalid argument: tree size");
@@ -114,14 +114,14 @@ export let MerkleTree = module (
             return proof;
         };
 
-        const check_size = func(tree_size: int) {
+        let check_size = func(tree_size: int) {
             if (tree_size < 0 || tree_size > leaves.length) {
                 trap_with_message("invalid argument: tree size");
             }
         };
 
         // PATH(m, D[start:end]); appends in proof order (deepest first).
-        const path = func(m: int, start: int, end: int, proof: uint8[list][list]) {
+        let path = func(m: int, start: int, end: int, proof: uint8[list][list]) {
             last n = end - start;
             if (n <= 1) {
                 return;
@@ -137,7 +137,7 @@ export let MerkleTree = module (
         };
 
         // SUBPROOF(m, D[start:end], b).
-        const subproof = func(m: int, start: int, end: int, whole: bool, proof: uint8[list][list]) {
+        let subproof = func(m: int, start: int, end: int, whole: bool, proof: uint8[list][list]) {
             last n = end - start;
             if (m == n) {
                 if (!whole) {
@@ -155,7 +155,7 @@ export let MerkleTree = module (
             }
         };
 
-        export override const to_string = func -> string => "MerkleTree(" + leaves.length.to_string() + " leaves)";
+        export override let to_string = func -> string => "MerkleTree(" + leaves.length.to_string() + " leaves)";
     );
 
     /// @brief Whether `proof` shows that the leaf hash is at `index` in the tree of `tree_size` leaves with

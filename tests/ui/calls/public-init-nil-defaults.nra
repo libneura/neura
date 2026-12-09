@@ -1,9 +1,9 @@
 import Std.Fs.Fs as fs;
 import Std.Log.Logger as log;
 
-const make_metadata = func -> fs.FileMetadata => new fs.FileMetadata(fs.FileKind.Other, 0);
+let make_metadata = func -> fs.FileMetadata => new fs.FileMetadata(fs.FileKind.Other, 0);
 
-const make_logger = func -> log.Logger {
+let make_logger = func -> log.Logger {
     let sink = func(message: string) {};
     return new log.Logger("example", sink, log.LogLevel.Info);
 };

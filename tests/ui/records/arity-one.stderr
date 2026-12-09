@@ -1,8 +1,8 @@
 error[E0407]: expected 2 argument(s)
  --> $DIR/arity-one.nra:3:9
   |
-2 | const P = record (x: int, y: int);
-  |           ------ 'init' takes 2 parameters
+2 | let P = record (x: int, y: int);
+  |         ------ 'init' takes 2 parameters
 3 | let p = new P(1);
   |         ^^^^^^^^ expected 2 arguments, found 1
   |

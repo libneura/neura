@@ -171,8 +171,8 @@ assert ("narrowed", "5") in reads and ("plain", "9") in reads, reads
 # A record's generated equals, hash_code and to_string compare each reference
 # field with nil; that is not a seed.
 check("record-generated", """
-const Inner = record (v: int);
-const Pair = record (left: Inner, right: Inner);
+let Inner = record (v: int);
+let Pair = record (left: Inner, right: Inner);
 """, {"field left": ("present", None, None, None), "field right": ("present", None, None, None)})
 
 # A pattern's binding holds a value that passed `is`, never nil, even when
@@ -196,24 +196,24 @@ let f = func(o: Optional<Box>) -> int => 0;
 let g = func() -> int => f(Optional<Box>.Some(new Box()));
 """, {"parameter o": ("optional", None, None, None)}, optimize=True)
 check("record-generated-specialized", """
-const Inner = record (v: int);
-const Pair = record (left: Inner, right: Inner);
-const f = func(a: Pair, b: Pair) -> bool => a === b;
+let Inner = record (v: int);
+let Pair = record (left: Inner, right: Inner);
+let f = func(a: Pair, b: Pair) -> bool => a === b;
 """, {"field left": ("present", None, None, None), "field right": ("present", None, None, None)}, optimize=True)
 
 # In a program with tasks, a synchronized `equals` makes a locked copy of
 # every `equals` in its override family, records' generated ones included;
 # the copies' comparisons with nil are not seeds either.
 check("record-generated-locked", """
-const Inner = record (v: int);
-const Pair = record (left: Inner, right: Inner);
+let Inner = record (v: int);
+let Pair = record (left: Inner, right: Inner);
 synchronized let Account = class (
     let count: int = 0;
     export override let equals = func(other: class) -> bool => other is Account;
 );
-const touch = func(a: Account) -> bool => a.equals(a);
-const f = func(a: Pair, b: Pair) -> bool => a === b;
-const g = func() -> bool {
+let touch = func(a: Account) -> bool => a.equals(a);
+let f = func(a: Pair, b: Pair) -> bool => a === b;
+let g = func() -> bool {
     let a = new Account();
     scope {
         let t = spawn touch(a);

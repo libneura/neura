@@ -24,11 +24,11 @@ import * from Std.Core.Variadic;
 .Since("0.1.0")
 export let Console = module (
     /// @brief The host outcome for a line write.
-    const WriteOutcome = enum (Ok, Error(uint32));
+    let WriteOutcome = enum (Ok, Error(uint32));
     /// @brief Represents a host byte count or an unsigned host error code.
-    const CountOutcome = enum (Ok(int), Error(uint32));
+    let CountOutcome = enum (Ok(int), Error(uint32));
     /// @brief Represents returned bytes or an unsigned host error code.
-    const BytesOutcome = enum (Ok(uint8[list]), Error(uint32));
+    let BytesOutcome = enum (Ok(uint8[list]), Error(uint32));
     /// @brief Requests a raw stdout line write with a trailing LF.
     let write_line = func(text: string) -> WriteOutcome host("neura.console.write_line", 1);
     /// @brief Writes bytes to the specified console stream and receives a possibly partial count.
@@ -60,12 +60,13 @@ export let Console = module (
     export let format = func(pattern: string, args: ...) -> string => vformat(pattern, args);
 
     /// @brief Exposes text formatting through a static method.
-    export const Formatter = class (
+    .Final
+    export let Formatter = class (
         /// @brief Formats variadic arguments into text with the console grammar. Invalid formats trap.
-        export static const format = func(pattern: string, args: ...) -> string => vformat(pattern, args);
+        export static let format = func(pattern: string, args: ...) -> string => vformat(pattern, args);
 
         /// @brief Names the formatter.
-        export override const to_string = func -> string => "Formatter";
+        export override let to_string = func -> string => "Formatter";
     );
 
     /// @brief Writes the text and one LF. A failed write traps with "console write failed".

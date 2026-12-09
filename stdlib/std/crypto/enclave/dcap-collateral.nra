@@ -38,7 +38,7 @@ export let DcapCollateral = module (
     /// @brief Intel platform, QE, or TDX module TCB statuses the caller can explicitly allow. Revoked always fails.
     /// @see [Std.Crypto.Enclave.DcapCollateral](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-DcapCollateral)
     .Since("0.3.0")
-    export const TcbStatus = enum (
+    export let TcbStatus = enum (
         UpToDate, SwHardeningNeeded, ConfigurationNeeded, ConfigurationAndSwHardeningNeeded,
         OutOfDate, OutOfDateConfigurationNeeded
     );
@@ -71,8 +71,8 @@ export let DcapCollateral = module (
 
     /// @brief A signed Intel collateral body and its directly Intel-rooted signing certificate.
     /// @see [Std.Crypto.Enclave.DcapCollateral](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-DcapCollateral)
-    .[Since("0.3.0")]
-    export const SignedJson = class (
+    .[Final, Since("0.3.0")]
+    export let SignedJson = class (
         /// @brief Exact UTF-8 JSON signed by Intel, without its outer response envelope.
         /// @see [Std.Crypto.Enclave.DcapCollateral](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-DcapCollateral)
         .Since("0.3.0")
@@ -83,7 +83,7 @@ export let DcapCollateral = module (
         /// @brief Copies the 64-byte signature and signing certificate DER alongside the signed JSON text.
         /// @see [Std.Crypto.Enclave.DcapCollateral](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-DcapCollateral)
         .Since("0.3.0")
-        export const init = func(payload: string, signature_bytes, signer_certificate: uint8[list]) {
+        export let init = func(payload: string, signature_bytes, signer_certificate: uint8[list]) {
             body = payload;
             raw_signature = words.copy(signature_bytes);
             signer = words.copy(signer_certificate);
@@ -92,17 +92,17 @@ export let DcapCollateral = module (
         /// @brief A copy of the fixed-width P-256 signature.
         /// @see [Std.Crypto.Enclave.DcapCollateral](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-DcapCollateral)
         .[NoDiscard, Since("0.3.0")]
-        export const signature_bytes = func -> uint8[list] => words.copy(raw_signature);
+        export let signature_bytes = func -> uint8[list] => words.copy(raw_signature);
 
         /// @brief A copy of the signing certificate.
         /// @see [Std.Crypto.Enclave.DcapCollateral](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-DcapCollateral)
         .[NoDiscard, Since("0.3.0")]
-        export const certificate_der = func -> uint8[list] => words.copy(signer);
+        export let certificate_der = func -> uint8[list] => words.copy(signer);
 
         /// @brief Whether the signed content, signature and signing certificate are equal.
         /// @see [Std.Crypto.Enclave.DcapCollateral](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-DcapCollateral)
         .Since("0.3.0")
-        export override const equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other !is right: SignedJson) {
                 return false;
             }
@@ -113,7 +113,7 @@ export let DcapCollateral = module (
         /// @brief A hash of the signed body and supporting bytes.
         /// @see [Std.Crypto.Enclave.DcapCollateral](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-DcapCollateral)
         .Since("0.3.0")
-        export override const hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let hash = body.hash_code();
             for (let byte in raw_signature) {
                 hash = hashing.combine(hash, byte as uint32);
@@ -127,7 +127,7 @@ export let DcapCollateral = module (
         /// @brief The type without the signed body.
         /// @see [Std.Crypto.Enclave.DcapCollateral](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-DcapCollateral)
         .Since("0.3.0")
-        export override const to_string = func -> string => "DcapCollateral.SignedJson";
+        export override let to_string = func -> string => "DcapCollateral.SignedJson";
     );
 
     let key_usage = func(cert: certificate.Certificate, bit: int) -> bool => match (cert.key_usage) {
@@ -813,15 +813,15 @@ export let DcapCollateral = module (
     /// @brief Validates SGX v3 collateral for Dcap.verify. This profile supports
     /// standard SGX PCKs, TCB Info v3 of type zero, QE Identity v2 and full root and issuer CRLs.
     /// @see [Std.Crypto.Enclave.DcapCollateral](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-DcapCollateral)
-    .[Since("0.3.0")]
-    export const SgxCollateralVerifier = class implements dcap.CollateralVerifier (
+    .[Final, Since("0.3.0")]
+    export let SgxCollateralVerifier = class implements dcap.CollateralVerifier (
         last collateral: Collateral;
 
         /// @brief Copies the exact collateral bytes. The default policy accepts only UpToDate. An explicit
         /// allowlist applies to each selected TCB status. Revocation always fails.
         /// @see [Std.Crypto.Enclave.DcapCollateral](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-DcapCollateral)
         .Since("0.3.0")
-        export const init = func(tcb_info: SignedJson, qe_identity: SignedJson, issuer_der, root_list, pck_list: uint8[list]) {
+        export let init = func(tcb_info: SignedJson, qe_identity: SignedJson, issuer_der, root_list, pck_list: uint8[list]) {
             collateral = new Collateral(tcb_info, qe_identity, issuer_der, root_list, pck_list, new([TcbStatus.UpToDate]));
         } or func(tcb_info: SignedJson, qe_identity: SignedJson, issuer_der, root_list, pck_list: uint8[list],
             statuses: TcbStatus[list]) {
@@ -832,28 +832,28 @@ export let DcapCollateral = module (
         /// read again from its original bytes.
         /// @see [Std.Crypto.Enclave.DcapCollateral](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-DcapCollateral)
         .[NoDiscard, Since("0.3.0")]
-        export const verify = func(quote: dcap.Quote, pck_der: uint8[list], trusted_root_der: uint8[list],
+        export let verify = func(quote: dcap.Quote, pck_der: uint8[list], trusted_root_der: uint8[list],
             at: instant.Instant) -> Result<Unit> => collateral.verify(quote, pck_der, trusted_root_der, at, dcap.Platform.Sgx);
 
         /// @brief The verifier type without the collateral bytes.
         /// @see [Std.Crypto.Enclave.DcapCollateral](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-DcapCollateral)
         .Since("0.3.0")
-        export override const to_string = func -> string => "DcapCollateral.SgxCollateralVerifier";
+        export override let to_string = func -> string => "DcapCollateral.SgxCollateralVerifier";
     );
 
     /// @brief Validates TDX v4 collateral for Dcap.verify. This profile supports
     /// scalable PCKs, TDX TCB Info v3 of type zero, TD_QE Identity v2 and full root and issuer CRLs.
     /// It checks the selected SEAM module signer, attributes and security version.
     /// @see [Std.Crypto.Enclave.DcapCollateral](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-DcapCollateral)
-    .[Since("0.3.0")]
-    export const TdxCollateralVerifier = class implements dcap.CollateralVerifier (
+    .[Final, Since("0.3.0")]
+    export let TdxCollateralVerifier = class implements dcap.CollateralVerifier (
         last collateral: Collateral;
 
         /// @brief Copies the exact collateral bytes. The default policy accepts only UpToDate. An explicit
         /// allowlist applies to each selected TCB status. Revocation always fails.
         /// @see [Std.Crypto.Enclave.DcapCollateral](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-DcapCollateral)
         .Since("0.3.0")
-        export const init = func(tcb_info: SignedJson, qe_identity: SignedJson, issuer_der, root_list, pck_list: uint8[list]) {
+        export let init = func(tcb_info: SignedJson, qe_identity: SignedJson, issuer_der, root_list, pck_list: uint8[list]) {
             collateral = new Collateral(tcb_info, qe_identity, issuer_der, root_list, pck_list, new([TcbStatus.UpToDate]));
         } or func(tcb_info: SignedJson, qe_identity: SignedJson, issuer_der, root_list, pck_list: uint8[list],
             statuses: TcbStatus[list]) {
@@ -864,12 +864,12 @@ export let DcapCollateral = module (
         /// read again from its original bytes.
         /// @see [Std.Crypto.Enclave.DcapCollateral](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-DcapCollateral)
         .[NoDiscard, Since("0.3.0")]
-        export const verify = func(quote: dcap.Quote, pck_der: uint8[list], trusted_root_der: uint8[list],
+        export let verify = func(quote: dcap.Quote, pck_der: uint8[list], trusted_root_der: uint8[list],
             at: instant.Instant) -> Result<Unit> => collateral.verify(quote, pck_der, trusted_root_der, at, dcap.Platform.Tdx);
 
         /// @brief The verifier type without the collateral bytes.
         /// @see [Std.Crypto.Enclave.DcapCollateral](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-DcapCollateral)
         .Since("0.3.0")
-        export override const to_string = func -> string => "DcapCollateral.TdxCollateralVerifier";
+        export override let to_string = func -> string => "DcapCollateral.TdxCollateralVerifier";
     );
 );

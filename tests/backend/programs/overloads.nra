@@ -1,19 +1,19 @@
 import Std.Io.Console as console;
 import Std.Program as program;
 
-const write = func(text: string) {
+let write = func(text: string) {
     write(text, text.byte_length);
 } or func(text: string, length: int) {
     console.print_line(text.slice(0, length));
 };
 
-const choose = func(value: int16) -> string => "int16"
+let choose = func(value: int16) -> string => "int16"
     or func(value: int32) -> string => "int32";
 
-const small = func(value: int16) -> bool => (value == 1 || value == 2 || value == 3)
+let small = func(value: int16) -> bool => (value == 1 || value == 2 || value == 3)
     or func(value: bool) -> bool => value;
 
-const first = func(values: int16[]) -> string => values[0].to_string()
+let first = func(values: int16[]) -> string => values[0].to_string()
     or func(values: string[]) -> string => values[0];
 
 let MultiInt = class (
@@ -51,23 +51,23 @@ let Derived = class:MultiInt (
 
 let DefaultInt = class:MultiInt ();
 
-const select_ = func(value: MultiInt) -> string => "object"
+let select_ = func(value: MultiInt) -> string => "object"
     or func(value: int64) -> string => "converted";
 
-const as_text = func(value: int16) -> string => value.to_string()
+let as_text = func(value: int16) -> string => value.to_string()
     or func(value: bool) -> string => value.to_string();
 
-const source = func(value: MultiInt) -> MultiInt {
+let source = func(value: MultiInt) -> MultiInt {
     console.print_line("source");
     return value;
 };
 
-const next_argument = func -> int {
+let next_argument = func -> int {
     console.print_line("argument");
     return 3;
 };
 
-const sum = func(value: int64, offset: int) -> int64 => value + (offset as int64);
+let sum = func(value: int64, offset: int) -> int64 => value + (offset as int64);
 
 let App = module:program.Entry (
     let exercise = func {

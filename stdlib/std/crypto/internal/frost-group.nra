@@ -13,24 +13,26 @@ import Std.Crypto.Internal.HashToCurveXmd as xmd;
 
 /// @brief Prime-order group and suite transcript primitives for RFC 9591. Internal.
 export let FrostGroup = module (
-    export const Suite = enum (Ristretto255Sha512, Ed25519Sha512, Ed448Shake256, P256Sha256, Secp256k1Sha256);
+    export let Suite = enum (Ristretto255Sha512, Ed25519Sha512, Ed448Shake256, P256Sha256, Secp256k1Sha256);
 
-    const Backend = enum (
+    let Backend = enum (
         Ristretto(ristretto.Group), E25519(ed25519.Group), E448(ed448.Group),
         Weierstrass(weierstrass.Curve)
     );
 
     /// @brief A native curve point held by the matching group backend. The protocol checks suite identity.
-    export const Point = class (
+    .Final
+    export let Point = class (
         export last inner: class;
-        export const init = func(value: class) {
+        export let init = func(value: class) {
             inner = value;
         };
 
-        export override const to_string = func -> string => "FrostGroup.Point";
+        export override let to_string = func -> string => "FrostGroup.Point";
     );
 
-    export const Group = class (
+    .Final
+    export let Group = class (
         last suite: Suite;
         last backend: Backend;
         last order: mp.Modulus;
@@ -40,7 +42,7 @@ export let FrostGroup = module (
         export last element_length: int;
         export last limbs: int;
 
-        export const init = func(selected: Suite) {
+        export let init = func(selected: Suite) {
             policy.require(Algorithm.Frost);
             suite = selected;
             big_endian = suite == Suite.P256Sha256 || suite == Suite.Secp256k1Sha256;
@@ -90,42 +92,42 @@ export let FrostGroup = module (
             limbs = order.n;
         };
 
-        export const identity = func -> Point => match (backend) {
+        export let identity = func -> Point => match (backend) {
             Backend.Ristretto(g) => new Point(g.identity()),
             Backend.E25519(g) => new Point(g.identity()),
             Backend.E448(g) => new Point(g.identity()),
             Backend.Weierstrass(g) => new Point(g.identity()),
         };
 
-        export const is_identity = func(p: Point) -> bool => match (backend) {
+        export let is_identity = func(p: Point) -> bool => match (backend) {
             Backend.Ristretto(g) => g.is_identity(p.inner as ed25519.Point),
             Backend.E25519(g) => g.is_identity(p.inner as ed25519.Point),
             Backend.E448(g) => g.is_identity(p.inner as ed448.Point),
             Backend.Weierstrass(g) => g.is_identity(p.inner as weierstrass.Point),
         };
 
-        export const add = func(p: Point, q: Point) -> Point => match (backend) {
+        export let add = func(p: Point, q: Point) -> Point => match (backend) {
             Backend.Ristretto(g) => new Point(g.add(p.inner as ed25519.Point, q.inner as ed25519.Point)),
             Backend.E25519(g) => new Point(g.add(p.inner as ed25519.Point, q.inner as ed25519.Point)),
             Backend.E448(g) => new Point(g.add(p.inner as ed448.Point, q.inner as ed448.Point)),
             Backend.Weierstrass(g) => new Point(g.add(p.inner as weierstrass.Point, q.inner as weierstrass.Point)),
         };
 
-        export const multiply = func(k: uint32[list], p: Point) -> Point => match (backend) {
+        export let multiply = func(k: uint32[list], p: Point) -> Point => match (backend) {
             Backend.Ristretto(g) => new Point(g.multiply(k, p.inner as ed25519.Point)),
             Backend.E25519(g) => new Point(g.multiply(k, p.inner as ed25519.Point)),
             Backend.E448(g) => new Point(g.multiply(k, p.inner as ed448.Point)),
             Backend.Weierstrass(g) => new Point(g.multiply(k, p.inner as weierstrass.Point)),
         };
 
-        export const multiply_base = func(k: uint32[list]) -> Point => match (backend) {
+        export let multiply_base = func(k: uint32[list]) -> Point => match (backend) {
             Backend.Ristretto(g) => new Point(g.multiply_base(k)),
             Backend.E25519(g) => new Point(g.multiply_base(k)),
             Backend.E448(g) => new Point(g.multiply_base(k)),
             Backend.Weierstrass(g) => new Point(g.multiply_generator(k)),
         };
 
-        export const equal = func(p: Point, q: Point) -> bool => match (backend) {
+        export let equal = func(p: Point, q: Point) -> bool => match (backend) {
             Backend.Ristretto(g) => g.equal(p.inner as ed25519.Point, q.inner as ed25519.Point),
             Backend.E25519(g) => g.equal(p.inner as ed25519.Point, q.inner as ed25519.Point),
             Backend.E448(g) => g.equal(p.inner as ed448.Point, q.inner as ed448.Point),
@@ -133,7 +135,7 @@ export let FrostGroup = module (
         };
 
         // RFC 9591 sections 6.1 and 6.3 use the RFC 8032 cofactored equations.
-        export const signature_equation = func(z: uint32[list], r: Point, c: uint32[list], pk: Point) -> bool {
+        export let signature_equation = func(z: uint32[list], r: Point, c: uint32[list], pk: Point) -> bool {
             let left = multiply_base(z);
             let right = add(r, multiply(c, pk));
             last doublings = if (suite == Suite.Ed25519Sha512) 3 else (if (suite == Suite.Ed448Shake256) 2 else 0);
@@ -144,14 +146,14 @@ export let FrostGroup = module (
             return equal(left, right);
         };
 
-        export const encode = func(p: Point) -> uint8[list] => match (backend) {
+        export let encode = func(p: Point) -> uint8[list] => match (backend) {
             Backend.Ristretto(g) => g.encode(p.inner as ed25519.Point),
             Backend.E25519(g) => g.encode(p.inner as ed25519.Point),
             Backend.E448(g) => g.encode(p.inner as ed448.Point),
             Backend.Weierstrass(g) => g.encode(p.inner as weierstrass.Point, true),
         };
 
-        export const decode = func(bytes: uint8[list]) -> Optional<Point> {
+        export let decode = func(bytes: uint8[list]) -> Optional<Point> {
             if (bytes.length != element_length) {
                 return Optional<Point>.None;
             }
@@ -200,10 +202,10 @@ export let FrostGroup = module (
             return Optional<Point>.None;
         };
 
-        export const scalar_unchecked = func(bytes: uint8[list]) -> uint32[list] =>
+        export let scalar_unchecked = func(bytes: uint8[list]) -> uint32[list] =>
             if (big_endian) mp.from_bytes_be(bytes, limbs) else mp.from_bytes_le(bytes, limbs);
 
-        export const scalar_canonical = func(bytes: uint8[list]) -> Optional<uint32[list]> {
+        export let scalar_canonical = func(bytes: uint8[list]) -> Optional<uint32[list]> {
             if (bytes.length != scalar_length || (suite == Suite.Ed448Shake256 && bytes[56] != 0)) {
                 return Optional<uint32[list]>.None;
             }
@@ -214,28 +216,28 @@ export let FrostGroup = module (
             return Optional<uint32[list]>.Some(scalar);
         };
 
-        export const scalar_bytes = func(s: uint32[list]) -> uint8[list] =>
+        export let scalar_bytes = func(s: uint32[list]) -> uint8[list] =>
             if (big_endian) mp.to_bytes_be(s, scalar_length) else mp.to_bytes_le(s, scalar_length);
 
-        export const scalar_reduce = func(bytes: uint8[list]) -> uint32[list] =>
+        export let scalar_reduce = func(bytes: uint8[list]) -> uint32[list] =>
             if (big_endian) order.reduce_bytes_be(bytes) else order.reduce_bytes_le(bytes);
 
-        export const scalar_add = func(a: uint32[list], b: uint32[list]) -> uint32[list] => order.add(a, b);
-        export const scalar_subtract = func(a: uint32[list], b: uint32[list]) -> uint32[list] => order.sub(a, b);
-        export const scalar_multiply = func(a: uint32[list], b: uint32[list]) -> uint32[list] =>
+        export let scalar_add = func(a: uint32[list], b: uint32[list]) -> uint32[list] => order.add(a, b);
+        export let scalar_subtract = func(a: uint32[list], b: uint32[list]) -> uint32[list] => order.sub(a, b);
+        export let scalar_multiply = func(a: uint32[list], b: uint32[list]) -> uint32[list] =>
             order.mul(order.to_mont(a), b);
 
-        export const scalar_invert = func(s: uint32[list]) -> uint32[list] =>
+        export let scalar_invert = func(s: uint32[list]) -> uint32[list] =>
             order.from_mont(order.inv(order.to_mont(s)));
 
-        export const domain_hash = func(label: string, bytes: uint8[list]) -> uint8[list] {
+        export let domain_hash = func(label: string, bytes: uint8[list]) -> uint8[list] {
             last input = words.concat(words.utf8(context + label), bytes);
             last digest = hash(input);
             words.wipe(input);
             return digest;
         };
 
-        export const hash_scalar = func(label: string, bytes: uint8[list]) -> uint32[list] {
+        export let hash_scalar = func(label: string, bytes: uint8[list]) -> uint32[list] {
             let digest: uint8[list] = new;
             if (big_endian) {
                 digest = xmd.expand<sha2.Sha256>(bytes, words.utf8(context + label), 48);
@@ -255,7 +257,7 @@ export let FrostGroup = module (
             return scalar;
         };
 
-        const hash = func(bytes: uint8[list]) -> uint8[list] {
+        let hash = func(bytes: uint8[list]) -> uint8[list] {
             if (big_endian) {
                 return sha2.sha256(bytes);
             }
@@ -265,6 +267,6 @@ export let FrostGroup = module (
             return sha2.sha512(bytes);
         };
 
-        export override const to_string = func -> string => "FrostGroup.Group(" + suite.to_string() + ")";
+        export override let to_string = func -> string => "FrostGroup.Group(" + suite.to_string() + ")";
     );
 );

@@ -15,7 +15,7 @@ let Point = class (
 
 let kept: Tag = nil;
 
-const run = func(owner: UniquePointer<Point>) {
+let run = func(owner: UniquePointer<Point>) {
     owner.with_mut(func(point: Point) {
         let alias = point.tag;
         kept = alias;

@@ -7,8 +7,8 @@ import Std.Reflect.Type.TypeDescriptor as types;
 import Std.Reflect.Dynamic.Variant as variants;
 import Std.Reflect.Codec.JsonBridge as bridge;
 
-const Ints = enum (Nil, Cons(int32, Ints));
-const Tree = enum (Leaf(int32), Node { left: Tree, right: Tree });
+let Ints = enum (Nil, Cons(int32, Ints));
+let Tree = enum (Leaf(int32), Node { left: Tree, right: Tree });
 
 let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

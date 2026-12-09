@@ -202,6 +202,7 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 - A `serve_streams` call whose client sends nothing for `body_idle_timeout` (1 minute) is reset with CANCEL unless its handler set a read timeout or a deadline; a quiet call such as a gRPC watch without `grpc-timeout` needs one, or `with_stall_timeouts` with a zero body-idle timeout. An `H2Client` read made with no stream wait now waits at most the transport's own read timeout when the program set one.
 - An HTTP/2 connection no longer sends HEADERS on a stream it has reset; `H2ServerStream.send_headers` then fails with the stream's error.
 - `WebSocket.close` and `close_with` fail with TimedOut and close the transport when the peer's close frame does not come within 5 seconds or 64 data messages.
+- `EventSourceClient.failures` is cleared by a stream's first event rather than by its 200 response, and a stream that ends before any event counts as a failed attempt toward `max_attempts`.
 
 ### Removed
 
@@ -319,6 +320,7 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 - `Ws.Handshake.request_text`, `response_text` and `ClientRequest.to_text` trap with "invalid argument: header value" on a method, name or target that is not a token or visible ASCII and on a value with a control byte, and the new `ClientRequest.check` refuses a path, host, protocol or extension offer that could end a header line or is not the syntax RFC 6455 asks for; `WebSocket.connect` fails on it before sending. A path or host with CR LF wrote a second request.
 - A WebSocket server can refuse a cross-site request: the new `WebSocket.accept` form with a decision function gives the program the client's Origin, path, Host and headers before it accepts, and the documentation of `accept` says first that a server browsers reach must check Origin.
 - `WebSocket.close_with` waits for the peer's close frame at most 5 seconds (`CloseWait`) or 64 discarded messages (`CloseDrainLimit`), then closes the transport and fails with TimedOut; a peer that kept sending data kept it looping.
+- `Sse.Client.EventSourceClient` backs off from at least `MinBackoffBaseMillis` (100 ms) when backoff is on, and counts a stream that ends or fails before its first event as a failed attempt, so `max_attempts` and backoff stop a server that sends `retry: 0` and then answers 200 with nothing; `next` made thousands of fetches with no wait. `attempts` and `failures` stop at the largest int.
 
 ### Known limitations
 

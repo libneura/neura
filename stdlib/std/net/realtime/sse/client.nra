@@ -21,7 +21,9 @@ import * from Std.Core.Unit;
 /// error, or the end of the body reestablishes the connection after the reconnection time, sending the last
 /// event ID in `Last-Event-ID` when it is not empty. The reconnection time starts at `DefaultReconnectionMillis`
 /// and each valid `retry` field replaces it. Optional exponential backoff doubles the wait after each
-/// consecutive failed fetch up to `max_backoff_millis`; `max_attempts` bounds the consecutive failed fetches.
+/// consecutive failed attempt up to `max_backoff_millis`, from at least `MinBackoffBaseMillis`; `max_attempts`
+/// bounds the consecutive failed attempts. A failed attempt is a fetch that failed, or a stream that ended or
+/// failed before it gave an event, so a server that answers 200 and closes counts toward both.
 /// Errors are Custom errors with the codes `sse.failed` and `sse.gave_up`, or the parser's `sse.limit`.
 /// @see [Std.Net.Realtime.Sse.Client](https://github.com/libneura/neura/wiki/Stdlib-Net-Realtime-Sse-Client)
 .Since("0.3.0")
@@ -29,6 +31,9 @@ export let Client = module (
     /// @brief The reconnection time before any `retry` field, in milliseconds. The specification leaves it to
     /// the implementation ("a few seconds").
     export const DefaultReconnectionMillis: int64 = 3000;
+    /// @brief The smallest wait backoff starts from, in milliseconds, so that `retry: 0` cannot make it a loop.
+    .Since("0.3.1")
+    export const MinBackoffBaseMillis: int64 = 100;
     /// @brief The media type an event-stream response must have.
     export const EventStreamType: string = "text/event-stream";
 
@@ -123,11 +128,12 @@ export let Client = module (
         export let reconnection_millis: int64 = DefaultReconnectionMillis;
             | get: reconnection_millis;
 
-        /// @brief The number of consecutive failed fetches.
+        /// @brief The number of consecutive failed attempts: fetches that failed, and streams that ended or failed
+        /// before their first event. It stops at the largest int.
         export let failures: int = 0;
             | get: failures;
 
-        /// @brief The number of fetches made so far.
+        /// @brief The number of fetches made so far; it stops at the largest int.
         export let attempts: int = 0;
             | get: attempts;
 
@@ -149,6 +155,8 @@ export let Client = module (
         let wait_first: bool = false;
         /// @brief The parser of the open response.
         let stream: parser.EventStreamParser = parser.create();
+        /// @brief Whether the open stream gave an event yet.
+        let gave_event: bool = false;
         /// @brief Events parsed but not yet returned, from `queue_index` on.
         let queue: SseEvent[list] = new;
         /// @brief The next event of the queue to return.
@@ -207,12 +215,15 @@ export let Client = module (
         };
 
         /// @brief The wait before the next attempt: the reconnection time, doubled per consecutive failure up
-        /// to `max_backoff_millis` when backoff is on.
+        /// to `max_backoff_millis` when backoff is on, starting from at least `MinBackoffBaseMillis` then.
         .NoDiscard
         export let next_delay_millis = func -> int64 {
             let delay = reconnection_millis;
             if (max_backoff_millis <= reconnection_millis) {
                 return delay;
+            }
+            if (delay < MinBackoffBaseMillis) {
+                delay = if (max_backoff_millis < MinBackoffBaseMillis) max_backoff_millis else MinBackoffBaseMillis;
             }
             for (let i = 1; i < failures; i++) {
                 if (delay >= max_backoff_millis / 2) {
@@ -241,10 +252,12 @@ export let Client = module (
             }
             wait_first = true;
             state = ReadyState.Connecting;
-            attempts = attempts + 1;
+            if (attempts < 2147483647) {
+                attempts = attempts + 1;
+            }
             match (fetch(new SseRequest(url, last_event_id, attempts))) {
                 Result.Err(_) => {
-                    failures = failures + 1;
+                    count_failure();
                 },
                 Result.Ok(response) => {
                     if (response.status == 204) {
@@ -255,7 +268,8 @@ export let Client = module (
                         return fail("the response status is " + response.status.to_string() + ", not 200");
                     }
                     return unless (is_event_stream(response.content_type)) fail("the response media type is \"" + response.content_type + "\", not text/event-stream");
-                    failures = 0;
+                    // Failures are cleared by the stream's first event, not by the 200 alone.
+                    gave_event = false;
                     state = ReadyState.Open;
                     body = response.body;
                     has_body = true;
@@ -282,6 +296,10 @@ export let Client = module (
                                 Result.Ok(events) => {
                                     queue = events;
                                     queue_index = 0;
+                                    if (events.length > 0) {
+                                        gave_event = true;
+                                        failures = 0;
+                                    }
                                     last_event_id = stream.last_event_id;
                                     match (stream.reconnection_time) {
                                         Optional.Some(millis) => {
@@ -303,8 +321,19 @@ export let Client = module (
             return Result<Unit>.Ok(Unit.Value);
         };
 
-        /// @brief Forgets the open body and its undispatched block.
+        /// @brief Counts a failed attempt, stopping at the largest int.
+        let count_failure = func {
+            if (failures < 2147483647) {
+                failures = failures + 1;
+            }
+        };
+
+        /// @brief Forgets the open body and its undispatched block; a stream that gave no event is a failed
+        /// attempt.
         let drop_body = func {
+            if (has_body && !gave_event) {
+                count_failure();
+            }
             stream.finish();
             has_body = false;
             body = no_body;

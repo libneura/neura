@@ -334,7 +334,7 @@ let three = count(10, 20, 30);
 
 A bare `items: ...` packs mixed types into an array of `Std.Core.Variadic.Argument`. The variants retain strings, booleans, each floating-point width, and object references. Integers are widened to signed or unsigned 64-bit values. Other values with a built-in `to_string()` use that text representation. Pass an explicit representation for types without a value member. An existing `Argument` is passed through as-is. The standard library module also exposes the type for callers that want to match the variants or construct a pack directly.
 
-`if (condition) { ... } else { ... }` selects a branch; `while (condition) { ... }` repeats while its Boolean condition is true. `break` exits the innermost loop and `continue` starts its next iteration. A condition is a `bool`, or a class or interface reference ([nil conditions](#nil-conditions)); no other type is a condition. See [core.nra](../../examples/guide/core.nra).
+`if (condition) { ... } else { ... }` selects a branch; `while (condition) { ... }` repeats while its Boolean condition is true. `break` exits the innermost loop and `continue` starts its next iteration. A condition is a `bool`, or an optional class or interface reference ([nil conditions](#nil-conditions)); no other type is a condition. See [core.nra](../../examples/guide/core.nra).
 
 ### If initializers
 
@@ -359,15 +359,15 @@ The declaration is a `let` that binds one name or destructures, under the ordina
 
 ### Nil conditions
 
-A class or interface reference used as a condition is true when it refers to an instance and false when it is `nil`. `if (value)` is `if (value != nil)`, and `if (!value)` is `if (value == nil)`. The same test applies in `while`, in the condition of an `if` expression, and to an operand of `!`, whose result is a `bool`.
+An optional class or interface reference, `C?`, used as a condition is true when it is present and false when it is absent. `if (value)` is `if (value != nil)`, and `if (!value)` is `if (value == nil)`, with the same [narrowing](Types.md#narrowing). The same test applies in `while`, in the condition of an `if` expression, and to an operand of `!`, whose result is a `bool`.
 
 <!-- example: check -->
 ```neura
 let Node = class (
-    export let next: Node = nil;
+    export let next: Node? = nil;
 );
 
-let length = func(first: Node) -> int32 {
+let length = func(first: Node?) -> int32 {
     let count = 0;
     let node = first;
     while (node) {
@@ -378,7 +378,7 @@ let length = func(first: Node) -> int32 {
 };
 ```
 
-Only class and interface references are conditions this way. An integer, a string, an `Optional`, or an array is not, and each is still a type error. The test reads the reference and nothing else, so it never fails, and a later access through a reference that is nil still fails with the nil-reference failure.
+Only optional class and interface references are conditions this way ([E0403](../diagnostics/E0403.md)). A class type without `?` is never absent, so it is not a condition. An integer, a string, an array, and an optional of any other type, `int?` or a record's, is not either; test it with `!= nil`.
 
 The compiler records a non-nil fact for a local, parameter, or immutable global binding when every path to that read proves the binding non-nil. A nil test can establish the fact in a branch, in the right operand of a short-circuit condition, or in a match arm. The fact also holds after an early exit when every path that continues established it. Assigning to the binding ends the narrowing. Field reads, mutable globals, closure fields, and reads that can call a class getter do not establish a fact about later reads. `neura emit-ir` reports proven reads under `non_nil_uses`, with their source spans. Optimized builds can omit a separate nil check for a field or method receiver when the executable code establishes the proof. A nil receiver still traps if it reaches a checked operation.
 

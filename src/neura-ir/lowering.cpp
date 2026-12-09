@@ -576,6 +576,7 @@ private:
                  bool call_argument = false, ValueUse use = ValueUse::Ordinary);
     IrNode condition_value(const Expr& expr, Context& context);
     IrNode nil_test(IrNode reference, const Span& span, bool negated);
+    bool optional_reference(const IrType& type) const;
     IrNode reference(SymbolId id, const Span& span, Context& context, bool implicit_receiver = true);
     IrNode select(const Expr& expr, Context& context, bool for_call = false);
     IrNode wrapped_member(const Expr& expr, const IrType& type, Context& context,
@@ -5046,7 +5047,7 @@ IrNode Lowering::expression_node(const Expr& expr, Context& context, const IrTyp
         const auto operand_use = expr.implicit ? ValueUse::Ordinary : ValueUse::TruthOperand;
         auto input = logical ? value(child, context, &bool_type, false, operand_use)
                              : value(child, context, expected);
-        if (logical && class_reference(input.type)) return nil_test(std::move(input), expr.span, true);
+        if (logical && optional_reference(input.type)) return presence_test(std::move(input), expr.span, true);
         if (expr.text == "~" && input.type.kind != TypeKind::Integer)
             throw Diagnostic(expr.span, "unary '~' requires an integer operand").with_code("E0413");
         if (expr.text == "-" && input.type.kind != TypeKind::Integer && input.type.kind != TypeKind::Float)
@@ -5285,12 +5286,20 @@ IrNode Lowering::value(const Expr& expr, Context& context, const IrType* expecte
         throw Diagnostic(expr.span, "expected a value").with_code("E0422");
     }
     if (use != ValueUse::Ordinary) {
-        if (!assignable(result.type, bool_type) && !class_reference(result.type)) {
-            throw Diagnostic(expr.span, "expected bool or a class or interface reference, got " +
-                                            describe(result.type))
-                .with_code("E0403").label("expected bool or a class or interface reference");
+        // A condition is a bool or an optional class or interface
+        // reference, which means present (docs/lang/CoreLanguage.md).
+        if (assignable(result.type, bool_type) || optional_reference(result.type)) return result;
+        auto error = Diagnostic(expr.span, "expected bool or an optional class or interface reference, got " +
+                                               describe(result.type))
+            .with_code("E0403").label("expected bool or an optional class or interface reference");
+        if (class_reference(result.type)) {
+            error.note(describe(result.type) + " is never absent, so it is not a condition");
+        } else if (optional_payload(result.type)) {
+            error.note("only an optional class or interface reference stands for its presence");
+            if (const auto end = source_span(expr.span.file, expr.span.offset + expr.span.length, 0))
+                error.suggest("test for presence", *end, " != nil", Applicability::MaybeIncorrect);
         }
-        return result;
+        throw error;
     }
     if (expected) reject_erasure(result.type, *expected, expr.span);
     if (expected && call_argument && !assignable(result.type, *expected)) {
@@ -5325,8 +5334,15 @@ IrNode Lowering::nil_test(IrNode reference, const Span& span, bool negated) {
 
 IrNode Lowering::condition_value(const Expr& expr, Context& context) {
     auto operand = value(expr, context, &bool_type, false, ValueUse::TruthOperand);
-    if (class_reference(operand.type)) return nil_test(std::move(operand), expr.span, false);
+    if (optional_reference(operand.type)) return presence_test(std::move(operand), expr.span, false);
     return operand;
+}
+
+// An optional class or interface reference, `C?`, which a condition takes
+// for its presence.
+bool Lowering::optional_reference(const IrType& type) const {
+    const auto* payload = optional_payload(type);
+    return payload && class_reference(*payload);
 }
 
 void Lowering::place(const IrNode& destination) const {

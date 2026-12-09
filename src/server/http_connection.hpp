@@ -3,6 +3,7 @@
 #include "platform/socket.hpp"
 #include "server/http_wire.hpp"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -34,6 +35,13 @@ struct ConnectionLimits {
     std::size_t response_bytes = 8 * 1024 * 1024; // Apps030 S-7
     std::chrono::milliseconds head_timeout{std::chrono::seconds{10}};
     std::chrono::milliseconds request_timeout{std::chrono::seconds{30}}; // Apps030 S-8
+    // S-15, the pace of a request body, measured only while the connection
+    // waits for the client (not while the request's worker has not taken
+    // what arrived): no byte for `body_idle_timeout`, or, once it has waited
+    // that long in all, fewer than `min_body_rate` bytes per second of
+    // waiting (0 turns the rate off), ends the body with Stalled (408).
+    std::chrono::milliseconds body_idle_timeout{std::chrono::seconds{10}};
+    std::uint64_t min_body_rate = 1024;
     // Called once after each response the responder produced has been
     // written, or has failed to be written. The server host counts a
     // request as in flight until then, so a drain never cuts a response off.
@@ -97,6 +105,7 @@ public:
         End,      // The body is complete.
         Rejected, // The body broke a rule (S-6 or chunk syntax); `status` is the answer.
         TimedOut, // The request deadline passed.
+        Stalled,  // The client sent the body too slowly (S-15); answered 408.
         Failed,   // The client closed or the stream failed.
         Woken,    // The wake descriptor became readable first; read again later.
     };
@@ -110,6 +119,47 @@ public:
     // While read() waits for the client, it also returns Woken when
     // `descriptor` becomes readable; no_wake stops that.
     virtual void wake_on(WakeDescriptor descriptor) { (void)descriptor; }
+};
+
+// S-15 for one request body. Each wait of the connection for body bytes
+// lasts at most until limit(start); waited() records how it ended.
+class BodyPace {
+public:
+    explicit BodyPace(const ConnectionLimits& limits)
+        : idle_(limits.body_idle_timeout), rate_(limits.min_body_rate) {}
+
+    // The end of a wait for body bytes that starts at `start`: the idle time
+    // left since the last byte, and, with a rate, the waiting time the bytes
+    // received so far have earned. At or before `start` the body is stalled.
+    ConnectionClock::time_point limit(ConnectionClock::time_point start) const {
+        const std::chrono::nanoseconds idle = idle_;
+        auto allowance = idle - quiet_;
+        if (rate_ != 0) allowance = std::min(allowance, idle + earned() - waited_);
+        return start + std::max(allowance, std::chrono::nanoseconds::zero());
+    }
+
+    // A wait from `start` to `end` that brought `bytes` body bytes.
+    void waited(ConnectionClock::time_point start, ConnectionClock::time_point end, std::size_t bytes) {
+        const auto spent = std::max<std::chrono::nanoseconds>(end - start, std::chrono::nanoseconds::zero());
+        waited_ += spent;
+        quiet_ = bytes == 0 ? quiet_ + spent : std::chrono::nanoseconds::zero();
+        received_ += bytes;
+    }
+
+private:
+    // received / rate seconds, saturated at a day: far past any S-8.
+    std::chrono::nanoseconds earned() const {
+        constexpr std::uint64_t day = 86'400'000'000'000ull;
+        const auto seconds = received_ / rate_;
+        if (seconds >= day / 1'000'000'000ull) return std::chrono::nanoseconds(day);
+        return std::chrono::nanoseconds(seconds * 1'000'000'000ull + (received_ % rate_) * 1'000'000'000ull / rate_);
+    }
+
+    std::chrono::milliseconds idle_;
+    std::uint64_t rate_;
+    std::uint64_t received_ = 0;
+    std::chrono::nanoseconds waited_{0}; // All waiting time.
+    std::chrono::nanoseconds quiet_{0};  // Waiting time since the last byte.
 };
 
 // The response of the request being served. Nothing reaches the client

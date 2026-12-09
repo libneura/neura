@@ -2910,6 +2910,73 @@ NEURA_TEST(secret_memory, secret_memory_is_locked_and_released) {
 }
 
 
+// A request field or configuration value that is not UTF-8 cannot reach
+// the program as text: the provider answers InvalidInput, and the program's
+// `serve` fails, instead of trapping on the completion. The host refuses
+// such a field with 400 first; this is the worker side of that rule.
+NEURA_TEST(host, application_services_refuse_text_that_is_not_utf8) {
+    struct Exchange final : nvm::ServerExchange {
+        explicit Exchange(nvm::ServerRequest given) : request(std::move(given)) {}
+        std::optional<nvm::ServerRequest> next() override { return request; }
+        std::uint32_t read_body(std::size_t, std::string& out) override {
+            out.clear();
+            return 0;
+        }
+        std::uint32_t respond(std::uint32_t, const nvm::HeaderPairs&, std::string_view, bool) override { return 0; }
+        std::uint32_t write_body(std::string_view) override { return 0; }
+        std::uint32_t close_body() override { return 0; }
+        std::optional<std::string> config(std::string_view) override { return std::string("caf\xc3\xa9\xff"); }
+        void log(std::uint32_t, std::string_view, const nvm::HeaderPairs&) override {}
+        std::uint32_t metric(std::string_view, std::uint32_t, std::int64_t) override { return 0; }
+        nvm::ServerRequest request;
+    };
+    const auto base = [] {
+        nvm::ServerRequest request;
+        request.request_id = "r";
+        request.method = "GET";
+        request.target = "/a";
+        request.headers = {{"host", "h"}};
+        request.peer = "127.0.0.1";
+        request.scheme = "http";
+        return request;
+    };
+    std::vector<std::pair<std::string, nvm::ServerRequest>> cases;
+    for (const std::string& bad : {std::string("caf\xc3\xa9\xff"), std::string("\xc0\xaf"), std::string("\xed\xa0\x80"),
+                                  std::string("\xf4\x90\x80\x80"), std::string("\xe2\x82")}) {
+        auto value = base();
+        value.headers.push_back({"x-a", bad});
+        cases.emplace_back("header value", value);
+        auto name = base();
+        name.headers.push_back({bad, "v"});
+        cases.emplace_back("header name", name);
+        auto target = base();
+        target.target = "/" + bad;
+        cases.emplace_back("target", target);
+        auto method = base();
+        method.method = bad;
+        cases.emplace_back("method", method);
+    }
+    for (auto& [what, request] : cases) {
+        Exchange exchange(request);
+        nvm::ApplicationServices services(&exchange, true, true);
+        nvm::HostRegistry registry;
+        services.register_all(registry);
+        expect_error(registry.find("neura.http.server.next", 1)->invoke(nvm::HostRequest{}), host_error::invalid_input,
+                     "a request whose " + what + " is not UTF-8");
+    }
+    auto latin = base();
+    latin.headers.push_back({"x-a", "caf\xc3\xa9"});
+    Exchange exchange(latin);
+    nvm::ApplicationServices services(&exchange, true, true);
+    nvm::HostRegistry registry;
+    services.register_all(registry);
+    const auto request = registry.find("neura.http.server.next", 1)->invoke(nvm::HostRequest{});
+    expect_ok(request, "a UTF-8 header value");
+    check_equal(request.value.elements.at(4).elements.at(3).bytes, std::string("caf\xc3\xa9"), "value delivered");
+    expect_error(registry.find("neura.app.config", 1)->invoke(nvm::HostRequest{0, 0, {text("k")}}),
+                 host_error::invalid_input, "a configuration value that is not UTF-8");
+}
+
 // The application services of a server image (src/nvm/app_provider.cpp)
 // against a recording exchange.
 NEURA_TEST(host, application_services_check_order_and_limits) {

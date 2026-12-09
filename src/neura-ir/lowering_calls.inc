@@ -1248,6 +1248,11 @@ IrNode Lowering::extension_call(const Expr& expr, IrNode callee, Context& contex
     const auto target = callee.symbol;
     Expr call = expr;
     call.operands.insert(call.operands.begin() + 1, expr.operands.front().operands.front());
+    PresentMirror mirror(*this);
+    mirror_present_reads(expr.operands.front(), call.operands.front(), mirror);
+    mirror_present_reads(expr.operands.front().operands.front(), call.operands[1], mirror);
+    for (std::size_t i = 1; i < expr.operands.size(); ++i)
+        mirror_present_reads(expr.operands[i], call.operands[i + 1], mirror);
     if (!call.labels.empty()) {
         call.labels.insert(call.labels.begin() + 1, std::string{});
         call.label_spans.insert(call.label_spans.begin() + 1, Span{});

@@ -13,11 +13,14 @@ namespace neura {
 struct Parameter;
 struct Statement;
 
-// A deferred `last` instance field (`last name: T;`) that a constructor must
-// assign exactly once.
+// An instance field without an initializer whose type is not optional,
+// which every path through a constructor must assign (Types.md, Definite
+// initialization): a deferred `last` field (`last name: T;`) exactly once,
+// a `let` field at least once.
 struct DeferredField {
     std::string name;
     Span declaration;
+    bool once = true;
 };
 
 struct DefiniteAssignmentOptions {

@@ -326,6 +326,10 @@ IrNode Lowering::optional_access(const Expr& access, const Expr* call, Context& 
         if (call) {
             auto invocation = *call;
             invocation.operands.front() = std::move(member);
+            // The arguments are copies: their proved reads carry over.
+            PresentMirror mirror(*this);
+            for (std::size_t i = 1; i < call->operands.size(); ++i)
+                mirror_present_reads(call->operands[i], invocation.operands[i], mirror);
             result = expression(invocation, context);
         } else {
             result = value(member, context);

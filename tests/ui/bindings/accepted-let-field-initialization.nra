@@ -1,0 +1,32 @@
+// A `let` field without an initializer whose type is not optional is
+// assigned on every path through each constructor, and may be assigned
+// again; an optional field starts absent; a field with only a getter whose
+// storage no body names needs no value (ObjectLifecycle.md, Definite
+// initialization).
+
+let Counter = class (
+    export let count: int;
+    export let label: string;
+    export let note: string? = nil;
+    export let other: int?;
+    export let size: int;
+        | get: 4;
+
+    export let init = func(start: int) {
+        count = 0;
+        if (start > 0) {
+            count = start;
+            label = "positive";
+        } else if (start < 0) {
+            trap_with_message("negative");
+        } else {
+            label = "zero";
+        }
+        while (count > 100) {
+            count = count - 1;
+        }
+    } or func() {
+        count = 1;
+        label = "one";
+    };
+);

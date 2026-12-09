@@ -369,6 +369,16 @@ private:
     std::map<const Expr*, bool> present_paths_;
     bool place_root(const Expr& expr) const;
     void merge_present_reads(PresentReads reads);
+    bool field_needs_value(SymbolId owner, const Declaration& member);
+    struct PresentMirror {
+        Lowering& owner;
+        std::vector<const Expr*> added{};
+        explicit PresentMirror(Lowering& lowering) : owner(lowering) {}
+        PresentMirror(const PresentMirror&) = delete;
+        PresentMirror& operator=(const PresentMirror&) = delete;
+        ~PresentMirror();
+    };
+    void mirror_present_reads(const Expr& original, const Expr& copy, PresentMirror& mirror);
     bool stable_place(const IrNode& node, bool binding_root) const;
     IrNode narrowed_path(IrNode read, const Expr& expr, bool binding_root);
     std::map<std::pair<std::string, std::string>, SymbolId> linked_modules_;
@@ -4120,6 +4130,8 @@ IrNode Lowering::binary(const Expr& expr, Context& context, const IrType* expect
         // `x === nil` is a presence test, as `x == nil` is: no `equals` call.
         auto equal = expr;
         equal.text = "==";
+        PresentMirror mirror(*this);
+        mirror_present_reads(expr, equal, mirror);
         return binary(equal, context, expected);
     }
     if (op == "===") {
@@ -4942,6 +4954,8 @@ IrNode Lowering::expression(const Expr& expr, Context& context, const IrType* ex
         Expr equal = expr;
         equal.text = "===";
         Expr negation{ExprKind::Unary, expr.span, "!", {std::move(equal)}, {}, {}};
+        PresentMirror mirror(*this);
+        mirror_present_reads(expr, negation.operands.front(), mirror);
         return expression(negation, context, expected, call_argument, use);
     }
     const bool guarded = expr.kind == ExprKind::Binary || expr.kind == ExprKind::Unary ||
@@ -5458,6 +5472,8 @@ void Lowering::check_definite_assignment(const Declaration& function, SymbolId i
         for (const auto& member : entries_[owner].declaration->members) {
             if (member.kind == DeclKind::Binding && member.last && !member.initializer && !member.static_member)
                 fields.push_back({member.name, member.name_span.value_or(member.span)});
+            else if (field_needs_value(owner, member))
+                fields.push_back({member.name, member.name_span.value_or(member.span), false});
         }
         auto ctx = context(id);
         options.instance_is_receiver = find("instance", ctx, function.span) == no_symbol;
@@ -5470,9 +5486,104 @@ void Lowering::check_definite_assignment(const Declaration& function, SymbolId i
     merge_present_reads(proved_present_reads(function.parameters, function.body));
 }
 
+namespace {
+
+// Whether any body in `declaration` names `name` as a bare name or as a
+// member of `instance`: the storage of a field with only a getter.
+bool names_storage(const Expr& expr, std::string_view name);
+bool names_storage_in(const Declaration& declaration, std::string_view name);
+
+bool names_storage(const Statement& stmt, std::string_view name) {
+    const auto any = [&](const std::vector<Statement>& list) {
+        return std::ranges::any_of(list, [&](const Statement& child) { return names_storage(child, name); });
+    };
+    if (std::ranges::any_of(stmt.expressions, [&](const Expr& expr) { return names_storage(expr, name); })) return true;
+    if (stmt.declaration && stmt.declaration->initializer && names_storage(*stmt.declaration->initializer, name))
+        return true;
+    if (any(stmt.body) || any(stmt.alternative) || any(stmt.initializer) || any(stmt.step)) return true;
+    for (const auto& arm : stmt.arms) {
+        if ((arm.guard && names_storage(*arm.guard, name)) || (arm.value && names_storage(*arm.value, name)) ||
+            any(arm.body))
+            return true;
+    }
+    for (const auto& arm : stmt.select_arms)
+        if ((arm.operation && names_storage(*arm.operation, name)) || any(arm.body)) return true;
+    return false;
+}
+
+bool names_storage(const Expr& expr, std::string_view name) {
+    if (expr.kind == Expr::Kind::Name && expr.text == name) return true;
+    if (expr.kind == Expr::Kind::Member && expr.text == name && !expr.operands.empty() &&
+        expr.operands.front().kind == Expr::Kind::Name && expr.operands.front().text == "instance")
+        return true;
+    if (std::ranges::any_of(expr.operands, [&](const Expr& operand) { return names_storage(operand, name); }))
+        return true;
+    if (expr.lambda && names_storage_in(*expr.lambda, name)) return true;
+    return expr.match && names_storage(*expr.match, name);
+}
+
+bool names_storage_in(const Declaration& declaration, std::string_view name) {
+    if (declaration.initializer && names_storage(*declaration.initializer, name)) return true;
+    for (const auto& stmt : declaration.body)
+        if (names_storage(stmt, name)) return true;
+    for (const auto& clause : declaration.accessors) {
+        if (clause.expression && names_storage(*clause.expression, name)) return true;
+        for (const auto& stmt : clause.body)
+            if (names_storage(stmt, name)) return true;
+    }
+    for (const auto& member : declaration.members)
+        if (names_storage_in(member, name)) return true;
+    return false;
+}
+
+} // namespace
+
+// R1 (Types.md, Definite initialization): a `let` instance field without an
+// initializer whose type is not optional needs a value from every
+// constructor. A primitive reference field has its own rule (E0513), and a
+// field with only a getter whose storage no body of the class names has no
+// storage to fill.
+bool Lowering::field_needs_value(SymbolId owner, const Declaration& member) {
+    if (member.kind != DeclKind::Binding || member.last || member.constant || member.initializer ||
+        member.static_member || member.name.empty())
+        return false;
+    const auto id = own_member(owner, member.name);
+    if (id == no_symbol || symbol(id).kind != SymbolKind::Field) return false;
+    resolve(id);
+    const auto& type = symbol(id).type;
+    if (optional_payload(type) || is_primitive_reference(type)) return false;
+    const bool getter = std::ranges::any_of(member.accessors, [](const auto& clause) { return !clause.setter; });
+    const bool setter = std::ranges::any_of(member.accessors, [](const auto& clause) { return clause.setter; });
+    if (getter && !setter && entries_[owner].declaration &&
+        !names_storage_in(*entries_[owner].declaration, member.name))
+        return false;
+    return true;
+}
+
 void Lowering::merge_present_reads(PresentReads reads) {
     present_reads_.merge(reads.bindings);
     present_paths_.merge(reads.paths);
+}
+
+// Lowering rewrites some expressions as a copy (`!==` as `!(===)`, an
+// extension call with its receiver as an argument): the reads a test proves
+// present in the original are proved in the copy too.
+// The copy is a temporary: the guard removes its entries when it ends, so
+// that a later expression at the same address is not taken as proved.
+void Lowering::mirror_present_reads(const Expr& original, const Expr& copy, PresentMirror& mirror) {
+    if (present_reads_.contains(&original) && present_reads_.insert(&copy).second) mirror.added.push_back(&copy);
+    if (const auto path = present_paths_.find(&original); path != present_paths_.end() &&
+                                                         present_paths_.emplace(&copy, path->second).second)
+        mirror.added.push_back(&copy);
+    for (std::size_t i = 0; i < original.operands.size() && i < copy.operands.size(); ++i)
+        mirror_present_reads(original.operands[i], copy.operands[i], mirror);
+}
+
+Lowering::PresentMirror::~PresentMirror() {
+    for (const auto* expr : added) {
+        owner.present_reads_.erase(expr);
+        owner.present_paths_.erase(expr);
+    }
 }
 
 // Whether no call can change what `node` reads (docs/lang/Types.md,
@@ -7076,12 +7187,16 @@ void Lowering::lower_declaration(SymbolId id) {
         }
         if (symbol(id).kind == SymbolKind::Class && own_member(id, "init") == no_symbol) {
             for (const auto& member : declaration.members) {
-                if (member.kind != DeclKind::Binding || !member.last || member.initializer || member.static_member)
-                    continue;
+                const bool deferred =
+                    member.kind == DeclKind::Binding && member.last && !member.initializer && !member.static_member;
+                if (!deferred && !field_needs_value(id, member)) continue;
                 throw Diagnostic(member.name_span.value_or(member.span), "class '" + symbol(id).name +
-                                 "' has no 'init' to assign 'last' field '" + member.name + "'")
+                                 "' has no 'init' to assign " + (deferred ? "'last' field '" : "field '") +
+                                 member.name + "'")
                     .with_code("E0446").label("declared here without a value")
-                    .help("give it its value here, or add an 'init' that assigns it exactly once");
+                    .help(deferred ? "give it its value here, or add an 'init' that assigns it exactly once"
+                                   : "give it its value here, declare it with an optional type, or add an 'init' "
+                                     "that assigns it");
             }
         }
         if (symbol(id).kind == SymbolKind::Interface) {

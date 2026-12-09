@@ -23,9 +23,25 @@ let Message = class (
 let message = new Message("Hello");
 ```
 
-Field initializers run before the body of their declaring class's `init`. A field without an initializer starts uninitialized. Except for a [`last` field](#last-fields), the compiler does not check that a constructor stores to such a field, and reading it before a store traps at run time (reason: `read of an uninitialized field`). A class without a declared `init` has an implicit zero-argument constructor when its base can be initialized with no arguments; otherwise `new` is rejected with `class 'C' needs a constructor to initialize its base`. Code that assigns fields after `new` is accepted for the same reason.
+Field initializers run before the body of their declaring class's `init`. A field of optional type without an initializer starts absent. Any other field without an initializer starts uninitialized, and the compiler checks that construction gives it a value ([Definite initialization](#definite-initialization)). A class without a declared `init` has an implicit zero-argument constructor when its base can be initialized with no arguments; otherwise `new` is rejected with `class 'C' needs a constructor to initialize its base`.
 
 For a derived class, `super.init(...)` must be the first statement of each declared constructor. It initializes the direct base before derived field initializers and the rest of the derived constructor execute. A class without a declared constructor implicitly invokes the base's zero-argument constructor. `new Derived(...)` selects from the constructors declared by `Derived`, and `super.init(...)` selects from the direct base. A derived class uses its direct base's constructor as `new` does, so a class outside the base needs that constructor exported ([E0507](../diagnostics/E0507.md)), whether it calls `super.init(...)`, declares an `=> set` constructor, or has no constructor. Both use [function overload resolution](CoreLanguage.md#function-overloads). Failure during construction and the state of a partially constructed object are not specified.
+
+### Definite initialization
+
+Every path that completes an `init` assigns every field of its class that has no initializer and whose type is not optional: a [`last` field](#last-fields) exactly once, a `let` field at least once, value types included ([E0446](../diagnostics/E0446.md)). A `return` before the assignment is such a path; a trap ends its path. A class with such a field and no `init` is E0446 at the field, so `let count: int;` that code sets after `new` is an error. A field with only a getter whose storage no body of the class names needs no value. A field that may stay empty is declared `T?` and starts absent. The run-time trap `read of an uninitialized field` remains for what the check does not see, an object that reflection builds field by field.
+
+<!-- example: check -->
+```neura
+let Counter = class (
+    export let count: int;
+    export let label: string? = nil;
+
+    export let init = func(start: int) {
+        count = start;
+    };
+);
+```
 
 ### Constructor shorthand
 

@@ -104,6 +104,8 @@ struct Binding {
     std::string name;
     Span declaration;
     bool field;
+    // A `last` binding is assigned exactly once; a `let` field at least once.
+    bool once = true;
     // The number of loops around the declaration.
     std::size_t loops;
 };
@@ -118,7 +120,7 @@ public:
         scopes_.emplace_back();
         for (const auto& field : fields) {
             scopes_.back().insert_or_assign(field.name, bindings_.size());
-            bindings_.push_back({field.name, field.declaration, true, 0});
+            bindings_.push_back({field.name, field.declaration, true, field.once, 0});
         }
     }
 
@@ -226,6 +228,13 @@ private:
         }
         if (flow.slots.size() <= index) flow.slots.resize(index + 1);
         auto& state = flow.slots[index];
+        if (!bindings_[index].once) {
+            // A `let` field: any assignment counts, and it may repeat.
+            state.state = State::Assigned;
+            state.skip.reset();
+            add_assignment(state.assignments, at);
+            return;
+        }
         if (state.state != State::Unassigned) assigned_twice(index, at, state);
         if (bindings_[index].loops < loops_.size()) {
             const auto& loop = loops_[bindings_[index].loops];
@@ -250,14 +259,17 @@ private:
             if (state.state == State::Assigned) continue;
             const bool maybe = state.state == State::MaybeAssigned;
             auto error = Diagnostic(at, std::string(returns ? "'init' may return" : "'init' may end") +
-                                        " without assigning 'last' field " + quoted(i))
+                                        " without assigning " + (bindings_[i].once ? "'last' field " : "field ") +
+                                        quoted(i))
                 .with_code("E0446")
                 .label(returns ? "returns here before " + quoted(i) + " is assigned"
                                : (maybe ? quoted(i) + " is not assigned on every path through this constructor"
                                         : "this constructor never assigns " + quoted(i)));
             label_declaration(error, i, "declared here without a value");
             label_skip(error, state, i);
-            error.help("assign " + quoted(i) + " exactly once on every path through 'init'");
+            error.help(bindings_[i].once ? "assign " + quoted(i) + " exactly once on every path through 'init'"
+                                         : "assign " + quoted(i) + " on every path through 'init', or declare it with a "
+                                           "value or an optional type");
             throw error;
         }
     }
@@ -608,7 +620,7 @@ private:
             if (declaration.name == "_") break;
             if (declaration.last && !declaration.initializer && declaration.kind == Declaration::Kind::Binding) {
                 const auto index = bindings_.size();
-                bindings_.push_back({declaration.name, declaration.name_span.value_or(declaration.span), false,
+                bindings_.push_back({declaration.name, declaration.name_span.value_or(declaration.span), false, true,
                                      loops_.size()});
                 if (flow.slots.size() <= index) flow.slots.resize(index + 1);
                 flow.slots[index] = Slot{};

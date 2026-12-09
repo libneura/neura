@@ -1,0 +1,68 @@
+// The client of the quiet-stream cases of tests/stdlib/net-http-proto/h2-loopback.py: `h2-quiet-client MODE ADDRESS
+// READ_MS [CA]` opens an `H2Client` over TLS (MODE "tls", with CA, the peer's certificate authority) or h2c ("tcp")
+// to a peer that sends its SETTINGS and then nothing, gives the transport a read timeout of READ_MS (0 leaves the
+// transport's own zero), opens a streaming GET and waits for its response. It prints how the wait ended (the Io
+// error kind, or "answered") and the whole seconds it took on the monotonic clock.
+import Std.Net.Tls.TlsConfig as config;
+import Std.Net.Tls.TlsConnector as connectors;
+import Std.Io.Console as console;
+import Std.Time.Duration as duration;
+import Std.Core.Error as errors;
+import Std.Core.Int64 as int64s;
+import Std.Net.Http.H2 as h2;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Net.Core.SocketAddr as socket_addr;
+import Std.Text.Strings as strings;
+import Std.Time.SystemClock as system_clock;
+import Std.Net.TcpStream as tcp_streams;
+
+let connect = func(mode: string, address: string, read_ms: int64, ca: string) -> result.Result<h2.H2Client> {
+    if (mode == "tls") {
+        last builder = config.builder();
+        builder.set_alpn(new(["h2"]));
+        builder.set_ca_file(ca);
+        builder.set_server_name("localhost");
+        builder.set_handshake_timeout(duration.of_seconds(10));
+        last stream = new connectors.TlsConnector(socket_addr.parse(address)?, builder.build_client()?).connect()?;
+        stream.set_read_timeout(duration.of_millis(read_ms));
+        return h2.client_over(stream, "localhost", "https", new h2.H2Settings());
+    }
+    last colon = strings.last_index_of(address, ":");
+    last port = int64s.parse(strings.slice_from(address, colon + 1))?;
+    last stream = tcp_streams.connect(strings.slice(address, 0, colon), port as int, duration.of_seconds(5))?;
+    stream.read_timeout = duration.of_millis(read_ms);
+    return h2.client_over(new h2.TcpTransport(stream), address, "http", new h2.H2Settings());
+};
+
+let wait = func(client: h2.H2Client) -> result.Result<string> {
+    last fields: (string, string)[list] = new([(":method", "GET"), (":scheme", "https"), (":authority", "localhost"),
+        (":path", "/")]);
+    last stream = client.open_streaming(fields, true)?;
+    let _ = stream.next()?;
+    return result.Result<string>.Ok("answered");
+};
+
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        last clock = system_clock.create();
+        match (connect(args[0], args[1], result.value_or<int64>(int64s.parse(args[2]), 0), if (args.length > 3) args[3] else "")) {
+            result.Result.Ok(client) => {
+                last started = result.value_or<duration.Duration>(clock.monotonic(), duration.of_nanos(0));
+                last outcome = match (wait(client)) {
+                    result.Result.Ok(text) => text,
+                    result.Result.Err(problem) => match (problem) {
+                        errors.Error.Io { kind, message, path } => kind.to_string(),
+                        _ => errors.message(problem),
+                    },
+                };
+                last took = result.value_or<duration.Duration>(clock.monotonic(), duration.of_nanos(0)).to_nanos() - started.to_nanos();
+                console.print_line(outcome + " " + (took / 1000000000).to_string());
+            },
+            result.Result.Err(problem) => {
+                console.print_line("connect failed: " + errors.message(problem));
+            },
+        }
+        return program.ExitCode.Ok;
+    };
+);

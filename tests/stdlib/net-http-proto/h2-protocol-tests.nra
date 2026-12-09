@@ -298,6 +298,86 @@ let H2ProtocolTests = module (
         test.assert_equal<int>(-1, goaway_code(peer.sent));
     };
 
+    // A literal field without indexing, with a new name (RFC 7541 section 6.2.2), for values under 127 octets.
+    let literal = func(block: uint8[list], name: string, value: string) {
+        block.append(0);
+        block.append(name.byte_length as uint8);
+        for (let b in strings.to_bytes(name)) {
+            block.append(b);
+        }
+        block.append(value.byte_length as uint8);
+        for (let b in strings.to_bytes(value)) {
+            block.append(b);
+        }
+    };
+
+    // A request of `method` for `path`, with `:authority` when not empty and a `host` field for each of `hosts`.
+    let request_with = func(method: string, path: string, authority: string, hosts: string[list]) -> uint8[list] {
+        last block: uint8[list] = new;
+        literal(block, ":method", method);
+        block.append(134);
+        literal(block, ":path", path);
+        if (authority.byte_length > 0) {
+            literal(block, ":authority", authority);
+        }
+        for (let host in hosts) {
+            literal(block, "host", host);
+        }
+        return block;
+    };
+
+    // Section 8.3.1: a request whose host field differs from :authority, that has two host fields, whose authority
+    // has userinfo, or whose :path is not origin form of visible ASCII (or * for OPTIONS) is malformed, a stream
+    // error PROTOCOL_ERROR; the connection serves the valid requests after it.
+    export let test_authority_host_and_path_are_checked = func() -> void {
+        last script = client_start();
+        last none: string[list] = new;
+        last bad: uint8[list][list] = new([
+            request_with("GET", "/", "example.org", new(["other.example"])),
+            request_with("GET", "http://evil.example/admin", "example.org", none),
+            request_with("GET", "/x#frag", "example.org", none),
+            request_with("GET", "x", "example.org", none),
+            request_with("GET", "", "example.org", none),
+            request_with("GET", "*", "example.org", none),
+            request_with("GET", "/a\tb", "example.org", none),
+            request_with("GET", "/a\u{1}", "example.org", none),
+            request_with("GET", "/caf\u{e9}", "example.org", none),
+            request_with("GET", "/", "user:pw@example.org", none),
+            request_with("GET", "/", "example.org", new(["example.org", "example.org"])),
+            request_with("GET", "/", "", new(["example.org", "other.example"])),
+            request_with("GET", "/", "", new(["exa mple.org"]))
+        ]);
+        last good: uint8[list][list] = new([
+            request_with("GET", "/a?b=c", "example.org", new(["EXAMPLE.org"])),
+            request_with("OPTIONS", "*", "example.org", none),
+            request_with("GET", "/", "", new(["example.org:8443"])),
+            request_with("GET", "/", "[::1]:8443", none)
+        ]);
+        let id = 1;
+        for (let block in bad) {
+            frame(script, 1, 5, id, block);
+            id += 2;
+        }
+        for (let block in good) {
+            frame(script, 1, 5, id, block);
+            id += 2;
+        }
+        last peer = new Scripted(script);
+        test.assert_equal_string("ok", serve(peer));
+        test.assert_equal<int>(-1, goaway_code(peer.sent));
+        id = 1;
+        for (let i = 0; i < bad.length; i++) {
+            test.assert_equal<int>(1, reset_code(peer.sent, id));
+            test.assert_equal<int>(0, headers_sent(peer.sent, id));
+            id += 2;
+        }
+        for (let i = 0; i < good.length; i++) {
+            test.assert_equal<int>(-1, reset_code(peer.sent, id));
+            test.assert_equal<int>(1, headers_sent(peer.sent, id));
+            id += 2;
+        }
+    };
+
     export let test_a_field_that_is_not_utf8_resets_its_stream = func() -> void {
         last peer = after_start(func(out: uint8[list]) -> void {
             last block = request_block();

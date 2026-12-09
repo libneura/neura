@@ -204,6 +204,40 @@ let ConnectionTests = module (
         test.assert_equal<int>(0, written[0].payload.length);
     };
 
+    // A server that browsers reach checks Origin before it accepts (RFC 6455 section 10.2): the decision sees the
+    // client's offer, its Origin, path, Host, protocols and headers, and accepts with a protocol or refuses.
+    let origin_check = func(offer: handshake.ClientOffer) -> ws.OfferDecision {
+        if (offer.origin != "http://example.com") {
+            return ws.OfferDecision.Refuse { status: 403, reason: "Forbidden" };
+        }
+        test.assert_equal_string("/chat", offer.path);
+        test.assert_equal_string("server.example.com", offer.host);
+        test.assert_equal_string("dGhlIHNhbXBsZSBub25jZQ==", test.assert_some<string>(handshake.header_value(offer.headers,
+            "sec-websocket-key")));
+        return ws.OfferDecision.Accept(optional.Optional<string>.Some(offer.protocols[1]));
+    };
+
+    export let test_accept_with_a_decision = func {
+        last allowed = new Scripted();
+        allowed.add(strings.to_bytes(rfc_request()));
+        last socket = test.assert_ok<ws.WebSocket>(ws.accept(allowed, origin_check, random.seeded(3),
+            ws.default_options()));
+        test.assert_equal_string("superchat", test.assert_some<string>(socket.protocol));
+        // Another origin is refused with the decision's status, and the transport closed.
+        last other = new Scripted();
+        other.add(strings.to_bytes(strings.replace(rfc_request(), "Origin: http://example.com", "Origin: https://evil.example")));
+        last problem = test.assert_err<ws.WebSocket>(ws.accept(other, origin_check, random.seeded(3), ws.default_options()));
+        test.assert(strings.contains(errors.message(problem), "refused the request with 403"));
+        test.assert(strings.starts_with(strings.from_bytes_lossy(other.sent), "HTTP/1.1 403 Forbidden\r\n"));
+        test.assert(other.closed);
+        // A protocol the client did not offer is the server's own error: 500.
+        last wrong = new Scripted();
+        wrong.add(strings.to_bytes(rfc_request()));
+        test.assert_err<ws.WebSocket>(ws.accept(wrong, func(offer: handshake.ClientOffer) -> ws.OfferDecision =>
+            ws.OfferDecision.Accept(optional.Optional<string>.Some("mqtt")), random.seeded(3), ws.default_options()));
+        test.assert(strings.starts_with(strings.from_bytes_lossy(wrong.sent), "HTTP/1.1 500 "));
+    };
+
     export let test_send_fragments_and_masks = func {
         last peer = new Scripted();
         last socket = ws.over_upgraded(peer, frames.Role.Client, random.seeded(4), new ws.WebSocketOptions(1024, 4096, 3),
@@ -290,6 +324,45 @@ let ConnectionTests = module (
             optional.Optional<string>.None);
         test.assert_ok<unit.Unit>(other.close());
         test.assert(other.state == ws.ReadyState.Closed);
+    };
+
+    // A peer that keeps sending data and never its close frame: close stops after `CloseDrainLimit` messages, or
+    // the wait, closes the transport and fails with TimedOut (RFC 6455 section 7.1.1).
+    export let test_close_waits_a_bounded_time = func {
+        last peer = new Scripted();
+        for (let i = 0; i < 1000; i++) {
+            peer.add(server_frame(text_frame("more")));
+        }
+        last socket = ws.over_upgraded(peer, frames.Role.Client, random.seeded(6), ws.default_options(),
+            optional.Optional<string>.None);
+        last problem = test.assert_err<unit.Unit>(socket.close());
+        test.assert_with(strings.contains(errors.message(problem), "close frame did not come"), problem.to_string());
+        test.assert(socket.state == ws.ReadyState.Closed);
+        test.assert(peer.closed);
+        // A wait of zero gives up at once.
+        last other_peer = new Scripted();
+        other_peer.add(server_frame(text_frame("more")));
+        last other = ws.over_upgraded(other_peer, frames.Role.Client, random.seeded(6), ws.default_options(),
+            optional.Optional<string>.None);
+        test.assert_err<unit.Unit>(other.close_within(1000, "", duration.of_nanos(0)));
+        test.assert(other_peer.closed);
+    };
+
+    // The count of data messages the closing handshake discards is settable: with three before the peer's close
+    // frame, a limit of three ends the wait before that frame and a limit of four reaches it.
+    export let test_close_drain_limit_is_settable = func {
+        for (let most in [3, 4]) {
+            last peer = new Scripted();
+            for (let i = 0; i < 3; i++) {
+                peer.add(server_frame(text_frame("more")));
+            }
+            peer.add(server_frame(close_frame(1000, "bye")));
+            last socket = ws.over_upgraded(peer, frames.Role.Client, random.seeded(6), ws.default_options(),
+                optional.Optional<string>.None);
+            last closed = socket.close_within(1000, "", duration.of_seconds(5), most);
+            test.assert(result.is_ok<unit.Unit>(closed) == (most == 4));
+            test.assert(peer.closed);
+        }
     };
 
     export let test_handshake_failures = func {

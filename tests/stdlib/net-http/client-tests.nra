@@ -201,6 +201,33 @@ let ClientTests = module (
         test.assert_none<durations.Duration>(pool.retry_after(junk, clock()));
     };
 
+    // An HTTP-date more than 292 years away, in either direction, is past what a Duration holds: the wait is the
+    // longest duration (so the client stops) or zero, and a 503 that carries it is answered, never a trap.
+    export let test_retry_after_far_dates = func {
+        last far = http.text(503, "");
+        far.headers.set("Retry-After", "Fri, 31 Dec 9999 23:59:59 GMT");
+        test.assert(test.assert_some<durations.Duration>(pool.retry_after(far, clock())).equals(durations.Max));
+        last asctime = http.text(503, "");
+        asctime.headers.set("Retry-After", "Fri Dec 31 23:59:59 9999");
+        test.assert(test.assert_some<durations.Duration>(pool.retry_after(asctime, clock())).equals(durations.Max));
+        last ancient = http.text(503, "");
+        ancient.headers.set("Retry-After", "Sat, 01 Jan 1600 00:00:00 GMT");
+        test.assert(test.assert_some<durations.Duration>(pool.retry_after(ancient, clock())).is_zero());
+        last policy = new pool.RetryPolicy();
+        last get = new http.ClientRequest("GET", "https://e.example/");
+        last decision = policy.decide(get, 1, result.Result<http.Response>.Ok(far), clock());
+        test.assert(match (decision) {
+            pool.RetryDecision.Stop => true,
+            pool.RetryDecision.RetryAfter(_) => false,
+        });
+        last client = new pool.PooledClient(new Scripted(new([503, 200]), new([none, none]), "Fri, 31 Dec 9999 23:59:59 GMT"),
+            new pool.HostLimits(), new pool.RetryPolicy(), clock());
+        test.assert_equal<int>(503, test.assert_ok<http.Response>(client.send(get)).status);
+        last old_client = new pool.PooledClient(new Scripted(new([503, 200]), new([none, none]), "Sat, 01 Jan 1600 00:00:00 GMT"),
+            new pool.HostLimits(), new pool.RetryPolicy(), clock());
+        test.assert_equal<int>(200, test.assert_ok<http.Response>(old_client.send(get)).status);
+    };
+
     export let test_pool_busy_origin = func {
         last limits = new pool.HostLimits(1);
         test.assert(limits.try_acquire("https://e.example/"));

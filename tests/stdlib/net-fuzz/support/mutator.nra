@@ -1,0 +1,126 @@
+// Seeded, deterministic mutations of recorded inputs for the net-fuzz tests. Each family's file runs a parser on
+// every truncation of a seed input, on two single-bit flips of every `stride`th byte, and on `rounds` random
+// edits from a linear congruential generator seeded per input: flips, interesting bytes, deleted, duplicated and
+// repeated spans, inserted bytes and large length-like words. A parser must return Ok or Err on each; a trap
+// fails the test, and each file's step limit (about three times its measured run) fails a mutation whose work
+// is far out of proportion to its length.
+export let Mutator = module (
+    /// @brief Bytes a parser is likely to treat specially.
+    let Interesting: int[] = [0, 1, 9, 10, 13, 32, 34, 44, 45, 48, 57, 58, 59, 61, 70, 102, 127, 128, 255];
+
+    /// @brief A linear congruential generator: the same seed gives the same sequence everywhere.
+    .[Final, NotThreadSafe]
+    export let Random = class (
+        let state: int64;
+
+        export let init = func(seed: int64) {
+            state = seed & 2147483647;
+        };
+
+        /// @brief A value in [0, bound), for a positive `bound`.
+        export let below = func(bound: int) -> int {
+            state = (state * 1103515245 + 12345) % 2147483648;
+            return ((state >> 8) % (bound as int64)) as int;
+        };
+    );
+
+    /// @brief Bytes `from` to `to` of `bytes`.
+    export let copy = func(bytes: uint8[list], from: int, to: int) -> uint8[list] {
+        last out: uint8[list] = new;
+        for (let i = from; i < to; i++) {
+            out.append(bytes[i]);
+        }
+        return out;
+    };
+
+    /// @brief `bytes` split at random points into pieces, for incremental decoders.
+    export let pieces = func(bytes: uint8[list], random: Random) -> uint8[list][list] {
+        last out: uint8[list][list] = new;
+        let at = 0;
+        while (at < bytes.length) {
+            last size = 1 + random.below(if (bytes.length - at < 64) bytes.length - at else 64);
+            out.append(copy(bytes, at, at + size));
+            at += size;
+        }
+        return out;
+    };
+
+    /// @brief One random edit of `bytes`; the result is at most about four times the seed's length.
+    export let edit = func(bytes: uint8[list], random: Random, limit: int) -> uint8[list] {
+        if (bytes.length == 0) {
+            return new([Interesting[random.below(Interesting.length)] as uint8]);
+        }
+        last at = random.below(bytes.length);
+        last kind = random.below(7);
+        last out = copy(bytes, 0, bytes.length);
+        if (kind == 0) {
+            out[at] = out[at] ^ ((1 << random.below(8)) as uint8);
+        } else if (kind == 1) {
+            out[at] = Interesting[random.below(Interesting.length)] as uint8;
+        } else if (kind == 2) {
+            last end = if (at + 1 + random.below(16) > bytes.length) bytes.length else at + 1 + random.below(16);
+            last kept = copy(bytes, 0, at);
+            for (let i = end; i < bytes.length; i++) {
+                kept.append(bytes[i]);
+            }
+            return kept;
+        } else if (kind == 5) {
+            for (let i = at; i < at + 4 && i < out.length; i++) {
+                out[i] = 255;
+            }
+        } else {
+            // Insert: random bytes (3), a copy of a span (4), or a span repeated up to 32 times (6).
+            last span = 1 + random.below(if (bytes.length - at < 64) bytes.length - at else 64);
+            last times = if (kind == 6) 2 + random.below(31) else 1;
+            last inserted: uint8[list] = new;
+            for (let t = 0; t < times && inserted.length + bytes.length < limit; t++) {
+                for (let i = 0; i < span; i++) {
+                    inserted.append(if (kind == 3) random.below(256) as uint8 else bytes[at + i]);
+                }
+            }
+            last joined = copy(bytes, 0, at);
+            for (let b in inserted) {
+                joined.append(b);
+            }
+            for (let i = at; i < bytes.length; i++) {
+                joined.append(bytes[i]);
+            }
+            return joined;
+        }
+        return out;
+    };
+
+    /// @brief Calls `check` on every truncation of `seed`, two bit flips of every `stride`th byte and `rounds`
+    /// inputs of one to four random edits each, from generator seed `rng_seed`. Returns how many `check` accepted.
+    export let run = func(seed: uint8[list], stride: int, rounds: int, rng_seed: int64,
+        check: func(uint8[list]) -> bool) -> int {
+        let accepted = 0;
+        for (let n = 0; n < seed.length; n++) {
+            if (check(copy(seed, 0, n))) {
+                accepted++;
+            }
+        }
+        for (let i = 0; i < seed.length; i += stride) {
+            for (let mask in [1, 128]) {
+                last flipped = copy(seed, 0, seed.length);
+                flipped[i] = flipped[i] ^ (mask as uint8);
+                if (check(flipped)) {
+                    accepted++;
+                }
+            }
+        }
+        last random = new Random(rng_seed);
+        last limit = 4 * seed.length + 64;
+        for (let r = 0; r < rounds; r++) {
+            let input = seed;
+            last edits = 1 + random.below(4);
+            for (let e = 0; e < edits; e++) {
+                input = edit(input, random, limit);
+            }
+            if (check(input)) {
+                accepted++;
+            }
+        }
+        return accepted;
+    };
+);

@@ -251,6 +251,27 @@ class CharacterTests(unittest.TestCase):
         for image in ('marked.nvr', 'unmarked.nvr', 'older.nvr'):
             self.assertEqual(self.neura('run', image).stdout.replace('\r\n', '\n'), 'A\n', image)
 
+    def test_decompile(self):
+        # With the NAME section, the decompiler shows a char word's type as
+        # `char` and a constant stored in it as a character literal, escaped
+        # where a literal escapes it; these come from the names, not the
+        # circuit. Without names the word is the uint32 the image holds.
+        body = ("        let letter: char = '\\u{E9}';\n        let mark = '\\u{202E}';\n"
+                "        console.print_line(letter.to_string() + mark.to_string());\n")
+        source = self.root / 'decompiled.nra'
+        source.write_text(HEADER + body + FOOTER, encoding='utf-8')
+        self.neura('build', '--no-optimize', source, '-o', 'named.nvr')
+        self.neura('build', '--no-optimize', '--no-source-map', source, '-o', 'stripped.nvr')
+        named = self.neura('decompile', 'named.nvr').stdout
+        self.assertIn('s1:char(letter) s2:char(mark)', named)
+        self.assertIn("s1 := '\u00e9', s2 := '\\u{202E}'", named)
+        self.assertNotIn('$char', named)
+        for stripped in (self.neura('decompile', 'stripped.nvr').stdout,
+                         self.neura('decompile', '--no-provenance', 'named.nvr').stdout):
+            self.assertIn('s1:uint32 s2:uint32', stripped)
+            self.assertIn('s1 := 233, s2 := 8238', stripped)
+            self.assertNotIn(':char', stripped)
+
 
 if __name__ == '__main__':
     unittest.main(argv=sys.argv[:1])

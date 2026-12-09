@@ -1,13 +1,13 @@
 error[E0601]: the spawned call is not task-safe: it reaches 'zero', which uses the reassignable binding 'base'
-  --> $DIR/spawn-initializer.nra:20:21
+  --> $DIR/spawn-initializer.nra:18:21
    |
-14 |     export static const zero = func() -> Money => new Money(base);
-   |                                                             ---- uses the reassignable binding 'base' here
+12 |     export static let zero = func() -> Money => new Money(base);
+   |                                                           ---- uses the reassignable binding 'base' here
 ...
-17 | const make = func<T: Additive<T>>() -> T => T.zero();
-   |                                             -------- calls 'zero'
+15 | let make = func<T: Additive<T>>() -> T => T.zero();
+   |                                           -------- calls 'zero'
 ...
-20 |         last task = spawn make<Money>();
+18 |         last task = spawn make<Money>();
    |                     ^^^^^^^^^^^^^^^^^^^ this call must be task-safe
    |                           ------------- calls 'make<Money>'
    |

@@ -6,7 +6,7 @@ let Shape = class (
 let Circle = class : Shape (
     export let radius: int = 1;
 );
-const first = func(a: bool) -> bool => ! // the flag
+let first = func(a: bool) -> bool => ! // the flag
     a;
-const second = func(shape: Shape) -> bool => shape !is // the type
+let second = func(shape: Shape) -> bool => shape !is // the type
     Circle;

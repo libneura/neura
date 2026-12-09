@@ -1,8 +1,8 @@
 error[E0485]: a default is a literal, nil, or a variant without payload
- --> $DIR/default-arithmetic.nra:2:25
+ --> $DIR/default-arithmetic.nra:2:23
   |
-2 | const f = func(a: int = 1 + 2) -> int => a;
-  |                         ^^^^^ not a constant
+2 | let f = func(a: int = 1 + 2) -> int => a;
+  |                       ^^^^^ not a constant
   |
   = help: use an overload, or test for a marker value in the body
 

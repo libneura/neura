@@ -1,8 +1,8 @@
 error[E0576]: invalid call of a static requirement
- --> $DIR/through-value.nra:6:51
+ --> $DIR/through-value.nra:6:49
   |
-6 | const make = func(value: Additive<int>) -> int => value.zero();
-  |                                                   ^^^^^^^^^^ a static requirement is called through a type parameter or an implementing class
+6 | let make = func(value: Additive<int>) -> int => value.zero();
+  |                                                 ^^^^^^^^^^ a static requirement is called through a type parameter or an implementing class
   |
   = help: call it as 'T.zero(...)' in a function with a type parameter 'T' bounded by the interface, or through the name of a class that implements it
 

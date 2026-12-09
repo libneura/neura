@@ -78,7 +78,7 @@ let Thermostat = class (
     };
 );
 
-const use = func(device: Thermostat) -> int {
+let use = func(device: Thermostat) -> int {
     device.target = 22;                      // calls the setter
     device.target += 1;                      // getter, add, then setter
     device.record(21);
@@ -126,7 +126,7 @@ let Box = class<T> (
     };
 );
 
-const distance = func(from: Point, to: Point) -> int => (to.x - from.x) + (to.y - from.y);
+let distance = func(from: Point, to: Point) -> int => (to.x - from.x) + (to.y - from.y);
 
 let origin: Point = new;                     // annotation: new Point()
 let corner: Point = new(3, 4);               // new Point(3, 4)
@@ -134,7 +134,7 @@ let label: Box<string> = new("corner");      // type arguments from the annotati
 let far = distance(new, new(10, 10));        // parameter types
 let path: Point[list] = new([new, new(1, 1)]);    // element type of an expected collection
 
-const make = func(flag: bool) -> Point {
+let make = func(flag: bool) -> Point {
     let p: Point = if (flag) new(1, 1) else new;   // both arms of an expected conditional
     return p;
 };
@@ -168,7 +168,7 @@ A class body can be written wherever a type is expected:
 
 <!-- example: check -->
 ```neura
-const describe = func(point: class (export let x: int; export let y: int;)) -> string {
+let describe = func(point: class (export let x: int; export let y: int;)) -> string {
     return point.x.to_string() + "," + point.y.to_string();
 };
 

@@ -12,13 +12,18 @@ import Std.Ui as ui;
 .Since("0.3.0")
 export let Controls = module (
     /// @brief One option of a `select`: the value submitted and the text shown.
-    .[Immutable]
-    export const Choice = class (export value: string, export label: string) (
+    .[Final, Immutable]
+    export let Choice = class (
+        export last value: string;
+        export last label: string;
+
+        export let init = func(value: string, label: string) => set;
+
         /// @brief `value: label`.
-        export override const to_string = func -> string => value + ": " + label;
+        export override let to_string = func -> string => value + ": " + label;
 
         /// @brief Another choice with the same value and label.
-        export override const equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other !is that: Choice) {
                 return false;
             }
@@ -26,17 +31,22 @@ export let Controls = module (
         };
 
         /// @brief Combines the hashes of the value and label.
-        export override const hash_code = func -> uint32 => value.hash_code() ^ label.hash_code();
+        export override let hash_code = func -> uint32 => value.hash_code() ^ label.hash_code();
     );
 
     /// @brief One row of a `table`: a key that stays with the row when rows move, and its cells' text.
-    .[Immutable]
-    export const TableRow = class (export key: string, export cells: frozen.FrozenList<string>) (
+    .[Final, Immutable]
+    export let TableRow = class (
+        export last key: string;
+        export last cells: frozen.FrozenList<string>;
+
+        export let init = func(key: string, cells: frozen.FrozenList<string>) => set;
+
         /// @brief `TableRow(` the key `)`.
-        export override const to_string = func -> string => "TableRow(" + key + ")";
+        export override let to_string = func -> string => "TableRow(" + key + ")";
 
         /// @brief Another row with the same key and cells.
-        export override const equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other !is that: TableRow) {
                 return false;
             }
@@ -44,7 +54,7 @@ export let Controls = module (
         };
 
         /// @brief Combines the hashes of the key and cells.
-        export override const hash_code = func -> uint32 => key.hash_code() ^ cells.hash_code();
+        export override let hash_code = func -> uint32 => key.hash_code() ^ cells.hash_code();
     );
 
     let text_input_view = html(id: string, label: string, kind: string, value: string, invalid: bool,

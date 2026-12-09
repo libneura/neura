@@ -1,8 +1,8 @@
 error[E1300]: the type Sized cannot be proxied
-  --> $DIR/proxy-property.nra:14:31
+  --> $DIR/proxy-property.nra:14:29
    |
-14 | const make = func -> Sized => proxies.create<Sized>(new Handler());
-   |                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ it requires a property, which a proxy cannot implement
+14 | let make = func -> Sized => proxies.create<Sized>(new Handler());
+   |                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ it requires a property, which a proxy cannot implement
    |
    = help: proxy an interface whose requirements are non-generic instance methods
 

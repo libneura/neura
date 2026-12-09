@@ -6,7 +6,7 @@ import Std.Program as program;
 import Std.Core.Result as result;
 import Std.Time.SystemClock as system_clock;
 
-const now = func -> int64 {
+let now = func -> int64 {
     return match (system_clock.create().monotonic()) {
         result.Result.Ok(reading) => reading.to_nanos(),
         result.Result.Err(_) => 0,

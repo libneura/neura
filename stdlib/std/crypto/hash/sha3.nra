@@ -18,39 +18,39 @@ import Std.Crypto.Internal.Words as words;
 .Since("0.3.0")
 export let Sha3 = module (
     /// @brief A running SHA3-224 digest: 28 bytes of output, 144-byte rate.
-    .[Since("0.3.0")]
-    export const Sha3_224 = class implements StreamingDigest<Sha3_224> (
+    .[Final, Since("0.3.0")]
+    export let Sha3_224 = class implements StreamingDigest<Sha3_224> (
         /// @brief The sponge.
         last sponge: keccak.Sponge = new(144, 6, 24);
 
         /// @brief Checks the policy.
-        export const init = func {
+        export let init = func {
             crypto_policy.require(Algorithm.Sha3_224);
         };
 
         /// @brief A new digest with no bytes added.
-        export static const create = func() -> Sha3_224 => new Sha3_224();
+        export static let create = func() -> Sha3_224 => new Sha3_224();
         /// @brief 28.
-        export static const output_length = func() -> int => 28;
+        export static let output_length = func() -> int => 28;
         /// @brief The rate, 144.
-        export static const block_length = func() -> int => 144;
+        export static let block_length = func() -> int => 144;
         /// @brief `Algorithm.Sha3_224`.
-        export const algorithm = func -> Algorithm => Algorithm.Sha3_224;
+        export let algorithm = func -> Algorithm => Algorithm.Sha3_224;
 
         /// @brief Adds the bytes to the message.
-        export const update = func(bytes: uint8[list]) {
+        export let update = func(bytes: uint8[list]) {
             sponge.absorb(bytes);
         };
 
         /// @brief Ends the digest and returns the 28-byte hash. A second call traps.
-        export const finish = func -> uint8[list] {
+        export let finish = func -> uint8[list] {
             if (sponge.is_squeezing()) {
                 trap_with_message("invalid state: digest finished");
             }
             return sponge.squeeze(28);
         };
 
-        export override const to_string = func -> string => "SHA3-224";
+        export override let to_string = func -> string => "SHA3-224";
     );
 
     /// @brief The SHA3-224 hash of the bytes.
@@ -62,39 +62,39 @@ export let Sha3 = module (
     };
 
     /// @brief A running SHA3-256 digest: 32 bytes of output, 136-byte rate.
-    .[Since("0.3.0")]
-    export const Sha3_256 = class implements StreamingDigest<Sha3_256> (
+    .[Final, Since("0.3.0")]
+    export let Sha3_256 = class implements StreamingDigest<Sha3_256> (
         /// @brief The sponge.
         last sponge: keccak.Sponge = new(136, 6, 24);
 
         /// @brief Checks the policy.
-        export const init = func {
+        export let init = func {
             crypto_policy.require(Algorithm.Sha3_256);
         };
 
         /// @brief A new digest with no bytes added.
-        export static const create = func() -> Sha3_256 => new Sha3_256();
+        export static let create = func() -> Sha3_256 => new Sha3_256();
         /// @brief 32.
-        export static const output_length = func() -> int => 32;
+        export static let output_length = func() -> int => 32;
         /// @brief The rate, 136.
-        export static const block_length = func() -> int => 136;
+        export static let block_length = func() -> int => 136;
         /// @brief `Algorithm.Sha3_256`.
-        export const algorithm = func -> Algorithm => Algorithm.Sha3_256;
+        export let algorithm = func -> Algorithm => Algorithm.Sha3_256;
 
         /// @brief Adds the bytes to the message.
-        export const update = func(bytes: uint8[list]) {
+        export let update = func(bytes: uint8[list]) {
             sponge.absorb(bytes);
         };
 
         /// @brief Ends the digest and returns the 32-byte hash. A second call traps.
-        export const finish = func -> uint8[list] {
+        export let finish = func -> uint8[list] {
             if (sponge.is_squeezing()) {
                 trap_with_message("invalid state: digest finished");
             }
             return sponge.squeeze(32);
         };
 
-        export override const to_string = func -> string => "SHA3-256";
+        export override let to_string = func -> string => "SHA3-256";
     );
 
     /// @brief The SHA3-256 hash of the bytes.
@@ -106,39 +106,39 @@ export let Sha3 = module (
     };
 
     /// @brief A running SHA3-384 digest: 48 bytes of output, 104-byte rate.
-    .[Since("0.3.0")]
-    export const Sha3_384 = class implements StreamingDigest<Sha3_384> (
+    .[Final, Since("0.3.0")]
+    export let Sha3_384 = class implements StreamingDigest<Sha3_384> (
         /// @brief The sponge.
         last sponge: keccak.Sponge = new(104, 6, 24);
 
         /// @brief Checks the policy.
-        export const init = func {
+        export let init = func {
             crypto_policy.require(Algorithm.Sha3_384);
         };
 
         /// @brief A new digest with no bytes added.
-        export static const create = func() -> Sha3_384 => new Sha3_384();
+        export static let create = func() -> Sha3_384 => new Sha3_384();
         /// @brief 48.
-        export static const output_length = func() -> int => 48;
+        export static let output_length = func() -> int => 48;
         /// @brief The rate, 104.
-        export static const block_length = func() -> int => 104;
+        export static let block_length = func() -> int => 104;
         /// @brief `Algorithm.Sha3_384`.
-        export const algorithm = func -> Algorithm => Algorithm.Sha3_384;
+        export let algorithm = func -> Algorithm => Algorithm.Sha3_384;
 
         /// @brief Adds the bytes to the message.
-        export const update = func(bytes: uint8[list]) {
+        export let update = func(bytes: uint8[list]) {
             sponge.absorb(bytes);
         };
 
         /// @brief Ends the digest and returns the 48-byte hash. A second call traps.
-        export const finish = func -> uint8[list] {
+        export let finish = func -> uint8[list] {
             if (sponge.is_squeezing()) {
                 trap_with_message("invalid state: digest finished");
             }
             return sponge.squeeze(48);
         };
 
-        export override const to_string = func -> string => "SHA3-384";
+        export override let to_string = func -> string => "SHA3-384";
     );
 
     /// @brief The SHA3-384 hash of the bytes.
@@ -150,39 +150,39 @@ export let Sha3 = module (
     };
 
     /// @brief A running SHA3-512 digest: 64 bytes of output, 72-byte rate.
-    .[Since("0.3.0")]
-    export const Sha3_512 = class implements StreamingDigest<Sha3_512> (
+    .[Final, Since("0.3.0")]
+    export let Sha3_512 = class implements StreamingDigest<Sha3_512> (
         /// @brief The sponge.
         last sponge: keccak.Sponge = new(72, 6, 24);
 
         /// @brief Checks the policy.
-        export const init = func {
+        export let init = func {
             crypto_policy.require(Algorithm.Sha3_512);
         };
 
         /// @brief A new digest with no bytes added.
-        export static const create = func() -> Sha3_512 => new Sha3_512();
+        export static let create = func() -> Sha3_512 => new Sha3_512();
         /// @brief 64.
-        export static const output_length = func() -> int => 64;
+        export static let output_length = func() -> int => 64;
         /// @brief The rate, 72.
-        export static const block_length = func() -> int => 72;
+        export static let block_length = func() -> int => 72;
         /// @brief `Algorithm.Sha3_512`.
-        export const algorithm = func -> Algorithm => Algorithm.Sha3_512;
+        export let algorithm = func -> Algorithm => Algorithm.Sha3_512;
 
         /// @brief Adds the bytes to the message.
-        export const update = func(bytes: uint8[list]) {
+        export let update = func(bytes: uint8[list]) {
             sponge.absorb(bytes);
         };
 
         /// @brief Ends the digest and returns the 64-byte hash. A second call traps.
-        export const finish = func -> uint8[list] {
+        export let finish = func -> uint8[list] {
             if (sponge.is_squeezing()) {
                 trap_with_message("invalid state: digest finished");
             }
             return sponge.squeeze(64);
         };
 
-        export override const to_string = func -> string => "SHA3-512";
+        export override let to_string = func -> string => "SHA3-512";
     );
 
     /// @brief The SHA3-512 hash of the bytes.
@@ -194,38 +194,38 @@ export let Sha3 = module (
     };
 
     /// @brief SHAKE128. An extendable-output function: `squeeze` and `read` continue the output stream.
-    .[Since("0.3.0")]
-    export const Shake128 = class implements ExtendableOutput<Shake128> (
+    .[Final, Since("0.3.0")]
+    export let Shake128 = class implements ExtendableOutput<Shake128> (
         /// @brief The sponge.
         let sponge: keccak.Sponge;
 
         /// @brief Checks the policy.
-        export const init = func {
+        export let init = func {
             crypto_policy.require(Algorithm.Shake128);
             sponge = new(168, 31, 24);
         };
 
         /// @brief A new function with no bytes added.
-        export static const create = func() -> Shake128 => new Shake128();
+        export static let create = func() -> Shake128 => new Shake128();
         /// @brief The length of `finish`'s result, 32: the output at the function's security strength.
-        export static const output_length = func() -> int => 32;
+        export static let output_length = func() -> int => 32;
         /// @brief The rate, 168.
-        export static const block_length = func() -> int => 168;
+        export static let block_length = func() -> int => 168;
         /// @brief `Algorithm.Shake128`.
-        export const algorithm = func -> Algorithm => Algorithm.Shake128;
+        export let algorithm = func -> Algorithm => Algorithm.Shake128;
 
         /// @brief Adds the bytes to the input. Traps with "invalid state: digest finished" once output was read.
-        export const update = func(bytes: uint8[list]) {
+        export let update = func(bytes: uint8[list]) {
             sponge.absorb(bytes);
         };
 
         /// @brief The first 32 bytes of output (or the next 32, if output was already read).
-        export const finish = func -> uint8[list] => sponge.squeeze(32);
+        export let finish = func -> uint8[list] => sponge.squeeze(32);
 
         /// @brief The next `count` bytes of output.
-        export const squeeze = func(count: int) -> uint8[list] => sponge.squeeze(count);
+        export let squeeze = func(count: int) -> uint8[list] => sponge.squeeze(count);
 
-        export override const to_string = func -> string => "SHAKE128";
+        export override let to_string = func -> string => "SHAKE128";
     );
 
     /// @brief The first `length` bytes of SHAKE128 of the bytes.
@@ -237,38 +237,38 @@ export let Sha3 = module (
     };
 
     /// @brief SHAKE256. An extendable-output function: `squeeze` and `read` continue the output stream.
-    .[Since("0.3.0")]
-    export const Shake256 = class implements ExtendableOutput<Shake256> (
+    .[Final, Since("0.3.0")]
+    export let Shake256 = class implements ExtendableOutput<Shake256> (
         /// @brief The sponge.
         let sponge: keccak.Sponge;
 
         /// @brief Checks the policy.
-        export const init = func {
+        export let init = func {
             crypto_policy.require(Algorithm.Shake256);
             sponge = new(136, 31, 24);
         };
 
         /// @brief A new function with no bytes added.
-        export static const create = func() -> Shake256 => new Shake256();
+        export static let create = func() -> Shake256 => new Shake256();
         /// @brief The length of `finish`'s result, 64: the output at the function's security strength.
-        export static const output_length = func() -> int => 64;
+        export static let output_length = func() -> int => 64;
         /// @brief The rate, 136.
-        export static const block_length = func() -> int => 136;
+        export static let block_length = func() -> int => 136;
         /// @brief `Algorithm.Shake256`.
-        export const algorithm = func -> Algorithm => Algorithm.Shake256;
+        export let algorithm = func -> Algorithm => Algorithm.Shake256;
 
         /// @brief Adds the bytes to the input. Traps with "invalid state: digest finished" once output was read.
-        export const update = func(bytes: uint8[list]) {
+        export let update = func(bytes: uint8[list]) {
             sponge.absorb(bytes);
         };
 
         /// @brief The first 64 bytes of output (or the next 64, if output was already read).
-        export const finish = func -> uint8[list] => sponge.squeeze(64);
+        export let finish = func -> uint8[list] => sponge.squeeze(64);
 
         /// @brief The next `count` bytes of output.
-        export const squeeze = func(count: int) -> uint8[list] => sponge.squeeze(count);
+        export let squeeze = func(count: int) -> uint8[list] => sponge.squeeze(count);
 
-        export override const to_string = func -> string => "SHAKE256";
+        export override let to_string = func -> string => "SHAKE256";
     );
 
     /// @brief The first `length` bytes of SHAKE256 of the bytes.
@@ -280,13 +280,13 @@ export let Sha3 = module (
     };
 
     /// @brief cSHAKE128 (SP 800-185, section 3). With an empty function name N and customization S it is SHAKE128; otherwise the sponge first absorbs bytepad(encode_string(N) || encode_string(S)) and pads with 0x04.
-    .[Since("0.3.0")]
-    export const CShake128 = class implements ExtendableOutput<CShake128> (
+    .[Final, Since("0.3.0")]
+    export let CShake128 = class implements ExtendableOutput<CShake128> (
         /// @brief The sponge.
         let sponge: keccak.Sponge;
 
         /// @brief cSHAKE128 with empty function name and customization.
-        export const init = func {
+        export let init = func {
             crypto_policy.require(Algorithm.CShake128);
             sponge = start(168, new, new);
         } or func(function_name: uint8[list], customization: uint8[list]) {
@@ -295,26 +295,26 @@ export let Sha3 = module (
         };
 
         /// @brief A new function with no bytes added, with empty function name and customization (then it equals SHAKE128).
-        export static const create = func() -> CShake128 => new CShake128();
+        export static let create = func() -> CShake128 => new CShake128();
         /// @brief The length of `finish`'s result, 32: the output at the function's security strength.
-        export static const output_length = func() -> int => 32;
+        export static let output_length = func() -> int => 32;
         /// @brief The rate, 168.
-        export static const block_length = func() -> int => 168;
+        export static let block_length = func() -> int => 168;
         /// @brief `Algorithm.CShake128`.
-        export const algorithm = func -> Algorithm => Algorithm.CShake128;
+        export let algorithm = func -> Algorithm => Algorithm.CShake128;
 
         /// @brief Adds the bytes to the input. Traps with "invalid state: digest finished" once output was read.
-        export const update = func(bytes: uint8[list]) {
+        export let update = func(bytes: uint8[list]) {
             sponge.absorb(bytes);
         };
 
         /// @brief The first 32 bytes of output (or the next 32, if output was already read).
-        export const finish = func -> uint8[list] => sponge.squeeze(32);
+        export let finish = func -> uint8[list] => sponge.squeeze(32);
 
         /// @brief The next `count` bytes of output.
-        export const squeeze = func(count: int) -> uint8[list] => sponge.squeeze(count);
+        export let squeeze = func(count: int) -> uint8[list] => sponge.squeeze(count);
 
-        export override const to_string = func -> string => "cSHAKE128 (SP 800-185, section 3)";
+        export override let to_string = func -> string => "cSHAKE128 (SP 800-185, section 3)";
     );
 
     /// @brief The first `length` bytes of cSHAKE128(bytes, length, function_name, customization).
@@ -327,13 +327,13 @@ export let Sha3 = module (
     };
 
     /// @brief cSHAKE256 (SP 800-185, section 3). With an empty function name N and customization S it is SHAKE256; otherwise the sponge first absorbs bytepad(encode_string(N) || encode_string(S)) and pads with 0x04.
-    .[Since("0.3.0")]
-    export const CShake256 = class implements ExtendableOutput<CShake256> (
+    .[Final, Since("0.3.0")]
+    export let CShake256 = class implements ExtendableOutput<CShake256> (
         /// @brief The sponge.
         let sponge: keccak.Sponge;
 
         /// @brief cSHAKE256 with empty function name and customization.
-        export const init = func {
+        export let init = func {
             crypto_policy.require(Algorithm.CShake256);
             sponge = start(136, new, new);
         } or func(function_name: uint8[list], customization: uint8[list]) {
@@ -342,26 +342,26 @@ export let Sha3 = module (
         };
 
         /// @brief A new function with no bytes added, with empty function name and customization (then it equals SHAKE256).
-        export static const create = func() -> CShake256 => new CShake256();
+        export static let create = func() -> CShake256 => new CShake256();
         /// @brief The length of `finish`'s result, 64: the output at the function's security strength.
-        export static const output_length = func() -> int => 64;
+        export static let output_length = func() -> int => 64;
         /// @brief The rate, 136.
-        export static const block_length = func() -> int => 136;
+        export static let block_length = func() -> int => 136;
         /// @brief `Algorithm.CShake256`.
-        export const algorithm = func -> Algorithm => Algorithm.CShake256;
+        export let algorithm = func -> Algorithm => Algorithm.CShake256;
 
         /// @brief Adds the bytes to the input. Traps with "invalid state: digest finished" once output was read.
-        export const update = func(bytes: uint8[list]) {
+        export let update = func(bytes: uint8[list]) {
             sponge.absorb(bytes);
         };
 
         /// @brief The first 64 bytes of output (or the next 64, if output was already read).
-        export const finish = func -> uint8[list] => sponge.squeeze(64);
+        export let finish = func -> uint8[list] => sponge.squeeze(64);
 
         /// @brief The next `count` bytes of output.
-        export const squeeze = func(count: int) -> uint8[list] => sponge.squeeze(count);
+        export let squeeze = func(count: int) -> uint8[list] => sponge.squeeze(count);
 
-        export override const to_string = func -> string => "cSHAKE256 (SP 800-185, section 3)";
+        export override let to_string = func -> string => "cSHAKE256 (SP 800-185, section 3)";
     );
 
     /// @brief The first `length` bytes of cSHAKE256(bytes, length, function_name, customization).
@@ -387,13 +387,13 @@ export let Sha3 = module (
     };
 
     /// @brief TurboSHAKE128 (RFC 9861). The Keccak-p[1600, 12] sponge with a domain byte D from 0x01 to 0x7F (0x1F by default).
-    .[Since("0.3.0")]
-    export const TurboShake128 = class implements ExtendableOutput<TurboShake128> (
+    .[Final, Since("0.3.0")]
+    export let TurboShake128 = class implements ExtendableOutput<TurboShake128> (
         /// @brief The sponge.
         let sponge: keccak.Sponge;
 
         /// @brief TurboSHAKE128 with the domain byte 0x1F.
-        export const init = func {
+        export let init = func {
             crypto_policy.require(Algorithm.TurboShake128);
             sponge = new(168, 31, 12);
         } or func(domain: uint8) {
@@ -405,36 +405,36 @@ export let Sha3 = module (
         };
 
         /// @brief A new function with no bytes added, with the domain byte 0x1F.
-        export static const create = func() -> TurboShake128 => new TurboShake128();
+        export static let create = func() -> TurboShake128 => new TurboShake128();
         /// @brief The length of `finish`'s result, 32: the output at the function's security strength.
-        export static const output_length = func() -> int => 32;
+        export static let output_length = func() -> int => 32;
         /// @brief The rate, 168.
-        export static const block_length = func() -> int => 168;
+        export static let block_length = func() -> int => 168;
         /// @brief `Algorithm.TurboShake128`.
-        export const algorithm = func -> Algorithm => Algorithm.TurboShake128;
+        export let algorithm = func -> Algorithm => Algorithm.TurboShake128;
 
         /// @brief Adds the bytes to the input. Traps with "invalid state: digest finished" once output was read.
-        export const update = func(bytes: uint8[list]) {
+        export let update = func(bytes: uint8[list]) {
             sponge.absorb(bytes);
         };
 
         /// @brief The first 32 bytes of output (or the next 32, if output was already read).
-        export const finish = func -> uint8[list] => sponge.squeeze(32);
+        export let finish = func -> uint8[list] => sponge.squeeze(32);
 
         /// @brief The next `count` bytes of output.
-        export const squeeze = func(count: int) -> uint8[list] => sponge.squeeze(count);
+        export let squeeze = func(count: int) -> uint8[list] => sponge.squeeze(count);
 
-        export override const to_string = func -> string => "TurboSHAKE128 (RFC 9861)";
+        export override let to_string = func -> string => "TurboSHAKE128 (RFC 9861)";
     );
 
     /// @brief TurboSHAKE256 (RFC 9861). The Keccak-p[1600, 12] sponge with a domain byte D from 0x01 to 0x7F (0x1F by default).
-    .[Since("0.3.0")]
-    export const TurboShake256 = class implements ExtendableOutput<TurboShake256> (
+    .[Final, Since("0.3.0")]
+    export let TurboShake256 = class implements ExtendableOutput<TurboShake256> (
         /// @brief The sponge.
         let sponge: keccak.Sponge;
 
         /// @brief TurboSHAKE256 with the domain byte 0x1F.
-        export const init = func {
+        export let init = func {
             crypto_policy.require(Algorithm.TurboShake256);
             sponge = new(136, 31, 12);
         } or func(domain: uint8) {
@@ -446,25 +446,25 @@ export let Sha3 = module (
         };
 
         /// @brief A new function with no bytes added, with the domain byte 0x1F.
-        export static const create = func() -> TurboShake256 => new TurboShake256();
+        export static let create = func() -> TurboShake256 => new TurboShake256();
         /// @brief The length of `finish`'s result, 64: the output at the function's security strength.
-        export static const output_length = func() -> int => 64;
+        export static let output_length = func() -> int => 64;
         /// @brief The rate, 136.
-        export static const block_length = func() -> int => 136;
+        export static let block_length = func() -> int => 136;
         /// @brief `Algorithm.TurboShake256`.
-        export const algorithm = func -> Algorithm => Algorithm.TurboShake256;
+        export let algorithm = func -> Algorithm => Algorithm.TurboShake256;
 
         /// @brief Adds the bytes to the input. Traps with "invalid state: digest finished" once output was read.
-        export const update = func(bytes: uint8[list]) {
+        export let update = func(bytes: uint8[list]) {
             sponge.absorb(bytes);
         };
 
         /// @brief The first 64 bytes of output (or the next 64, if output was already read).
-        export const finish = func -> uint8[list] => sponge.squeeze(64);
+        export let finish = func -> uint8[list] => sponge.squeeze(64);
 
         /// @brief The next `count` bytes of output.
-        export const squeeze = func(count: int) -> uint8[list] => sponge.squeeze(count);
+        export let squeeze = func(count: int) -> uint8[list] => sponge.squeeze(count);
 
-        export override const to_string = func -> string => "TurboSHAKE256 (RFC 9861)";
+        export override let to_string = func -> string => "TurboSHAKE256 (RFC 9861)";
     );
 );

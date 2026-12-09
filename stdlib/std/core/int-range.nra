@@ -11,8 +11,8 @@ import Std.Collections.Iterator as iterators;
 .Since("0.1.0")
 export let IntRange = module (
     /// @brief An immutable half-open arithmetic progression with a nonzero stride.
-    .[Since("0.1.0"), Immutable, ThreadSafe]
-    export const IntRange = class implements iterables.Iterable<int> (
+    .[Final, Since("0.1.0"), Immutable, ThreadSafe]
+    export let IntRange = class implements iterables.Iterable<int> (
         /// @brief The inclusive start bound.
         .Since("0.2.0")
         export last start: int;
@@ -29,7 +29,7 @@ export let IntRange = module (
             | get: step;
 
         /// @brief Stores the bounds and step. A zero step traps.
-        export const init = func(start_value: int, end_value: int, step_value: int) {
+        export let init = func(start_value: int, end_value: int, step_value: int) {
             if (step_value == 0) {
                 trap_with_message("invalid argument: zero step");
             }
@@ -40,7 +40,7 @@ export let IntRange = module (
 
         /// @brief Progressions compare by their defining bounds and step.
         /// Reading the argument can run its class hook.
-        export override const equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other !is that: IntRange) {
                 return false;
             }
@@ -49,7 +49,7 @@ export let IntRange = module (
 
         /// @brief Combines the start, end, and step into a hash.
         .Pure
-        export override const hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             last start_hash = hashing.combine(17, start.hash_code());
             last bounds_hash = hashing.combine(start_hash, end.hash_code());
             return hashing.combine(bounds_hash, step.hash_code());
@@ -57,21 +57,21 @@ export let IntRange = module (
 
         /// @brief Formats the progression as `start..end:step`.
         .Pure
-        export override const to_string = func -> string =>
+        export override let to_string = func -> string =>
             start.to_string() + ".." + end.to_string() + ":" + step.to_string();
 
         /// @brief The number of values. Computed in int64; a range with more than Int32.Max values traps
         /// (reason 1) in the conversion to int.
         .Pure
-        export const size = func -> int => count() as int;
+        export let size = func -> int => count() as int;
 
         /// @brief Reports whether the bounds leave no values in the stride's direction.
         .Pure
-        export const is_empty = func -> bool => if (step > 0) start >= end else start <= end;
+        export let is_empty = func -> bool => if (step > 0) start >= end else start <= end;
 
         /// @brief Tests whether the value lies within the bounds and on a stride boundary.
         .Pure
-        export const contains = func(value: int) -> bool {
+        export let contains = func(value: int) -> bool {
             last offset = (value as int64) - (start as int64);
             last stride = step as int64;
             if (step > 0) {
@@ -83,7 +83,7 @@ export let IntRange = module (
         /// @brief The value at `index`. An index outside 0 through size() - 1 traps with "invalid argument:
         /// index out of range".
         .Pure
-        export const get = func(index: int) -> int {
+        export let get = func(index: int) -> int {
             if (index < 0 || (index as int64) >= count()) {
                 trap_with_message("invalid argument: index out of range");
             }
@@ -92,7 +92,7 @@ export let IntRange = module (
 
         /// @brief A new built-in list of the values in order.
         .Pure
-        export const to_list = func -> int[list] {
+        export let to_list = func -> int[list] {
             last values: int[list] = new;
             let current = start as int64;
             last stop = end as int64;
@@ -113,10 +113,10 @@ export let IntRange = module (
 
         /// @brief An iterator over the values in order, for for-each and other Iterable consumers.
         .Pure
-        export const iterator = func -> iterators.Iterator<int> => new IntRangeIterator(start, end, step);
+        export let iterator = func -> iterators.Iterator<int> => new IntRangeIterator(start, end, step);
 
         /// @brief The exact number of values as an int64.
-        const count = func -> int64 {
+        let count = func -> int64 {
             if (is_empty()) {
                 return 0;
             }
@@ -131,7 +131,8 @@ export let IntRange = module (
     );
 
     /// @brief Steps through a progression's values. Positions are int64, so the last step cannot overflow.
-    const IntRangeIterator = class implements iterators.Iterator<int> (
+    .Final
+    let IntRangeIterator = class implements iterators.Iterator<int> (
         /// @brief The next value to return.
         let current: int64;
         /// @brief The exclusive end bound.
@@ -140,7 +141,7 @@ export let IntRange = module (
         last stride: int64;
 
         /// @brief Starts before the first value of `start_value..end_value:step_value`.
-        export const init = func(start_value: int, end_value: int, step_value: int) {
+        export let init = func(start_value: int, end_value: int, step_value: int) {
             current = start_value as int64;
             stop = end_value as int64;
             stride = step_value as int64;
@@ -148,10 +149,10 @@ export let IntRange = module (
 
         /// @brief Reports whether another value remains.
         .Pure
-        export const has_next = func -> bool => if (stride > 0) current < stop else current > stop;
+        export let has_next = func -> bool => if (stride > 0) current < stop else current > stop;
 
         /// @brief Returns the next value and advances. Traps with `no such element` at exhaustion.
-        export const next = func -> int {
+        export let next = func -> int {
             if (!has_next()) {
                 trap_with_message("no such element");
             }
@@ -161,7 +162,7 @@ export let IntRange = module (
         };
 
         /// @brief Names the iterator and its current value.
-        export override const to_string = func -> string => "IntRangeIterator(next " + current.to_string() + ")";
+        export override let to_string = func -> string => "IntRangeIterator(next " + current.to_string() + ")";
     );
 
     /// @brief The values from `start` up to, but not including, `end`.

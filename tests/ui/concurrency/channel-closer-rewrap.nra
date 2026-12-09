@@ -1,6 +1,6 @@
 // A task that holds only a receiving end cannot make a closer from it (E0407):
 // only `open` makes the closer, which the coordinator keeps.
 import Std.Concurrent.Channel as channels;
-const drain = func(incoming: channels.Receiver<int64>) {
+let drain = func(incoming: channels.Receiver<int64>) {
     new channels.Closer<int64>(incoming.select_handle()).close();
 };

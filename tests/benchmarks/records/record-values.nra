@@ -8,7 +8,7 @@ import Std.Core.Int32 as int32s;
 import Std.Program as program;
 import Std.Core.Result as result;
 
-const Point = record (x: int, y: int, label: string);
+let Point = record (x: int, y: int, label: string);
 
 let RecordValues = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

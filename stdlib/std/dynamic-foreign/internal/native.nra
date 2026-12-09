@@ -8,13 +8,13 @@ import Std.Core.UInt64 as uint64s;
 /// expected outcome. Loading a library is the exception; its caller reports a missing library as a Result.
 export let Native = module (
     /// @brief The provider's target triple and layout bytes, or an error code.
-    const AbiOutcome = enum (Ok((string, uint8[list])), Error(uint32));
+    let AbiOutcome = enum (Ok((string, uint8[list])), Error(uint32));
     /// @brief A host identifier, address, or length, or an error code.
-    const IdOutcome = enum (Ok(int64), Error(uint32));
+    let IdOutcome = enum (Ok(int64), Error(uint32));
     /// @brief Bytes from the host, or an error code.
-    const BytesOutcome = enum (Ok(uint8[list]), Error(uint32));
+    let BytesOutcome = enum (Ok(uint8[list]), Error(uint32));
     /// @brief Host success without a value, or an error code.
-    const DoneOutcome = enum (Ok, Error(uint32));
+    let DoneOutcome = enum (Ok, Error(uint32));
 
     /// @brief Reports the target triple and the sizes and alignments of the C scalar types.
     let query_abi = func -> AbiOutcome host("neura.ffi.abi", 1);

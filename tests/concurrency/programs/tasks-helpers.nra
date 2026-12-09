@@ -10,12 +10,12 @@ import Std.Concurrent.Tasks as tasks;
 
 const Limit = 30000;
 
-const square = func(x: int) -> func() -> int {
+let square = func(x: int) -> func() -> int {
     return new func() -> int => x * x;
 };
 
 // Works until it is cancelled or runs out of work. Cancelled, it says so and fails; otherwise it succeeds.
-const works = func(name: string, value: int) -> func() -> result.Result<int> {
+let works = func(name: string, value: int) -> func() -> result.Result<int> {
     return new func() -> result.Result<int> {
         let rounds = 0;
         while (!cancellation.requested() && rounds < Limit) {
@@ -30,26 +30,26 @@ const works = func(name: string, value: int) -> func() -> result.Result<int> {
     };
 };
 
-const fails = func(name: string) -> func() -> result.Result<int> {
+let fails = func(name: string) -> func() -> result.Result<int> {
     return new func() -> result.Result<int> {
         console.print_line(name + ": fails");
         return result.Result<int>.Err(error.custom("test.failed", name + " failed"));
     };
 };
 
-const succeeds = func(name: string, value: int) -> func() -> result.Result<int> {
+let succeeds = func(name: string, value: int) -> func() -> result.Result<int> {
     return new func() -> result.Result<int> {
         console.print_line(name + ": succeeds");
         return result.Result<int>.Ok(value);
     };
 };
 
-const show = func(outcome: result.Result<int[list]>) -> string => match (outcome) {
+let show = func(outcome: result.Result<int[list]>) -> string => match (outcome) {
     result.Result.Ok(values) => "Ok with " + values.length.to_string() + " values, first " + values[0].to_string(),
     result.Result.Err(failure) => "Err " + error.message(failure),
 };
 
-const show_one = func(outcome: result.Result<int>) -> string => match (outcome) {
+let show_one = func(outcome: result.Result<int>) -> string => match (outcome) {
     result.Result.Ok(value) => "Ok " + value.to_string(),
     result.Result.Err(failure) => "Err " + error.message(failure),
 };

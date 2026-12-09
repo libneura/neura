@@ -2,4 +2,4 @@
 let Shape = class (
     export let sides: int = 0;
 );
-const test = func(shape: Shape) -> bool => shape !is Shape;
+let test = func(shape: Shape) -> bool => shape !is Shape;

@@ -1,4 +1,4 @@
-const escape = func -> func() -> int {
+let escape = func -> func() -> int {
     let value = 2;
     let alias: &int = &value;
     return new func -> int => alias;

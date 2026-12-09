@@ -20,8 +20,8 @@ export let RateLimiter = module (
     /// @brief The answer of a limiter: whether the work may proceed, how many more single permits would be granted
     /// at once, how long to wait before the same request could succeed, and how long until the limiter is back to
     /// its full allowance.
-    .[Immutable, NoDiscard]
-    export const RateDecision = class (
+    .[Final, Immutable, NoDiscard]
+    export let RateDecision = class (
         /// @brief Whether the permits were granted.
         export last allowed: bool;
         /// @brief The single permits still available at once after this decision.
@@ -32,7 +32,7 @@ export let RateLimiter = module (
         export last reset_after: durations.Duration;
 
         /// @brief A decision with each part.
-        export const init = func(granted: bool, left: int, retry: durations.Duration, reset: durations.Duration) {
+        export let init = func(granted: bool, left: int, retry: durations.Duration, reset: durations.Duration) {
             allowed = granted;
             remaining = left;
             retry_after = retry;
@@ -40,7 +40,7 @@ export let RateLimiter = module (
         };
 
         /// @brief Equal when every part is equal.
-        export override const equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other !is decision: RateDecision) {
                 return false;
             }
@@ -49,7 +49,7 @@ export let RateLimiter = module (
         };
 
         /// @brief Combines the hashes of the parts in order.
-        export override const hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let h = hashing.combine(17, hashing.of_bool(allowed));
             h = hashing.combine(h, hashing.of_int64(remaining as int64));
             h = hashing.combine(h, retry_after.hash_code());
@@ -57,7 +57,7 @@ export let RateLimiter = module (
         };
 
         /// @brief Text such as "RateDecision(allowed, remaining 2, retry after PT0S, reset after PT0.1S)".
-        export override const to_string = func -> string =>
+        export override let to_string = func -> string =>
             "RateDecision(" + (if (allowed) "allowed" else "denied") + ", remaining " + remaining.to_string()
             + ", retry after " + retry_after.to_string() + ", reset after " + reset_after.to_string() + ")";
     );

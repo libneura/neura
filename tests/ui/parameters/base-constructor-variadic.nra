@@ -13,4 +13,4 @@ let Derived = class : Base (
     export let extra: int = 7;
 );
 
-const make = func -> Derived => new Derived();
+let make = func -> Derived => new Derived();

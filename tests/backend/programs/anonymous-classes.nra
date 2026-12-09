@@ -9,18 +9,18 @@ let Shape = class (
 );
 
 let order: string = "";
-const note = func(text: string, value: int) -> int {
+let note = func(text: string, value: int) -> int {
     order = order + text;
     return value;
 };
 
 // The parameter repeats the shape of the binding below: the same class.
-const show = func(point: class (export let x: int; export let label: string;)) -> string {
+let show = func(point: class (export let x: int; export let label: string;)) -> string {
     return point.label + "=" + point.x.to_string();
 };
 
 // A result type with the same fields, and a 'new' that writes its body.
-const make = func(x: int) -> class (export let x: int; export let label: string;) {
+let make = func(x: int) -> class (export let x: int; export let label: string;) {
     let made: class (
         export let x: int = 0;
         export let label: string = "made";
@@ -29,13 +29,13 @@ const make = func(x: int) -> class (export let x: int; export let label: string;
     return made;
 };
 
-const fresh = func() -> class (export let x: int; export let label: string;) {
+let fresh = func() -> class (export let x: int; export let label: string;) {
     return new class (export let x: int = 99; export let label: string = "body";)();
 };
 
 // A function in another declaration that writes the same fields in another
 // order is a different class: the field order is part of the shape.
-const swapped = func(point: class (export let label: string; export let x: int;)) -> string => point.label;
+let swapped = func(point: class (export let label: string; export let x: int;)) -> string => point.label;
 
 let Main = module:program.Entry (
     // A field whose type is a class with a method: one class for this field.

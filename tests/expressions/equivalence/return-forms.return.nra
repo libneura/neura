@@ -7,35 +7,35 @@
 import Std.Io.Console as console;
 import Std.Program as program;
 
-const sign = func(x: int) -> string {
+let sign = func(x: int) -> string {
     return if (x > 0) "Positive" else if (x == 0) "Zero" else "Negative";
 };
 
-const compact = func(c: bool) -> int {
+let compact = func(c: bool) -> int {
     return if (c) 1 else 2;
 };
 
-const note = func(text: string) -> bool {
+let note = func(text: string) -> bool {
     console.print_line("guard " + text);
     return text == "stop";
 };
 
-const guarded = func(text: string) -> string {
+let guarded = func(text: string) -> string {
     return unless (note(text)) text + "!";
     return "stopped";
 };
 
-const both = func(c: bool, g: bool) -> int {
+let both = func(c: bool, g: bool) -> int {
     return unless (g) if (c) 10 else 20;
     return 0;
 };
 
 let unless_ = 5;
-const named = func -> int {
+let named = func -> int {
     return unless_;
 };
 
-const flagged = func(flag: bool) -> int {
+let flagged = func(flag: bool) -> int {
     return unless (flag) unless_;
     return -1;
 };

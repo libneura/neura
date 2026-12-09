@@ -24,33 +24,33 @@ export let Oid = module (
     export const MaxArcs: int = 128;
 
     /// @brief An object identifier: an immutable value compared by its DER content octets.
-    .[Since("0.3.0")]
-    export const Oid = class (
+    .[Final, Since("0.3.0")]
+    export let Oid = class (
         /// @brief The DER content octets (no tag or length). Do not change the list.
         export last content: uint8[list];
         /// @brief The dotted-decimal form, such as "1.2.840.10045.2.1".
         export last dotted: string;
 
         /// @brief Stores already-validated content and its dotted text; use `of`, `parse` or `from_content`.
-        export const init = func(content_bytes: uint8[list], text: string) {
+        export let init = func(content_bytes: uint8[list], text: string) {
             content = content_bytes;
             dotted = text;
         };
 
         /// @brief Whether the dotted form equals the text.
-        export const matches = func(text: string) -> bool => dotted == text;
+        export let matches = func(text: string) -> bool => dotted == text;
 
-        export override const equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other !is that: Oid) {
                 return false;
             }
             return dotted == that.dotted;
         };
 
-        export override const hash_code = func -> uint32 => dotted.hash_code();
+        export override let hash_code = func -> uint32 => dotted.hash_code();
 
         /// @brief The dotted-decimal form.
-        export override const to_string = func -> string => dotted;
+        export override let to_string = func -> string => dotted;
     );
 
     let fail = func(offset: int, message: string) -> Result<Oid> =>

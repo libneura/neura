@@ -1,7 +1,7 @@
 // A hole that reaches a host request (E1010): the label is at the hole, with the call chain.
 import Std.Io.Console as console;
 
-const shout = func(text: string) -> string {
+let shout = func(text: string) -> string {
     console.print_line(text);
     return text;
 };

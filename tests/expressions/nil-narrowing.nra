@@ -17,14 +17,14 @@ let Hooked = class (
 let mutable_global: Entry = nil;
 last stable_global: Entry = new;
 
-const when_true = func(entry: Entry) -> bool {
+let when_true = func(entry: Entry) -> bool {
     if (entry) {
         return entry.ready;  // non-nil entry
     }
     return false;
 };
 
-const when_bang_false = func(entry: Entry) -> bool {
+let when_bang_false = func(entry: Entry) -> bool {
     if (!entry) {
         return false;
     } else {
@@ -32,7 +32,7 @@ const when_bang_false = func(entry: Entry) -> bool {
     }
 };
 
-const when_not_false = func(entry: Entry) -> bool {
+let when_not_false = func(entry: Entry) -> bool {
     if (!entry) {
         return false;
     } else {
@@ -40,21 +40,21 @@ const when_not_false = func(entry: Entry) -> bool {
     }
 };
 
-const after_return = func(entry: Entry) -> bool {
+let after_return = func(entry: Entry) -> bool {
     if (!entry) {
         return false;
     }
     return entry.ready;  // non-nil entry
 };
 
-const after_trap = func(entry: Entry) -> bool {
+let after_trap = func(entry: Entry) -> bool {
     if (!entry) {
         trap_with_message("entry required");
     }
     return entry.ready;  // non-nil entry
 };
 
-const after_break = func(entry: Entry, keep: bool) -> bool {
+let after_break = func(entry: Entry, keep: bool) -> bool {
     while (keep) {
         if (!entry) {
             break;
@@ -64,7 +64,7 @@ const after_break = func(entry: Entry, keep: bool) -> bool {
     return entry.ready;  // maybe-nil entry
 };
 
-const after_continue = func(entry: Entry, keep: bool) -> bool {
+let after_continue = func(entry: Entry, keep: bool) -> bool {
     while (keep) {
         if (!entry) {
             continue;
@@ -74,7 +74,7 @@ const after_continue = func(entry: Entry, keep: bool) -> bool {
     return false;
 };
 
-const while_guarded = func(entry: Entry) -> bool {
+let while_guarded = func(entry: Entry) -> bool {
     let current = entry;
     while (current) {
         let ready = current.ready;  // non-nil current
@@ -87,7 +87,7 @@ const while_guarded = func(entry: Entry) -> bool {
     return false;
 };
 
-const while_exhausted = func(fallback: Entry) -> bool {
+let while_exhausted = func(fallback: Entry) -> bool {
     let current: Entry = nil;
     while (!current) {
         current = fallback;
@@ -95,7 +95,7 @@ const while_exhausted = func(fallback: Entry) -> bool {
     return current.ready;  // non-nil current
 };
 
-const do_first_iteration = func(entry: Entry, fallback: Entry) -> bool {
+let do_first_iteration = func(entry: Entry, fallback: Entry) -> bool {
     let current = entry;
     do {
         let observed = current.ready;  // maybe-nil current
@@ -104,7 +104,7 @@ const do_first_iteration = func(entry: Entry, fallback: Entry) -> bool {
     return current.ready;  // non-nil current
 };
 
-const latch_overwrites = func(entry: Entry, keep: bool) -> bool {
+let latch_overwrites = func(entry: Entry, keep: bool) -> bool {
     if (!entry) {
         return false;
     }
@@ -122,35 +122,35 @@ const latch_overwrites = func(entry: Entry, keep: bool) -> bool {
     return false;
 };
 
-const both_necessary = func(entry: Entry) -> bool {
+let both_necessary = func(entry: Entry) -> bool {
     if (entry != nil && entry.ready) {  // non-nil entry
         return entry.ready;  // non-nil entry
     }
     return entry.ready;  // maybe-nil entry
 };
 
-const either_sufficient = func(entry: Entry) -> bool {
+let either_sufficient = func(entry: Entry) -> bool {
     if (entry == nil || entry.ready) {  // non-nil entry
         return entry.ready;  // maybe-nil entry
     }
     return entry.ready;  // non-nil entry
 };
 
-const comparison_chain = func(entry: Entry, distinct_from: Entry) -> bool {
+let comparison_chain = func(entry: Entry, distinct_from: Entry) -> bool {
     if (entry != nil && entry != distinct_from) {
         return entry.ready;  // non-nil entry
     }
     return false;
 };
 
-const initializes = func(entry: Entry) -> bool {
+let initializes = func(entry: Entry) -> bool {
     if (let local = entry; local) {
         return local.ready;  // non-nil local
     }
     return false;
 };
 
-const modified = func(entry: Entry) -> bool {
+let modified = func(entry: Entry) -> bool {
     let current = entry;
     if (current) {
         let before = current.ready;  // non-nil current
@@ -160,7 +160,7 @@ const modified = func(entry: Entry) -> bool {
     return false;
 };
 
-const shadows = func(entry: Entry) -> bool {
+let shadows = func(entry: Entry) -> bool {
     if (entry) {
         let entry: Entry = nil;
         return entry.ready;  // maybe-nil entry
@@ -168,7 +168,7 @@ const shadows = func(entry: Entry) -> bool {
     return false;
 };
 
-const external_reads = func(holder: Holder, hooks: Hooked) -> bool {
+let external_reads = func(holder: Holder, hooks: Hooked) -> bool {
     if (holder.item) {
         return holder.item.ready;  // maybe-nil item
     }
@@ -184,7 +184,7 @@ const external_reads = func(holder: Holder, hooks: Hooked) -> bool {
     return false;
 };
 
-const captured = func(entry: Entry) -> bool {
+let captured = func(entry: Entry) -> bool {
     let check = func() -> bool {
         if (entry) {
             return entry.ready;  // maybe-nil entry
@@ -194,7 +194,7 @@ const captured = func(entry: Entry) -> bool {
     return check();
 };
 
-const selected = func(entry: Entry, skip_nil: bool) -> bool {
+let selected = func(entry: Entry, skip_nil: bool) -> bool {
     match.is (entry) {
         nil if skip_nil => {
             return false;
@@ -208,12 +208,12 @@ const selected = func(entry: Entry, skip_nil: bool) -> bool {
     }
 };
 
-const exhaustive = func(entry: Entry) -> bool => match.is (entry) {
+let exhaustive = func(entry: Entry) -> bool => match.is (entry) {
     nil => false,
     _ => entry.ready,  // non-nil entry
 };
 
-const rejects_nil_pattern = func(entry: Entry) -> bool => match.is (entry) {
+let rejects_nil_pattern = func(entry: Entry) -> bool => match.is (entry) {
     Entry => entry.ready,  // non-nil entry
     _ => false,
 };

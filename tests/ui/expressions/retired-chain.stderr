@@ -109,14 +109,14 @@ help: write each comparison
    |                         ~~~~~~~
 
 error[E0292]: a comparison chain is retired; write each comparison
-  --> $DIR/retired-chain.nra:25:43
+  --> $DIR/retired-chain.nra:25:41
    |
-25 | const arrow = func(value: int) -> bool => value == 1 or 2;
-   |                                           ^^^^^^^^^^^^^^^ write each comparison, joined by '||' or '&&'
+25 | let arrow = func(value: int) -> bool => value == 1 or 2;
+   |                                         ^^^^^^^^^^^^^^^ write each comparison, joined by '||' or '&&'
    |
 help: write each comparison
    |
-25 | const arrow = func(value: int) -> bool => value == 1 || value == 2;
-   |                                                      ~~~~~~~~~~~
+25 | let arrow = func(value: int) -> bool => value == 1 || value == 2;
+   |                                                    ~~~~~~~~~~~
 
 For more information about this error, try `neura explain E0292`.

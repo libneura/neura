@@ -11,7 +11,7 @@ import Std.Concurrent.Channel as channels;
 
 const tasks: int = 1000;
 
-const parked = func(ready: channels.Sender<int>, never: channels.Receiver<int>) -> int {
+let parked = func(ready: channels.Sender<int>, never: channels.Receiver<int>) -> int {
     ready.send(1);
     return match (never.receive()) {
         channels.Received.Value(value) => value,
@@ -19,7 +19,7 @@ const parked = func(ready: channels.Sender<int>, never: channels.Receiver<int>) 
     };
 };
 
-const running = func(ready: channels.Sender<int>) -> int {
+let running = func(ready: channels.Sender<int>) -> int {
     ready.send(1);
     let rounds = 0;
     while (!cancellation.requested()) {

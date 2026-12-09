@@ -1,4 +1,4 @@
 // Edge case 51: a value member of an any.
 import * from Std.Core.Optional;
 let Shape = class ( export let sides: int = 0; );
-const read = func(v: any) -> string => v.to_string();
+let read = func(v: any) -> string => v.to_string();

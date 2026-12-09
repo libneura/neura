@@ -5,7 +5,7 @@
 // stays bounded.
 import Std.Io.Console as console;
 import Std.Program as program;
-const make_array = func(n: int) -> int[] {
+let make_array = func(n: int) -> int[] {
     return [n, n + 1, n + 2];
 };
 let GeneratorRegions = module:program.Entry (

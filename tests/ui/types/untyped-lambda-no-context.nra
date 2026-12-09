@@ -1,4 +1,4 @@
 // A lambda with untyped parameters needs an expected function type.
-const use = func {
+let use = func {
     let f = func(x) => x;
 };

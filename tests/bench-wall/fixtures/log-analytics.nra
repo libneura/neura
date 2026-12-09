@@ -49,9 +49,19 @@ export let LogAnalytics = module:program.Entry (
         };
     );
 
-    let Request = class (export host: string, export method: string, export endpoint: string, export status: int, export bytes: int, export latency: int);
+    let Request = class (
+        export last host: string;
+        export last method: string;
+        export last endpoint: string;
+        export last status: int;
+        export last bytes: int;
+        export last latency: int;
 
-    let EndpointStats = class (export key: string) (
+        export let init = func(host, method, endpoint: string, status, bytes, latency: int) => set;
+    );
+
+    let EndpointStats = class (
+        export last key: string;
         export let count: int = 0;
         export let client_errors: int = 0;
         export let server_errors: int = 0;
@@ -59,6 +69,8 @@ export let LogAnalytics = module:program.Entry (
         export let latency_total: int64 = 0;
         export let latency_squares: float64 = 0.0;
         export let latency_max: int = 0;
+
+        export let init = func(key: string) => set;
 
         export let add = func(request: Request) {
             count += 1;
@@ -84,10 +96,13 @@ export let LogAnalytics = module:program.Entry (
         };
     );
 
-    let HostStats = class (export host: string) (
+    let HostStats = class (
+        export last host: string;
         export let requests: int = 0;
         export let bytes: int64 = 0;
         export let smoothed_latency: float64 = 0.0;
+
+        export let init = func(host: string) => set;
 
         export let add = func(request: Request) {
             if (requests == 0) {

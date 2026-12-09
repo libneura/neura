@@ -2,5 +2,5 @@
 let Renderable = interface (
     let render = func -> string;
 );
-const render = func<T: Renderable>(item: T) -> string => item.render();
+let render = func<T: Renderable>(item: T) -> string => item.render();
 let shown = render(3);

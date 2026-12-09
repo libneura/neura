@@ -4,7 +4,7 @@ import Std.Ui as ui;
 
 let view = html(count: int32) { <output>{count}</output> };
 
-const make = func(offset: int32) -> ui.Component {
+let make = func(offset: int32) -> ui.Component {
     let number = new ui.State<int32>(0);
     return ui.component<int32>(number, new func(value: int32) -> ui.View => view(value + offset));
 };

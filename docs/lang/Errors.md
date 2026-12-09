@@ -6,9 +6,9 @@ Neura distinguishes expected failures, which a program handles, from runtime fai
 
 <!-- example: check -->
 ```neura
-export const Parse = enum (Ok, Empty, TooLong);
+export let Parse = enum (Ok, Empty, TooLong);
 
-const check = func(words: string[], limit: int) -> Parse {
+let check = func(words: string[], limit: int) -> Parse {
     if (words.length == 0) {
         return Parse.Empty;
     }
@@ -29,7 +29,7 @@ A `?` is decided by the token after it: one that can begin an expression makes i
 ```neura
 import * from Std.Core.Result;
 
-const parse_pair = func(left: string, right: string) -> Result<int> {
+let parse_pair = func(left: string, right: string) -> Result<int> {
     let a = int32.parse(left)?;
     let b = int32.parse(right)?;
     return Result<int>.Ok(a + b);

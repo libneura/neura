@@ -3,7 +3,7 @@
 import Std.Io.Console as console;
 import Std.Program as program;
 
-const note = func(index: int) {
+let note = func(index: int) {
     if (index % 5000 == 0) {
         console.print_line("task " + index.to_string());
     }

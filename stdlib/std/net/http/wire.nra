@@ -27,7 +27,7 @@ import Std.Text.Strings as strings;
 .Since("0.3.0")
 export let Wire = module (
     /// @brief How the length of a message body is found (RFC 9112 section 6.3).
-    export const BodyFraming = enum (
+    export let BodyFraming = enum (
         /// @brief No body follows the head.
         None,
             /// @brief Exactly this many bytes follow (Content-Length).
@@ -43,8 +43,8 @@ export let Wire = module (
     /// The defaults are those of the server host: a 16,384-byte head (Apps030 `S-5`), 100 header fields, a
     /// 1,048,576-byte body (`S-6`), a 4,096-byte chunk-size line with its extensions, a 16,384-byte trailer section,
     /// bare LF accepted in heads, and the nine standard methods as the known ones.
-    .[Immutable, ThreadSafe]
-    export const Limits = class (
+    .[Final, Immutable, ThreadSafe]
+    export let Limits = class (
         /// @brief The most bytes of a head, empty line and ignored leading empty lines included.
         export last max_head_bytes: int;
         /// @brief The most field lines of a head or trailer section.
@@ -61,7 +61,7 @@ export let Wire = module (
         last methods: string;
 
         /// @brief The default limits.
-        export const init = func {
+        export let init = func {
             max_head_bytes = 16384;
             max_header_fields = 100;
             max_body_bytes = 1048576;
@@ -110,11 +110,11 @@ export let Wire = module (
         };
 
         /// @brief Whether `method` (exact case) is one the server implements.
-        export const knows_method = func(method: string) -> bool =>
+        export let knows_method = func(method: string) -> bool =>
             http_headers.is_token(method) && strings.contains(" " + methods, " " + method + " ");
 
         /// @brief Equal when every limit and the known methods (in order) are equal.
-        export override const equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other !is limits: Limits) {
                 return false;
             }
@@ -125,7 +125,7 @@ export let Wire = module (
         };
 
         /// @brief Combines every limit and the known methods.
-        export override const hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let hash = hashing.combine(17, max_head_bytes as uint32);
             hash = hashing.combine(hash, max_header_fields as uint32);
             hash = hashing.combine(hash, hashing.of_int64(max_body_bytes));
@@ -136,7 +136,7 @@ export let Wire = module (
         };
 
         /// @brief The limits as text.
-        export override const to_string = func -> string {
+        export override let to_string = func -> string {
             last known = strings.trim(methods);
             // Concatenation, not `$"…"`: interpolation goes through Console.vformat, whose object arm makes the
             // task-safety check of this #ThreadSafe class reach every `to_string` in the program (E0608).
@@ -148,8 +148,8 @@ export let Wire = module (
     );
 
     /// @brief A request's start-line and header fields (RFC 9112 section 3).
-    .[NotThreadSafe]
-    export const RequestHead = class (
+    .[Final, NotThreadSafe]
+    export let RequestHead = class (
         /// @brief The method token, exact case.
         export last method: string;
         /// @brief The request-target as sent.
@@ -161,7 +161,7 @@ export let Wire = module (
 
         /// @brief A head of the given parts. Traps with "invalid argument: <name>" when the method is not a token,
         /// the target is empty or holds a byte outside visible ASCII, or the version is not "HTTP/" DIGIT "." DIGIT.
-        export const init = func(method_text: string, target_text: string, version_text: string,
+        export let init = func(method_text: string, target_text: string, version_text: string,
             fields: http_headers.Headers) {
             if (!http_headers.is_token(method_text)) {
                 trap_with_message("invalid argument: method");
@@ -179,10 +179,10 @@ export let Wire = module (
         };
 
         /// @brief The minor version digit.
-        export const minor_version = func -> int => version_minor(version);
+        export let minor_version = func -> int => version_minor(version);
 
         /// @brief Equal parts and equal header maps.
-        export override const equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other !is head: RequestHead) {
                 return false;
             }
@@ -191,7 +191,7 @@ export let Wire = module (
         };
 
         /// @brief Combines the parts and the header map.
-        export override const hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let hash: uint32 = 17;
             hash = hashing.combine(hash, strings.hash(method));
             hash = hashing.combine(hash, strings.hash(target));
@@ -200,13 +200,13 @@ export let Wire = module (
         };
 
         /// @brief The request-line and the header map.
-        export override const to_string = func -> string =>
+        export override let to_string = func -> string =>
             "RequestHead{" + method + " " + target + " " + version + ", " + headers.to_string() + "}";
     );
 
     /// @brief A response's status-line and header fields (RFC 9112 section 4).
-    .[NotThreadSafe]
-    export const ResponseHead = class (
+    .[Final, NotThreadSafe]
+    export let ResponseHead = class (
         /// @brief The HTTP-version text.
         export last version: string;
         /// @brief The status code, 100 through 599.
@@ -219,7 +219,7 @@ export let Wire = module (
         /// @brief A head of the given parts. Traps with "invalid argument: <name>" when the version is not
         /// "HTTP/" DIGIT "." DIGIT, the status is outside 100 through 599, or the reason holds a control byte other
         /// than tab.
-        export const init = func(version_text: string, status_code: int, reason_text: string,
+        export let init = func(version_text: string, status_code: int, reason_text: string,
             fields: http_headers.Headers) {
             if (version_major(version_text) < 0) {
                 trap_with_message("invalid argument: version");
@@ -237,10 +237,10 @@ export let Wire = module (
         };
 
         /// @brief The minor version digit.
-        export const minor_version = func -> int => version_minor(version);
+        export let minor_version = func -> int => version_minor(version);
 
         /// @brief Equal parts and equal header maps.
-        export override const equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other !is head: ResponseHead) {
                 return false;
             }
@@ -249,7 +249,7 @@ export let Wire = module (
         };
 
         /// @brief Combines the parts and the header map.
-        export override const hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let hash: uint32 = 17;
             hash = hashing.combine(hash, strings.hash(version));
             hash = hashing.combine(hash, status as uint32);
@@ -258,7 +258,7 @@ export let Wire = module (
         };
 
         /// @brief The status-line and the header map.
-        export override const to_string = func -> string =>
+        export override let to_string = func -> string =>
             "ResponseHead{" + version + " " + status.to_string() + " " + reason + ", " + headers.to_string() + "}";
     );
 
@@ -268,8 +268,8 @@ export let Wire = module (
     /// the head and ignored by the parsers. Bytes after the head are kept as the remainder. A head with no end
     /// within `max_head_bytes` fails as soon as the buffer passes that size (431), so an endless head fails at the
     /// limit plus one byte. After a failure every `feed` returns the same error.
-    .[NotThreadSafe]
-    export const HeadReader = class (
+    .[Final, NotThreadSafe]
+    export let HeadReader = class (
         /// @brief The limits applied.
         last limits: Limits;
         /// @brief Every byte received.
@@ -286,7 +286,7 @@ export let Wire = module (
         let failed: bool = false;
 
         /// @brief A reader with the default limits.
-        export const init = func {
+        export let init = func {
             limits = new Limits();
         }
         /// @brief A reader with the given limits.
@@ -297,7 +297,7 @@ export let Wire = module (
         /// @brief Adds received bytes. Ok(true) once a complete head is buffered (later bytes join the remainder);
         /// Ok(false) while more are needed; 431 when the head passes `max_head_bytes`.
         .NoDiscard
-        export const feed = func(chunk: uint8[list]) -> Result<bool> {
+        export let feed = func(chunk: uint8[list]) -> Result<bool> {
             if (failed) {
                 return too_large<bool>(limits.max_head_bytes);
             }
@@ -338,37 +338,37 @@ export let Wire = module (
         };
 
         /// @brief Whether a complete head is buffered.
-        export const is_complete = func -> bool => head_end >= 0;
+        export let is_complete = func -> bool => head_end >= 0;
 
         /// @brief The head's bytes, empty line included, as a new list. Traps with "invalid state: head is not
         /// complete" before `feed` returned Ok(true).
         .NoDiscard
-        export const head_bytes = func -> uint8[list] {
+        export let head_bytes = func -> uint8[list] {
             check_complete();
             return copy_range(buffer, 0, head_end);
         };
 
         /// @brief The buffered head parsed as a request head. Traps as `head_bytes` does when incomplete.
         .NoDiscard
-        export const request_head = func -> Result<RequestHead> => parse_request_head(head_bytes(), limits);
+        export let request_head = func -> Result<RequestHead> => parse_request_head(head_bytes(), limits);
 
         /// @brief The buffered head parsed as a response head. Traps as `head_bytes` does when incomplete.
         .NoDiscard
-        export const response_head = func -> Result<ResponseHead> => parse_response_head(head_bytes(), limits);
+        export let response_head = func -> Result<ResponseHead> => parse_response_head(head_bytes(), limits);
 
         /// @brief The bytes received after the head, as a new list. Traps as `head_bytes` does when incomplete.
         .NoDiscard
-        export const remainder = func -> uint8[list] {
+        export let remainder = func -> uint8[list] {
             check_complete();
             return copy_range(buffer, head_end, buffer.length);
         };
 
         /// @brief The reader's progress as text.
-        export override const to_string = func -> string =>
+        export override let to_string = func -> string =>
             $"HeadReader{{buffered={buffer.length}, head={head_end}, failed={failed}}}";
 
         /// @brief Traps unless the head is complete.
-        const check_complete = func {
+        let check_complete = func {
             if (head_end < 0) {
                 trap_with_message("invalid state: head is not complete");
             }

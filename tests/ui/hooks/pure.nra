@@ -12,6 +12,6 @@ let Session = class (
 );
 
 .Pure
-const present = func(session: Session) -> bool {
+let present = func(session: Session) -> bool {
     return session != nil;
 };

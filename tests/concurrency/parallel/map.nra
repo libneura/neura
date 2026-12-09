@@ -9,11 +9,11 @@ import Std.Text.Strings as strings;
 import Std.Program as program;
 import Std.Concurrent.Parallel as parallel;
 
-const Shape = enum (Dot, Circle(int), Box { width: int, height: int });
+let Shape = enum (Dot, Circle(int), Box { width: int, height: int });
 
 const scale: int = 3;
 
-const collatz = func(start: int) -> int {
+let collatz = func(start: int) -> int {
     let n = start as int64;
     let steps = 0;
     while (n != 1) {
@@ -27,23 +27,23 @@ const collatz = func(start: int) -> int {
     return steps;
 };
 
-const describe = func(shape: Shape) -> (string, int) => match (shape) {
+let describe = func(shape: Shape) -> (string, int) => match (shape) {
     Shape.Dot => ("dot", 0),
     Shape.Circle(radius) => ("circle", scale * radius * radius),
     Shape.Box { width, height } => ("box", width * height),
 };
 
-const grow = func(shape: Shape) -> Shape => match (shape) {
+let grow = func(shape: Shape) -> Shape => match (shape) {
     Shape.Dot => Shape.Circle(1),
     Shape.Circle(radius) => Shape.Box { width: radius, height: radius },
     Shape.Box { width, height } => Shape.Box { width: width + 1, height: height + 1 },
 };
 
-const repeat = func(text: string) -> string => text + text;
+let repeat = func(text: string) -> string => text + text;
 
-const checksum = func(text: string) -> uint32 => crc32s.of(strings.to_bytes(text));
+let checksum = func(text: string) -> uint32 => crc32s.of(strings.to_bytes(text));
 
-const digest_length = func(text: string) -> int => sha256s.of(strings.to_bytes(text)).length;
+let digest_length = func(text: string) -> int => sha256s.of(strings.to_bytes(text)).length;
 
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

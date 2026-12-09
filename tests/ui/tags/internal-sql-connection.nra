@@ -2,4 +2,4 @@
 // wrap a lease number it chose.
 import Std.Data.Sql as sql;
 
-const forge = func(lease: int64) -> sql.Connection => new sql.Connection("main", lease);
+let forge = func(lease: int64) -> sql.Connection => new sql.Connection("main", lease);

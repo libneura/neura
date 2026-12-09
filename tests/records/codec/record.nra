@@ -4,11 +4,11 @@ import Std.Program as program;
 import * from Std.Core.Optional;
 import * from Std.Core.Result;
 
-const User = record (id: uint64, name: string, active: bool);
-const Team = record (lead: Optional<User>, score: Optional<int>);
+let User = record (id: uint64, name: string, active: bool);
+let Team = record (lead: Optional<User>, score: Optional<int>);
 let UserJson = derive json.Codec<User> { field User.name: "display_name"; };
 let TeamJson = derive json.Codec<Team>;
-const Event = enum (Idle, Moved(int, int), Named { user: User, flag: bool });
+let Event = enum (Idle, Moved(int, int), Named { user: User, flag: bool });
 let EventJson = derive json.Codec<Event> {
     variant Event.Named: "member";
     field Event.Named.flag: "enabled";

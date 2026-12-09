@@ -4,30 +4,31 @@
 .Since("0.1.0")
 export let Task = module (
     /// @brief A call running as a task, or its result once the call has returned.
-    export const Task = class<T> (
+    .Final
+    export let Task = class<T> (
         last id: uint64;
 
-        const init = func(task: uint64) {
+        let init = func(task: uint64) {
             id = task;
         };
 
         /// @brief Waits until the task has finished and returns its result. Joining again returns the same
         /// value. A join is never cancelled.
-        export const join = func -> T => join_task<T>(id);
+        export let join = func -> T => join_task<T>(id);
 
         /// @brief Whether the task has finished. Never waits.
-        export const is_finished = func -> bool => task_finished(id);
+        export let is_finished = func -> bool => task_finished(id);
 
         /// @brief What a select waits on for this task. Used by the select statement.
         .Hidden
-        export const select_handle = func -> uint64 => id;
+        export let select_handle = func -> uint64 => id;
 
         /// @brief The result of a join that a select committed. Used by the select statement.
         .Hidden
-        export const join_selected = func(code: uint32) -> T => take<T>();
+        export let join_selected = func(code: uint32) -> T => take<T>();
 
         /// @brief "Task(running)" or "Task(finished)".
-        export override const to_string = func -> string => "Task(" + (if (is_finished()) "finished" else "running") + ")";
+        export override let to_string = func -> string => "Task(" + (if (is_finished()) "finished" else "running") + ")";
     );
 
     let join_task = func<T>(task: uint64) -> T scheduler("join");

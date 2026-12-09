@@ -11,8 +11,8 @@ import Std.Crypto.Internal.Words as words;
 export let Hmac = module (
     /// @brief HMAC with the digest H, such as `Hmac<Sha256>`. A key longer than H's block is hashed first; a
     /// shorter one is padded with zeros. The policy is checked for HMAC and for H.
-    .[Since("0.3.0")]
-    export const Hmac = class<H: StreamingDigest<H>> implements Authenticator (
+    .[Final, Since("0.3.0")]
+    export let Hmac = class<H: StreamingDigest<H>> implements Authenticator (
         /// @brief The inner digest, already fed the inner pad.
         let inner: H;
         /// @brief The key xor the outer pad, kept until `finish`.
@@ -20,7 +20,7 @@ export let Hmac = module (
         let done: bool = false;
 
         /// @brief Keys the MAC. The caller may wipe its key afterwards.
-        export const init = func(key: uint8[list]) {
+        export let init = func(key: uint8[list]) {
             crypto_policy.require(Algorithm.Hmac);
             last block = H.block_length();
             let padded = key;
@@ -41,19 +41,19 @@ export let Hmac = module (
         };
 
         /// @brief `Algorithm.Hmac`.
-        export const algorithm = func -> Algorithm => Algorithm.Hmac;
+        export let algorithm = func -> Algorithm => Algorithm.Hmac;
 
         /// @brief H's output length.
-        export const tag_length = func -> int => H.output_length();
+        export let tag_length = func -> int => H.output_length();
 
-        export const update = func(bytes: uint8[list]) {
+        export let update = func(bytes: uint8[list]) {
             if (done) {
                 trap_with_message("invalid state: mac finished");
             }
             inner.update(bytes);
         };
 
-        export const finish = func -> uint8[list] {
+        export let finish = func -> uint8[list] {
             if (done) {
                 trap_with_message("invalid state: mac finished");
             }
@@ -65,9 +65,9 @@ export let Hmac = module (
             return outer.finish();
         };
 
-        export const verify = func(tag: uint8[list]) -> bool => constant_time.ct_eq(finish(), tag);
+        export let verify = func(tag: uint8[list]) -> bool => constant_time.ct_eq(finish(), tag);
 
-        export override const to_string = func -> string => "Hmac(<redacted>)";
+        export override let to_string = func -> string => "Hmac(<redacted>)";
     );
 
     /// @brief The HMAC tag of the message under the key.

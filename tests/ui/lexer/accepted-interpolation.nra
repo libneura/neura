@@ -6,9 +6,9 @@ let Box = class (
     export let get = func(key: string) -> string => key;
 );
 
-const f = func(a: int) -> int => a;
+let f = func(a: int) -> int => a;
 
-const use = func(a: int, w: int, p: int, x: float64, ok: bool, map: Box) {
+let use = func(a: int, w: int, p: int, x: float64, ok: bool, map: Box) {
     let empty = $"";
     let plain = $"plain";
     let two = $"{a}{a}";

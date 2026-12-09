@@ -27,10 +27,10 @@ synchronized let Right = class (
     export let touch = func -> int64 => 2;
 );
 
-const go_left = func(left: Left, right: Right, mine: channels.Sender<int64>, theirs: channels.Receiver<int64>) -> int64 =>
+let go_left = func(left: Left, right: Right, mine: channels.Sender<int64>, theirs: channels.Receiver<int64>) -> int64 =>
     left.cross(right, mine, theirs);
 
-const go_right = func(left: Left, right: Right, mine: channels.Sender<int64>, theirs: channels.Receiver<int64>) -> int64 =>
+let go_right = func(left: Left, right: Right, mine: channels.Sender<int64>, theirs: channels.Receiver<int64>) -> int64 =>
     right.cross(left, mine, theirs);
 
 let Main = module:program.Entry (

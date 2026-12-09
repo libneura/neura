@@ -1,8 +1,8 @@
 error[E0302]: duplicate declaration of 'area'
  --> $DIR/duplicate-declaration.nra:4:5
   |
-3 | const area = func(side: int) -> int => side * side;
-  |       ---- 'area' is first declared here
+3 | let area = func(side: int) -> int => side * side;
+  |     ---- 'area' is first declared here
 4 | let area = func(width: int, height: int) -> int => width * height;
   |     ^^^^ 'area' is declared again here
   |

@@ -1,3 +1,3 @@
 // The constructor takes every component (edge case 26).
-const P = record (x: int, y: int);
+let P = record (x: int, y: int);
 let p = new P(1);

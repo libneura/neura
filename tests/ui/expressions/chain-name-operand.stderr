@@ -1,20 +1,20 @@
 error[E1100]: a string chain joins only strings, but this operand is int32
- --> $DIR/chain-name-operand.nra:3:58
+ --> $DIR/chain-name-operand.nra:3:56
   |
-3 | const label = func(count: int) -> string => "count: " .. count .. "!";
-  |                                                          ^^^^^ this is int32
+3 | let label = func(count: int) -> string => "count: " .. count .. "!";
+  |                                                        ^^^^^ this is int32
   |
   = note: '..' converts nothing to text; call 'to_string()' to join a value
 help: convert it to text
   |
-3 | const label = func(count: int) -> string => "count: " .. count.to_string() .. "!";
-  |                                                               ++++++++++++
+3 | let label = func(count: int) -> string => "count: " .. count.to_string() .. "!";
+  |                                                             ++++++++++++
 
 error[E0287]: a string chain is retired; join strings with '+'
- --> $DIR/chain-name-operand.nra:3:45
+ --> $DIR/chain-name-operand.nra:3:43
   |
-3 | const label = func(count: int) -> string => "count: " .. count .. "!";
-  |                                             ^^^^^^^^^^^^^^^^^^^^^^^^^ these strings are joined with '..'
+3 | let label = func(count: int) -> string => "count: " .. count .. "!";
+  |                                           ^^^^^^^^^^^^^^^^^^^^^^^^^ these strings are joined with '..'
   |
   = note: '..' and '..=' make ranges only; '+' joins strings and '+=' appends to one
   = note: no fix: an operand is not a string (E1100), which '+' does not join either

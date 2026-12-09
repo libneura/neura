@@ -11,46 +11,46 @@ import Std.Core.Result as result;
 .Since("0.1.0")
 export let LocalTime = module (
     /// @brief An immutable wall-clock time within a 24-hour day.
-    .[NoDiscard, Immutable, ThreadSafe]
-    export const LocalTime = class implements Comparable<LocalTime> (
+    .[Final, NoDiscard, Immutable, ThreadSafe]
+    export let LocalTime = class implements Comparable<LocalTime> (
         /// @brief The nanosecond offset from midnight.
         last nanos_of_day: int64;
 
         /// @brief Stores the supplied nanosecond offset from midnight.
-        export const init = func(nanos: int64) {
+        export let init = func(nanos: int64) {
             nanos_of_day = nanos;
         };
 
         /// @brief Returns the hour of the day from 0 through 23.
         .Pure
-        export const hour = func -> int => (nanos_of_day / calendar.NanosPerHour) as int;
+        export let hour = func -> int => (nanos_of_day / calendar.NanosPerHour) as int;
 
         /// @brief Returns the minute of the hour from 0 through 59.
         .Pure
-        export const minute = func -> int => (nanos_of_day / calendar.NanosPerMinute % 60) as int;
+        export let minute = func -> int => (nanos_of_day / calendar.NanosPerMinute % 60) as int;
 
         /// @brief Returns the second of the minute from 0 through 59.
         .Pure
-        export const second = func -> int => (nanos_of_day / calendar.NanosPerSecond % 60) as int;
+        export let second = func -> int => (nanos_of_day / calendar.NanosPerSecond % 60) as int;
 
         /// @brief 0 through 999,999,999.
         .Pure
-        export const nano = func -> int => (nanos_of_day % calendar.NanosPerSecond) as int;
+        export let nano = func -> int => (nanos_of_day % calendar.NanosPerSecond) as int;
 
         /// @brief 0 through 86,399,999,999,999.
         .Pure
-        export const to_nano_of_day = func -> int64 => nanos_of_day;
+        export let to_nano_of_day = func -> int64 => nanos_of_day;
 
         /// @brief Wraps around midnight in either direction.
         .Pure
-        export const plus = func(span: duration.Duration) -> LocalTime {
+        export let plus = func(span: duration.Duration) -> LocalTime {
             last shift = calendar.floor_mod(span.to_nanos(), calendar.NanosPerDay);
             return new((nanos_of_day + shift) % calendar.NanosPerDay);
         };
 
         /// @brief Orders times by their nanosecond offsets from midnight.
         .Pure
-        export const compare_to = func(other: LocalTime) -> Ordering {
+        export let compare_to = func(other: LocalTime) -> Ordering {
             if (nanos_of_day < other.nanos_of_day) {
                 return Ordering.Less;
             }
@@ -59,7 +59,7 @@ export let LocalTime = module (
 
         /// @brief Tests equality of nanosecond offsets from midnight.
         /// Reading the argument can run its class hook.
-        export override const equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other !is that: LocalTime) {
                 return false;
             }
@@ -68,12 +68,12 @@ export let LocalTime = module (
 
         /// @brief Hashes the nanosecond offset from midnight.
         .Pure
-        export override const hash_code = func -> uint32 => hashing.combine(17, hashing.of_int64(nanos_of_day));
+        export override let hash_code = func -> uint32 => hashing.combine(17, hashing.of_int64(nanos_of_day));
 
         /// @brief HH:MM:SS, then a fraction of 3, 6, or 9 digits (the shortest that is exact) when the
         /// nanoseconds are not zero.
         .Pure
-        export override const to_string = func -> string => calendar.time_text(nanos_of_day);
+        export override let to_string = func -> string => calendar.time_text(nanos_of_day);
     );
 
     /// @brief The time at the start of the day.

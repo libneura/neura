@@ -12,17 +12,15 @@ import Std.Reflect.Core.TypeInfo as reflect;
 let Shape = class ( export let sides: int = 0; );
 let Circle = class : Shape ( export let radius: int = 1; );
 let Square = class : Shape ( );
-const Point = record (x: int, y: int);
+let Point = record (x: int, y: int);
 let Named = interface ( );
-let Box = class<T> ( export let item: T; export let init = func(item: T) {
-    instance.item = item;
-}; );
+let Box = class<T> ( export let item: T; export let init = func(item: T) => set; );
 
-const show = func(label: string, info: reflect.TypeInfo) {
+let show = func(label: string, info: reflect.TypeInfo) {
     console.print_line(label + ": " + info.kind.to_string() + " " + info.name + " " + info.qualified_name);
 };
 
-const describe = func<T>(value: T) -> string => typeof(value).name;
+let describe = func<T>(value: T) -> string => typeof(value).name;
 
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

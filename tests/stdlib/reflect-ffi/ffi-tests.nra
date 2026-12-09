@@ -18,22 +18,22 @@ import * from Std.Core.Optional;
 import Std.Reflect.Ffi.Abi as abi;
 import Std.Test as test;
 
-const target = func(triple: string) -> abi.Target => optional.expect(abi.target(triple), triple);
+let target = func(triple: string) -> abi.Target => optional.expect(abi.target(triple), triple);
 
-const mixed = func -> abi.CStruct =>
+let mixed = func -> abi.CStruct =>
     new abi.CStruct("mixed").scalar("c", abi.CType.Char).scalar("i", abi.CType.Int).scalar("d", abi.CType.Double);
-const longs = func -> abi.CStruct => new abi.CStruct("longs").scalar("a", abi.CType.Long).scalar("b", abi.CType.Char);
-const pair = func -> abi.CStruct => new abi.CStruct("pair").scalar("x", abi.CType.Double).scalar("y", abi.CType.Double);
-const three = func -> abi.CStruct =>
+let longs = func -> abi.CStruct => new abi.CStruct("longs").scalar("a", abi.CType.Long).scalar("b", abi.CType.Char);
+let pair = func -> abi.CStruct => new abi.CStruct("pair").scalar("x", abi.CType.Double).scalar("y", abi.CType.Double);
+let three = func -> abi.CStruct =>
     new abi.CStruct("three_floats").scalar("a", abi.CType.Float).scalar("b", abi.CType.Float).scalar("c", abi.CType.Float);
-const big = func -> abi.CStruct =>
+let big = func -> abi.CStruct =>
     new abi.CStruct("big").scalar("a", abi.CType.LongLong).scalar("b", abi.CType.LongLong).scalar("c", abi.CType.LongLong);
-const outer = func -> abi.CStruct {
+let outer = func -> abi.CStruct {
     last inner = new abi.CStruct("inner").scalar("s", abi.CType.Short).scalar("c", abi.CType.Char);
     return new abi.CStruct("outer").scalar("a", abi.CType.Char).nested("in", inner).array("arr", abi.CType.Int, 3);
 };
 
-const classes = func(shape: abi.CStruct, triple: string) -> string => abi.classify(shape, target(triple)).to_string();
+let classes = func(shape: abi.CStruct, triple: string) -> string => abi.classify(shape, target(triple)).to_string();
 
 let FfiTests = module (
     export let test_targets = func() -> void {

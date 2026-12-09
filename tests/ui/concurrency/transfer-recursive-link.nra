@@ -14,7 +14,7 @@ let Recursive = module (
         };
     );
 
-    const Chain = enum (End, Note(Notes), More(Link));
+    let Chain = enum (End, Note(Notes), More(Link));
 
     let consume = func(chain: Chain) -> int => 0;
 

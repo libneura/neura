@@ -5,7 +5,7 @@ let reads = 0;
 let Reentrant = class (
     export static let value: int = read_pending();
 
-    static const read_pending = func -> int {
+    static let read_pending = func -> int {
         reads++;
         return value + 7;
     };
@@ -19,8 +19,8 @@ let DerivedOfCycle = class:BaseOfCycle (
     export static let actual = next_value();
 );
 
-const read_derived = func -> int => DerivedOfCycle.actual;
-const next_value = func -> int => ++reads;
+let read_derived = func -> int => DerivedOfCycle.actual;
+let next_value = func -> int => ++reads;
 
 let Marker = class ();
 
@@ -28,7 +28,7 @@ let Defaults = class (
     export static let seen: bool = inspect_pending();
     static let reference: Marker = new Marker();
 
-    static const inspect_pending = func -> bool => !seen && reference == nil;
+    static let inspect_pending = func -> bool => !seen && reference == nil;
 );
 
 let ReentrantStaticInitializationTests = module (

@@ -2,7 +2,7 @@
 // CoreLanguage.md, Return forms). The fix moves the value and the guard as
 // they are written, a line break and a comment inside the guard included,
 // and adds no parentheses around a guard that has them.
-const pick = func(x: int, a: bool, b: bool) -> int {
+let pick = func(x: int, a: bool, b: bool) -> int {
     return unless (x > 3) 1;
     return unless (x > 5) (2);
     return unless (a // the first half

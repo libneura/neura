@@ -10,11 +10,11 @@ import extensions from App.Plain;
 import Std.Fs.Path as path;
 
 let Local = module (
-    extension const twice = func(value: int) -> int => value * 2;
+    extension let twice = func(value: int) -> int => value * 2;
     export let use = func -> int => 4.twice();
 );
 
-const use = func(square: shapes.Square, sized: shapes.Sized, box: shapes.Box, items: int[list], file: path.Path) {
+let use = func(square: shapes.Square, sized: shapes.Sized, box: shapes.Box, items: int[list], file: path.Path) {
     let loud = "ready".shout();
     let qualified = words.shout("ready", marks: 2);
     let member = box.label();

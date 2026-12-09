@@ -26,14 +26,14 @@ export let SevSnp = module (
 
     /// @brief A structurally valid SEV-SNP report with its signed bytes retained. Verify it before trusting any field.
     /// @see [Std.Crypto.Enclave.SevSnp](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-SevSnp)
-    .[Since("0.3.0")]
-    export const Report = class (
+    .[Final, Since("0.3.0")]
+    export let Report = class (
         last encoded: uint8[list];
 
         /// @brief Copies a structurally valid report. For untrusted bytes, call parse.
         /// @see [Std.Crypto.Enclave.SevSnp](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-SevSnp)
         .Since("0.3.0")
-        export const init = func(bytes: uint8[list]) {
+        export let init = func(bytes: uint8[list]) {
             last problem = format_problem(bytes);
             if (problem != "") {
                 trap_with_message("invalid argument: " + problem);
@@ -44,48 +44,48 @@ export let SevSnp = module (
         /// @brief All bytes of this report, including its signature structure.
         /// @see [Std.Crypto.Enclave.SevSnp](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-SevSnp)
         .[NoDiscard, Since("0.3.0")]
-        export const to_bytes = func -> uint8[list] => words.copy(encoded);
+        export let to_bytes = func -> uint8[list] => words.copy(encoded);
 
         /// @brief The signed 64-byte report data.
         /// @see [Std.Crypto.Enclave.SevSnp](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-SevSnp)
         .[NoDiscard, Since("0.3.0")]
-        export const report_data = func -> uint8[list] => words.slice(encoded, 80, 144);
+        export let report_data = func -> uint8[list] => words.slice(encoded, 80, 144);
 
         /// @brief The signed 48-byte launch measurement.
         /// @see [Std.Crypto.Enclave.SevSnp](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-SevSnp)
         .[NoDiscard, Since("0.3.0")]
-        export const measurement = func -> uint8[list] => words.slice(encoded, 144, 192);
+        export let measurement = func -> uint8[list] => words.slice(encoded, 144, 192);
 
         /// @brief The reported TCB field. Milan orders its SPLs as bootloader, TEE, four reserved bytes, SNP, microcode.
         /// @see [Std.Crypto.Enclave.SevSnp](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-SevSnp)
         .[NoDiscard, Since("0.3.0")]
-        export const reported_tcb = func -> uint64 => words.load64_le(encoded, 384);
+        export let reported_tcb = func -> uint64 => words.load64_le(encoded, 384);
 
         /// @brief The reported guest VM privilege level.
         /// @see [Std.Crypto.Enclave.SevSnp](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-SevSnp)
         .[NoDiscard, Since("0.3.0")]
-        export const vmpl = func -> uint32 => words.load32_le(encoded, 48);
+        export let vmpl = func -> uint32 => words.load32_le(encoded, 48);
 
         /// @brief Whether the signed policy allows debugging.
         /// @see [Std.Crypto.Enclave.SevSnp](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-SevSnp)
         .[NoDiscard, Since("0.3.0")]
-        export const debug_allowed = func -> bool => (words.load64_le(encoded, 8) & 524288) != 0;
+        export let debug_allowed = func -> bool => (words.load64_le(encoded, 8) & 524288) != 0;
 
         /// @brief Equality by complete report bytes.
         /// @see [Std.Crypto.Enclave.SevSnp](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-SevSnp)
         .Since("0.3.0")
-        export override const equals = func(other: class) -> bool =>
+        export override let equals = func(other: class) -> bool =>
             other is Report && constant_time.ct_eq(encoded, (other as Report).encoded);
 
         /// @brief Hash of the complete report bytes.
         /// @see [Std.Crypto.Enclave.SevSnp](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-SevSnp)
         .Since("0.3.0")
-        export override const hash_code = func -> uint32 => der.hash_range(encoded, 0, ReportLength);
+        export override let hash_code = func -> uint32 => der.hash_range(encoded, 0, ReportLength);
 
         /// @brief Displays the report type without displaying chip identification or challenge bytes.
         /// @see [Std.Crypto.Enclave.SevSnp](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-SevSnp)
         .Since("0.3.0")
-        export override const to_string = func -> string => "SevSnp.Report(v2)";
+        export override let to_string = func -> string => "SevSnp.Report(v2)";
     );
 
     let fail = func<T>(reason: string) -> Result<T> =>

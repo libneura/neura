@@ -10,7 +10,7 @@ import * from Std.Core.Optional;
 export let Result = module (
     /// @brief Represents a successful payload (Ok) or an expected failure (Err).
     .Since("0.1.0")
-    export const Result = enum<T> (Ok(T), Err(Error));
+    export let Result = enum<T> (Ok(T), Err(Error));
 
     /// @brief Reports whether the result holds a success payload.
     export let is_ok = func<T>(r: Result<T>) -> bool => match (r) {

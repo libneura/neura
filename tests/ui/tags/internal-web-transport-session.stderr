@@ -1,5 +1,5 @@
 error[E0911]: the constructor of 'WebTransportSession' is internal to its library
-   --> $DIR/internal-web-transport-session.nra:5:69
+   --> $DIR/internal-web-transport-session.nra:5:67
     |
   5 | ... int64) -> session.WebTransportSession => new session.WebTransportSession(handle, 0, true);
     |                                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ used outside the library that declares it

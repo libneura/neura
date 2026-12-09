@@ -10,7 +10,8 @@ import * from Std.Core.Variadic;
 /// services.
 export let Formatting = module (
     /// @brief Holds the resolved formatting options for one replacement field.
-    const Spec = class (
+    .Final
+    let Spec = class (
         /// @brief The single Unicode scalar used to fill unused width.
         export let fill: string = " ";
         /// @brief The ASCII alignment marker, or zero for the presentation's default.
@@ -29,12 +30,13 @@ export let Formatting = module (
         export let presentation: uint8 = 0;
 
         /// @brief Names the specification with its width and precision.
-        export override const to_string = func -> string =>
+        export override let to_string = func -> string =>
             "Spec(width " + width.to_string() + ", precision " + precision.to_string() + ")";
     );
 
     /// @brief Parses a UTF-8 pattern and tracks argument indexing and the first error.
-    const Cursor = class (
+    .Final
+    let Cursor = class (
         /// @brief The UTF-8 format pattern.
         last pattern: string;
         /// @brief The current UTF-8 byte offset in the pattern.
@@ -51,12 +53,12 @@ export let Formatting = module (
         let issue_kind: errors.ParseErrorKind = errors.ParseErrorKind.Syntax;
 
         /// @brief Starts parsing at the beginning of the pattern with the given argument pack.
-        export const init = func(source: string) {
+        export let init = func(source: string) {
             pattern = source;
         };
 
         /// @brief Renders the pattern or returns its first parse or formatting error.
-        export const render = func(values: Argument[]) -> Result<string> {
+        export let render = func(values: Argument[]) -> Result<string> {
             last output = string_builder.create();
             let literal_start = 0;
             while (position < pattern.byte_length) {
@@ -91,7 +93,7 @@ export let Formatting = module (
         };
 
         /// @brief Parses one replacement field and renders its selected argument.
-        const replacement = func(values: Argument[]) -> string {
+        let replacement = func(values: Argument[]) -> string {
             if (position == pattern.byte_length) {
                 fail(errors.ParseErrorKind.UnexpectedEnd, "unclosed replacement field");
                 return "";
@@ -122,7 +124,7 @@ export let Formatting = module (
         };
 
         /// @brief Reads an argument index and rejects mixing automatic and manual indexing.
-        const read_index = func(count: int) -> int {
+        let read_index = func(count: int) -> int {
             last start = position;
             let mode = 1;
             let index = next_auto;
@@ -152,7 +154,7 @@ export let Formatting = module (
         };
 
         /// @brief Parses fill, alignment, sign, width, precision, and presentation options.
-        const read_spec = func(spec: Spec, values: Argument[]) {
+        let read_spec = func(spec: Spec, values: Argument[]) {
             // A single Unicode scalar followed by an alignment character is
             // the fill. Otherwise an alignment character can appear alone.
             let b = peek();
@@ -213,7 +215,7 @@ export let Formatting = module (
         };
 
         /// @brief Reads a nested field as a nonnegative integer width or precision.
-        const read_dynamic = func(values: Argument[]) -> int {
+        let read_dynamic = func(values: Argument[]) -> int {
             position += 1;
             last start = position;
             last index = read_index(values.length);
@@ -246,7 +248,7 @@ export let Formatting = module (
         };
 
         /// @brief Scans a nonnegative decimal integer, recording an error on overflow.
-        const read_number = func -> int {
+        let read_number = func -> int {
             let number = 0;
             while (is_digit(peek())) {
                 last digit = (peek() - 48) as int;
@@ -261,22 +263,22 @@ export let Formatting = module (
         };
 
         /// @brief Returns the next byte or zero at the end of the pattern.
-        const peek = func -> uint8 {
+        let peek = func -> uint8 {
             return if (position >= pattern.byte_length) 0 else pattern.byte_at(position);
         };
 
         /// @brief Records an error at the current pattern offset.
-        const fail = func(kind: errors.ParseErrorKind, message: string) => fail_at(kind, position, message);
+        let fail = func(kind: errors.ParseErrorKind, message: string) => fail_at(kind, position, message);
 
         /// @brief Records an error at the supplied offset if this is the first failure.
-        const fail_at = func(kind: errors.ParseErrorKind, offset: int, message: string) {
+        let fail_at = func(kind: errors.ParseErrorKind, offset: int, message: string) {
             issue_kind = kind;
             issue_offset = offset;
             issue = message;
         };
 
         /// @brief Dispatches to the renderer for the packed argument type.
-        const render_value = func(value: Argument, spec: Spec) -> string => match (value) {
+        let render_value = func(value: Argument, spec: Spec) -> string => match (value) {
             Argument.Text(text) => render_text(text, spec),
             Argument.Signed(n) => render_signed(n, spec),
             Argument.Unsigned(n) => render_integer(n, false, spec),
@@ -289,7 +291,7 @@ export let Formatting = module (
         };
 
         /// @brief Applies text precision, quoting, and padding.
-        const render_text = func(text: string, spec: Spec) -> string {
+        let render_text = func(text: string, spec: Spec) -> string {
             if (spec.sign != 0 || spec.alternate || spec.zero ||
                 (spec.presentation != 0 && spec.presentation != 115 && spec.presentation != 63)) {
                 return invalid_spec();
@@ -305,7 +307,7 @@ export let Formatting = module (
         };
 
         /// @brief Formats a Boolean as text or in a supported integer presentation.
-        const render_bool = func(flag: bool, spec: Spec) -> string {
+        let render_bool = func(flag: bool, spec: Spec) -> string {
             if (is_integer_presentation(spec.presentation)) {
                 let number: uint64 = 0;
                 if (flag) {
@@ -320,7 +322,7 @@ export let Formatting = module (
         };
 
         /// @brief Separates the signed integer's magnitude and sign without overflowing at the minimum value.
-        const render_signed = func(n: int64, spec: Spec) -> string {
+        let render_signed = func(n: int64, spec: Spec) -> string {
             if (n >= 0) {
                 return render_integer(n as uint64, false, spec);
             }
@@ -328,7 +330,7 @@ export let Formatting = module (
         };
 
         /// @brief Formats a magnitude in the selected radix or as a Unicode scalar.
-        const render_integer = func(magnitude: uint64, negative: bool, spec: Spec) -> string {
+        let render_integer = func(magnitude: uint64, negative: bool, spec: Spec) -> string {
             last presentation = spec.presentation;
             if (spec.precision >= 0) {
                 return invalid_spec();
@@ -375,7 +377,7 @@ export let Formatting = module (
         };
 
         /// @brief Selects the floating-point presentation and applies sign, case, and padding.
-        const render_float = func(n: float64, original: string, spec: Spec) -> string {
+        let render_float = func(n: float64, original: string, spec: Spec) -> string {
             last presentation = spec.presentation;
             last hexadecimal = presentation == 97 || presentation == 65;
             if (presentation != 0 && presentation != 102 && presentation != 70 && presentation != 101 &&
@@ -423,13 +425,13 @@ export let Formatting = module (
         };
 
         /// @brief Records an invalid argument-presentation combination.
-        const invalid_spec = func -> string {
+        let invalid_spec = func -> string {
             fail(errors.ParseErrorKind.Syntax, "format specification is invalid for the argument type");
             return "";
         };
 
         /// @brief Names the cursor and its position in the pattern.
-        export override const to_string = func -> string =>
+        export override let to_string = func -> string =>
             "Cursor(" + position.to_string() + "/" + pattern.byte_length.to_string() + ")";
     );
 

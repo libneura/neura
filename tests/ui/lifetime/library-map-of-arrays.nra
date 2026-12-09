@@ -4,9 +4,9 @@ import Std.Io.Console as console;
 import Std.Program as program;
 import Std.Collections.HashMap as hm;
 
-const S = enum (Empty, Borrow(&int));
+let S = enum (Empty, Borrow(&int));
 
-const peek = func(s: S) -> int => match (s) {
+let peek = func(s: S) -> int => match (s) {
     S.Borrow(value) => value,
     S.Empty => 0,
 };

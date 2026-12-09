@@ -1,5 +1,5 @@
 // A field cannot be assigned again (edge case 27).
-const P = record (x: int, y: int);
-const f = func(p: P) {
+let P = record (x: int, y: int);
+let f = func(p: P) {
     p.x = 3;
 };

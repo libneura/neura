@@ -1,8 +1,8 @@
 error[E0911]: the constructor of 'Certificate' is internal to its library
-   --> $DIR/internal-library-constructor.nra:8:49
+   --> $DIR/internal-library-constructor.nra:8:47
     |
-  8 | const made = func -> certificate.Certificate => new certificate.Certificate(new);
-    |                                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ used outside the library that declares it
+  8 | let made = func -> certificate.Certificate => new certificate.Certificate(new);
+    |                                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ used outside the library that declares it
    ::: $ROOT/stdlib/std/crypto/pki/certificate.nra:113:9
     |
 113 |         .Internal

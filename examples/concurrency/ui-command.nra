@@ -15,14 +15,14 @@ let status_view = html(text: string, on_load: func(ui.ClickEvent) -> void) {
 };
 
 // The work: task-safe, with a transferable input and result. A real one would call a service.
-const count_projects = func(owner: string) -> result.Result<int32> {
+let count_projects = func(owner: string) -> result.Result<int32> {
     if (owner == "") {
         return result.Result<int32>.Err(error.custom("projects.owner", "no owner given"));
     }
     return result.Result<int32>.Ok(owner.byte_length as int32);
 };
 
-const describe = func(state: commands.CommandState<int32>) -> string => match (state) {
+let describe = func(state: commands.CommandState<int32>) -> string => match (state) {
     commands.CommandState.Idle => "Not loaded",
     commands.CommandState.Running => "Loading",
     commands.CommandState.Succeeded(count) => count.to_string() + " projects",

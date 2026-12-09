@@ -17,7 +17,7 @@ import Std.Crypto.Internal.HashToCurveXmd as xmd;
 /// Points are opaque to the caller and come from one selected group. Scalars are ordinary limbs.
 .Since("0.3.0")
 export let OprfGroup = module (
-    export const Suite = enum (Ristretto255Sha512, P256Sha256, P384Sha384, P521Sha512, Decaf448Shake256);
+    export let Suite = enum (Ristretto255Sha512, P256Sha256, P384Sha384, P521Sha512, Decaf448Shake256);
 
     export let Group = interface (
         let name = func -> string;
@@ -63,61 +63,62 @@ export let OprfGroup = module (
         let decode = func(bytes: uint8[list]) -> Optional<class>;
     );
 
-    const RistrettoGroup = class implements Group (
+    .Final
+    let RistrettoGroup = class implements Group (
         last g: ristretto.Group = new;
 
-        export const name = func -> string => "ristretto255-SHA512";
+        export let name = func -> string => "ristretto255-SHA512";
 
-        export const scalar_length = func -> int => 32;
+        export let scalar_length = func -> int => 32;
 
-        export const hash = func(input: uint8[list]) -> uint8[list] => sha2.sha512(input);
+        export let hash = func(input: uint8[list]) -> uint8[list] => sha2.sha512(input);
 
-        export const hash_to_scalar = func(input: uint8[list], dst: uint8[list]) -> uint32[list] {
+        export let hash_to_scalar = func(input: uint8[list], dst: uint8[list]) -> uint32[list] {
             let uniform = xmd.expand_sha512(input, dst, 64);
             defer words.wipe(uniform);
             return g.scalar_reduce(uniform);
         };
 
-        export const hash_to_group = func(input: uint8[list], dst: uint8[list]) -> class => g.hash_to_group(input, dst);
+        export let hash_to_group = func(input: uint8[list], dst: uint8[list]) -> class => g.hash_to_group(input, dst);
 
-        export const mask_candidate = func(bytes: uint8[list]) {
+        export let mask_candidate = func(bytes: uint8[list]) {
             bytes[31] &= 31;
         };
 
-        export const scalar_canonical = func(bytes: uint8[list]) -> Optional<uint32[list]> => g.scalar_canonical(bytes);
+        export let scalar_canonical = func(bytes: uint8[list]) -> Optional<uint32[list]> => g.scalar_canonical(bytes);
 
-        export const scalar_bytes = func(scalar: uint32[list]) -> uint8[list] => g.scalar_bytes(scalar);
+        export let scalar_bytes = func(scalar: uint32[list]) -> uint8[list] => g.scalar_bytes(scalar);
 
-        export const scalar_add = func(a: uint32[list], b: uint32[list]) -> uint32[list] => g.scalar_add(a, b);
+        export let scalar_add = func(a: uint32[list], b: uint32[list]) -> uint32[list] => g.scalar_add(a, b);
 
-        export const scalar_subtract = func(a: uint32[list], b: uint32[list]) -> uint32[list] => g.scalar_subtract(a, b);
+        export let scalar_subtract = func(a: uint32[list], b: uint32[list]) -> uint32[list] => g.scalar_subtract(a, b);
 
-        export const scalar_multiply = func(a: uint32[list], b: uint32[list]) -> uint32[list] => g.scalar_multiply(a, b);
+        export let scalar_multiply = func(a: uint32[list], b: uint32[list]) -> uint32[list] => g.scalar_multiply(a, b);
 
-        export const scalar_invert = func(scalar: uint32[list]) -> uint32[list] => g.scalar_invert(scalar);
+        export let scalar_invert = func(scalar: uint32[list]) -> uint32[list] => g.scalar_invert(scalar);
 
-        export const identity = func -> class => g.identity();
+        export let identity = func -> class => g.identity();
 
-        export const base = func -> class => g.base();
+        export let base = func -> class => g.base();
 
-        export const add = func(p: class, q: class) -> class => g.add(p as edwards.Point, q as edwards.Point);
+        export let add = func(p: class, q: class) -> class => g.add(p as edwards.Point, q as edwards.Point);
 
-        export const multiply = func(scalar: uint32[list], point: class) -> class => g.multiply(scalar, point as edwards.Point);
+        export let multiply = func(scalar: uint32[list], point: class) -> class => g.multiply(scalar, point as edwards.Point);
 
-        export const multiply_base = func(scalar: uint32[list]) -> class => g.multiply_base(scalar);
+        export let multiply_base = func(scalar: uint32[list]) -> class => g.multiply_base(scalar);
 
-        export const multiply_two = func(a: uint32[list], p: class, b: uint32[list], q: class) -> class => g.multiply_two(a, p as edwards.Point, b, q as edwards.Point);
+        export let multiply_two = func(a: uint32[list], p: class, b: uint32[list], q: class) -> class => g.multiply_two(a, p as edwards.Point, b, q as edwards.Point);
 
-        export const is_identity = func(point: class) -> bool => g.is_identity(point as edwards.Point);
+        export let is_identity = func(point: class) -> bool => g.is_identity(point as edwards.Point);
 
-        export const encode = func(point: class) -> uint8[list] => g.encode(point as edwards.Point);
+        export let encode = func(point: class) -> uint8[list] => g.encode(point as edwards.Point);
 
-        export const decode = func(bytes: uint8[list]) -> Optional<class> => match (g.decode(bytes)) {
+        export let decode = func(bytes: uint8[list]) -> Optional<class> => match (g.decode(bytes)) {
             Optional.Some(point) => Optional<class>.Some(point),
             Optional.None => Optional<class>.None,
         };
 
-        export override const to_string = func -> string => "OprfGroup.RistrettoGroup";
+        export override let to_string = func -> string => "OprfGroup.RistrettoGroup";
     );
 
     // RFC 9380 §5.3.2 with SHAKE256. OPRF builds the short DSTs and fixed output lengths.
@@ -131,32 +132,33 @@ export let OprfGroup = module (
         return xof.squeeze(length);
     };
 
-    const DecafGroup = class implements Group (
+    .Final
+    let DecafGroup = class implements Group (
         last g: decaf.Group = new;
 
-        export const name = func -> string => "decaf448-SHAKE256";
+        export let name = func -> string => "decaf448-SHAKE256";
 
-        export const scalar_length = func -> int => 56;
+        export let scalar_length = func -> int => 56;
 
-        export const hash = func(input: uint8[list]) -> uint8[list] => sha3.shake256(input, 64);
+        export let hash = func(input: uint8[list]) -> uint8[list] => sha3.shake256(input, 64);
 
-        export const hash_to_scalar = func(input, dst: uint8[list]) -> uint32[list] {
+        export let hash_to_scalar = func(input, dst: uint8[list]) -> uint32[list] {
             let uniform = expand_decaf(input, dst, 64);
             defer words.wipe(uniform);
             return g.order.reduce_bytes_le(uniform);
         };
 
-        export const hash_to_group = func(input, dst: uint8[list]) -> class {
+        export let hash_to_group = func(input, dst: uint8[list]) -> class {
             let uniform = expand_decaf(input, dst, 112);
             defer words.wipe(uniform);
             return g.from_uniform(uniform);
         };
 
-        export const mask_candidate = func(bytes: uint8[list]) {
+        export let mask_candidate = func(bytes: uint8[list]) {
             bytes[55] &= 63;
         };
 
-        export const scalar_canonical = func(bytes: uint8[list]) -> Optional<uint32[list]> {
+        export let scalar_canonical = func(bytes: uint8[list]) -> Optional<uint32[list]> {
             if (bytes.length != 56) {
                 return Optional<uint32[list]>.None;
             }
@@ -170,44 +172,45 @@ export let OprfGroup = module (
             return Optional<uint32[list]>.Some(scalar);
         };
 
-        export const scalar_bytes = func(scalar: uint32[list]) -> uint8[list] => mp.to_bytes_le(scalar, 56);
+        export let scalar_bytes = func(scalar: uint32[list]) -> uint8[list] => mp.to_bytes_le(scalar, 56);
 
-        export const scalar_add = func(a, b: uint32[list]) -> uint32[list] => g.order.add(a, b);
+        export let scalar_add = func(a, b: uint32[list]) -> uint32[list] => g.order.add(a, b);
 
-        export const scalar_subtract = func(a, b: uint32[list]) -> uint32[list] => g.order.sub(a, b);
+        export let scalar_subtract = func(a, b: uint32[list]) -> uint32[list] => g.order.sub(a, b);
 
-        export const scalar_multiply = func(a, b: uint32[list]) -> uint32[list] => g.order.mul(a, g.order.to_mont(b));
+        export let scalar_multiply = func(a, b: uint32[list]) -> uint32[list] => g.order.mul(a, g.order.to_mont(b));
 
-        export const scalar_invert = func(scalar: uint32[list]) -> uint32[list] => g.order.from_mont(g.order.inv(g.order.to_mont(scalar)));
+        export let scalar_invert = func(scalar: uint32[list]) -> uint32[list] => g.order.from_mont(g.order.inv(g.order.to_mont(scalar)));
 
-        export const identity = func -> class => g.identity();
+        export let identity = func -> class => g.identity();
 
-        export const base = func -> class => g.base();
+        export let base = func -> class => g.base();
 
-        export const add = func(p, q: class) -> class => g.add(p as ed448.Point, q as ed448.Point);
+        export let add = func(p, q: class) -> class => g.add(p as ed448.Point, q as ed448.Point);
 
-        export const multiply = func(scalar: uint32[list], point: class) -> class => g.multiply(scalar, point as ed448.Point);
+        export let multiply = func(scalar: uint32[list], point: class) -> class => g.multiply(scalar, point as ed448.Point);
 
-        export const multiply_base = func(scalar: uint32[list]) -> class => g.multiply_base(scalar);
+        export let multiply_base = func(scalar: uint32[list]) -> class => g.multiply_base(scalar);
 
-        export const multiply_two = func(a: uint32[list], p: class, b: uint32[list], q: class) -> class => g.multiply_two(a, p as ed448.Point, b, q as ed448.Point);
+        export let multiply_two = func(a: uint32[list], p: class, b: uint32[list], q: class) -> class => g.multiply_two(a, p as ed448.Point, b, q as ed448.Point);
 
-        export const is_identity = func(point: class) -> bool => g.is_identity(point as ed448.Point);
+        export let is_identity = func(point: class) -> bool => g.is_identity(point as ed448.Point);
 
-        export const encode = func(point: class) -> uint8[list] => g.encode(point as ed448.Point);
+        export let encode = func(point: class) -> uint8[list] => g.encode(point as ed448.Point);
 
-        export const decode = func(bytes: uint8[list]) -> Optional<class> => match (g.decode(bytes)) {
+        export let decode = func(bytes: uint8[list]) -> Optional<class> => match (g.decode(bytes)) {
             Optional.Some(point) => Optional<class>.Some(point),
             Optional.None => Optional<class>.None,
         };
 
-        export override const to_string = func -> string => "OprfGroup.DecafGroup";
+        export override let to_string = func -> string => "OprfGroup.DecafGroup";
     );
 
-    const WeierstrassGroup = class implements Group (
+    .Final
+    let WeierstrassGroup = class implements Group (
         last g: weierstrass.Curve;
 
-        export const init = func(id: weierstrass.CurveId) {
+        export let init = func(id: weierstrass.CurveId) {
             if (id == weierstrass.CurveId.Secp256k1) {
                 trap_with_message("invalid argument: unsupported OPRF curve");
             }
@@ -219,21 +222,21 @@ export let OprfGroup = module (
             g = new(id);
         };
 
-        export const name = func -> string => match (g.id) {
+        export let name = func -> string => match (g.id) {
             weierstrass.CurveId.P256 => "P256-SHA256",
             weierstrass.CurveId.P384 => "P384-SHA384",
             _ => "P521-SHA512",
         };
 
-        export const scalar_length = func -> int => g.size;
+        export let scalar_length = func -> int => g.size;
 
-        export const hash = func(input: uint8[list]) -> uint8[list] => match (g.id) {
+        export let hash = func(input: uint8[list]) -> uint8[list] => match (g.id) {
             weierstrass.CurveId.P256 => sha2.sha256(input),
             weierstrass.CurveId.P384 => sha2.sha384(input),
             _ => sha2.sha512(input),
         };
 
-        export const hash_to_scalar = func(input: uint8[list], dst: uint8[list]) -> uint32[list] {
+        export let hash_to_scalar = func(input: uint8[list], dst: uint8[list]) -> uint32[list] {
             let uniform = match (g.id) {
                 weierstrass.CurveId.P256 => xmd.expand<sha2.Sha256>(input, dst, 48),
                 weierstrass.CurveId.P384 => xmd.expand<sha2.Sha384>(input, dst, 72),
@@ -243,15 +246,15 @@ export let OprfGroup = module (
             return g.order.reduce_bytes_be(uniform);
         };
 
-        export const hash_to_group = func(input: uint8[list], dst: uint8[list]) -> class => hash_to_curve.hash_to_point(g, input, dst);
+        export let hash_to_group = func(input: uint8[list], dst: uint8[list]) -> class => hash_to_curve.hash_to_point(g, input, dst);
 
-        export const mask_candidate = func(bytes: uint8[list]) {
+        export let mask_candidate = func(bytes: uint8[list]) {
             if (g.id == weierstrass.CurveId.P521) {
                 bytes[0] &= 1;
             }
         };
 
-        export const scalar_canonical = func(bytes: uint8[list]) -> Optional<uint32[list]> {
+        export let scalar_canonical = func(bytes: uint8[list]) -> Optional<uint32[list]> {
             if (bytes.length != g.size) {
                 return Optional<uint32[list]>.None;
             }
@@ -262,33 +265,33 @@ export let OprfGroup = module (
             return Optional<uint32[list]>.Some(scalar);
         };
 
-        export const scalar_bytes = func(scalar: uint32[list]) -> uint8[list] => mp.to_bytes_be(scalar, g.size);
+        export let scalar_bytes = func(scalar: uint32[list]) -> uint8[list] => mp.to_bytes_be(scalar, g.size);
 
-        export const scalar_add = func(a: uint32[list], b: uint32[list]) -> uint32[list] => g.order.add(a, b);
+        export let scalar_add = func(a: uint32[list], b: uint32[list]) -> uint32[list] => g.order.add(a, b);
 
-        export const scalar_subtract = func(a: uint32[list], b: uint32[list]) -> uint32[list] => g.order.sub(a, b);
+        export let scalar_subtract = func(a: uint32[list], b: uint32[list]) -> uint32[list] => g.order.sub(a, b);
 
-        export const scalar_multiply = func(a: uint32[list], b: uint32[list]) -> uint32[list] => g.order.mul(a, g.order.to_mont(b));
+        export let scalar_multiply = func(a: uint32[list], b: uint32[list]) -> uint32[list] => g.order.mul(a, g.order.to_mont(b));
 
-        export const scalar_invert = func(scalar: uint32[list]) -> uint32[list] => g.order.from_mont(g.order.inv(g.order.to_mont(scalar)));
+        export let scalar_invert = func(scalar: uint32[list]) -> uint32[list] => g.order.from_mont(g.order.inv(g.order.to_mont(scalar)));
 
-        export const identity = func -> class => g.identity();
+        export let identity = func -> class => g.identity();
 
-        export const base = func -> class => g.generator();
+        export let base = func -> class => g.generator();
 
-        export const add = func(p: class, q: class) -> class => g.add(p as weierstrass.Point, q as weierstrass.Point);
+        export let add = func(p: class, q: class) -> class => g.add(p as weierstrass.Point, q as weierstrass.Point);
 
-        export const multiply = func(scalar: uint32[list], point: class) -> class => g.multiply(scalar, point as weierstrass.Point);
+        export let multiply = func(scalar: uint32[list], point: class) -> class => g.multiply(scalar, point as weierstrass.Point);
 
-        export const multiply_base = func(scalar: uint32[list]) -> class => g.multiply_generator(scalar);
+        export let multiply_base = func(scalar: uint32[list]) -> class => g.multiply_generator(scalar);
 
-        export const multiply_two = func(a: uint32[list], p: class, b: uint32[list], q: class) -> class => g.multiply_two(a, p as weierstrass.Point, b, q as weierstrass.Point);
+        export let multiply_two = func(a: uint32[list], p: class, b: uint32[list], q: class) -> class => g.multiply_two(a, p as weierstrass.Point, b, q as weierstrass.Point);
 
-        export const is_identity = func(point: class) -> bool => g.is_identity(point as weierstrass.Point);
+        export let is_identity = func(point: class) -> bool => g.is_identity(point as weierstrass.Point);
 
-        export const encode = func(point: class) -> uint8[list] => g.encode(point as weierstrass.Point, true);
+        export let encode = func(point: class) -> uint8[list] => g.encode(point as weierstrass.Point, true);
 
-        export const decode = func(bytes: uint8[list]) -> Optional<class> {
+        export let decode = func(bytes: uint8[list]) -> Optional<class> {
             if (bytes.length != g.size + 1 || (bytes[0] != 2 && bytes[0] != 3)) {
                 return Optional<class>.None;
             }
@@ -298,7 +301,7 @@ export let OprfGroup = module (
             };
         };
 
-        export override const to_string = func -> string => "OprfGroup.WeierstrassGroup";
+        export override let to_string = func -> string => "OprfGroup.WeierstrassGroup";
     );
 
     /// @brief Creates scratch arithmetic for one suite.

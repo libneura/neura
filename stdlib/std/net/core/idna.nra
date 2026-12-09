@@ -135,16 +135,17 @@ export let Idna = module (
     // Internal helpers.
 
     /// @brief One label of the input and the byte offset where it starts.
-    const Label = class (
+    .Final
+    let Label = class (
         export last text: string;
         export last offset: int;
 
-        export const init = func(label_text: string, label_offset: int) {
+        export let init = func(label_text: string, label_offset: int) {
             text = label_text;
             offset = label_offset;
         };
 
-        export override const to_string = func -> string => text;
+        export override let to_string = func -> string => text;
     );
 
     /// @brief Splits on dots; a final empty label (the root) is dropped and reported by its absence.

@@ -1,6 +1,6 @@
 // No bound requires the name (edge case 103).
 let Additive = interface<T> (
-    static const zero = func() -> T;
-    static const add = func(left: T, right: T) -> T;
+    static let zero = func() -> T;
+    static let add = func(left: T, right: T) -> T;
 );
-const make = func<T: Additive<T>>() -> T => T.missing();
+let make = func<T: Additive<T>>() -> T => T.missing();

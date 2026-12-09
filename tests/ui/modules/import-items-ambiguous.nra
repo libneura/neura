@@ -3,4 +3,4 @@
 // exports of one name are.
 import { of_days as span, of_hours as span } from Std.Time.Duration;
 
-const day = func -> int64 => span(1).to_nanos();
+let day = func -> int64 => span(1).to_nanos();

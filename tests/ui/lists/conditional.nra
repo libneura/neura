@@ -1,4 +1,4 @@
 // Each arm of a conditional needs its own `new`.
-const pick = func(flag: bool) -> int[list] {
+let pick = func(flag: bool) -> int[list] {
     return if (flag) [1] else [];
 };

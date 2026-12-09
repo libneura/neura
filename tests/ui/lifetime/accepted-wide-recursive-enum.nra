@@ -6,19 +6,19 @@ import Std.Io.Closeable as closeable;
 import * from Std.Core.Result;
 import * from Std.Core.Unit;
 
-const Wide = enum (Leaf, Node(Wide, Wide, Wide, Wide, Wide, Wide, Wide, Wide, Wide, Wide, Wide, Wide));
+let Wide = enum (Leaf, Node(Wide, Wide, Wide, Wide, Wide, Wide, Wide, Wide, Wide, Wide, Wide, Wide));
 
 let Resource = class implements closeable.Closeable (
     export let close = func -> Result<Unit> => Result<Unit>.Ok(Unit.Value);
 );
 
-const leaves = iterator() -> int {
+let leaves = iterator() -> int {
     let tree = Wide.Leaf;
     yield 1;
     yield 2;
 };
 
-const read = func() -> Result<Wide> {
+let read = func() -> Result<Wide> {
     using (const source = new Resource()) {
         return Result<Wide>.Ok(Wide.Leaf);
     }

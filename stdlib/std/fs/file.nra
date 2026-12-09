@@ -15,18 +15,18 @@ import * from Std.Core.Unit;
 export let File = module (
     /// @brief Read: must exist. Write: create or truncate. Append: create, and write at the end. ReadWrite:
     /// must exist. CreateNew: read and write a new file; fails with AlreadyExists.
-    export const OpenMode = enum (Read, Write, Append, ReadWrite, CreateNew);
+    export let OpenMode = enum (Read, Write, Append, ReadWrite, CreateNew);
     /// @brief Selects the start, current position, or end as the reference point for seeking.
-    export const SeekOrigin = enum (Start, Current, End);
+    export let SeekOrigin = enum (Start, Current, End);
 
     /// @brief Represents a host success with an identifier or position, or an unsigned host error code.
-    const IdOutcome = enum (Ok(int64), Error(uint32));
+    let IdOutcome = enum (Ok(int64), Error(uint32));
     /// @brief Represents returned bytes or an unsigned host error code.
-    const BytesOutcome = enum (Ok(uint8[list]), Error(uint32));
+    let BytesOutcome = enum (Ok(uint8[list]), Error(uint32));
     /// @brief Represents a host byte count or an unsigned host error code.
-    const CountOutcome = enum (Ok(int), Error(uint32));
+    let CountOutcome = enum (Ok(int), Error(uint32));
     /// @brief Represents host success without a value or an unsigned host error code.
-    const DoneOutcome = enum (Ok, Error(uint32));
+    let DoneOutcome = enum (Ok, Error(uint32));
     /// @brief Opens a provider file using the numeric code for the requested mode.
     let open_file = func(path: string, mode: int) -> IdOutcome host("neura.fs.open", 1);
     /// @brief Requests up to the specified number of bytes from the provider.
@@ -40,8 +40,8 @@ export let File = module (
 
     /// @brief An unbuffered host file with an explicit, idempotent close operation.
     /// Made by `open` of this module; its constructor is internal.
-    .[NoDiscard(reason: "an open file must be closed"), NotThreadSafe]
-    export const File = class implements Closeable (
+    .[Final, NoDiscard(reason: "an open file must be closed"), NotThreadSafe]
+    export let File = class implements Closeable (
         /// @brief Holds the provider handle and the context used in error messages.
         last handle: FileHandle;
         /// @brief Tracks whether the wrapper may still use the host handle.
@@ -49,14 +49,14 @@ export let File = module (
 
         /// @brief Use File.open; the handle comes from the library.
         .Internal
-        export const init = func(opened: FileHandle) {
+        export let init = func(opened: FileHandle) {
             handle = opened;
         };
 
         /// @brief Up to `max` bytes from the current position; an empty list at the end of the file. A maximum
         /// below 1 traps.
         .NoDiscard
-        export const read = func(max: int) -> result.Result<uint8[list]> {
+        export let read = func(max: int) -> result.Result<uint8[list]> {
             bytes.check_maximum(max);
             return unless (open_now) result.Result<uint8[list]>.Err(bytes.closed("file", handle.path));
             return match (read_file(handle.id, max)) {
@@ -67,7 +67,7 @@ export let File = module (
 
         /// @brief Writes every byte, repeating partial host writes.
         .NoDiscard
-        export const write = func(data: uint8[list]) -> result.Result<Unit> {
+        export let write = func(data: uint8[list]) -> result.Result<Unit> {
             return unless (open_now) result.Result<Unit>.Err(bytes.closed("file", handle.path));
             let remaining = data;
             while (remaining.length > 0) {
@@ -91,7 +91,7 @@ export let File = module (
 
         /// @brief Moves the position and returns it, counted from the start.
         .NoDiscard
-        export const seek = func(offset: int64, origin: SeekOrigin) -> result.Result<int64> {
+        export let seek = func(offset: int64, origin: SeekOrigin) -> result.Result<int64> {
             return unless (open_now) result.Result<int64>.Err(bytes.closed("file", handle.path));
             return match (seek_file(handle.id, offset, origin as int)) {
                 IdOutcome.Ok(position) => result.Result<int64>.Ok(position),
@@ -101,7 +101,7 @@ export let File = module (
 
         /// @brief The file's size in bytes. The position is unchanged.
         .NoDiscard
-        export const size = func -> result.Result<int64> {
+        export let size = func -> result.Result<int64> {
             last here: int64;
             match (seek(0, SeekOrigin.Current)) {
                 result.Result.Ok(position) => {
@@ -128,7 +128,7 @@ export let File = module (
 
         /// @brief Releases the file. Closing again does nothing and returns Ok; the file is closed even when
         /// the host reports an error.
-        export const close = func -> result.Result<Unit> {
+        export let close = func -> result.Result<Unit> {
             return unless (open_now) bytes.ok();
             open_now = false;
             return match (close_file(handle.id)) {
@@ -138,7 +138,7 @@ export let File = module (
         };
 
         /// @brief Names the file with its path and whether it is open.
-        export override const to_string = func -> string => "File(" + handle.path + (if (open_now) ")" else ", closed)");
+        export override let to_string = func -> string => "File(" + handle.path + (if (open_now) ")" else ", closed)");
     );
 
     /// @brief Opens the normalized path using the selected mode and returns an owned file.

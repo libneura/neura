@@ -1,8 +1,8 @@
 error[E0492]: a value of type int32[] cannot be held in any
- --> $DIR/any-generic-instantiation.nra:4:42
+ --> $DIR/any-generic-instantiation.nra:4:40
   |
-4 | const wrap = func<T>(value: T) -> any => value as any;
-  |                                          ^^^^^^^^^^^^ packed here in a generic body
+4 | let wrap = func<T>(value: T) -> any => value as any;
+  |                                        ^^^^^^^^^^^^ packed here in a generic body
 ...
 8 |         let v = wrap([1, 2]);
   |                 ------------ instantiated here

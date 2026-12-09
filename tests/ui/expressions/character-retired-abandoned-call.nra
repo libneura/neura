@@ -1,4 +1,4 @@
 // The argument is typed by the parameter before the call's result fails the
 // binding (E0403); the statement is left there, so the literal has no fix.
-const g = func(x: int64) -> int64 => x;
+let g = func(x: int64) -> int64 => x;
 let a: string = g('A');

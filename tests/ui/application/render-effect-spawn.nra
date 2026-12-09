@@ -1,7 +1,7 @@
 // A hole that starts a task (E1010).
-const work = func(value: int32) -> int32 => value * 2;
+let work = func(value: int32) -> int32 => value * 2;
 
-const doubled = func(value: int32) -> int32 {
+let doubled = func(value: int32) -> int32 {
     scope {
         spawn work(value);
     }

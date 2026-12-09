@@ -31,7 +31,7 @@ import * from Std.Core.Unit;
 .Since("0.3.1")
 export let AcceptedConnection = module (
     /// @brief The stream a connection becomes: TCP for `TcpStream.adopt`, TLS for `TlsStream.adopt`.
-    export const ConnectionKind = enum (Tcp, Tls);
+    export let ConnectionKind = enum (Tcp, Tls);
 
     /// @brief The default of `TcpListener.max_unadopted`.
     export const DefaultMaxUnadopted: int = 64;
@@ -44,8 +44,8 @@ export let AcceptedConnection = module (
 
     /// @brief An accepted connection waiting for the task that will serve it.
     /// Made by `TcpListener.accept_handle` and `TlsAcceptor.accept_handle`; its constructor is internal.
-    .[Immutable]
-    export const AcceptedConnection = class (
+    .[Final, Immutable]
+    export let AcceptedConnection = class (
         /// @brief The kind of stream it becomes.
         export last kind: ConnectionKind;
         /// @brief The host's connection ID, never reused within a run.
@@ -74,7 +74,7 @@ export let AcceptedConnection = module (
 
         /// @brief A TCP connection. Only the library creates one: its argument comes from an internal module.
         .Internal
-        export const init = func(opened: socket.Handle) {
+        export let init = func(opened: socket.Handle) {
             kind = ConnectionKind.Tcp;
             id = opened.id;
             label = opened.address;
@@ -106,7 +106,7 @@ export let AcceptedConnection = module (
         /// @brief Adopts the connection and closes it, for a connection no task will serve. Fails as `adopt`
         /// does, and then closes nothing: a connection another task adopted stays that task's.
         .NoDiscard
-        export const close = func -> Result<Unit> {
+        export let close = func -> Result<Unit> {
             handoff.claim(handoff.KindTcp, id, label)?;
             return match (host.close(id)) {
                 host.DoneOutcome.Ok => bytes.ok(),
@@ -116,7 +116,7 @@ export let AcceptedConnection = module (
 
         /// @brief "AcceptedConnection(Tcp, from PEER)" or "AcceptedConnection(Tls, from PEER)", or the kind alone when
         /// the host reported no peer.
-        export override const to_string = func -> string =>
+        export override let to_string = func -> string =>
             "AcceptedConnection(" + kind.to_string() + (if (label.byte_length > 0) ", from " + label else "") + ")";
     );
 );

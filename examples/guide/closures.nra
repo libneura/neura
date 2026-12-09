@@ -1,5 +1,5 @@
 // A function value retains the offset after the factory returns.
-export const make_adder = func(offset: int) -> func(int) -> int {
+export let make_adder = func(offset: int) -> func(int) -> int {
     return new func(value: int) -> int {
         return value + offset;
     };

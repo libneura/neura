@@ -2,7 +2,7 @@ import Std.Test as test;
 
 let events = "";
 
-const record_ = func(tag: string) -> int {
+let record_ = func(tag: string) -> int {
     events += tag;
     return events.byte_length;
 };
@@ -25,8 +25,8 @@ let Derived = class:Middle (
 
 let Called = class (
     static let recorded = record_("C");
-    export static const invoke = func -> int => recorded;
-    export static const echo = func(argument: int) -> int => argument;
+    export static let invoke = func -> int => recorded;
+    export static let echo = func(argument: int) -> int => argument;
 );
 
 let Written = class (
@@ -51,22 +51,22 @@ let Generic = class<T> (
     let item: T;
 );
 
-const call_qualifier = func -> Called {
+let call_qualifier = func -> Called {
     let _ = record_("q");
     return nil;
 };
 
-const base_qualifier = func -> Base {
+let base_qualifier = func -> Base {
     let _ = record_("q");
     return nil;
 };
 
-const write_qualifier = func -> Written {
+let write_qualifier = func -> Written {
     let _ = record_("q");
     return nil;
 };
 
-const update_qualifier = func -> Updated {
+let update_qualifier = func -> Updated {
     let _ = record_("q");
     return nil;
 };
@@ -93,7 +93,7 @@ let Marked = class implements MarkerOnly ();
 
 let startup_events = "";
 
-const record_startup = func(tag: string) -> int {
+let record_startup = func(tag: string) -> int {
     startup_events += tag;
     return startup_events.byte_length;
 };
@@ -102,12 +102,12 @@ let StartupDependency = class (
     export static let first = record_startup("d");
 );
 
-const Before = singleton (
+let Before = singleton (
     export static let marker = record_startup("o");
     export let first = StartupDependency.first;
     export let counter = record_startup("s");
 
-    const init = func {
+    let init = func {
         counter = record_startup("i");
     };
 );
@@ -115,7 +115,7 @@ const Before = singleton (
 let Container = class (
     export static let delayed = record_startup("L");
 
-    export static const nested = singleton (
+    export static let nested = singleton (
         export let counter = record_startup("n");
     );
 );

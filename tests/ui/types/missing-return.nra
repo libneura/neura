@@ -1,6 +1,6 @@
 // A body that can end without returning (E0405), reported at the declared
 // result type.
-const sign = func(value: int) -> int {
+let sign = func(value: int) -> int {
     if (value > 0) {
         return 1;
     }

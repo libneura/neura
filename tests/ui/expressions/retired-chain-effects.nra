@@ -25,12 +25,12 @@ let Gauge = class (
         };
 );
 
-const parse = func(counter: Counter, text: string) -> Result<int> {
+let parse = func(counter: Counter, text: string) -> Result<int> {
     counter.next();
     return if (text == "") Result<int>.Err(errors.custom("E1", "empty")) else Result<int>.Ok(2);
 };
 
-const checked = func(counter: Counter, text: string) -> Result<bool> {
+let checked = func(counter: Counter, text: string) -> Result<bool> {
     const small = parse(counter, text)? == 1 or 2;
     return Result<bool>.Ok(small);
 };

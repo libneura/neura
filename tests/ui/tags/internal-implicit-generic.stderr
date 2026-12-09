@@ -3,9 +3,9 @@ error[E0911]: the constructor of 'Origin' is internal to its library
    |
  6 | let Box = class<T>:shapes.Origin (
    |                    ^^^^^^^^^^^^^ used outside the library that declares it
-  ::: $DIR/acme/shapes.nra:14:9
+  ::: $DIR/acme/shapes.nra:12:9
    |
-14 |         .Internal
+12 |         .Internal
    |         --------- 'init' is marked internal here
    |
    = note: an .Internal declaration is usable only from files in '$DIR/acme' and its subdirectories

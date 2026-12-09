@@ -5,13 +5,13 @@ let Point = class (
     export let x: int64 = 0;
 );
 
-const take = func(p: UniquePointer<Point>) -> int64 => 1;
+let take = func(p: UniquePointer<Point>) -> int64 => 1;
 
-const make = func -> UniquePointer<Point> {
+let make = func -> UniquePointer<Point> {
     let made: UniquePointer<Point> = new(new Point());
     return made;
 };
 
-const twice = func<T>(value: T) -> T => value;
+let twice = func<T>(value: T) -> T => value;
 
-const run = func -> int64 => take(twice(make()));
+let run = func -> int64 => take(twice(make()));

@@ -6,6 +6,6 @@ let Resource = class (
         return Result<Unit>.Ok(Unit.Value);
     };
 );
-const work = func(file: Resource) -> void {
+let work = func(file: Resource) -> void {
     defer file.close();
 };

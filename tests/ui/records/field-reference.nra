@@ -1,2 +1,2 @@
 // A primitive reference is not a value (edge case 19).
-const P = record (r: &int);
+let P = record (r: &int);

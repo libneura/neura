@@ -10,7 +10,7 @@ import Std.Reflect.Type.TypeKind as kinds;
 export let Walk = module (
     /// @brief What a visitor asks for after seeing a value, and how a walk ended.
     .Since("0.3.0")
-    export const WalkControl = enum (Continue, SkipChildren, Stop, Cycle);
+    export let WalkControl = enum (Continue, SkipChildren, Stop, Cycle);
 
     /// @brief A read-only visitor. `path` is the JSON-like path of the value (`$`, `$.name`, `$[2]`).
     .Since("0.3.0")

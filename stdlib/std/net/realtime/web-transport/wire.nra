@@ -36,7 +36,7 @@ export let Wire = module (
     export const LastApplicationError: uint64 = 91146396643682;
 
     /// @brief The four stream types of RFC 9000 section 2.1, by the two low bits of the ID.
-    export const StreamType = enum (
+    export let StreamType = enum (
         ClientBidirectional, ServerBidirectional, ClientUnidirectional,
         ServerUnidirectional
     );
@@ -121,8 +121,8 @@ export let Wire = module (
     };
 
     /// @brief Reads values from a byte list with an offset.
-    .[NotThreadSafe]
-    export const WireReader = class (
+    .[Final, NotThreadSafe]
+    export let WireReader = class (
         /// @brief The bytes read.
         last bytes: uint8[list];
         /// @brief The offset of the next byte.
@@ -130,18 +130,18 @@ export let Wire = module (
             | get: offset;
 
         /// @brief A reader at the start of the bytes.
-        export const init = func(data: uint8[list]) {
+        export let init = func(data: uint8[list]) {
             bytes = data;
         };
 
         /// @brief The number of bytes not yet read.
         .NoDiscard
-        export const remaining = func -> int => bytes.length - offset;
+        export let remaining = func -> int => bytes.length - offset;
 
         /// @brief The next variable-length integer; any length is accepted, as RFC 9000 allows. Fails with
         /// UnexpectedEnd when the bytes run out.
         .NoDiscard
-        export const read_varint = func -> Result<uint64> {
+        export let read_varint = func -> Result<uint64> {
             if (offset >= bytes.length) {
                 return truncated<uint64>("expected a variable-length integer", offset);
             }
@@ -160,7 +160,7 @@ export let Wire = module (
 
         /// @brief The next 32-bit big-endian integer.
         .NoDiscard
-        export const read_uint32 = func -> Result<uint32> {
+        export let read_uint32 = func -> Result<uint32> {
             if (bytes.length - offset < 4) {
                 return truncated<uint32>("expected a 32-bit integer", offset);
             }
@@ -174,7 +174,7 @@ export let Wire = module (
 
         /// @brief The next `count` bytes, as a new list.
         .NoDiscard
-        export const read_bytes = func(count: int) -> Result<uint8[list]> {
+        export let read_bytes = func(count: int) -> Result<uint8[list]> {
             if (count < 0 || bytes.length - offset < count) {
                 return truncated<uint8[list]>("expected " + count.to_string() + " bytes", offset);
             }
@@ -188,7 +188,7 @@ export let Wire = module (
 
         /// @brief The rest of the bytes, as a new list.
         .NoDiscard
-        export const read_rest = func -> uint8[list] {
+        export let read_rest = func -> uint8[list] {
             last out: uint8[list] = new;
             for (let i = offset; i < bytes.length; i++) {
                 out.append(bytes[i]);
@@ -198,7 +198,7 @@ export let Wire = module (
         };
 
         /// @brief The offset and length.
-        export override const to_string = func -> string =>
+        export override let to_string = func -> string =>
             "WireReader(" + offset.to_string() + " of " + bytes.length.to_string() + ")";
     );
 
@@ -249,20 +249,21 @@ export let Wire = module (
     };
 
     /// @brief A received HTTP/3 datagram: its session and payload.
-    export const Datagram = class (
+    .[Final]
+    export let Datagram = class (
         /// @brief The session ID (4 times the quarter stream ID).
         export last session: int64;
         /// @brief The payload.
         export last payload: uint8[list];
 
         /// @brief Stores the fields.
-        export const init = func(session_id: int64, data: uint8[list]) {
+        export let init = func(session_id: int64, data: uint8[list]) {
             session = session_id;
             payload = data;
         };
 
         /// @brief The session and payload length.
-        export override const to_string = func -> string =>
+        export override let to_string = func -> string =>
             "Datagram(session " + session.to_string() + ", " + payload.length.to_string() + " bytes)";
     );
 
@@ -276,21 +277,21 @@ export let Wire = module (
     };
 
     /// @brief The reason a session ended, as a WT_CLOSE_SESSION capsule carries it.
-    .[Immutable]
-    export const SessionClose = class (
+    .[Final, Immutable]
+    export let SessionClose = class (
         /// @brief The 32-bit application error code.
         export last code: uint32;
         /// @brief The UTF-8 message, at most 1024 bytes.
         export last message: string;
 
         /// @brief Stores the code and message.
-        export const init = func(error_code: uint32, text: string) {
+        export let init = func(error_code: uint32, text: string) {
             code = error_code;
             message = text;
         };
 
         /// @brief Equal when the code and message are.
-        export override const equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other !is that: SessionClose) {
                 return false;
             }
@@ -298,10 +299,10 @@ export let Wire = module (
         };
 
         /// @brief Combines the code and message.
-        export override const hash_code = func -> uint32 => hashing.combine(code, strings.hash(message));
+        export override let hash_code = func -> uint32 => hashing.combine(code, strings.hash(message));
 
         /// @brief `code: message`.
-        export override const to_string = func -> string => code.to_string() + ": " + message;
+        export override let to_string = func -> string => code.to_string() + ": " + message;
     );
 
     /// @brief The WT_CLOSE_SESSION capsule (type 0x2843, length, code, message). A message over 1024 bytes

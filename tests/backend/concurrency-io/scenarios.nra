@@ -15,17 +15,17 @@ import Std.Core.Result as result;
 
 // An overlapping request that completes at once but is delivered, like every
 // answer, at the next scheduling point.
-const open_fake = func(tag: int) -> result.Result<net.TcpStream> =>
+let open_fake = func(tag: int) -> result.Result<net.TcpStream> =>
     net.connect("fake", tag, durations.of_nanos(0));
 
-const pause = func {
+let pause = func {
     open_fake(0);
 };
 
 // Waits until the fake provider has `tag` released: the length of what it
 // returns is ten times the tag, which a read of up to 65,536 bytes allows (a
 // longer answer than the read asked for is an error).
-const wait_for = func(tag: int) -> result.Result<int> {
+let wait_for = func(tag: int) -> result.Result<int> {
     return match (open_fake(tag)) {
         result.Result.Err(problem) => result.Result<int>.Err(problem),
         result.Result.Ok(stream) => match (stream.read(65536)) {
@@ -36,7 +36,7 @@ const wait_for = func(tag: int) -> result.Result<int> {
 };
 
 // Releases `tag` by closing the fake socket of that number.
-const release = func(tag: int) {
+let release = func(tag: int) {
     match (open_fake(tag)) {
         result.Result.Ok(stream) => {
             stream.close();
@@ -45,7 +45,7 @@ const release = func(tag: int) {
     }
 };
 
-const report = func(label: string, tag: int, outcome: result.Result<int>) {
+let report = func(label: string, tag: int, outcome: result.Result<int>) {
     match (outcome) {
         result.Result.Ok(value) => {
             console.print_line(label + " " + tag.to_string() + " -> " + value.to_string());
@@ -56,11 +56,11 @@ const report = func(label: string, tag: int, outcome: result.Result<int>) {
     }
 };
 
-const waiter = func(tag: int) {
+let waiter = func(tag: int) {
     report("wait", tag, wait_for(tag));
 };
 
-const busy = func(rounds: int) {
+let busy = func(rounds: int) {
     let total = 0;
     for (let i: int = 0; i < rounds; i++) {
         total = total + i;
@@ -71,7 +71,7 @@ const busy = func(rounds: int) {
 // Releases tag 2 and then tag 1, with a scheduling point between them, so
 // the completions are delivered in the order the provider reported them and
 // not in the order the requests were made.
-const releaser = func {
+let releaser = func {
     console.print_line("release 2");
     release(2);
     pause();
@@ -79,12 +79,12 @@ const releaser = func {
     release(1);
 };
 
-const exiter = func {
+let exiter = func {
     program.Process.exit(7);
     console.print_line("exit returned");
 };
 
-const finisher = func {
+let finisher = func {
     console.print_line("finisher runs");
     release(99);
     pause();
@@ -92,7 +92,7 @@ const finisher = func {
 };
 
 // A producer passes what its request returned through a channel.
-const producer = func(tag: int, out: channels.Sender<int>) {
+let producer = func(tag: int, out: channels.Sender<int>) {
     match (wait_for(tag)) {
         result.Result.Ok(value) => {
             out.send(value);
@@ -103,7 +103,7 @@ const producer = func(tag: int, out: channels.Sender<int>) {
     }
 };
 
-const received = func(label: string, rx: channels.Receiver<int>) {
+let received = func(label: string, rx: channels.Receiver<int>) {
     match (rx.receive()) {
         channels.Received.Value(value) => {
             console.print_line(label + " " + value.to_string());
@@ -119,7 +119,7 @@ const received = func(label: string, rx: channels.Receiver<int>) {
 
 // The recorded scenario: channels, overlapping requests, a request nobody
 // completes, and a deadline on the scope that ends it.
-const mixed = func {
+let mixed = func {
     scope (limit) {
         let ends = channels.open<int>(2);
         let tx = ends[0];
@@ -138,14 +138,14 @@ const mixed = func {
 
 // TcpStream.with_connection against the fake provider: socket 66 fails to
 // close (connection reset), socket 13 fails to open (connection refused).
-const outcome_text = func(outcome: result.Result<int>) -> string {
+let outcome_text = func(outcome: result.Result<int>) -> string {
     return match (outcome) {
         result.Result.Ok(value) => "Ok " + value.to_string(),
         result.Result.Err(problem) => "Err " + errors.message(problem),
     };
 };
 
-const with_connection_cases = func {
+let with_connection_cases = func {
     console.print_line("ok body, close fails: " + outcome_text(net.with_connection<int>("fake", 66,
         func(stream: net.TcpStream) -> result.Result<int> {
             return result.Result<int>.Ok(5);

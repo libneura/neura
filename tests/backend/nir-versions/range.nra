@@ -1,1 +1,1 @@
-const range = func(stop: int) -> int[] => 0 .. stop;
+let range = func(stop: int) -> int[] => 0 .. stop;

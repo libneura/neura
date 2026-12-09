@@ -529,15 +529,15 @@ let GrpcStreamTests = module (
 
     // A server transport that reports a reset where the client's data ends: the read side of a client that went
     // away, as macOS reports a connection whose closed client answered a late frame with a reset.
-    .[NotThreadSafe]
-    const ResetAtEnd = class implements transports.Transport<uint8[list], uint8[list]> (
+    .[Final, NotThreadSafe]
+    let ResetAtEnd = class implements transports.Transport<uint8[list], uint8[list]> (
         last inner: h2.TcpTransport;
 
-        export const init = func(wire: h2.TcpTransport) {
+        export let init = func(wire: h2.TcpTransport) {
             inner = wire;
         };
 
-        export const receive = func -> result.Result<optional.Optional<uint8[list]>> {
+        export let receive = func -> result.Result<optional.Optional<uint8[list]>> {
             last got = inner.receive();
             return match (got) {
                 result.Result.Ok(chunk) => if (optional.is_some<uint8[list]>(chunk)) got
@@ -547,9 +547,9 @@ let GrpcStreamTests = module (
             };
         };
 
-        export const send = func(data: uint8[list]) -> result.Result<unit.Unit> => inner.send(data);
+        export let send = func(data: uint8[list]) -> result.Result<unit.Unit> => inner.send(data);
 
-        export const close = func -> result.Result<unit.Unit> => inner.close();
+        export let close = func -> result.Result<unit.Unit> => inner.close();
     );
 
     // RULINGS-19 item 1: requests queued behind a live call must not fill the connection buffer and get the live

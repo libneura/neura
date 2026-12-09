@@ -1,6 +1,6 @@
 // Edge case 72: a yield inside a task scope.
-const work = func() -> void {};
-const numbers = iterator() -> int {
+let work = func() -> void {};
+let numbers = iterator() -> int {
     scope {
         spawn work();
         yield 1;

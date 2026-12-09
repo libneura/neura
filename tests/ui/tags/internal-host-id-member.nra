@@ -4,5 +4,5 @@ import Std.Core.Result as result;
 import Std.Net.TcpListener as tcp_listener;
 import Std.Net.TcpStream as tcp_stream;
 
-const wrap = func(listener: tcp_listener.TcpListener) -> result.Result<tcp_stream.TcpStream> =>
+let wrap = func(listener: tcp_listener.TcpListener) -> result.Result<tcp_stream.TcpStream> =>
     listener.accept_answered((1, "127.0.0.1", 1));

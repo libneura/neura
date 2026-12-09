@@ -1,8 +1,8 @@
 // Edge case 60: an any given to a task.
 import * from Std.Core.Optional;
 let Shape = class ( export let sides: int = 0; );
-const work = func(v: any) -> int => 1;
-const run = func(v: any) {
+let work = func(v: any) -> int => 1;
+let run = func(v: any) {
     scope {
         let task = spawn work(v);
     }

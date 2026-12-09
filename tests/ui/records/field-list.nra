@@ -1,2 +1,2 @@
 // A list is mutable (edge case 19).
-const P = record (items: int[list]);
+let P = record (items: int[list]);

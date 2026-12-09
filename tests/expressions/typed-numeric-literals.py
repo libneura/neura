@@ -100,13 +100,13 @@ def check_rejections(binary, root, fixture):
 
 
 def check_contexts(binary, root, fixture):
-    source = """const identity = func<T>(value: T) -> T => value;
+    source = """let identity = func<T>(value: T) -> T => value;
 
-const select_width = func(value: uint16) -> uint16 => value
+let select_width = func(value: uint16) -> uint16 => value
     or func(value: int32) -> int32 => value;
 
 /// Return the input or the default limit.
-export const limit = func(value: uint16 = 1'024u16) -> uint16 => value;
+export let limit = func(value: uint16 = 1'024u16) -> uint16 => value;
 
 let integer = 10'000;
 let default_integer: int32 = integer;
@@ -119,7 +119,7 @@ let sum: uint16 = 1 + 2u16;
 let picked: uint16 = select_width(1u16);
 let inferred = identity(1u16);
 let inferred_width: uint16 = inferred;
-const choose = func(ready: bool) -> uint16 {
+let choose = func(ready: bool) -> uint16 {
     let choice = if (ready) 1 else 2u16;
     return choice;
 };

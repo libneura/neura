@@ -1,5 +1,5 @@
 error[E0911]: the constructor of 'CertificationRequest' is internal to its library
-  --> $DIR/internal-library-constructor-request.nra:8:85
+  --> $DIR/internal-library-constructor-request.nra:8:83
    |
  8 | ...uest: csr.CertificationRequest) -> csr.CertificationRequest => new csr.CertificationRequest(
    |                                                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^... used outside the library that declares it

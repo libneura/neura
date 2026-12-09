@@ -3,7 +3,7 @@
 import Std.Io.Console as console;
 import Std.Program as program;
 
-const zero = func -> int => 0;
+let zero = func -> int => 0;
 last ratio = 10 / zero();
 
 export let StartupTrap = module:program.Entry (

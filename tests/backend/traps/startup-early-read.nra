@@ -4,7 +4,7 @@
 // below it fails as an uninitialized read.
 import Std.Io.Console as console;
 import Std.Program as program;
-const read = func() -> string {
+let read = func() -> string {
     return current;
 };
 static scope {
@@ -17,6 +17,6 @@ let App = module:program.Entry (
         return program.ExitCode.Ok;
     };
 );
-const compute = func() -> string {
+let compute = func() -> string {
     return "computed";
 };

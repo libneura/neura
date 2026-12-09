@@ -120,9 +120,9 @@ import "lib.nir".Helpers;
         # group, a doubled `!` and an indexed list literal included, as the
         # retired `not` cases did before the rewrite.
         source = """let Shape=class();let Circle=class:Shape();
-const f=func(a:bool,b:bool,s:Shape)->bool=>! a||! (a&&b)||! !b||!a||s !is   Circle;
-const g=func(a:bool)->bool=>! [a][0];
-const h=func(x:bool)->bool=>!(x)&&!![x][0];"""
+let f=func(a:bool,b:bool,s:Shape)->bool=>! a||! (a&&b)||! !b||!a||s !is   Circle;
+let g=func(a:bool)->bool=>! [a][0];
+let h=func(x:bool)->bool=>!(x)&&!![x][0];"""
         formatted = self.formatted(source)
         self.assertIn('=> !a || !(a && b) || !!b || !a || s !is Circle;', formatted)
         self.assertIn('=> ![a][0];', formatted)
@@ -323,7 +323,7 @@ let other=1;
         self.assertIn('/// This comment is deliberately detached.\n\nlet other', formatted)
 
     def test_class_accessors_tags_and_member_separation(self):
-        source = '''const Gauge=class(export let level:int=0;|get:level;|set:{if(value<0){return;}level=value;};export const reset=func(){level=0;};export const read=func()->int=>level;);'''
+        source = '''const Gauge=class(export let level:int=0;|get:level;|set:{if(value<0){return;}level=value;};export let reset=func(){level=0;};export let read=func()->int=>level;);'''
         formatted = self.formatted(source)
         self.assertIn('const Gauge = class (\n', formatted)
         self.assertIn('    export let level: int = 0;\n        | get: level;\n        | set: {\n', formatted)
@@ -379,7 +379,7 @@ const reference=func(value:&int)->&int=>value;'''
 
     def test_expression_operators_of_0_3_0(self):
         # docs/design/Expressions030.md, Tooling: one space around `!==`.
-        source = """const f=func(a:int,b:int)->bool=>a!==b||!(a===b);"""
+        source = """let f=func(a:int,b:int)->bool=>a!==b||!(a===b);"""
         formatted = self.formatted(source)
         self.assertIn('=> a !== b || !(a === b);', formatted)
         # One space around `..=`, and around the colon of its step.
@@ -411,8 +411,8 @@ const reference=func(value:&int)->&int=>value;'''
         # docs/lang/CoreLanguage.md, Operators: prefix '!' against its
         # operand, and '!is' as one operator.
         source = """let Shape=class();let Circle=class:Shape();
-const f=func(a:bool,b:bool,s:Shape)->bool=>!a||!(a&&b)||!!b||!a||s !is   Circle;
-const g=func(a:bool)->bool=>![a][0];"""
+let f=func(a:bool,b:bool,s:Shape)->bool=>!a||!(a&&b)||!!b||!a||s !is   Circle;
+let g=func(a:bool)->bool=>![a][0];"""
         formatted = self.formatted(source)
         self.assertIn('=> !a || !(a && b) || !!b || !a || s !is Circle;', formatted)
         self.assertIn('=> ![a][0];', formatted)
@@ -420,7 +420,7 @@ const g=func(a:bool)->bool=>![a][0];"""
     def test_narrowing_colon_spacing(self):
         # docs/design/Expressions030.md, Tooling: `x is y: T`, and an `is` test in an `if` expression.
         source = """let Shape=class();let Circle=class:Shape(export let radius:int=1;);
-const f=func(s:Shape,c:bool)->int{if(s is   c2 :Circle&&c2.radius>0){return c2.radius;}if(s !is c3:Circle){return 0;}if(if (c) s is Circle else c){return 1;}return 2;};"""
+let f=func(s:Shape,c:bool)->int{if(s is   c2 :Circle&&c2.radius>0){return c2.radius;}if(s !is c3:Circle){return 0;}if(if (c) s is Circle else c){return 1;}return 2;};"""
         formatted = self.formatted(source)
         self.assertIn('    if (s is c2: Circle && c2.radius > 0) {\n', formatted)
         self.assertIn('    if (s !is c3: Circle) {\n', formatted)
@@ -460,15 +460,15 @@ let t=[b'\t',b'\\',b'\'',b'\x41',b'\xff'];let n=b'a'..b'z';let y=t[0]+b'B';let s
         self.assertIn('} while (value > 0);', formatted)
 
     def test_enum_payloads_and_inline_tags(self):
-        source = '''const Shape=enum(.Likely Empty,Point{x:int,y:int},Line(int,int));
-const make=func->Shape=>Shape.Point{x:1,y:2};'''
+        source = '''let Shape=enum(.Likely Empty,Point{x:int,y:int},Line(int,int));
+let make=func->Shape=>Shape.Point{x:1,y:2};'''
         formatted = self.formatted(source)
         self.assertIn('enum (.Likely Empty, Point { x: int, y: int }, Line(int, int))', formatted)
         self.assertIn('Shape.Point { x: 1, y: 2 }', formatted)
 
     def test_named_match_pattern_does_not_flatten_body(self):
-        source = '''const Shape=enum(Point{x:int,y:int},Empty);
-const handle=func(value:Shape){match(value){Shape.Point{x,y}=>{if(x>y){return;}},Shape.Empty=>{return;}}};'''
+        source = '''let Shape=enum(Point{x:int,y:int},Empty);
+let handle=func(value:Shape){match(value){Shape.Point{x,y}=>{if(x>y){return;}},Shape.Empty=>{return;}}};'''
         formatted = self.formatted(source)
         self.assertIn('Shape.Point { x, y } => {\n', formatted)
         self.assertIn('            if (x > y) {\n                return;', formatted)
@@ -805,8 +805,8 @@ let s = new(0);
         # section 6), also after a member that spans several lines, and a
         # group that an earlier formatter split is joined again.
         source = '''let M=module(
-.[Immutable,Since("0.3.0")]
-export const C=class(export last x:int;);
+.[Final,Immutable,Since("0.3.0")]
+export let C=class(export last x:int;);
 .[Since("0.3.0"),NoDiscard]
 export let f=func(a:int)->int=>a;
 .[
@@ -816,8 +816,8 @@ export let g=func(a:int)->int=>a;
 );
 '''
         self.assertEqual(self.formatted(source), '''let M = module (
-    .[Immutable, Since("0.3.0")]
-    export const C = class (
+    .[Final, Immutable, Since("0.3.0")]
+    export let C = class (
         export last x: int;
     );
 

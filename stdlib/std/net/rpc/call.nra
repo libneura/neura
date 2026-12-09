@@ -25,7 +25,8 @@ export let Call = module (
     export const GrpcContentType: string = "application/grpc";
 
     /// @brief A method path `/Service-Name/method`, where the service name is `package.Service` for protobuf.
-    export const MethodPath = class (
+    .Final
+    export let MethodPath = class (
         /// @brief The fully qualified service name, such as `grpc.health.v1.Health`.
         export last service: string;
         /// @brief The method name, such as `Check`.
@@ -33,7 +34,7 @@ export let Call = module (
 
         /// @brief A path from its parts; an empty part or one containing `/` traps with "invalid argument: method
         /// path".
-        export const init = func(service_name: string, method_name: string) {
+        export let init = func(service_name: string, method_name: string) {
             if (service_name.byte_length == 0 || method_name.byte_length == 0 || strings.contains(service_name, "/")
                 || strings.contains(method_name, "/")) {
                 trap_with_message("invalid argument: method path");
@@ -43,7 +44,7 @@ export let Call = module (
         };
 
         /// @brief Equal when the service and method are (case-sensitive).
-        export override const equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other !is that: MethodPath) {
                 return false;
             }
@@ -51,11 +52,11 @@ export let Call = module (
         };
 
         /// @brief Combines both parts.
-        export override const hash_code = func -> uint32 =>
+        export override let hash_code = func -> uint32 =>
             hashing.combine(strings.hash(service), strings.hash(method));
 
         /// @brief The `:path` value `/service/method`.
-        export override const to_string = func -> string => "/" + service + "/" + method;
+        export override let to_string = func -> string => "/" + service + "/" + method;
     );
 
     /// @brief Parses a `:path` of the form `/service/method`; anything else is a Parse error.
@@ -71,7 +72,8 @@ export let Call = module (
     };
 
     /// @brief One call's request: the method, metadata, messages, and optional timeout.
-    export const RpcRequest = class (
+    .Final
+    export let RpcRequest = class (
         /// @brief The method.
         export last path: MethodPath;
         /// @brief Custom metadata.
@@ -82,7 +84,7 @@ export let Call = module (
         export last timeout: Optional<Duration>;
 
         /// @brief A request with every part given.
-        export const init = func(method_path: MethodPath, request_metadata: meta.Metadata,
+        export let init = func(method_path: MethodPath, request_metadata: meta.Metadata,
             request_messages: uint8[list][list], budget: Optional<Duration>) {
             path = method_path;
             metadata = request_metadata;
@@ -92,11 +94,11 @@ export let Call = module (
 
         /// @brief The same request with another timeout.
         .NoDiscard
-        export const with_timeout = func(budget: Optional<Duration>) -> RpcRequest =>
+        export let with_timeout = func(budget: Optional<Duration>) -> RpcRequest =>
             new RpcRequest(path, metadata, messages, budget);
 
         /// @brief The path, message count and timeout.
-        export override const to_string = func -> string => "RpcRequest(" + path.to_string() + ", "
+        export override let to_string = func -> string => "RpcRequest(" + path.to_string() + ", "
             + messages.length.to_string() + " messages, timeout " + match (timeout) {
             Optional.Some(span) => timeouts.format(span),
             Optional.None => "none",
@@ -114,7 +116,8 @@ export let Call = module (
     };
 
     /// @brief One call's response: header metadata, messages, final status and trailing metadata.
-    export const RpcResponse = class (
+    .Final
+    export let RpcResponse = class (
         /// @brief Custom metadata from the response headers.
         export last headers: meta.Metadata;
         /// @brief The response messages.
@@ -125,7 +128,7 @@ export let Call = module (
         export last trailers: meta.Metadata;
 
         /// @brief A response with every part given.
-        export const init = func(header_metadata: meta.Metadata, response_messages: uint8[list][list],
+        export let init = func(header_metadata: meta.Metadata, response_messages: uint8[list][list],
             final_status: statuses.RpcStatus, trailer_metadata: meta.Metadata) {
             headers = header_metadata;
             messages = response_messages;
@@ -134,7 +137,7 @@ export let Call = module (
         };
 
         /// @brief The status and message count.
-        export override const to_string = func -> string =>
+        export override let to_string = func -> string =>
             "RpcResponse(" + status.to_string() + ", " + messages.length.to_string() + " messages)";
     );
 
@@ -152,29 +155,31 @@ export let Call = module (
         new RpcResponse(meta.empty(), new, final_status, meta.empty());
 
     /// @brief An HTTP request as gRPC sends it: header pairs in order and the whole body.
-    export const WireRequest = class (
+    .Final
+    export let WireRequest = class (
         /// @brief Header pairs, pseudo-headers first.
         export last headers: (string, string)[list];
         /// @brief The length-prefixed body.
         export last body: uint8[list];
 
         /// @brief A request with both parts.
-        export const init = func(header_pairs: (string, string)[list], data: uint8[list]) {
+        export let init = func(header_pairs: (string, string)[list], data: uint8[list]) {
             headers = header_pairs;
             body = data;
         };
 
         /// @brief The first value of header `name` (case-insensitive).
         .NoDiscard
-        export const header = func(name: string) -> Optional<string> => find(headers, name);
+        export let header = func(name: string) -> Optional<string> => find(headers, name);
 
         /// @brief The header count and body size.
-        export override const to_string = func -> string => "WireRequest(" + headers.length.to_string() + " headers, "
+        export override let to_string = func -> string => "WireRequest(" + headers.length.to_string() + " headers, "
             + body.length.to_string() + " bytes)";
     );
 
     /// @brief An HTTP response as gRPC receives it: status, header pairs, whole body, trailer pairs.
-    export const WireResponse = class (
+    .Final
+    export let WireResponse = class (
         /// @brief The HTTP statuses.
         export last http_status: int;
         /// @brief Header pairs (without `:status`).
@@ -185,7 +190,7 @@ export let Call = module (
         export last trailers: (string, string)[list];
 
         /// @brief A response with every part.
-        export const init = func(code: int, header_pairs: (string, string)[list], data: uint8[list],
+        export let init = func(code: int, header_pairs: (string, string)[list], data: uint8[list],
             trailer_pairs: (string, string)[list]) {
             http_status = code;
             headers = header_pairs;
@@ -195,10 +200,10 @@ export let Call = module (
 
         /// @brief The first value of header `name` (case-insensitive).
         .NoDiscard
-        export const header = func(name: string) -> Optional<string> => find(headers, name);
+        export let header = func(name: string) -> Optional<string> => find(headers, name);
 
         /// @brief The status, header count, body size and trailer count.
-        export override const to_string = func -> string => "WireResponse(" + http_status.to_string() + ", "
+        export override let to_string = func -> string => "WireResponse(" + http_status.to_string() + ", "
             + headers.length.to_string() + " headers, " + body.length.to_string() + " bytes, "
             + trailers.length.to_string() + " trailers)";
     );

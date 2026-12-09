@@ -1,8 +1,8 @@
 error[E0497]: '?' outside a function that returns a Result
  --> $DIR/propagate-int-function.nra:8:23
   |
-7 | const read = func(text: string) -> int {
-  |                                    --- declared here
+7 | let read = func(text: string) -> int {
+  |                                  --- declared here
 8 |     return parse(text)?;
   |                       ^ the enclosing function returns int32
   |

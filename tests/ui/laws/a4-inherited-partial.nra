@@ -1,5 +1,5 @@
-.[Immutable]
-const Flag = class (
+.[Immutable, Final]
+let Flag = class (
     export last enabled: bool = true;
 );
 

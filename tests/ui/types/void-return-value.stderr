@@ -1,8 +1,8 @@
 error[E0406]: a void function cannot return a value
  --> $DIR/void-return-value.nra:3:5
   |
-2 | const label = func(text: string) {
-  |       ----- this function declares no result type
+2 | let label = func(text: string) {
+  |     ----- this function declares no result type
 3 |     return text;
   |     ^^^^^^^^^^^^ returns a value
   |

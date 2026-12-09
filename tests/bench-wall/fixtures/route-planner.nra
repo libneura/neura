@@ -34,14 +34,19 @@ export let RoutePlanner = module:program.Entry (
         };
     );
 
-    let Road = class (export target: int, export minutes: int) (
+    let Road = class (
+        export last target: int;
+        export last minutes: int;
         export let open: bool = true;
 
+        export let init = func(target, minutes: int) => set;
     );
 
-    let Intersection = class (export id: int) (
+    let Intersection = class (
+        export last id: int;
         export last roads: Road[list] = new;
 
+        export let init = func(id: int) => set;
     );
 
     let RoadNetwork = class (
@@ -148,7 +153,13 @@ export let RoutePlanner = module:program.Entry (
         };
     );
 
-    let Route = class (export minutes: int64, export path: int[list], export settled: int);
+    let Route = class (
+        export last minutes: int64;
+        export last path: int[list];
+        export last settled: int;
+
+        export let init = func(minutes: int64, path: int[list], settled: int) => set;
+    );
 
     let Planner = class (
         last network: RoadNetwork;

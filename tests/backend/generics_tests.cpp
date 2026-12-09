@@ -65,7 +65,7 @@ NEURA_TEST(generics, limits_stop_unbounded_specialization) {
 let Box = class<T> (
     export let value: T;
 );
-const use = func() -> int32 {
+let use = func() -> int32 {
     let deep = new Box<Box<Box<Box<int32>>>>();
     return 0;
 };

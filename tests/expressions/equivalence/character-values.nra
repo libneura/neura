@@ -6,12 +6,12 @@
 import Std.Io.Console as console;
 import Std.Program as program;
 
-const identity = func<T>(value: T) -> T => value;
+let identity = func<T>(value: T) -> T => value;
 
-const width = func(value: byte) -> string => "byte"
+let width = func(value: byte) -> string => "byte"
     or func(value: int32) -> string => "int32";
 
-const join = func(values: byte[], separator: byte = b' ') -> string {
+let join = func(values: byte[], separator: byte = b' ') -> string {
     let text = "";
     for (let value: byte in values) {
         text = text + (if (separator == b' ') " " else ",") + value.to_string();

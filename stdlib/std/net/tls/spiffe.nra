@@ -42,39 +42,39 @@ export let Spiffe = module (
     export const MaxTrustDomainLength: int = 255;
 
     /// @brief Restricts construction to this module's checks.
-    const Seal = enum (Token);
+    let Seal = enum (Token);
 
     /// @brief A validated SPIFFE ID.
-    .[Immutable]
-    export const SpiffeId = class (
+    .[Final, Immutable]
+    export let SpiffeId = class (
         /// @brief The trust domain name.
         export last trust_domain: string;
         /// @brief The path, empty or starting with `/`.
         export last path: string;
 
         /// @brief Use `parse` or `of`.
-        export const init = func(seal: Seal, domain: string, path_text: string) {
+        export let init = func(seal: Seal, domain: string, path_text: string) {
             trust_domain = domain;
             path = path_text;
         };
 
         /// @brief True when the ID belongs to `domain`.
         .Pure
-        export const member_of = func(domain: string) -> bool => trust_domain == domain;
+        export let member_of = func(domain: string) -> bool => trust_domain == domain;
 
         /// @brief The path segments; empty for an ID without a path.
         .NoDiscard
-        export const segments = func -> string[list] {
+        export let segments = func -> string[list] {
             return if (path.byte_length == 0) new
                 else strings.split(path.slice(1, path.byte_length), "/");
         };
 
         /// @brief The ID of the trust domain itself (`spiffe://<domain>`), as a signing authority uses.
         .NoDiscard
-        export const trust_domain_id = func -> SpiffeId => new SpiffeId(Seal.Token, trust_domain, "");
+        export let trust_domain_id = func -> SpiffeId => new SpiffeId(Seal.Token, trust_domain, "");
 
         /// @brief Equal when the trust domain and path are.
-        export override const equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other !is that: SpiffeId) {
                 return false;
             }
@@ -82,10 +82,10 @@ export let Spiffe = module (
         };
 
         /// @brief A hash consistent with equals.
-        export override const hash_code = func -> uint32 => hashing.combine(trust_domain.hash_code(), path.hash_code());
+        export override let hash_code = func -> uint32 => hashing.combine(trust_domain.hash_code(), path.hash_code());
 
         /// @brief The URI text, `spiffe://<trust domain><path>`.
-        export override const to_string = func -> string => "spiffe://" + trust_domain + path;
+        export override let to_string = func -> string => "spiffe://" + trust_domain + path;
     );
 
     /// @brief Parses a SPIFFE ID (see the module documentation).

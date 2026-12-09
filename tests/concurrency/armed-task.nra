@@ -11,7 +11,7 @@ import Std.Time.Duration as durations;
 import Std.Core.Result as result;
 import Std.Concurrent.Timer as timers;
 
-const arm_and_return = func(out: channels.Sender<timers.Timer>, hand_over: bool) -> bool {
+let arm_and_return = func(out: channels.Sender<timers.Timer>, hand_over: bool) -> bool {
     match (timers.after(durations.of_seconds(60))) {
         result.Result.Ok(timer) => {
             select {

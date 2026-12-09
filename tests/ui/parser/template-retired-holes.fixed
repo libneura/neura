@@ -5,7 +5,7 @@ import Std.Ui as ui;
 let Shape = class (
     export let sides: int = 0;
 );
-const User = record (id: int64, name: string);
+let User = record (id: int64, name: string);
 let view = html(on: bool, count: int32, s: Shape, u: User) {
     <section class={if (on) "a" else "b"}>
         <p hidden={!on}>x</p>

@@ -1,5 +1,5 @@
 // Case 32: nor can a function a hook calls.
-const wait = func() -> void {
+let wait = func() -> void {
     scope {
     }
 };

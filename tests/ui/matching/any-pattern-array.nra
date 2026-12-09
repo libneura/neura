@@ -1,7 +1,7 @@
 // Edge case 8: an array pattern on an any subject.
 import * from Std.Core.Optional;
 let Shape = class ( export let sides: int = 0; );
-const read = func(v: any) -> int => match.is (v) {
+let read = func(v: any) -> int => match.is (v) {
     int[] => 1,
     _ => 0,
 };

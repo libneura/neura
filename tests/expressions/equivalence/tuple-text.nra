@@ -7,16 +7,14 @@ import Std.Io.Console as console;
 import Std.Program as program;
 import * from Std.Core.Optional;
 
-let Box = class<T> ( export let item: T; export let init = func(item: T) {
-    instance.item = item;
-}; );
-const Pick = enum ( One((int32,)), Two((int32, string)), None );
-const swap = func(p: (int32, string)) -> (string, int32) {
+let Box = class<T> ( export let item: T; export let init = func(item: T) => set; );
+let Pick = enum ( One((int32,)), Two((int32, string)), None );
+let swap = func(p: (int32, string)) -> (string, int32) {
     let (a, s) = p;
     return (s, a);
 };
-const single = func() -> (int32,) => (3,);
-const describe = func<T>(value: T) -> string => typeof(value).name;
+let single = func() -> (int32,) => (3,);
+let describe = func<T>(value: T) -> string => typeof(value).name;
 
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

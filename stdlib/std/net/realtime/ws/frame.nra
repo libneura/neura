@@ -32,10 +32,11 @@ export let Frame = module (
     export const MaxControlPayload: int = 125;
 
     /// @brief Which end of the connection a codec serves; it fixes the masking rule.
-    export const Role = enum (Client, Server);
+    export let Role = enum (Client, Server);
 
     /// @brief One WebSocket frame with its payload unmasked.
-    export const Frame = class (
+    .Final
+    export let Frame = class (
         /// @brief The final fragment of a message.
         export last fin: bool;
         /// @brief RSV1, used by an extension such as permessage-deflate.
@@ -51,7 +52,7 @@ export let Frame = module (
 
         /// @brief A frame with every field given. An opcode outside 0 to 15 traps with "invalid argument:
         /// opcode".
-        export const init = func(final: bool, reserved1: bool, reserved2: bool, reserved3: bool, code: int,
+        export let init = func(final: bool, reserved1: bool, reserved2: bool, reserved3: bool, code: int,
             data: uint8[list]) {
             if (code < 0 || code > 15) {
                 trap_with_message("invalid argument: opcode");
@@ -66,10 +67,10 @@ export let Frame = module (
 
         /// @brief Whether the opcode is a control opcode (8 to 15).
         .NoDiscard
-        export const is_control = func -> bool => opcode >= 8;
+        export let is_control = func -> bool => opcode >= 8;
 
         /// @brief Equal when every field and every payload byte are.
-        export override const equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other !is that: Frame) {
                 return false;
             }
@@ -86,7 +87,7 @@ export let Frame = module (
         };
 
         /// @brief Combines the header bits, the opcode and the payload bytes.
-        export override const hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let hash = hashing.combine(17, (opcode as uint32) + (if (fin) 16 else 0) + (if (rsv1) 32 else 0) + (if (rsv2) 64 else 0)
                 + (if (rsv3) 128 else 0));
             for (let b in payload) {
@@ -96,7 +97,7 @@ export let Frame = module (
         };
 
         /// @brief The opcode, flags and payload length.
-        export override const to_string = func -> string {
+        export override let to_string = func -> string {
             let flags = if (fin) "FIN" else "";
             if (rsv1) {
                 flags += " RSV1";
@@ -206,8 +207,8 @@ export let Frame = module (
     /// is a bit set of the reserved bits an extension negotiated (4 for RSV1, 2 for RSV2, 1 for RSV3); any other
     /// reserved bit fails. After a failure the decoder stays failed. The buffered bytes are read through an
     /// offset and compacted once the consumed prefix is at least half the buffer.
-    .[NotThreadSafe]
-    export const FrameDecoder = class (
+    .[Final, NotThreadSafe]
+    export let FrameDecoder = class (
         /// @brief The role of the reading endpoint.
         last receiver: Role;
         /// @brief The largest payload accepted.
@@ -223,7 +224,7 @@ export let Frame = module (
 
         /// @brief A decoder for the endpoint `role`. A maximum below 125 traps with "invalid argument:
         /// max_frame_size".
-        export const init = func(role: Role, max_size: int, rsv_bits: int) {
+        export let init = func(role: Role, max_size: int, rsv_bits: int) {
             if (max_size < MaxControlPayload) {
                 trap_with_message("invalid argument: max_frame_size");
             }
@@ -234,10 +235,10 @@ export let Frame = module (
 
         /// @brief The number of received bytes not yet decoded.
         .NoDiscard
-        export const buffered = func -> int => buffer.length - offset;
+        export let buffered = func -> int => buffer.length - offset;
 
         /// @brief Adds received bytes.
-        export const push = func(chunk: uint8[list]) {
+        export let push = func(chunk: uint8[list]) {
             for (let b in chunk) {
                 buffer.append(b);
             }
@@ -245,7 +246,7 @@ export let Frame = module (
 
         /// @brief The next whole frame, `None` when more bytes are needed, or the failure of a malformed frame.
         .NoDiscard
-        export const next = func -> Result<Optional<Frame>> {
+        export let next = func -> Result<Optional<Frame>> {
             if (failed) {
                 return fail("the decoder already failed", close_status.ProtocolError);
             }
@@ -339,11 +340,11 @@ export let Frame = module (
         };
 
         /// @brief The role and buffered byte count.
-        export override const to_string = func -> string =>
+        export override let to_string = func -> string =>
             "FrameDecoder(" + receiver.to_string() + ", " + buffered().to_string() + " bytes buffered)";
 
         /// @brief Drops the consumed prefix once it is at least half the buffer.
-        const compact = func {
+        let compact = func {
             if (offset == 0 || offset * 2 < buffer.length) {
                 return;
             }
@@ -356,7 +357,7 @@ export let Frame = module (
         };
 
         /// @brief Marks the decoder failed and returns the failure.
-        const fail = func(message: string, status: int) -> Result<Optional<Frame>> {
+        let fail = func(message: string, status: int) -> Result<Optional<Frame>> {
             failed = true;
             return Result<Optional<Frame>>.Err(close_status.failure(status, message));
         };

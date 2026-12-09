@@ -36,8 +36,8 @@ export let DnsTransport = module (
     /// through `Message.encode` and `decode`. As a datagram transport it truncates (TC set, sections emptied) a
     /// response longer than 512 bytes, or the query's EDNS payload size. It can be told to fail the next exchanges
     /// with TimedOut, to answer with a wrong ID, or to answer with a fixed RCODE.
-    .[NotThreadSafe]
-    export const MemoryTransport = class implements DnsTransport (
+    .[Final, NotThreadSafe]
+    export let MemoryTransport = class implements DnsTransport (
         /// @brief The zone data.
         last zone: messages.ResourceRecord[list] = new;
         /// @brief Whether this behaves as a stream.
@@ -56,30 +56,30 @@ export let DnsTransport = module (
         export let forced_rcode: int = -1;
 
         /// @brief A transport named `name`; a stream when `is_stream_transport` is true.
-        export const init = func(name: string, is_stream_transport: bool) {
+        export let init = func(name: string, is_stream_transport: bool) {
             label = name;
             stream = is_stream_transport;
         };
 
         /// @brief Adds a record to the zone.
-        export const add = func(resource_record: messages.ResourceRecord) {
+        export let add = func(resource_record: messages.ResourceRecord) {
             zone.append(resource_record);
         };
 
         /// @brief Sets the SOA record for negative answers (it must hold SOA data).
-        export const set_soa = func(resource_record: messages.ResourceRecord) {
+        export let set_soa = func(resource_record: messages.ResourceRecord) {
             soa = Optional<messages.ResourceRecord>.Some(resource_record);
         };
 
         /// @brief The number of queries received.
         .NoDiscard
-        export const query_count = func -> int => received.length;
+        export let query_count = func -> int => received.length;
 
         /// @brief Whether this behaves as a stream.
-        export const is_stream = func -> bool => stream;
+        export let is_stream = func -> bool => stream;
 
         /// @brief Answers from the zone.
-        export const exchange = func(query: messages.Message) -> Result<messages.Message> {
+        export let exchange = func(query: messages.Message) -> Result<messages.Message> {
             // Exercise the codec on the way in too.
             last wire_query = messages.decode(messages.encode(query)?)?;
             received.append(wire_query);
@@ -118,11 +118,11 @@ export let DnsTransport = module (
         };
 
         /// @brief Text such as "MemoryTransport(primary, 3 records)".
-        export override const to_string = func -> string =>
+        export override let to_string = func -> string =>
             "MemoryTransport(" + label + ", " + zone.length.to_string() + " records)";
 
         /// @brief Fills the sections of `response` for `question`.
-        const answer = func(question: messages.Question, response: messages.Message) {
+        let answer = func(question: messages.Question, response: messages.Message) {
             let owner_known = false;
             for (let resource_record in zone) {
                 if (resource_record.name.equals(question.name)) {

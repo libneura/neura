@@ -11,21 +11,21 @@ import * from Std.Core.Arithmetic;
 import * from Std.Core.Ordering;
 import * from Std.Core.Result;
 
-const sum = func<T: Additive<T>>(items: T[]) -> T {
+let sum = func<T: Additive<T>>(items: T[]) -> T {
     let total = T.zero();
     for (let item in items) {
         total = T.add(total, item);
     }
     return total;
 };
-const product = func<T: Multiplicative<T>>(items: T[]) -> T {
+let product = func<T: Multiplicative<T>>(items: T[]) -> T {
     let total = T.one();
     for (let item in items) {
         total = T.multiply(total, item);
     }
     return total;
 };
-const largest = func<T: Ordered<T>>(items: T[]) -> T {
+let largest = func<T: Ordered<T>>(items: T[]) -> T {
     let best = items[0];
     for (let item in items) {
         if (T.compare(item, best) == Ordering.Greater) {
@@ -34,7 +34,7 @@ const largest = func<T: Ordered<T>>(items: T[]) -> T {
     }
     return best;
 };
-const parsed = func<T: Parseable<T>>(text: string) -> bool => results.is_ok<T>(T.parse(text));
+let parsed = func<T: Parseable<T>>(text: string) -> bool => results.is_ok<T>(T.parse(text));
 
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

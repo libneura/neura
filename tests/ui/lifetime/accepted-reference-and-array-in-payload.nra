@@ -1,7 +1,7 @@
 // A payload that holds both an array and a borrow of a local, used within the borrow's frame.
-const Mixed = enum (Empty, Both(int[], &int));
+let Mixed = enum (Empty, Both(int[], &int));
 
-const size = func() -> int {
+let size = func() -> int {
     let local: int = 1;
     let mixed = Mixed.Both([1, 2], &local);
     return match (mixed) {

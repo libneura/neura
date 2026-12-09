@@ -17,8 +17,8 @@ import * from Std.Net.Service;
 .Since("0.3.0")
 export let RetryFilter = module (
     /// @brief Retries the next service with backoff under a budget.
-    .[NotThreadSafe]
-    export const RetryFilter = class<Req, Resp> implements SimpleFilter<Req, Resp> (
+    .[Final, NotThreadSafe]
+    export let RetryFilter = class<Req, Resp> implements SimpleFilter<Req, Resp> (
         /// @brief The most calls per request, the first included.
         last max_attempts: int;
         /// @brief Whether a result should be retried.
@@ -36,7 +36,7 @@ export let RetryFilter = module (
 
         /// @brief A retry filter. `attempts` must be at least 1, else the constructor traps with "invalid argument:
         /// max_attempts".
-        export const init = func(attempts: int, retry_if: func(Result<Resp>) -> bool, delays: backoffs.Backoff,
+        export let init = func(attempts: int, retry_if: func(Result<Resp>) -> bool, delays: backoffs.Backoff,
             limit: budgets.RetryBudget, source: Clock) {
             if (attempts < 1) {
                 trap_with_message("invalid argument: max_attempts");
@@ -49,7 +49,7 @@ export let RetryFilter = module (
         };
 
         /// @brief Calls `next` and retries as described for the module.
-        export const apply = func(request: Req, next: Service<Req, Resp>) -> Result<Resp> {
+        export let apply = func(request: Req, next: Service<Req, Resp>) -> Result<Resp> {
             budget.deposit();
             let outcome = next.call(request);
             for (let attempt = 1; attempt < max_attempts && should_retry(outcome); attempt++) {
@@ -65,13 +65,13 @@ export let RetryFilter = module (
         };
 
         /// @brief The retries made so far.
-        export const retries = func -> int64 => retried;
+        export let retries = func -> int64 => retried;
 
         /// @brief The retries the budget refused so far.
-        export const budget_refusals = func -> int64 => refused;
+        export let budget_refusals = func -> int64 => refused;
 
         /// @brief Text such as "RetryFilter(3 attempts)".
-        export override const to_string = func -> string => "RetryFilter(" + max_attempts.to_string() + " attempts)";
+        export override let to_string = func -> string => "RetryFilter(" + max_attempts.to_string() + " attempts)";
     );
 
     /// @brief A filter that retries every `Err`.

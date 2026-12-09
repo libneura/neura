@@ -1,3 +1,3 @@
 // Edge case 42 of docs/design/Expressions030.md: braces group ranges only,
 // so a braced chain is E0263.
-const braced = func(a: string, b: string) -> string => {a .. b};
+let braced = func(a: string, b: string) -> string => {a .. b};

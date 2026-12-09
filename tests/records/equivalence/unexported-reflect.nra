@@ -19,7 +19,7 @@ let Shapes = module (
     export let written = func -> class => new Written(1);
 );
 
-const describe = func(value: class) -> string {
+let describe = func(value: class) -> string {
     let type = descriptors.of_value(value);
     let first = type.constructors[0];
     let made: variants.Variant = variants.construct(type, 0, new([variants.of(5)]));

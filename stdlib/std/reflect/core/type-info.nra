@@ -9,7 +9,7 @@ export let TypeInfo = module (
     /// @brief A described type. As a record it compares, hashes and prints by value: `typeof(a) === typeof(b)`
     /// compares types, `==` compares identity.
     .Since("0.3.0")
-    export const TypeInfo = record (kind: kinds.TypeKind, name: string, qualified_name: string);
+    export let TypeInfo = record (kind: kinds.TypeKind, name: string, qualified_name: string);
 
     /// @brief The record for the parts the compiler passes for one `typeof`: the kind's ordinal, the name and
     /// the qualified name. Programs call `typeof` instead.

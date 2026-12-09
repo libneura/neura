@@ -5,5 +5,5 @@ let Base = module (
 );
 
 let M = module:Base (
-    export extension const f = func(x: int) -> int => x;
+    export extension let f = func(x: int) -> int => x;
 );

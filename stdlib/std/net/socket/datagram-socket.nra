@@ -12,21 +12,22 @@ import * from Std.Core.Result;
 .Since("0.3.0")
 export let DatagramSocket = module (
     /// @brief One received datagram and the address of its sender, when it has one.
-    export const Datagram = class<Addr> (
+    .Final
+    export let Datagram = class<Addr> (
         /// @brief The payload, truncated to the maximum of the receive call.
         export last data: uint8[list];
         /// @brief The sender's address; `None` for an unnamed Unix-domain sender.
         export last sender: Optional<Addr>;
 
         /// @brief Pairs a payload with its sender.
-        export const init = func(payload: uint8[list], from: Optional<Addr>) {
+        export let init = func(payload: uint8[list], from: Optional<Addr>) {
             data = payload;
             sender = from;
         };
 
         /// @brief Text such as "Datagram(5 bytes from 127.0.0.1:9000)" or "Datagram(5 bytes from an unnamed
         /// sender)".
-        export override const to_string = func -> string => match (sender) {
+        export override let to_string = func -> string => match (sender) {
             Optional.Some(address) => "Datagram(" + data.length.to_string() + " bytes from " + address.to_string()
                 + ")",
             Optional.None => "Datagram(" + data.length.to_string() + " bytes from an unnamed sender)",

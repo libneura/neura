@@ -8,18 +8,18 @@ import Std.Concurrent.Channel as channels;
 import Std.Concurrent.Guarded as guarded;
 import Std.Concurrent.Parallel as parallel;
 
-const Tree = enum (Leaf(int), Node(Tree, Tree));
-const A = enum (Stop, X(B));
-const B = enum (Y(A), Z(int));
+let Tree = enum (Leaf(int), Node(Tree, Tree));
+let A = enum (Stop, X(B));
+let B = enum (Y(A), Z(int));
 
-const sum = func(tree: Tree) -> int => match (tree) {
+let sum = func(tree: Tree) -> int => match (tree) {
     Tree.Leaf(value) => value,
     Tree.Node(left, right) => sum(left) + sum(right),
 };
 
-const grow = func(tree: Tree) -> Tree => Tree.Node(tree, tree);
+let grow = func(tree: Tree) -> Tree => Tree.Node(tree, tree);
 
-const build = func(depth: int) -> Tree {
+let build = func(depth: int) -> Tree {
     let tree = Tree.Leaf(1);
     for (let i in 0 .. depth) {
         tree = Tree.Node(tree, Tree.Leaf(i));
@@ -27,7 +27,7 @@ const build = func(depth: int) -> Tree {
     return tree;
 };
 
-const count_b = func(value: B) -> int => match (value) {
+let count_b = func(value: B) -> int => match (value) {
     B.Y(A.X(inner)) => 2 + count_b(inner),
     B.Y(A.Stop) => 1,
     B.Z(n) => n,

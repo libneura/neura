@@ -22,8 +22,8 @@ export let UnixAddr = module (
     const MaxNameBytes: int = 107;
 
     /// @brief A Unix-domain socket address.
-    .[NoDiscard, Immutable, ThreadSafe, Since("0.3.0")]
-    export const UnixAddr = class implements NetAddress (
+    .[Final, NoDiscard, Immutable, ThreadSafe, Since("0.3.0")]
+    export let UnixAddr = class implements NetAddress (
         /// @brief The filesystem path, or the abstract name without its leading NUL.
         export last path: string;
         /// @brief True for a Linux abstract-namespace name.
@@ -31,7 +31,7 @@ export let UnixAddr = module (
 
         /// @brief Constructs the address; traps when the name is empty or longer than 107 bytes, or when a path
         /// contains a NUL byte.
-        export const init = func(name: string, abstract_namespace: bool) {
+        export let init = func(name: string, abstract_namespace: bool) {
             last problem = check(name, abstract_namespace);
             if (problem != "") {
                 trap_with_message("UnixAddr: " + problem);
@@ -42,10 +42,10 @@ export let UnixAddr = module (
 
         /// @brief Always `AddressFamily.Unix`.
         .Pure
-        export const family = func -> AddressFamily => AddressFamily.Unix;
+        export let family = func -> AddressFamily => AddressFamily.Unix;
 
         /// @brief Tests whether another object is a `UnixAddr` of the same kind and name.
-        export override const equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other !is address: UnixAddr) {
                 return false;
             }
@@ -54,12 +54,12 @@ export let UnixAddr = module (
 
         /// @brief Combines the kind with the name's hash.
         .Pure
-        export override const hash_code = func -> uint32 =>
+        export override let hash_code = func -> uint32 =>
             hashing.combine(hashing.of_bool(is_abstract), path.hash_code());
 
         /// @brief The path, or `@` followed by the abstract name.
         .Pure
-        export override const to_string = func -> string => if (is_abstract) "@" + path else path;
+        export override let to_string = func -> string => if (is_abstract) "@" + path else path;
     );
 
     /// @brief The address of a filesystem path; traps when the path is empty, longer than 107 bytes, or

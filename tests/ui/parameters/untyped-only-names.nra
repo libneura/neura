@@ -2,7 +2,7 @@
 // function type; a local binding without an annotation gives none. Passed to
 // a parameter of function type the same lambda is valid
 // (tests/ui/types/accepted-untyped-lambdas.nra).
-const total = func -> int {
+let total = func -> int {
     let add = func(a, b) -> int { return a + b; };
     return add(1, 2);
 };

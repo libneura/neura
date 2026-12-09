@@ -58,7 +58,7 @@ count += Limit;
 let _ = total * 2;             // evaluate and discard; `_` can repeat
 let _ = 4;
 
-const describe = func(value: int32) -> string {
+let describe = func(value: int32) -> string {
     last doubled = value * 2;  // assigned once: last
     last sign: string;         // deferred: assigned exactly once on every path
     if (value < 0) {
@@ -113,7 +113,7 @@ Numbers in detail:
 
 <!-- example: check -->
 ```neura
-const sum_to = func(limit: int32) -> int32 {
+let sum_to = func(limit: int32) -> int32 {
     let total: int32 = 0;
     let current: int32 = 1;
     while (current <= limit) {
@@ -123,9 +123,9 @@ const sum_to = func(limit: int32) -> int32 {
     return total;
 };
 
-const twice = func(value: int) -> int => value * 2;   // expression body
-const forty_two = func -> int => twice(21);           // no parameters: () optional
-const reset = func {                                  // void: -> void optional
+let twice = func(value: int) -> int => value * 2;   // expression body
+let forty_two = func -> int => twice(21);           // no parameters: () optional
+let reset = func {                                  // void: -> void optional
     // nothing to do
 };
 ```
@@ -141,7 +141,7 @@ Join alternatives with `or func`. They share the name and visibility. The group 
 ```neura
 import Std.Io.Console as console;
 
-const write = func(text: string) {
+let write = func(text: string) {
     write(text, text.byte_length);
 } or func(text: string, byte_count: int) {
     console.print_line(text.slice(0, byte_count));
@@ -154,7 +154,7 @@ Resolution filters by arity, then ranks each argument: exact type, then assignab
 
 <!-- example: check -->
 ```neura
-const count = func(items: ...int) -> int => items.length;   // items: int[]
+let count = func(items: ...int) -> int => items.length;   // items: int[]
 let three = count(10, 20, 30);
 let none = count();
 ```
@@ -165,7 +165,7 @@ The final parameter `name: ...T` packs zero or more arguments into a new `T[]`. 
 
 <!-- example: check -->
 ```neura
-const make_adder = func(offset: int) -> func(int) -> int {
+let make_adder = func(offset: int) -> func(int) -> int {
     return new func(value: int) -> int {
         return value + offset;
     };
@@ -174,7 +174,7 @@ const make_adder = func(offset: int) -> func(int) -> int {
 let add_two = make_adder(2);
 let result = add_two(40);
 
-const apply = func(f: func(int) -> int, value: int) -> int => f(value);
+let apply = func(f: func(int) -> int, value: int) -> int => f(value);
 let tripled = apply(func(x: int) -> int => x * 3, 5);
 let handlers: (func(int) -> int)[] = [add_two, func(x: int) -> int => x - 1];
 ```
@@ -189,7 +189,7 @@ let handlers: (func(int) -> int)[] = [add_two, func(x: int) -> int => x - 1];
 ```neura
 import Std.Io.Console as console;
 
-const walk = func(limit: int32, names: string[list]) -> int32 {
+let walk = func(limit: int32, names: string[list]) -> int32 {
     let total: int32 = 0;
     let current: int32 = 0;
 
@@ -311,8 +311,8 @@ Write each comparison and join them with `||` or `&&`; read a subject with an ef
 
 <!-- example: check -->
 ```neura
-const next = func() -> int => 2;
-const classify = func(x: int, y: int) -> string {
+let next = func() -> int => 2;
+let classify = func(x: int, y: int) -> string {
     if (x == 0 || x == 1 || x == 2) {               // x equals any of them
         return "small";
     }
@@ -340,7 +340,7 @@ let numbers = {0 .. 5};                 // int[]: 0, 1, 2, 3, 4
 let evens: int[list] = new(0 .. 8 : 2);      // list: 0, 2, 4, 6
 let descending = 5 .. 0 : -2;           // 5, 3, 1
 let wide: int64[] = 0 .. 3;             // the expected type picks the element type
-const total = func -> int {
+let total = func -> int {
     let sum = 0;
     for (let i in 1 .. 4) {
         sum += i;
@@ -360,7 +360,7 @@ let queue: string[list] = new(["first", "second"]); // list: grows and shrinks
 let empty: string[list] = new;                  // empty literal needs a type
 let rows: string[][] = [["a", "b"], ["c"]];    // jagged
 
-const edit = func {
+let edit = func {
     names[0] = "Grace";                 // replace an element
     queue.append("third");
     queue.remove_at(0);                 // returns nothing; shifts later elements left
@@ -400,7 +400,7 @@ let (ok, decoded) = string.from_utf8([104 as uint8, 105 as uint8]);
 
 <!-- example: check -->
 ```neura
-const measure = func -> (int, float64) {
+let measure = func -> (int, float64) {
     return (42, 0.5);
 };
 
@@ -418,14 +418,14 @@ With two or more values after `=`, there is one per name (`E0436` otherwise), ev
 
 <!-- example: check -->
 ```neura
-export const Light = enum (Red, Yellow, Green);           // fieldless
+export let Light = enum (Red, Yellow, Green);           // fieldless
 
-const Optional = enum<T> (None, Some(T));                 // generic
+let Optional = enum<T> (None, Some(T));                 // generic
 let IntOptional = Optional<int>;                        // overlay of an instance
 
-const Tree = enum (Empty, Leaf(int), Branch { left: Tree, right: Tree });  // payloads; a recursive one is boxed
+let Tree = enum (Empty, Leaf(int), Branch { left: Tree, right: Tree });  // payloads; a recursive one is boxed
 
-const next = func(current: Light) -> Light {
+let next = func(current: Light) -> Light {
     if (current == Light.Red) {                         // fieldless enums support ==
         return Light.Green;
     }
@@ -434,7 +434,7 @@ const next = func(current: Light) -> Light {
 
 let ordinal = Light.Yellow as int;                      // 1
 
-const sum = func(tree: Tree) -> int {
+let sum = func(tree: Tree) -> int {
     return match (tree) {                               // match expression
         Tree.Empty => 0,
         Tree.Leaf(value) => value,
@@ -442,7 +442,7 @@ const sum = func(tree: Tree) -> int {
     };
 };
 
-const describe = func(tree: Tree) -> string {
+let describe = func(tree: Tree) -> string {
     match (tree) {                                      // match statement: block arms
         Tree.Leaf(value) => {
             return "leaf " + value.to_string();
@@ -533,7 +533,7 @@ let Gauge = class (
 );
 
 let gauge: Gauge = new;                       // target-typed new
-const bump = func -> int {
+let bump = func -> int {
     gauge.level = 5;                          // calls the setter: no call syntax
     gauge.record(7);
     return gauge.readings;                    // calls the getter
@@ -558,7 +558,7 @@ let Limits = class (
     export static const Max = 100;
     export static let calls: int;                      // defaults to 0
 
-    export static const record = func -> int => ++calls;
+    export static let record = func -> int => ++calls;
 
     export static let Label = class (                  // nested type
         export let text = "limits";
@@ -569,10 +569,10 @@ let first = Limits.record();
 let label = new Limits.Label();
 let cap = Limits.Max;
 
-export const counter = singleton (                       // exactly one instance
+export let counter = singleton (                       // exactly one instance
     let index = 0;
 
-    export const next = func -> int => index++;
+    export let next = func -> int => index++;
 );
 
 let ticket = counter.next();
@@ -613,7 +613,7 @@ let Alert = class:Text (
     };
 );
 
-const display = func(item: Renderable) -> string => item.framed();
+let display = func(item: Renderable) -> string => item.framed();
 let shown = display(new Alert("Attention"));          // "[Alert: Attention]"
 ```
 
@@ -651,9 +651,9 @@ let Rank = class implements Comparable<Rank>, Labeled (
     export let name = func -> string => title;        // must be exported
 );
 
-const best = func<T: Comparable<T>>(a: T, b: T) -> T => if (a.compare_to(b) >= 0) a else b;
+let best = func<T: Comparable<T>>(a: T, b: T) -> T => if (a.compare_to(b) >= 0) a else b;
 
-const pick = func -> string {
+let pick = func -> string {
     let low: Rank = new;
     let high: Rank = new;
     high.value = 5;
@@ -673,7 +673,7 @@ const pick = func -> string {
 
 <!-- example: check -->
 ```neura
-const identity = func<T>(value: T) -> T {
+let identity = func<T>(value: T) -> T {
     return value;
 };
 let name: string = identity<string>("Neura");          // type arguments are required
@@ -698,7 +698,7 @@ let Shape = interface (
     let area = func -> float64;
 );
 
-const largest = func<T: Shape>(items: T[list]) -> float64 {   // bound
+let largest = func<T: Shape>(items: T[list]) -> float64 {   // bound
     let best = 0.0;
     for (let item in items) {
         if (item.area() > best) {
@@ -728,7 +728,7 @@ let LogEntry = class (
 let entry: class = new LogEntry();       // any instance fits `class`
 let missing: LogEntry = nil;             // nil: absent class/interface reference
 
-const use = func {
+let use = func {
     if (entry is LogEntry) {             // runtime type test; nil gives false
         let exact = entry as LogEntry;   // checked cast; traps if incompatible
         exact.message = "ready";
@@ -762,7 +762,7 @@ let Reading = class (
     export let.as string = func -> string => value.to_string();
 );
 
-const accept = func(value: int64) -> int64 => value;
+let accept = func(value: int64) -> int64 => value;
 let reading = new Reading(7);
 let explicit = reading as int64;       // explicit conversion
 let implicit = accept(reading);        // one cast may apply to an argument
@@ -777,7 +777,7 @@ Arguments may use one visible cast implicitly; assignments and returns need expl
 
 <!-- example: check -->
 ```neura
-const increment = func(value: &int) {
+let increment = func(value: &int) {
     value += 1;                        // writes through to the caller's variable
 };
 
@@ -822,7 +822,7 @@ let Resource = class (
     };
 );
 
-const use = func {
+let use = func {
     let handle = new Resource("cache");
     destroy handle;                        // ends the object's life for every alias
 };
@@ -855,16 +855,16 @@ A `#` tag on the lines above a declaration tells the compiler how to treat it; [
 <!-- example: check -->
 ```neura
 /// Doc comment first, then the tags, then the declaration.
-.[Since("0.2.0")]
-const Temperature = class (
+.[Final, Since("0.2.0")]
+let Temperature = class (
     export last celsius: float64;
 
-    export const init = func(degrees: float64) {
+    export let init = func(degrees: float64) {
         celsius = degrees;
     };
 
     .NoDiscard
-    export const to_fahrenheit = func -> float64 => celsius * 9.0 / 5.0 + 32.0;
+    export let to_fahrenheit = func -> float64 => celsius * 9.0 / 5.0 + 32.0;
 );
 ```
 
@@ -877,7 +877,7 @@ The implemented tags are `#Deprecated`, `#Experimental`, `#Internal`, `#Hidden`,
 /// @brief Doubles an integer.
 /// @param value The input to double.
 /// @return The result of adding the input to itself.
-const twice = func(value: int) -> int => value + value;
+let twice = func(value: int) -> int => value + value;
 ```
 
 `///` lines directly above a declaration, or above its tags, form its documentation (Doxygen-style `@param`, `@return` are recognized). A blank line or `//` comment ends the block. `neura docs file.nra` exports the documentation as JSON; `neura docs --doxygen` is a Doxygen input filter.

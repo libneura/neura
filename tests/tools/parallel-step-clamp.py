@@ -30,7 +30,7 @@ SOURCE = pathlib.Path(sys.argv[2]).resolve()
 PROGRAM = """import Std.Program as program;
 import Std.Concurrent.Parallel as parallel;
 
-const spin = func(start: int) -> int {
+let spin = func(start: int) -> int {
     let total = start;
     while (true) {
         total = total + 1;

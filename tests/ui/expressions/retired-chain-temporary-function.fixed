@@ -1,8 +1,8 @@
 // E0292: the temporaries of one function are numbered across it, so a
 // nested block's does not shadow an outer one, and a binding named
 // `chain_subject` anywhere in the file, even after the chain, is skipped.
-const f = func -> int => 1;
-const g = func -> int {
+let f = func -> int => 1;
+let g = func -> int {
     const chain_subject2 = f();
     if (chain_subject2 == 1 || chain_subject2 == 2) {
         const chain_subject3 = f();

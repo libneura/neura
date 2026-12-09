@@ -1,4 +1,4 @@
 // Edge case 74: a generator's parameter cannot be a primitive reference.
-const numbers = iterator(count: &int) -> int {
+let numbers = iterator(count: &int) -> int {
     yield count;
 };

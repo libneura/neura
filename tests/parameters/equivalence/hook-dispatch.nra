@@ -15,7 +15,11 @@ let Converts = class (
         return new Session();
     };
 );
-let Pair = class (export left: Session, export right: Session);
+let Pair = class (
+    export last left: Session;
+    export last right: Session;
+    export let init = func(left, right: Session) => set;
+);
 let Base = class (
     export let accept = func(left, right: Session) { log += "b"; };
 );

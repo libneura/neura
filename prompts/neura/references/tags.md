@@ -33,7 +33,7 @@ let Shapes = module (
         return width * width;
     };
 
-    export const Status = enum (.Likely Ready, .Unlikely Failed);
+    export let Status = enum (.Likely Ready, .Unlikely Failed);
 
     export let wait = func(.Unit("ms") timeout: int64) -> int64 => timeout;
 );
@@ -105,7 +105,7 @@ The fix is `let _ = write("data");`, or using the result.
 <!-- example: check -->
 ```neura
 .Pure
-const squares = func(count: int32) -> int64[list] {
+let squares = func(count: int32) -> int64[list] {
     let result: int64[list] = new;
     for (let i = 0; i < count; i++) {
         result.append((i as int64) * (i as int64));
@@ -114,12 +114,12 @@ const squares = func(count: int32) -> int64[list] {
 };
 
 /// A value tasks can share without a guard.
-.[Immutable]
-const Point = class (
+.[Immutable, Final]
+let Point = class (
     export last x: int32;
     export last y: int32;
 
-    export const init = func(left: int32, top: int32) {
+    export let init = func(left: int32, top: int32) {
         x = left;
         y = top;
     };

@@ -61,8 +61,8 @@ export let Jws = module (
         return jose.decode(parts[1], InvalidFormat, "the payload must be base64url");
     };
 
-    const JsonSignature = record (protected_segment: string, signature: string, algorithm: string, base64_payload: bool);
-    const JsonEnvelope = record (selected: JsonSignature, payload: Optional<string>);
+    let JsonSignature = record (protected_segment: string, signature: string, algorithm: string, base64_payload: bool);
+    let JsonEnvelope = record (selected: JsonSignature, payload: Optional<string>);
     const MaximumSerializationBytes = 1048576;
     const MaximumSignatures = 32;
 

@@ -3,8 +3,8 @@
 import Std.Concurrent.AtomicInt64 as atomics;
 import Std.Concurrent.Parallel as parallel;
 
-const bump = func(counter: atomics.AtomicInt64) -> int64 => counter.add(1);
+let bump = func(counter: atomics.AtomicInt64) -> int64 => counter.add(1);
 
-const run = func(counters: atomics.AtomicInt64[]) {
+let run = func(counters: atomics.AtomicInt64[]) {
     let _ = parallel.map<atomics.AtomicInt64, int64>(counters, bump, parallel.limits(1000, 1000));
 };

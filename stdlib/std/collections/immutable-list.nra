@@ -10,13 +10,13 @@ import Std.Collections.Sorting as sorting;
 .Since("0.1.0")
 export let ImmutableList = module (
     /// @brief A positional collection with its own shallow copy of the supplied list.
-    .[NoDiscard]
-    export const ImmutableList = class<T> implements List<T> (
+    .[Final, NoDiscard]
+    export let ImmutableList = class<T> implements List<T> (
         /// @brief The privately owned shallow copy of the supplied list.
         last storage: T[list];
 
         /// @brief Copies `values`.
-        export const init = func(values: T[list]) {
+        export let init = func(values: T[list]) {
             last copy: T[list] = new;
             last count = values.length;
             let i = 0;
@@ -28,16 +28,16 @@ export let ImmutableList = module (
         };
 
         /// @brief Returns the number of elements.
-        export const size = func -> int => storage.length;
+        export let size = func -> int => storage.length;
 
         /// @brief Returns true when there are no elements.
-        export const is_empty = func -> bool => storage.length == 0;
+        export let is_empty = func -> bool => storage.length == 0;
 
         /// @brief Returns the element at zero-based `index`. An invalid index causes a bounds trap.
-        export const get = func(index: int) -> T => storage[index];
+        export let get = func(index: int) -> T => storage[index];
 
         /// @brief Returns the first element. Traps with `no such element` when empty.
-        export const first = func -> T {
+        export let first = func -> T {
             if (storage.length == 0) {
                 trap_with_message("no such element");
             }
@@ -45,7 +45,7 @@ export let ImmutableList = module (
         };
 
         /// @brief Returns the last element. Traps with `no such element` when empty.
-        export const last = func -> T {
+        export let last = func -> T {
             if (storage.length == 0) {
                 trap_with_message("no such element");
             }
@@ -54,7 +54,7 @@ export let ImmutableList = module (
 
         /// @brief Returns the first element as `Some`, or `None` when empty.
         .NoDiscard
-        export const first_or_none = func -> optional.Optional<T> {
+        export let first_or_none = func -> optional.Optional<T> {
             if (storage.length == 0) {
                 return optional.Optional<T>.None;
             }
@@ -63,7 +63,7 @@ export let ImmutableList = module (
 
         /// @brief Returns the last element as `Some`, or `None` when empty.
         .NoDiscard
-        export const last_or_none = func -> optional.Optional<T> {
+        export let last_or_none = func -> optional.Optional<T> {
             if (storage.length == 0) {
                 return optional.Optional<T>.None;
             }
@@ -71,10 +71,10 @@ export let ImmutableList = module (
         };
 
         /// @brief Tests membership with `value.equals(element)`.
-        export const contains = func(value: T) -> bool => index_of(value) >= 0;
+        export let contains = func(value: T) -> bool => index_of(value) >= 0;
 
         /// @brief Returns the lowest index where `value.equals(element)` is true, or -1 when absent.
-        export const index_of = func(value: T) -> int {
+        export let index_of = func(value: T) -> int {
             last count = storage.length;
             let i = 0;
             while (i < count) {
@@ -87,7 +87,7 @@ export let ImmutableList = module (
         };
 
         /// @brief Returns the highest index where `value.equals(element)` is true, or -1 when absent.
-        export const last_index_of = func(value: T) -> int {
+        export let last_index_of = func(value: T) -> int {
             let i = storage.length - 1;
             while (i >= 0) {
                 if (value === storage[i]) {
@@ -99,7 +99,7 @@ export let ImmutableList = module (
         };
 
         /// @brief Returns the first index accepted by `test`, or -1 if no element matches.
-        export const index_where = func(test: func(T) -> bool) -> int {
+        export let index_where = func(test: func(T) -> bool) -> int {
             last count = storage.length;
             let i = 0;
             while (i < count) {
@@ -112,7 +112,7 @@ export let ImmutableList = module (
         };
 
         /// @brief Calls `action` once for each element in list order.
-        export const for_each = func(action: func(T) -> void) {
+        export let for_each = func(action: func(T) -> void) {
             last count = storage.length;
             let i = 0;
             while (i < count) {
@@ -124,7 +124,7 @@ export let ImmutableList = module (
         /// @brief A new ImmutableList with the elements from `start` inclusive to
         /// `end` exclusive. Traps with "invalid argument: range" unless
         /// 0 <= start <= end <= size().
-        export const slice = func(start: int, end: int) -> ImmutableList<T> {
+        export let slice = func(start: int, end: int) -> ImmutableList<T> {
             if (start < 0 || start > end || end > storage.length) {
                 trap_with_message("invalid argument: range");
             }
@@ -139,11 +139,11 @@ export let ImmutableList = module (
 
         /// @brief Returns the first comparator-equal index, or `-insertion_point - 1` when absent.
         /// @pre The list is already sorted by `c`.
-        export const binary_search = func(value: T, c: func(T, T) -> ordering.Ordering) -> int =>
+        export let binary_search = func(value: T, c: func(T, T) -> ordering.Ordering) -> int =>
             sorting.binary_search<T>(storage, value, c);
 
         /// @brief A new built-in list in order.
-        export const to_list = func -> T[list] {
+        export let to_list = func -> T[list] {
             last result: T[list] = new;
             last count = storage.length;
             let i = 0;
@@ -155,11 +155,11 @@ export let ImmutableList = module (
         };
 
         /// @brief Returns an iterator over the stable list in index order.
-        export const iterator = func -> Iterator<T> => new ImmutableListIterator<T>(storage);
+        export let iterator = func -> Iterator<T> => new ImmutableListIterator<T>(storage);
 
         /// @brief Another ImmutableList with the same element type, size, and equal
         /// elements at each index.
-        export override const equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other !is that: ImmutableList<T>) {
                 return false;
             }
@@ -176,11 +176,11 @@ export let ImmutableList = module (
         };
 
         /// @brief Folds the element hashes in list order from 1, multiplying by 31 before each addition with 32-bit wraparound.
-        export override const hash_code = func -> uint32 => storage.hash_code();
+        export override let hash_code = func -> uint32 => storage.hash_code();
 
         /// @brief `[a, b, c]`. The elements exist before the list, so it can never
         /// contain itself.
-        export override const to_string = func -> string => storage.to_string();
+        export override let to_string = func -> string => storage.to_string();
     );
 
     /// @brief A traversal over immutable list storage in index order.

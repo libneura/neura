@@ -11,10 +11,10 @@ let Kit = module (
     );
 
     .Internal
-    export const Pair = record (a: int32, b: int32);
+    export let Pair = record (a: int32, b: int32);
 
     .Internal
-    export const Mode = enum (Fast, Slow);
+    export let Mode = enum (Fast, Slow);
 
     export let Outer = class (
         export last s: Secret;

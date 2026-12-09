@@ -14,7 +14,7 @@ let Resource = class implements closeable.Closeable (
     };
 );
 
-const find = func(present: bool) -> Resource {
+let find = func(present: bool) -> Resource {
     return if (present) new Resource() else nil;
 };
 

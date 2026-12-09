@@ -1,14 +1,14 @@
 error[E0284]: 'unless' is a reserved word
- --> $DIR/return-unless-name.nra:3:16
+ --> $DIR/return-unless-name.nra:3:14
   |
-3 | const g = func(unless: int32) -> int32 {
-  |                ^^^^^^ a reserved word names only a member
+3 | let g = func(unless: int32) -> int32 {
+  |              ^^^^^^ a reserved word names only a member
   |
   = help: a reserved word may name a value member of a class, record, interface or module; choose a name that says what the value is
 help: rename it to 'unless_'
   |
-3 | const g = func(unless_: int32) -> int32 {
-  |                ~~~~~~~
+3 | let g = func(unless_: int32) -> int32 {
+  |              ~~~~~~~
 4 |     return unless_;
   |            ~~~~~~~
 

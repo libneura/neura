@@ -68,8 +68,8 @@ export let Certificate = module (
     );
 
     /// @brief A parsed certificate. Equal certificates have equal DER.
-    .[Since("0.3.0")]
-    export const Certificate = class (
+    .[Final, Since("0.3.0")]
+    export let Certificate = class (
         /// @brief The DER of the whole certificate.
         export last der_bytes: uint8[list];
         /// @brief The DER of the TBSCertificate, which the signature covers.
@@ -111,7 +111,7 @@ export let Certificate = module (
 
         /// @brief Takes the parts a successful `parse` collected.
         .Internal
-        export const init = func(p: CertificateParts) {
+        export let init = func(p: CertificateParts) {
             der_bytes = p.der_bytes;
             tbs_bytes = p.tbs_bytes;
             version = p.version;
@@ -144,7 +144,7 @@ export let Certificate = module (
         };
 
         /// @brief The extension with the dotted OID.
-        export const extension = func(dotted: string) -> Optional<Extension> {
+        export let extension = func(dotted: string) -> Optional<Extension> {
             for (let e in extensions) {
                 if (e.oid.dotted == dotted) {
                     return Optional<Extension>.Some(e);
@@ -154,10 +154,10 @@ export let Certificate = module (
         };
 
         /// @brief Whether issuer and subject are the same name (RFC 5280's self-issued).
-        export const is_self_issued = func -> bool => issuer.equals(subject);
+        export let is_self_issued = func -> bool => issuer.equals(subject);
 
         /// @brief Whether basicConstraints says cA.
-        export const is_ca = func -> bool {
+        export let is_ca = func -> bool {
             match (basic_constraints) {
                 Optional.Some(b) => {
                     return b.ca;
@@ -170,16 +170,16 @@ export let Certificate = module (
         };
 
         /// @brief Whether the instant lies in [notBefore, notAfter], both inclusive (RFC 5280, 4.1.2.5).
-        export const is_valid_at = func(at: instant.Instant) -> bool =>
+        export let is_valid_at = func(at: instant.Instant) -> bool =>
             at.compare_to(not_before) != Ordering.Less && at.compare_to(not_after) != Ordering.Greater;
 
         /// @brief The SHA-256 of the DER.
-        export const fingerprint_sha256 = func -> uint8[list] => sha2.sha256(der_bytes);
+        export let fingerprint_sha256 = func -> uint8[list] => sha2.sha256(der_bytes);
 
         /// @brief The serial number as lowercase hexadecimal of its content bytes.
-        export const serial_hex = func -> string => hex.encode(serial);
+        export let serial_hex = func -> string => hex.encode(serial);
 
-        export override const equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other !is that: Certificate) {
                 return false;
             }
@@ -194,10 +194,10 @@ export let Certificate = module (
             return true;
         };
 
-        export override const hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
+        export override let hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
 
         /// @brief "Certificate(<subject>, serial <hex>)".
-        export override const to_string = func -> string => "Certificate(" + subject.to_string() + ", serial " + serial_hex() + ")";
+        export override let to_string = func -> string => "Certificate(" + subject.to_string() + ", serial " + serial_hex() + ")";
     );
 
     let must = func<T>(value: Optional<T>) -> T {

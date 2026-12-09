@@ -28,7 +28,7 @@ let Geometry = module (
         export let y: float64 = 0.0;
     );
 
-    export const Quadrant = enum (First, Second, Third, Fourth);
+    export let Quadrant = enum (First, Second, Third, Fourth);
 
     export let Units = module (                  // nested module
         export let to_feet = func(meters: float64) -> float64 => meters * 3.28084;
@@ -60,7 +60,7 @@ import Std.Io.Console as console;          // standard library module
 import Std.Collections.HashMap as maps;    // module named after its type
 import Std.Program as program;
 
-const greet = func {
+let greet = func {
     console.print_line("Hello");
     let ages = maps.create<string, int>();    // factory function of the module
     let typed: maps.HashMap<string, int> = ages;   // the class inside the module

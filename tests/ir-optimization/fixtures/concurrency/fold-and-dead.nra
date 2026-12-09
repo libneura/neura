@@ -5,7 +5,7 @@
 import Std.Io.Console as console;
 import Std.Program as program;
 
-const work = func(label: string, steps: int) -> int {
+let work = func(label: string, steps: int) -> int {
     let total = 0;
     for (let i: int = 0; i < steps; i++) {
         total = total + i;
@@ -14,7 +14,7 @@ const work = func(label: string, steps: int) -> int {
     return total;
 };
 
-const folded = func -> int {
+let folded = func -> int {
     let total = 0;
     scope {
         if (2 + 2 == 4) {
@@ -36,7 +36,7 @@ const folded = func -> int {
     return total;
 };
 
-const after_return = func(flag: int) -> int {
+let after_return = func(flag: int) -> int {
     scope {
         let task = spawn work("returning", 3);
         if (flag > 0) {
@@ -47,7 +47,7 @@ const after_return = func(flag: int) -> int {
     }
 };
 
-const spin_limit = func(limit: int) -> int {
+let spin_limit = func(limit: int) -> int {
     let count = 0;
     scope {
         let helper = spawn work("helper", 4);

@@ -1,15 +1,15 @@
 // A generic generator instantiated with a type that holds a borrow keeps that parameter across a `yield`: E0477
 // after specialization, as for the same non-generic generator (review lang-m2b f04, f18d).
-const S = enum (Empty, Borrow(&int));
+let S = enum (Empty, Borrow(&int));
 
-const numbers = iterator<T>(chain: T) -> int {
+let numbers = iterator<T>(chain: T) -> int {
     yield 1;
     yield 2;
 };
 
 let total: int = 5;
 
-const count = func() -> int {
+let count = func() -> int {
     let sum: int = 0;
     for (let x in numbers<S>(S.Borrow(&total))) {
         sum += x;

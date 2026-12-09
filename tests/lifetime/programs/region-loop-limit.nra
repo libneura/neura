@@ -2,7 +2,7 @@
 import Std.Io.Console as console;
 import Std.Program as program;
 let total = 0;
-const accumulate = func(values: int[]) {
+let accumulate = func(values: int[]) {
     total += values[0];
 };
 let App = module:program.Entry (

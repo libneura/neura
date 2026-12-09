@@ -2,6 +2,6 @@
 let Named = interface (
     export let name = func() -> string => "n";
 );
-const Tag = record implements Named (text: string);
+let Tag = record implements Named (text: string);
 let named: Named = new Tag("t");
 let copy = with(named) { };

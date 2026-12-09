@@ -31,11 +31,13 @@ let Ring = class : Circle (
 );
 // Case 94: '.virtual' in a #Final class, and an override of a #Final class's
 // base.
-const Sealed = class (
+.Final
+let Sealed = class (
     export let size: int = 1;
         | virtual get: size;
 );
-const Disc = class : Shape (
+.Final
+let Disc = class : Shape (
     export override let label: string;
         | override get: "disc";
 );

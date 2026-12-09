@@ -1,4 +1,4 @@
-const run = func -> int {
+let run = func -> int {
     last rows: int[][] = [[1]];
     {
         last inner = [2];

@@ -54,7 +54,7 @@ import * from Std.Core.Optional;
 .Since("0.3.0")
 export let UnicodeScript = module (
     /// @brief A value of the Script property.
-    export const UnicodeScript = enum (
+    export let UnicodeScript = enum (
         Adlam, Ahom, AnatolianHieroglyphs, Arabic, Armenian, Avestan, Balinese, Bamum, BassaVah, Batak, Bengali,
         BeriaErfe, Bhaiksuki, Bopomofo, Brahmi, Braille, Buginese, Buhid, CanadianAboriginal, Carian,
         CaucasianAlbanian, Chakma, Cham, Cherokee, Chorasmian, Common, Coptic, Cuneiform, Cypriot, CyproMinoan,

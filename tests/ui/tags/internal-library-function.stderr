@@ -1,5 +1,5 @@
 error[E0911]: function 'of' is internal to its library
-   --> $DIR/internal-library-function.nra:5:63
+   --> $DIR/internal-library-function.nra:5:61
     |
   5 | ...nt64) -> pending.Pending<int> => pending.of<int>(request, request, new func() -> int => 0);
     |                                     ^^^^^^^^^^ used outside the library that declares it

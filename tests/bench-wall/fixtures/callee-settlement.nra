@@ -2,12 +2,12 @@ import Std.Io.Console as console;
 import Std.Program as program;
 
 .NoInline
-const step = func(value: int) -> int {
+let step = func(value: int) -> int {
     return value + 2;
 };
 
 .NoInline
-const accumulate = func(seed: int, count: int, use_step: bool) -> int {
+let accumulate = func(seed: int, count: int, use_step: bool) -> int {
     let total = seed;
     for (let index = 0; index < count; index += 1) {
         if (use_step) {

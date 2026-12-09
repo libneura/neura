@@ -17,29 +17,29 @@ import Std.Core.Pointer as pointer;
 import Std.Core.Result as result;
 import * from Std.Core.Unit;
 
-const start = func -> pending.Pending<result.Result<Unit>> => pending.start_sleep(durations.of_millis(1));
+let start = func -> pending.Pending<result.Result<Unit>> => pending.start_sleep(durations.of_millis(1));
 
-const ok = func(request: pending.Pending<result.Result<Unit>>) -> bool => match (request.wait()) {
+let ok = func(request: pending.Pending<result.Result<Unit>>) -> bool => match (request.wait()) {
     result.Result.Ok(_) => true,
     result.Result.Err(_) => false,
 };
 
-const cancel_it = func(request: pending.Pending<result.Result<Unit>>) -> bool {
+let cancel_it = func(request: pending.Pending<result.Result<Unit>>) -> bool {
     request.cancel();
     return true;
 };
 
-const abandon_it = func(request: pending.Pending<result.Result<Unit>>) -> bool {
+let abandon_it = func(request: pending.Pending<result.Result<Unit>>) -> bool {
     request.abandon();
     return true;
 };
 
-const wait_inside = func(guard: guarded.Guarded<pending.Pending<result.Result<Unit>>>) -> bool => guard.with<bool>(ok);
-const wait_locked = func(locked: pointer.LockedPointer<pending.Pending<result.Result<Unit>>>) -> bool =>
+let wait_inside = func(guard: guarded.Guarded<pending.Pending<result.Result<Unit>>>) -> bool => guard.with<bool>(ok);
+let wait_locked = func(locked: pointer.LockedPointer<pending.Pending<result.Result<Unit>>>) -> bool =>
     locked.with<bool>(ok);
-const cancel_inside = func(guard: guarded.Guarded<pending.Pending<result.Result<Unit>>>) -> bool =>
+let cancel_inside = func(guard: guarded.Guarded<pending.Pending<result.Result<Unit>>>) -> bool =>
     guard.with<bool>(cancel_it);
-const abandon_inside = func(guard: guarded.Guarded<pending.Pending<result.Result<Unit>>>) -> bool =>
+let abandon_inside = func(guard: guarded.Guarded<pending.Pending<result.Result<Unit>>>) -> bool =>
     guard.with<bool>(abandon_it);
 
 export let Main = module:program.Entry (

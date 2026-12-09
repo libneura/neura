@@ -10,7 +10,7 @@ let Circle = class : Shape (
     export let radius: int = 1;
 );
 
-const describe = func(shape: Shape, limit: int) -> string {
+let describe = func(shape: Shape, limit: int) -> string {
     let text = "none";
     if (shape is circle: Circle) {
         text = "circle " + circle.radius.to_string();

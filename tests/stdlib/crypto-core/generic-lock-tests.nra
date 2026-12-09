@@ -12,8 +12,8 @@ let Pair = class (
     };
 );
 
-const encode = func(value: Pair) -> uint8[list] => new([value.first, value.second]);
-const decode = func(bytes: uint8[list]) -> Pair => new Pair(bytes[0], bytes[1]);
+let encode = func(value: Pair) -> uint8[list] => new([value.first, value.second]);
+let decode = func(bytes: uint8[list]) -> Pair => new Pair(bytes[0], bytes[1]);
 
 let GenericLockTests = module (
     export let test_codec_representation_and_wipe = func {

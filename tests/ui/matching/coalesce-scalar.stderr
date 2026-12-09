@@ -1,8 +1,8 @@
 error[E0495]: invalid left operand of '??'
-  --> $DIR/coalesce-scalar.nra:12:45
+  --> $DIR/coalesce-scalar.nra:12:43
    |
-12 | const pick = func(count: int32) -> int32 => count ?? 0;
-   |                                             ^^^^^ int32 is not a reference or an Optional
+12 | let pick = func(count: int32) -> int32 => count ?? 0;
+   |                                           ^^^^^ int32 is not a reference or an Optional
    |
    = note: '??' gives its right operand when the left one is nil or None
 

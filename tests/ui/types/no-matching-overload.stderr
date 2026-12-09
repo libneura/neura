@@ -1,8 +1,8 @@
 error[E0408]: no matching overload of 'describe'
  --> $DIR/no-matching-overload.nra:7:12
   |
-3 | const describe = func(value: int) -> string => "number"
-  |       -------- this alternative takes (int32)
+3 | let describe = func(value: int) -> string => "number"
+  |     -------- this alternative takes (int32)
 4 |     or func(value: string) -> string => "text"
   |        ---- this alternative takes (string)
 5 |     or func(value: float64) -> string => "fraction"

@@ -9,7 +9,7 @@ let Circle = class : Shape (
     export let radius: int = 1;
 );
 
-const describe = func(shape: Shape, limit: int) -> string {
+let describe = func(shape: Shape, limit: int) -> string {
     match.is (shape) {
         circle: Circle if circle.radius > limit && limit >= 0 => {
             return "big circle " + circle.radius.to_string();

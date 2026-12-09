@@ -18,6 +18,6 @@ let Point = class (
     export let tag: Tag = new Tag();
 );
 
-const run = func(owner: UniquePointer<Point>) -> string {
+let run = func(owner: UniquePointer<Point>) -> string {
     return owner.with_read<string>(func(point: Point) -> string => point.tag.name);
 };

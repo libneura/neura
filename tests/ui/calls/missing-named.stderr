@@ -1,8 +1,8 @@
 error[E0407]: missing an argument for parameter 'a'
  --> $DIR/missing-named.nra:3:12
   |
-2 | const area = func(a: int, b: int) -> int => a * b;
-  |                   - 'a' is declared here
+2 | let area = func(a: int, b: int) -> int => a * b;
+  |                 - 'a' is declared here
 3 | let size = area(b: 2);
   |            ^^^^^^^^^^ 'a' has no default and is not given a value
   |

@@ -9,7 +9,7 @@ let Circle = class : Shape (
     export let radius: int = 1;
 );
 
-const describe = func(shape: Shape, a: bool, b: bool) -> string {
+let describe = func(shape: Shape, a: bool, b: bool) -> string {
     let parts = "";
     parts = parts + " " + (!a).to_string();
     parts = parts + " " + (!(a && b)).to_string();

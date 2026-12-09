@@ -13,13 +13,13 @@ let Report = class (
     export let flush = func() -> int64 => lines;
 );
 
-const work = func() -> int64 {
+let work = func() -> int64 {
     let report = new Report();
     report.add();
     return report.flush();
 };
 
-const run = func() {
+let run = func() {
     scope {
         spawn work();
     }

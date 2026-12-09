@@ -4,9 +4,9 @@ let Session = class (
     | get: { count += 1; return instance; };
 );
 .Pure
-const test = func(x: any) -> bool => x is Session;
+let test = func(x: any) -> bool => x is Session;
 .Pure
-const choose = func(x: any) -> bool => match.is (x) {
+let choose = func(x: any) -> bool => match.is (x) {
     Session => true,
     nil => false,
     _ => false,

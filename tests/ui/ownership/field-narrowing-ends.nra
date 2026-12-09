@@ -12,11 +12,11 @@ let Holder = class (
     export let owner: UniquePointer<Point> = nil;
 );
 
-const take = func(p: UniquePointer<Point>) -> int64 => 1;
+let take = func(p: UniquePointer<Point>) -> int64 => 1;
 
-const helper = func(holder: Holder) {};
+let helper = func(holder: Holder) {};
 
-const run = func(holder: Holder, other: Holder, third: Holder) -> int64 {
+let run = func(holder: Holder, other: Holder, third: Holder) -> int64 {
     if (holder.owner) {
         holder.owner = nil;
         return take(holder.owner.move());

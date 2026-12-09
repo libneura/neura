@@ -6,14 +6,14 @@ let Recursive = module (
         export let text: string = "";
     );
 
-    .[Immutable]
-    const Link = class (
+    .[Final, Immutable]
+    let Link = class (
         export last cause: Chain;
 
-        export const init = func(value: Chain) {
+        export let init = func(value: Chain) {
             cause = value;
         };
     );
 
-    const Chain = enum (End, Note(Notes), More(Link));
+    let Chain = enum (End, Note(Notes), More(Link));
 );

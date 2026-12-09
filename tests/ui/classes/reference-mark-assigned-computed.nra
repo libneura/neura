@@ -1,6 +1,6 @@
 // E0293 without a fix: a '&' before a computed value that an assignment
 // stores; a reference reaches a variable or a field, not a computed value.
-const run = func {
+let run = func {
     let count = 1;
     let other = 2;
     other = &(count + 1);

@@ -3,6 +3,6 @@
 let Box = class (
     export let size: int = 2;
 );
-const look = func(box: Box) -> int {
+let look = func(box: Box) -> int {
     return box.sise;
 };

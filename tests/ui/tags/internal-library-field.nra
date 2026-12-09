@@ -3,5 +3,5 @@
 // usable from a program.
 import Std.Crypto.Asymmetric.Rsa as rsa;
 
-const bits = func(key: rsa.RsaPublicKey) -> int => key.bits();
-const numbers = func(key: rsa.RsaPublicKey) -> string => key.core.to_string();
+let bits = func(key: rsa.RsaPublicKey) -> int => key.bits();
+let numbers = func(key: rsa.RsaPublicKey) -> string => key.core.to_string();

@@ -76,7 +76,7 @@ A function can return a fresh array and its backing arrays by transferring their
 
 <!-- example: check -->
 ```neura
-const grid = func(limit: int) -> int[][] {
+let grid = func(limit: int) -> int[][] {
     last shared = 0 .. limit;
     return [shared, [9], shared];
 };

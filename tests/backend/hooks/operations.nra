@@ -5,7 +5,7 @@ import Std.Program as program;
 let Session = class (
     export let id: int32 = 0;
 );
-const touch = func(s: Session) -> int32 {
+let touch = func(s: Session) -> int32 {
     return s.id;
 };
 let App = module:program.Entry (

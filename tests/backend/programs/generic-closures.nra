@@ -31,8 +31,8 @@ let GenericClosures = module:program.Entry (
         };
     };
 
-    const Action = enum (Callback(func() -> int));
-    const Deferred = enum<T> (Callback(func() -> T));
+    let Action = enum (Callback(func() -> int));
+    let Deferred = enum<T> (Callback(func() -> T));
 
     let remember_action = func<T>(value: T) -> Action {
         return Action.Callback(read_later<T>(value));

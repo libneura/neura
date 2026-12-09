@@ -29,20 +29,20 @@ import Std.Crypto.Pki.DerWriter as writer;
 .Since("0.3.0")
 export let Csr = module (
     /// @brief One Attribute: a type and the DER of each of its values.
-    .[Since("0.3.0")]
-    export const Attribute = class (
+    .[Final, Since("0.3.0")]
+    export let Attribute = class (
         export last type: Oid;
         export last values: uint8[list][list];
 
-        export const init = func(attribute: Oid, value_ders: uint8[list][list]) {
+        export let init = func(attribute: Oid, value_ders: uint8[list][list]) {
             type = attribute;
             values = value_ders;
         };
 
         /// @brief The DER of SEQUENCE { type, SET OF values }.
-        export const encode = func -> uint8[list] => writer.sequence(new([writer.oid(type), writer.set(values)]));
+        export let encode = func -> uint8[list] => writer.sequence(new([writer.oid(type), writer.set(values)]));
 
-        export override const equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other !is Attribute) {
                 return false;
             }
@@ -52,17 +52,17 @@ export let Csr = module (
                 && same(a, b);
         };
 
-        export override const hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             last a = encode();
             return der.hash_range(a, 0, a.length);
         };
 
-        export override const to_string = func -> string => "Attribute(<redacted>)";
+        export override let to_string = func -> string => "Attribute(<redacted>)";
     );
 
     /// @brief A parsed certification request. Equal requests have equal DER.
-    .[Since("0.3.0")]
-    export const CertificationRequest = class (
+    .[Final, Since("0.3.0")]
+    export let CertificationRequest = class (
         export last der_bytes: uint8[list];
         /// @brief The DER of CertificationRequestInfo, which the signature covers.
         export last info_bytes: uint8[list];
@@ -77,7 +77,7 @@ export let Csr = module (
 
         /// @brief Takes the parts a successful `parse` read.
         .Internal
-        export const init = func(encoded: uint8[list], info: uint8[list], name: Name, key: SubjectPublicKeyInfo,
+        export let init = func(encoded: uint8[list], info: uint8[list], name: Name, key: SubjectPublicKeyInfo,
             attrs: Attribute[list], requested: Extension[list], password: Optional<string>,
             algorithm: AlgorithmIdentifier, signature_bytes: uint8[list]) {
             der_bytes = encoded;
@@ -96,7 +96,7 @@ export let Csr = module (
         /// supplied verifier overrides the library's AlgorithmVerifier.
         /// @see [Std.Crypto.Pki.Csr](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Pki-Csr)
         .[NoDiscard, Since("0.3.0")]
-        export const verify_signature = func -> SignatureCheck {
+        export let verify_signature = func -> SignatureCheck {
             return verify_signature(new algorithm_verifier.AlgorithmVerifier());
         } or func(verifier: SignatureVerifier) -> SignatureCheck {
             return match (parse(der_bytes)) {
@@ -108,7 +108,7 @@ export let Csr = module (
 
         /// @brief The requested subjectAltName entries, if the extensionRequest has them.
         .NoDiscard
-        export const subject_alt_names = func -> Result<Optional<GeneralName[list]>> {
+        export let subject_alt_names = func -> Result<Optional<GeneralName[list]>> {
             for (let e in extensions) {
                 if (e.oid.matches(oids.SubjectAltName)) {
                     return Result<Optional<GeneralName[list]>>.Ok(Optional<GeneralName[list]>.Some(
@@ -118,13 +118,13 @@ export let Csr = module (
             return Result<Optional<GeneralName[list]>>.Ok(Optional<GeneralName[list]>.None);
         };
 
-        export override const equals = func(other: class) -> bool => other is CertificationRequest
+        export override let equals = func(other: class) -> bool => other is CertificationRequest
             && same(der_bytes, (other as CertificationRequest).der_bytes);
 
-        export override const hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
+        export override let hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
 
         /// @brief A fixed placeholder for a request that may contain a challenge password.
-        export override const to_string = func -> string => "CertificationRequest(<redacted>)";
+        export override let to_string = func -> string => "CertificationRequest(<redacted>)";
     );
 
     let extensions_module_names = func(value: uint8[list]) -> Result<GeneralName[list]> =>

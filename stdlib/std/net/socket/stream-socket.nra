@@ -20,7 +20,7 @@ export let StreamSocket = module (
 
     /// @brief Which direction `shutdown` ends: reading, writing (the peer then reads the end of the stream), or
     /// both.
-    export const Shutdown = enum (Read, Write, Both);
+    export let Shutdown = enum (Read, Write, Both);
 
     /// @brief A connected byte stream between two addresses of type `Addr`.
     export let StreamSocket = interface<Addr>:Transport<uint8[list], uint8[list]> (

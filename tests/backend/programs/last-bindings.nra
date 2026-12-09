@@ -3,7 +3,7 @@
 import Std.Io.Console as console;
 import Std.Program as program;
 
-const Shape = enum(Circle(int), Square(int), Dot);
+let Shape = enum(Circle(int), Square(int), Dot);
 
 /// A class whose `last` fields each `init` overload assigns exactly once.
 let Account = class(
@@ -39,7 +39,7 @@ let Node = class(
     export let last: bool = false;
 );
 
-const classify = func(flag: bool, count: int) -> string {
+let classify = func(flag: bool, count: int) -> string {
     last label: string;
     if (flag && count > 0) {
         label = "positive";
@@ -51,7 +51,7 @@ const classify = func(flag: bool, count: int) -> string {
     return label;
 };
 
-const area = func(shape: Shape) -> int {
+let area = func(shape: Shape) -> int {
     last result: int;
     match (shape) {
         Shape.Circle(radius) => {
@@ -67,7 +67,7 @@ const area = func(shape: Shape) -> int {
     return result;
 };
 
-const first_even = func(values: int[]) -> int {
+let first_even = func(values: int[]) -> int {
     for (let value: int in values) {
         // Declared inside the loop body, so each iteration assigns its own.
         last half: int;
@@ -79,7 +79,7 @@ const first_even = func(values: int[]) -> int {
     return -1;
 };
 
-const early = func(limit: int) -> int {
+let early = func(limit: int) -> int {
     last bound: int;
     if (limit < 0) {
         return 0;
@@ -90,7 +90,7 @@ const early = func(limit: int) -> int {
 };
 
 // A function value: called, and reassigned.
-const tail_value = func(values: int[]) -> int {
+let tail_value = func(values: int[]) -> int {
     let last_ = func(items: int[]) -> int => items[items.length - 1];
     let first = last_(values);
     last_ = func(items: int[]) -> int => items[0];

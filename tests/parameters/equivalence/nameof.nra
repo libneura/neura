@@ -11,7 +11,7 @@ let Invoice = class (
     };
 );
 
-const make = func -> Invoice {
+let make = func -> Invoice {
     console.print_line("evaluated");
     return new Invoice();
 };

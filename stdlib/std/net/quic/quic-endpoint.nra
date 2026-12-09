@@ -25,8 +25,8 @@ import * from Std.Core.Unit;
 export let QuicEndpoint = module (
     /// @brief A listening QUIC endpoint.
     /// Made by `bind` of this module; its constructor is internal.
-    .[Immutable]
-    export const QuicEndpoint = class implements Listener<SocketAddr, QuicConnection> (
+    .[Final, Immutable]
+    export let QuicEndpoint = class implements Listener<SocketAddr, QuicConnection> (
         /// @brief The provider's endpoint ID.
         last id: int64;
         /// @brief The bound address with the chosen port.
@@ -38,7 +38,7 @@ export let QuicEndpoint = module (
 
         /// @brief Use `bind`: only the library holds the seal and the provider's ID.
         .Internal
-        export const init = func(seal: host.Seal, endpoint: int64, address: SocketAddr, default_timeout: int64,
+        export let init = func(seal: host.Seal, endpoint: int64, address: SocketAddr, default_timeout: int64,
             read_timeout: int64) {
             id = endpoint;
             bound = address;
@@ -47,21 +47,21 @@ export let QuicEndpoint = module (
         };
 
         /// @brief The bound address.
-        export const address = func -> SocketAddr => bound;
+        export let address = func -> SocketAddr => bound;
 
         /// @brief Waits for the next connection and completes its handshake within the configured handshake
         /// timeout (`Listener`).
         .NoDiscard
-        export const accept = func -> Result<QuicConnection> => accept_nanos(timeout_nanos);
+        export let accept = func -> Result<QuicConnection> => accept_nanos(timeout_nanos);
 
         /// @brief As `accept`, within `timeout` (zero: none). A separate name, because `accept` implements
         /// `Listener` and an overload group cannot.
         .[NoDiscard, Since("0.3.1")]
-        export const accept_within = func(timeout: Duration) -> Result<QuicConnection> =>
+        export let accept_within = func(timeout: Duration) -> Result<QuicConnection> =>
             accept_nanos(support.timeout_nanos(timeout));
 
         /// @brief Closes the endpoint and every connection it accepted, and releases the port.
-        export const close = func -> Result<Unit> {
+        export let close = func -> Result<Unit> {
             return match (host.close(id, 0, "", 0)) {
                 host.CloseOutcome.Ok(_) => bytes.ok(),
                 host.CloseOutcome.Error(code) => Result<Unit>.Err(host.error_of(code, "close failed", bound.to_string())),
@@ -69,9 +69,9 @@ export let QuicEndpoint = module (
         };
 
         /// @brief Text such as "QuicEndpoint(0.0.0.0:443)".
-        export override const to_string = func -> string => "QuicEndpoint(" + bound.to_string() + ")";
+        export override let to_string = func -> string => "QuicEndpoint(" + bound.to_string() + ")";
 
-        const accept_nanos = func(nanos: int64) -> Result<QuicConnection> {
+        let accept_nanos = func(nanos: int64) -> Result<QuicConnection> {
             return match (host.accept(id, nanos)) {
                 host.ConnectionOutcome.Ok(accepted) =>
                     connection_of(host.Seal.Library, accepted, bound.to_string(), false, read_nanos, ""),
@@ -82,20 +82,20 @@ export let QuicEndpoint = module (
 
         /// @brief The provider's endpoint ID, for `Std.Net.Quic.QuicPending`.
         .[Hidden, Internal]
-        export const provider_id = func -> int64 => id;
+        export let provider_id = func -> int64 => id;
 
         /// @brief The default accept timeout in nanoseconds, for `Std.Net.Quic.QuicPending`.
         .[Hidden, Internal]
-        export const default_nanos = func -> int64 => timeout_nanos;
+        export let default_nanos = func -> int64 => timeout_nanos;
 
         /// @brief The connection an accept answered, as `accept` returns it; for `Std.Net.Quic.QuicPending`.
         .[Hidden, Internal]
-        export const accepted = func(answer: (int64, string, bool, string, int)) -> Result<QuicConnection> =>
+        export let accepted = func(answer: (int64, string, bool, string, int)) -> Result<QuicConnection> =>
             connection_of(host.Seal.Library, answer, bound.to_string(), false, read_nanos, "");
 
         /// @brief The error of a failed accept, as `accept` returns it; for `Std.Net.Quic.QuicPending`.
         .[Hidden, Internal]
-        export const accept_failed = func(code: uint32) -> Result<QuicConnection> =>
+        export let accept_failed = func(code: uint32) -> Result<QuicConnection> =>
             Result<QuicConnection>.Err(host.error_of(code, "QUIC accept failed", bound.to_string()));
     );
 

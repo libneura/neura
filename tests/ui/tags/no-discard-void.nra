@@ -1,4 +1,4 @@
 // #NoDiscard on a function that returns nothing (E0916).
 .NoDiscard
-const log = func(message: string) -> void {
+let log = func(message: string) -> void {
 };

@@ -9,11 +9,11 @@ synchronized let Log = class implements closeable.Closeable (
     export let close = func -> Result<Unit> => Result<Unit>.Ok(Unit.Value);
 );
 
-const use = func(log: Log) -> void {
+let use = func(log: Log) -> void {
     log.write();
 };
 
-const work = func() -> Result<int> {
+let work = func() -> Result<int> {
     scope {
         using (const log = new Log()) {
             spawn use(log);

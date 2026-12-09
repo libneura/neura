@@ -5,7 +5,7 @@
 export let Ordering = module (
     /// @brief The three outcomes of comparing a left operand to a right operand.
     .Since("0.1.0")
-    export const Ordering = enum (Less, Equal, Greater);
+    export let Ordering = enum (Less, Equal, Greater);
 
     /// @brief Swaps Less and Greater while preserving Equal.
     .[Pure, ThreadSafe]

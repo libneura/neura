@@ -122,8 +122,8 @@ export let H2Session = module (
     };
 
     /// @brief What a session advertises and enforces.
-    .[Immutable]
-    export const Limits = class (
+    .[Final, Immutable]
+    export let Limits = class (
         /// @brief SETTINGS_MAX_HEADER_LIST_SIZE, 1 through `HardHeaderListLimit`.
         export last header_list_limit: int;
         /// @brief SETTINGS_MAX_CONCURRENT_STREAMS for streams the peer opens.
@@ -138,7 +138,7 @@ export let H2Session = module (
         /// @brief Checked limits. A header-list limit outside 1 through 65,536, streams below 1, a window
         /// outside 1 through 2^31-1, a negative body limit or a connection buffer outside 1 through
         /// `MaxConnectionBuffer` traps with "invalid argument: h2 limits".
-        export const init = func(list_limit: int, streams: int, window: int, body: int, buffer: int) {
+        export let init = func(list_limit: int, streams: int, window: int, body: int, buffer: int) {
             if (list_limit < 1 || list_limit > HardHeaderListLimit || streams < 1 || window < 1 || body < 0
                 || buffer < 1 || buffer > MaxConnectionBuffer || buffer < body
                 || (window as int64) * (streams as int64) > (buffer as int64)) {
@@ -152,13 +152,14 @@ export let H2Session = module (
         };
 
         /// @brief The fields by name.
-        export override const to_string = func -> string => "H2Session.Limits{list=" + header_list_limit.to_string()
+        export override let to_string = func -> string => "H2Session.Limits{list=" + header_list_limit.to_string()
             + ", streams=" + max_streams.to_string() + ", window=" + stream_window.to_string() + ", body="
             + max_body.to_string() + ", buffer=" + connection_buffer.to_string() + "}";
     );
 
     /// @brief One received frame.
-    export const Frame = class (
+    .Final
+    export let Frame = class (
         /// @brief The frame type.
         export last kind: int;
         /// @brief The flags.
@@ -169,7 +170,7 @@ export let H2Session = module (
         export last payload: uint8[list];
 
         /// @brief The parts.
-        export const init = func(frame_kind: int, frame_flags: int, frame_stream: int, data: uint8[list]) {
+        export let init = func(frame_kind: int, frame_flags: int, frame_stream: int, data: uint8[list]) {
             kind = frame_kind;
             flags = frame_flags;
             stream = frame_stream;
@@ -177,16 +178,16 @@ export let H2Session = module (
         };
 
         /// @brief "Frame(TYPE, FLAGS, STREAM, LENGTH)".
-        export override const to_string = func -> string => "Frame(" + kind.to_string() + ", " + flags.to_string()
+        export override let to_string = func -> string => "Frame(" + kind.to_string() + ", " + flags.to_string()
             + ", " + stream.to_string() + ", " + payload.length.to_string() + ")";
     );
 
     /// @brief Stream states (section 5.1) as far as a session tracks them.
-    export const StreamState = enum (Open, HalfClosedLocal, HalfClosedRemote, Closed);
+    export let StreamState = enum (Open, HalfClosedLocal, HalfClosedRemote, Closed);
 
     /// @brief One stream's state, buffers and outcome.
-    .[NotThreadSafe]
-    export const Stream = class (
+    .[Final, NotThreadSafe]
+    export let Stream = class (
         /// @brief The stream identifier.
         export last id: int;
         /// @brief The state.
@@ -231,7 +232,7 @@ export let H2Session = module (
         export let failure: Optional<Error> = Optional<Error>.None;
 
         /// @brief A new open stream.
-        export const init = func(stream_id: int, send: int64, receive: int64, body: int) {
+        export let init = func(stream_id: int, send: int64, receive: int64, body: int) {
             id = stream_id;
             send_window = send;
             receive_window = receive;
@@ -239,16 +240,16 @@ export let H2Session = module (
         };
 
         /// @brief Whether the request or response is complete: fields and END_STREAM, or a failure.
-        export const complete = func -> bool => (has_fields && ended) || optional_failed();
+        export let complete = func -> bool => (has_fields && ended) || optional_failed();
 
         /// @brief Whether the stream failed.
-        export const optional_failed = func -> bool => match (failure) {
+        export let optional_failed = func -> bool => match (failure) {
             Optional.Some(_) => true,
             Optional.None => false,
         };
 
         /// @brief "Stream(ID, STATE)".
-        export override const to_string = func -> string => "Stream(" + id.to_string() + ", " + state.to_string() + ")";
+        export override let to_string = func -> string => "Stream(" + id.to_string() + ", " + state.to_string() + ")";
     );
 
     /// @brief Asked before each read of a session's transport: it sets how long the read may wait, or fails it with a
@@ -263,8 +264,8 @@ export let H2Session = module (
     );
 
     /// @brief One HTTP/2 connection, client or server side.
-    .[NotThreadSafe]
-    export const Session = class (
+    .[Final, NotThreadSafe]
+    export let Session = class (
         /// @brief The byte transport.
         last wire: Transport<uint8[list], uint8[list]>;
         /// @brief Whether this end is the server.
@@ -345,7 +346,7 @@ export let H2Session = module (
         let block_end_stream: bool = false;
 
         /// @brief A session over `transport`; `start` opens it.
-        export const init = func(transport: Transport<uint8[list], uint8[list]>, is_server: bool, advertised: Limits) {
+        export let init = func(transport: Transport<uint8[list], uint8[list]>, is_server: bool, advertised: Limits) {
             wire = transport;
             server = is_server;
             limits = advertised;
@@ -357,7 +358,7 @@ export let H2Session = module (
         /// @brief Sends the preface (a client) or checks the client's (a server), then SETTINGS and the connection
         /// WINDOW_UPDATE.
         .NoDiscard
-        export const start = func -> Result<Unit> {
+        export let start = func -> Result<Unit> {
             last out: uint8[list] = new;
             if (server) {
                 last expected = strings.to_bytes(Preface);
@@ -396,7 +397,7 @@ export let H2Session = module (
         /// @brief Reads and processes one frame: false when the peer closed the connection at a frame boundary.
         /// A connection error has closed the session.
         .NoDiscard
-        export const pump = func -> Result<bool> {
+        export let pump = func -> Result<bool> {
             return unless (!closed) Result<bool>.Err(custom(ClosedCode, "the HTTP/2 connection is closed"));
             match (read_frame()?) {
                 Optional.None => {
@@ -416,7 +417,7 @@ export let H2Session = module (
         };
 
         /// @brief The stream `id`, or `None` once it is closed and dropped.
-        export const find = func(id: int) -> Optional<Stream> {
+        export let find = func(id: int) -> Optional<Stream> {
             for (let stream in streams) {
                 if (stream.id == id) {
                     return Optional<Stream>.Some(stream);
@@ -427,7 +428,7 @@ export let H2Session = module (
 
         /// @brief Opens a stream with a request's header fields (a client), with `max_body` as its response limit.
         .NoDiscard
-        export const open = func(fields: (string, string)[list], end_stream: bool, max_body: int) -> Result<Stream> {
+        export let open = func(fields: (string, string)[list], end_stream: bool, max_body: int) -> Result<Stream> {
             return unless (!closed) Result<Stream>.Err(custom(ClosedCode, "the HTTP/2 connection is closed"));
             if (goaway_last >= 0) {
                 return Result<Stream>.Err(custom(NotProcessedCode, "the server sent GOAWAY"));
@@ -464,7 +465,7 @@ export let H2Session = module (
 
         /// @brief Sends a header block (HEADERS and CONTINUATION) on `stream`, ending it when `end_stream`.
         .NoDiscard
-        export const send_fields = func(stream: Stream, fields: (string, string)[list], end_stream: bool) -> Result<Unit> {
+        export let send_fields = func(stream: Stream, fields: (string, string)[list], end_stream: bool) -> Result<Unit> {
             let size: int64 = 0;
             for (let field in fields) {
                 let (name, value) = field;
@@ -497,7 +498,7 @@ export let H2Session = module (
         /// needed, and ends the stream when `end_stream`. An empty final DATA frame needs no window (section
         /// 6.9.1), so it goes out whatever the windows are, a negative stream window included.
         .NoDiscard
-        export const send_data = func(stream: Stream, data: uint8[list], end_stream: bool) -> Result<Unit> {
+        export let send_data = func(stream: Stream, data: uint8[list], end_stream: bool) -> Result<Unit> {
             let at = 0;
             while (true) {
                 fail_if_reset(stream)?;
@@ -551,7 +552,7 @@ export let H2Session = module (
 
         /// @brief Takes the body received on `stream` so far.
         .NoDiscard
-        export const take_data = func(stream: Stream) -> uint8[list] {
+        export let take_data = func(stream: Stream) -> uint8[list] {
             last got = stream.data;
             stream.data = new;
             buffered -= got.length as int64;
@@ -568,7 +569,7 @@ export let H2Session = module (
         };
 
         /// @brief Resets `stream` with `code` and drops it; the peer's late frames on it are then discarded.
-        export const reset = func(stream: Stream, code: int) {
+        export let reset = func(stream: Stream, code: int) {
             if (!closed && stream.state != StreamState.Closed) {
                 last out: uint8[list] = new;
                 append_frame(out, RstStream, 0, stream.id, code_payload(code));
@@ -579,7 +580,7 @@ export let H2Session = module (
         };
 
         /// @brief Drops a stream this end has finished with, and the body it still buffers.
-        export const drop = func(stream: Stream) {
+        export let drop = func(stream: Stream) {
             buffered -= stream.data.length as int64;
             stream.data = new;
             stream.state = StreamState.Closed;
@@ -594,7 +595,7 @@ export let H2Session = module (
 
         /// @brief Sends GOAWAY with NO_ERROR and closes the transport. Closing again does nothing.
         .NoDiscard
-        export const close = func -> Result<Unit> {
+        export let close = func -> Result<Unit> {
             return unless (!closed) bytes.ok();
             goaway();
             return wire.close();
@@ -602,7 +603,7 @@ export let H2Session = module (
 
         /// @brief Sends GOAWAY with NO_ERROR and ends the session, leaving the transport open for its owner to drain
         /// and close. Does nothing once the session is closed.
-        export const goaway = func {
+        export let goaway = func {
             if (closed) {
                 return;
             }
@@ -613,7 +614,7 @@ export let H2Session = module (
         };
 
         /// @brief Ends the connection with GOAWAY `code` and returns the Custom error of the connection error.
-        export const fail_connection = func(code: int, reason: string) -> Error {
+        export let fail_connection = func(code: int, reason: string) -> Error {
             if (!closed) {
                 closed = true;
                 last out: uint8[list] = new;
@@ -625,15 +626,15 @@ export let H2Session = module (
         };
 
         /// @brief The transport the connection runs over.
-        export const transport = func -> Transport<uint8[list], uint8[list]> => wire;
+        export let transport = func -> Transport<uint8[list], uint8[list]> => wire;
 
         /// @brief Ends the connection after an operation's wait failed (`pump` leaves it open then): GOAWAY with
         /// INTERNAL_ERROR if the wire still takes it, then the wire is closed. Returns `problem`.
-        export const end_after = func(problem: Error) -> Error => abort(InternalError, problem);
+        export let end_after = func(problem: Error) -> Error => abort(InternalError, problem);
 
         /// @brief Ends the connection after the wire failed or the peer stopped mid-frame: GOAWAY with `code` if the
         /// wire still takes it, then the wire is closed. Returns `problem`.
-        const abort = func(code: int, problem: Error) -> Error {
+        let abort = func(code: int, problem: Error) -> Error {
             if (!closed) {
                 closed = true;
                 last out: uint8[list] = new;
@@ -646,7 +647,7 @@ export let H2Session = module (
 
         /// @brief Sends `out`; a failed send closes the connection. On a server, a send that found the connection
         /// reset first reads what the client sent before it went, for its GOAWAY (`read_after_reset`).
-        const transmit = func(out: uint8[list]) -> Result<Unit> {
+        let transmit = func(out: uint8[list]) -> Result<Unit> {
             match (guard) {
                 Optional.Some(asked) => {
                     asked.before_write();
@@ -677,7 +678,7 @@ export let H2Session = module (
         /// frame boundary, means the client ended the connection in order (`peer_ended`). Only GOAWAY is applied; the
         /// other frames are discarded unprocessed, as the session is closed. A reset connection has nothing left to
         /// wait for, so these reads end at once.
-        const read_after_reset = func {
+        let read_after_reset = func {
             for (let frames = 0; frames < MaxFramesAfterReset; frames++) {
                 match (read_frame()) {
                     Result.Ok(found) => {
@@ -704,10 +705,10 @@ export let H2Session = module (
         };
 
         /// @brief How many reset streams the session remembers: `RecentResets`, or four times its stream limit.
-        const record_limit = func -> int => if (limits.max_streams * 4 > RecentResets) limits.max_streams * 4 else RecentResets;
+        let record_limit = func -> int => if (limits.max_streams * 4 > RecentResets) limits.max_streams * 4 else RecentResets;
 
         /// @brief Records a stream this end reset, forgetting the oldest beyond `record_limit()`.
-        const remember_reset = func(id: int, allowance: int64) {
+        let remember_reset = func(id: int, allowance: int64) {
             recent_resets.append(id);
             reset_allowance.append(if (allowance > 0) allowance else 0);
             if (recent_resets.length > record_limit()) {
@@ -724,7 +725,7 @@ export let H2Session = module (
 
         /// @brief Charges `length` octets of late DATA on the recently reset stream `id`; true when they pass the
         /// window that was outstanding at the reset.
-        const past_allowance = func(id: int, length: int64) -> bool {
+        let past_allowance = func(id: int, length: int64) -> bool {
             for (let i = 0; i < recent_resets.length; i++) {
                 if (recent_resets[i] == id) {
                     reset_allowance[i] -= length;
@@ -735,7 +736,7 @@ export let H2Session = module (
         };
 
         /// @brief Whether this end recently reset stream `id`.
-        const recently_reset = func(id: int) -> bool {
+        let recently_reset = func(id: int) -> bool {
             for (let other in recent_resets) {
                 if (other == id) {
                     return true;
@@ -745,11 +746,11 @@ export let H2Session = module (
         };
 
         /// @brief "H2Session(client|server, N streams)".
-        export override const to_string = func -> string => "H2Session(" + (if (server) "server" else "client") + ", "
+        export override let to_string = func -> string => "H2Session(" + (if (server) "server" else "client") + ", "
             + streams.length.to_string() + " streams)";
 
         /// @brief Reads more bytes into the input; false at the end of the peer's data.
-        const fill = func -> Result<bool> {
+        let fill = func -> Result<bool> {
             if (input_at > 0 && input_at * 2 > input.length) {
                 input = bytes.copy_range(input, input_at, input.length);
                 input_at = 0;
@@ -790,7 +791,7 @@ export let H2Session = module (
         };
 
         /// @brief The next frame, or `None` at the end of the peer's data between frames.
-        const read_frame = func -> Result<Optional<Frame>> {
+        let read_frame = func -> Result<Optional<Frame>> {
             while (input.length - input_at < 9) {
                 if (!fill()?) {
                     if (input.length == input_at) {
@@ -822,7 +823,7 @@ export let H2Session = module (
         };
 
         /// @brief Applies one frame (section 6).
-        const process = func(frame: Frame) -> Result<Unit> {
+        let process = func(frame: Frame) -> Result<Unit> {
             if (block_stream != 0 && (frame.kind != Continuation || frame.stream != block_stream)) {
                 return Result<Unit>.Err(fail_connection(ProtocolError, "a frame interrupted a header block"));
             }
@@ -924,7 +925,7 @@ export let H2Session = module (
             return bytes.ok();
         };
 
-        const on_data = func(frame: Frame) -> Result<Unit> {
+        let on_data = func(frame: Frame) -> Result<Unit> {
             if (frame.stream == 0) {
                 return Result<Unit>.Err(fail_connection(ProtocolError, "DATA on stream 0"));
             }
@@ -1030,7 +1031,7 @@ export let H2Session = module (
             }
         };
 
-        const on_headers = func(frame: Frame) -> Result<Unit> {
+        let on_headers = func(frame: Frame) -> Result<Unit> {
             if (frame.stream == 0) {
                 return Result<Unit>.Err(fail_connection(ProtocolError, "HEADERS on stream 0"));
             }
@@ -1054,7 +1055,7 @@ export let H2Session = module (
             return on_block(frame.stream);
         };
 
-        const on_continuation = func(frame: Frame) -> Result<Unit> {
+        let on_continuation = func(frame: Frame) -> Result<Unit> {
             if (block_stream == 0 || frame.stream != block_stream) {
                 return Result<Unit>.Err(fail_connection(ProtocolError, "CONTINUATION without a header block"));
             }
@@ -1074,7 +1075,7 @@ export let H2Session = module (
             return bytes.ok();
         };
 
-        const check_block_size = func -> Result<Unit> {
+        let check_block_size = func -> Result<Unit> {
             if ((block.length as int64) > (limits.header_list_limit as int64) * 4) {
                 return Result<Unit>.Err(fail_connection(EnhanceYourCalm,
                     "a header block larger than four times the header-list limit"));
@@ -1083,7 +1084,7 @@ export let H2Session = module (
         };
 
         /// @brief A complete header block for stream `id`.
-        const on_block = func(id: int) -> Result<Unit> {
+        let on_block = func(id: int) -> Result<Unit> {
             last decoded = decoder.decode(block, limits.header_list_limit);
             block = new;
             let fields: (string, string)[list] = new;
@@ -1173,7 +1174,7 @@ export let H2Session = module (
         };
 
         /// @brief A header block on an open stream: a response's (a client), or trailers.
-        const on_more_fields = func(stream: Stream, fields: (string, string)[list]) -> Result<Unit> {
+        let on_more_fields = func(stream: Stream, fields: (string, string)[list]) -> Result<Unit> {
             if (stream.ended || stream.state == StreamState.HalfClosedRemote) {
                 return stream_error(stream.id, StreamClosed, "HEADERS after END_STREAM");
             }
@@ -1218,7 +1219,7 @@ export let H2Session = module (
         };
 
         /// @brief END_STREAM on `stream`: a content-length must match the DATA received (section 8.1.1).
-        const finish_remote = func(stream: Stream) -> Result<Unit> {
+        let finish_remote = func(stream: Stream) -> Result<Unit> {
             if (stream.expected_length >= 0 && stream.received != stream.expected_length) {
                 return stream_error(stream.id, ProtocolError, "the DATA does not match the content-length");
             }
@@ -1227,7 +1228,7 @@ export let H2Session = module (
         };
 
         /// @brief Counts one control frame; past `ControlFloodLimit` in a row the connection ends.
-        const count_control = func -> Result<Unit> {
+        let count_control = func -> Result<Unit> {
             control_run++;
             if (control_run > ControlFloodLimit) {
                 return Result<Unit>.Err(fail_connection(EnhanceYourCalm, "too many control frames"));
@@ -1236,14 +1237,14 @@ export let H2Session = module (
         };
 
         /// @brief A HEADERS that opens a stream, received or sent: both flood runs start again.
-        const end_runs = func {
+        let end_runs = func {
             control_run = 0;
             ping_run = 0;
             progress_octets = 0;
         };
 
         /// @brief DATA content sent or received: the control-frame run ends after `ProgressOctets` of it.
-        const progress = func(octets: int64) {
+        let progress = func(octets: int64) {
             progress_octets += octets;
             if (progress_octets >= ProgressOctets) {
                 control_run = 0;
@@ -1252,12 +1253,12 @@ export let H2Session = module (
         };
 
         /// @brief END_STREAM sent or received: the control-frame run ends.
-        const ended_a_stream = func {
+        let ended_a_stream = func {
             control_run = 0;
             progress_octets = 0;
         };
 
-        const on_settings = func(frame: Frame) -> Result<Unit> {
+        let on_settings = func(frame: Frame) -> Result<Unit> {
             if (frame.stream != 0) {
                 return Result<Unit>.Err(fail_connection(ProtocolError, "SETTINGS on a stream"));
             }
@@ -1333,7 +1334,7 @@ export let H2Session = module (
             return transmit(out);
         };
 
-        const on_window_update = func(frame: Frame) -> Result<Unit> {
+        let on_window_update = func(frame: Frame) -> Result<Unit> {
             if (frame.payload.length != 4) {
                 return Result<Unit>.Err(fail_connection(FrameSizeError, "WINDOW_UPDATE is not 4 octets"));
             }
@@ -1369,7 +1370,7 @@ export let H2Session = module (
             }
         };
 
-        const on_reset = func(frame: Frame) -> Result<Unit> {
+        let on_reset = func(frame: Frame) -> Result<Unit> {
             if (frame.stream == 0) {
                 return Result<Unit>.Err(fail_connection(ProtocolError, "RST_STREAM on stream 0"));
             }
@@ -1397,7 +1398,7 @@ export let H2Session = module (
         };
 
         /// @brief Resets stream `id` with `code`: the stream fails with `reason`, the connection goes on.
-        const stream_error = func(id: int, code: int, reason: string) -> Result<Unit> {
+        let stream_error = func(id: int, code: int, reason: string) -> Result<Unit> {
             last out: uint8[list] = new;
             append_frame(out, RstStream, 0, id, code_payload(code));
             transmit(out)?;
@@ -1419,17 +1420,17 @@ export let H2Session = module (
         };
 
         /// @brief The receive window of a new stream.
-        const granted_window = func -> int64 => if (!settings_acked && (limits.stream_window as int64) < InitialWindow)
+        let granted_window = func -> int64 => if (!settings_acked && (limits.stream_window as int64) < InitialWindow)
             InitialWindow else limits.stream_window as int64;
 
         /// @brief Whether stream `id` was never opened, by either end.
-        const idle = func(id: int) -> bool {
+        let idle = func(id: int) -> bool {
             last peer_opens = (id % 2 == 1) == server;
             return if (peer_opens) id > highest_peer else id >= next_local;
         };
 
         /// @brief The frame's payload without its padding (section 6.1).
-        const unpad = func(frame: Frame) -> Result<uint8[list]> {
+        let unpad = func(frame: Frame) -> Result<uint8[list]> {
             if ((frame.flags & 8) == 0) {
                 return Result<uint8[list]>.Ok(frame.payload);
             }
@@ -1441,7 +1442,7 @@ export let H2Session = module (
         };
 
         /// @brief Grants the peer the connection window back once half of it is used.
-        const replenish_connection = func -> Result<Unit> {
+        let replenish_connection = func -> Result<Unit> {
             if (receive_window < ConnectionWindow / 2) {
                 last increment = ConnectionWindow - receive_window;
                 receive_window = ConnectionWindow;
@@ -1452,18 +1453,18 @@ export let H2Session = module (
             return bytes.ok();
         };
 
-        const close_local = func(stream: Stream) {
+        let close_local = func(stream: Stream) {
             ended_a_stream();
             stream.state = if (stream.state == StreamState.HalfClosedRemote) StreamState.Closed else StreamState.HalfClosedLocal;
         };
 
-        const end_remote = func(stream: Stream) {
+        let end_remote = func(stream: Stream) {
             ended_a_stream();
             stream.ended = true;
             stream.state = if (stream.state == StreamState.HalfClosedLocal) StreamState.Closed else StreamState.HalfClosedRemote;
         };
 
-        const fail_if_reset = func(stream: Stream) -> Result<Unit> => match (stream.failure) {
+        let fail_if_reset = func(stream: Stream) -> Result<Unit> => match (stream.failure) {
             Optional.Some(problem) => Result<Unit>.Err(problem),
             Optional.None => if (stream.reset_by_peer)
                 Result<Unit>.Err(custom(ResetCode, "the peer reset the stream")) else bytes.ok(),

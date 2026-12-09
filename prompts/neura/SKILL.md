@@ -49,25 +49,27 @@ import Std.Program as program;
 import Std.Collections.ArrayList as lists;
 
 /// A to-do item; its title is fixed and its state changes only through `finish`.
-const Task = class (
+.Final
+let Task = class (
     export last title: string;
     export last priority: int;
 
     export let done: bool = false;
         | get: done;
 
-    export const init = func(text: string, rank: int) {
+    export let init = func(text: string, rank: int) {
         title = text;
         priority = rank;
     };
 
-    export const finish = func {
+    export let finish = func {
         done = true;
     };
 );
 
 /// A list of tasks with a checked limit.
-const Board = class (
+.Final
+let Board = class (
     last tasks: lists.ArrayList<Task> = lists.create<Task>();
 
     export let limit: int = 3;
@@ -80,7 +82,7 @@ const Board = class (
         };
 
     .NoDiscard(reason: "a full board refuses the task")
-    export const add = func(task: Task) -> bool {
+    export let add = func(task: Task) -> bool {
         if (tasks.size() >= limit) {
             return false;
         }
@@ -88,7 +90,7 @@ const Board = class (
         return true;
     };
 
-    export const open_count = func -> int {
+    export let open_count = func -> int {
         let count = 0;
         for (let task in tasks) {
             if (!task.done) {

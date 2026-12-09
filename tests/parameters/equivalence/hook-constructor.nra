@@ -2,7 +2,7 @@
 import Std.Io.Console as console;
 import Std.Program as program;
 let log: string = "";
-const record_ = func(line: string) {
+let record_ = func(line: string) {
     if (log != "") { log += "\n"; }
     log += line;
 };

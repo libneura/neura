@@ -474,8 +474,8 @@ import Std.Digest.Sha256 as sha256s;
 import Std.Program as program;
 import Std.Concurrent.Parallel as parallel;
 
-const twice = func(x: int) -> int => x + x;
-const echo = func(text: string) -> string => text + "!";
+let twice = func(x: int) -> int => x + x;
+let echo = func(text: string) -> string => text + "!";
 
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

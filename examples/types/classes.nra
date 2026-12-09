@@ -5,7 +5,7 @@ let Classes = module (
         static let fallback_name = load_default_name();
         export let name: string = fallback_name;
 
-        static const load_default_name = func -> string => DefaultName;
+        static let load_default_name = func -> string => DefaultName;
 
         export let speak = func() -> string {
             return name + " makes a sound";

@@ -1,9 +1,9 @@
 error[E0405]: function may exit without returning int32
- --> $DIR/return-unless-falls-through.nra:4:46
+ --> $DIR/return-unless-falls-through.nra:4:44
   |
-4 | const pick = func(value: int, skip: bool) -> int {
-  |                                              ^^^ the function must return int32 on every path
-  |       ---- in this function
+4 | let pick = func(value: int, skip: bool) -> int {
+  |                                            ^^^ the function must return int32 on every path
+  |     ---- in this function
   |
   = note: a path through the body ends without 'return' or a trap
 

@@ -9,7 +9,8 @@ import Std.Crypto.Internal.Words as words;
 /// The runtime does not guarantee constant time.
 .Since("0.3.0")
 export let Decaf448Core = module (
-    export const Group = class (
+    .Final
+    export let Group = class (
         last ed: edwards.Group = new;
         last field: mp.Modulus;
         export last order: mp.Modulus;
@@ -20,7 +21,7 @@ export let Decaf448Core = module (
         last invsqrt_minus_d: uint32[list];
         last exponent: uint32[list];
 
-        export const init = func {
+        export let init = func {
             field = ed.field;
             order = ed.order;
             d = field.neg(field.to_mont(mp.small(39081, 14)));
@@ -35,38 +36,38 @@ export let Decaf448Core = module (
             exponent = mp.shift_right(mp.plain_sub(field.m, mp.small(3, 14)), 2);
         };
 
-        const absolute = func(value: uint32[list]) -> uint32[list] {
+        let absolute = func(value: uint32[list]) -> uint32[list] {
             last normal = field.from_mont(value);
             return mp.select(normal[0] & 1, field.neg(value), value);
         };
 
         // RFC 9496 §5.2 gives an absolute square root of u/v or, when nonsquare, of -u/v.
 
-        const sqrt_ratio = func(u, v: uint32[list]) -> (uint32, uint32[list]) {
+        let sqrt_ratio = func(u, v: uint32[list]) -> (uint32, uint32[list]) {
             last root = field.mul(u, field.pow(field.mul(u, v), exponent));
             last check = field.mul(v, field.sqr(root));
             return (mp.equal(check, u), absolute(root));
         };
 
-        export const identity = func -> edwards.Point => ed.identity();
+        export let identity = func -> edwards.Point => ed.identity();
 
         // RFC 9496 §5 chooses twice the Edwards448 basepoint.
 
-        export const base = func -> edwards.Point => ed.double(ed.base());
+        export let base = func -> edwards.Point => ed.double(ed.base());
 
-        export const add = func(p, q: edwards.Point) -> edwards.Point => ed.add(p, q);
+        export let add = func(p, q: edwards.Point) -> edwards.Point => ed.add(p, q);
 
-        export const multiply = func(scalar: uint32[list], point: edwards.Point) -> edwards.Point => ed.multiply(scalar, point);
+        export let multiply = func(scalar: uint32[list], point: edwards.Point) -> edwards.Point => ed.multiply(scalar, point);
 
-        export const multiply_base = func(scalar: uint32[list]) -> edwards.Point => ed.multiply(scalar, base());
+        export let multiply_base = func(scalar: uint32[list]) -> edwards.Point => ed.multiply(scalar, base());
 
-        export const multiply_two = func(a: uint32[list], p: edwards.Point, b: uint32[list], q: edwards.Point) -> edwards.Point => ed.multiply_two(a, p, b, q);
+        export let multiply_two = func(a: uint32[list], p: edwards.Point, b: uint32[list], q: edwards.Point) -> edwards.Point => ed.multiply_two(a, p, b, q);
 
         // Equality with the identity specializes the quotient test x1*y2 == y1*x2 (§5.3.3).
 
-        export const is_identity = func(point: edwards.Point) -> bool => mp.is_zero(point.x) == 1;
+        export let is_identity = func(point: edwards.Point) -> bool => mp.is_zero(point.x) == 1;
 
-        export const decode = func(bytes: uint8[list]) -> Optional<edwards.Point> {
+        export let decode = func(bytes: uint8[list]) -> Optional<edwards.Point> {
             if (bytes.length != 56 || (bytes[0] & 1) != 0) {
                 return Optional<edwards.Point>.None;
             }
@@ -92,7 +93,7 @@ export let Decaf448Core = module (
             return Optional<edwards.Point>.Some(new edwards.Point(x, y, f.one));
         };
 
-        export const encode = func(point: edwards.Point) -> uint8[list] {
+        export let encode = func(point: edwards.Point) -> uint8[list] {
             last f = field;
             // (XZ, YZ, Z², XY) are extended coordinates for (X:Y:Z), with XY = ZT after rescaling.
             last x = f.mul(point.x, point.z);
@@ -106,7 +107,7 @@ export let Decaf448Core = module (
             return mp.to_bytes_le(f.from_mont(s), 56);
         };
 
-        const map = func(bytes: uint8[list]) -> edwards.Point {
+        let map = func(bytes: uint8[list]) -> edwards.Point {
             last f = field;
             last input = f.to_mont(f.reduce_bytes_le(bytes));
             last r = f.neg(f.sqr(input));
@@ -128,7 +129,7 @@ export let Decaf448Core = module (
         };
 
         /// @brief Derives a group element from a 112-byte uniform string, RFC 9496 §5.3.4.
-        export const from_uniform = func(bytes: uint8[list]) -> edwards.Point {
+        export let from_uniform = func(bytes: uint8[list]) -> edwards.Point {
             if (bytes.length != 112) {
                 trap_with_message("invalid argument: decaf448 uniform input must be 112 bytes");
             }
@@ -139,6 +140,6 @@ export let Decaf448Core = module (
             return ed.add(map(left), map(right));
         };
 
-        export override const to_string = func -> string => "Decaf448Core.Group";
+        export override let to_string = func -> string => "Decaf448Core.Group";
     );
 );

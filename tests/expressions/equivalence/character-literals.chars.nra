@@ -5,9 +5,9 @@
 import Std.Io.Console as console;
 import Std.Program as program;
 
-const identity = func<T>(value: T) -> T => value;
+let identity = func<T>(value: T) -> T => value;
 
-const count = func(text: string, wanted: byte) -> int {
+let count = func(text: string, wanted: byte) -> int {
     let found = 0;
     for (let value: byte in text.to_bytes()) {
         if (value == wanted || value == b'\t') {

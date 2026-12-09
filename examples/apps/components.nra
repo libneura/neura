@@ -7,7 +7,12 @@ import Std.Core.Result as result;
 import Std.Ui as ui;
 
 .Immutable
-let Stock = class (export name: string, export count: int32);
+let Stock = class (
+    export last name: string;
+    export last count: int32;
+
+    export let init = func(name: string, count: int32) => set;
+);
 
 let stock_view = html(name: string, count: int32, on_restock: func(ui.ClickEvent) -> void) {
     <section class="stock">
@@ -17,7 +22,7 @@ let stock_view = html(name: string, count: int32, on_restock: func(ui.ClickEvent
     </section>
 };
 
-const make_stock = func(name: string) -> ui.Component {
+let make_stock = func(name: string) -> ui.Component {
     last state = new ui.State<Stock>(new Stock(name, 0));
     last restock = new func(event: ui.ClickEvent) {
         state.update(func(stock: Stock) -> Stock => new Stock(stock.name, stock.count + 12));

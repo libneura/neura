@@ -43,18 +43,38 @@ export let OrderLedger = module:program.Entry (
         };
     );
 
-    let Product = class (export sku: string, export category: string, export unit_cents: int64);
+    let Product = class (
+        export last sku: string;
+        export last category: string;
+        export last unit_cents: int64;
 
-    let Customer = class (export id: int, export region: string, export tier: int) (
+        export let init = func(sku, category: string, unit_cents: int64) => set;
+    );
+
+    let Customer = class (
+        export last id: int;
+        export last region: string;
+        export last tier: int;
         export let spent_cents: int64 = 0;
         export let order_count: int = 0;
 
+        export let init = func(id: int, region: string, tier: int) => set;
     );
 
-    let OrderLine = class (export product: Product, export quantity: int);
+    let OrderLine = class (
+        export last product: Product;
+        export last quantity: int;
 
-    let Order = class (export id: int, export customer: Customer, export day: int) (
+        export let init = func(product: Product, quantity: int) => set;
+    );
+
+    let Order = class (
+        export last id: int;
+        export last customer: Customer;
+        export last day: int;
         export last lines: OrderLine[list] = new;
+
+        export let init = func(id: int, customer: Customer, day: int) => set;
 
         export let subtotal = func() -> int64 {
             let sum: int64 = 0;
@@ -83,7 +103,11 @@ export let OrderLedger = module:program.Entry (
             subtotal * (order.customer.tier as int64) * 2 / 100;
     );
 
-    let BulkDiscount = class (export threshold: int) implements PricingRule (
+    let BulkDiscount = class implements PricingRule (
+        export last threshold: int;
+
+        export let init = func(threshold: int) => set;
+
         export let discount = func(order: Order, subtotal: int64) -> int64 {
             if (order.units() >= threshold) {
                 return subtotal / 20;
@@ -102,11 +126,14 @@ export let OrderLedger = module:program.Entry (
         };
     );
 
-    let Totals = class (export key: string) (
+    let Totals = class (
+        export last key: string;
         export let orders: int = 0;
         export let units: int64 = 0;
         export let revenue_cents: int64 = 0;
         export let discount_cents: int64 = 0;
+
+        export let init = func(key: string) => set;
 
         export let add = func(order_units: int64, revenue: int64, discount: int64) {
             orders += 1;

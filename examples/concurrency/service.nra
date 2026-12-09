@@ -10,14 +10,14 @@ import Std.Collections.HashMap as maps;
 
 // A request to the task that owns the price table. The reply travels on a
 // channel the caller supplies, so the table itself never leaves its owner.
-const Request = enum (
+let Request = enum (
     Put { item: string, price: int },
     Get { item: string, reply: channels.Sender<int> }
 );
 
 // State owned by one task needs no synchronization: no other task can
 // reach `prices`. The request channel's capacity bounds the backlog.
-const price_owner = func(requests: channels.Receiver<Request>) {
+let price_owner = func(requests: channels.Receiver<Request>) {
     last prices = maps.create<string, int>();
     loop {
         match (requests.receive()) {
@@ -38,7 +38,7 @@ const price_owner = func(requests: channels.Receiver<Request>) {
     }
 };
 
-const price_of = func(requests: channels.Sender<Request>, item: string) -> int {
+let price_of = func(requests: channels.Sender<Request>, item: string) -> int {
     const (reply, answer, closer) = channels.open<int>(1);
     requests.send(Request.Get { item: item, reply: reply });
     return match (answer.receive()) {
@@ -49,7 +49,7 @@ const price_of = func(requests: channels.Sender<Request>, item: string) -> int {
 
 // A slow search that asks, between steps, whether its work is still wanted.
 // Cancellation is cooperative: nothing interrupts the loop.
-const search = func(name: string, steps: int, found: channels.Sender<string>) -> int {
+let search = func(name: string, steps: int, found: channels.Sender<string>) -> int {
     let done = 0;
     while (done < steps) {
         if (cancellation.requested()) {
@@ -63,7 +63,7 @@ const search = func(name: string, steps: int, found: channels.Sender<string>) ->
 
 // Asks three backends and keeps the first answer. The scope cancels the
 // others and still waits for them, so nothing they hold outlives the call.
-const first_answer = func -> string {
+let first_answer = func -> string {
     const (found, winner, closer) = channels.open<string>(3);
     scope (group) {
         last fast = spawn search("fast", 200, found);
@@ -81,7 +81,7 @@ const first_answer = func -> string {
 
 // Shared mutable state behind a guard: one task at a time, and nothing that
 // refers to the map can leave `with`.
-const count_visit = func(visits: guards.Guarded<maps.HashMap<string, int>>, page: string, times: int) {
+let count_visit = func(visits: guards.Guarded<maps.HashMap<string, int>>, page: string, times: int) {
     for (let i: int = 0; i < times; i++) {
         visits.with<bool>(func(table: maps.HashMap<string, int>) -> bool {
             table.set(page, table.get_or(page, 0) + 1);

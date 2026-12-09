@@ -6,7 +6,7 @@ let Box = class (
     export let n: int = 0;
 );
 
-const run = func() {
+let run = func() {
     let guard = guards.create<Box>(func -> Box => new Box());
     let leaked = guard.with<guards.Guarded<Box>>(func(state: Box) -> guards.Guarded<Box> => new(state));
 };

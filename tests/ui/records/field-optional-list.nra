@@ -1,3 +1,3 @@
 // The list inside the payload is named (edge case 23).
 import * from Std.Core.Optional;
-const P = record (cell: Optional<int[list]>);
+let P = record (cell: Optional<int[list]>);

@@ -5,8 +5,8 @@
 import Std.Io.Console as console;
 import Std.Program as program;
 
-const Light = enum (Red, Yellow, Green);
-const Choice = enum (None, Some(int));
+let Light = enum (Red, Yellow, Green);
+let Choice = enum (None, Some(int));
 
 let Shape = class (
     export let area = func(scale: int = 3) -> int => scale;
@@ -16,16 +16,16 @@ let Square = class : Shape (
     export override let area = func(scale: int = 3) -> int => scale * 4;
 );
 
-const note = func(text: string, value: int) -> int {
+let note = func(text: string, value: int) -> int {
     console.print_line("evaluate " + text);
     return value;
 };
 
-const show = func(a: int, b: int = 20, c: int = 30) -> string {
+let show = func(a: int, b: int = 20, c: int = 30) -> string {
     return a.to_string() + " " + b.to_string() + " " + c.to_string();
 };
 
-const kinds = func(flag: bool = true, small: int8 = -128, large: uint64 = 18446744073709551615,
+let kinds = func(flag: bool = true, small: int8 = -128, large: uint64 = 18446744073709551615,
                  half: float16 = 0.1, single: float32 = 1.1, double: float64 = -2.5e-3,
                  brain: bfloat16 = 3.0, text: string = "tab\there", light: Light = Light.Yellow,
                  choice: Choice = Choice.None, shape: Shape = nil) -> string {
@@ -38,7 +38,7 @@ const kinds = func(flag: bool = true, small: int8 = -128, large: uint64 = 184467
         (light as int).to_string() + " " + described + " " + (shape == nil).to_string();
 };
 
-const later = func(a: int = 1, b: int) -> int => a * 10 + b;
+let later = func(a: int = 1, b: int) -> int => a * 10 + b;
 
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

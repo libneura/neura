@@ -21,8 +21,8 @@ import * from Std.Core.Unit;
 .Since("0.3.0")
 export let RawSocket = module (
     /// @brief One raw socket of an address family and IP protocol.
-    .[NoDiscard(reason: "a socket must be closed"), NotThreadSafe]
-    export const RawSocket = class implements DatagramSocket<ips.IpAddr> (
+    .[Final, NoDiscard(reason: "a socket must be closed"), NotThreadSafe]
+    export let RawSocket = class implements DatagramSocket<ips.IpAddr> (
         /// @brief The host's socket ID.
         last id: int64;
         /// @brief Ipv4 or Ipv6.
@@ -36,7 +36,7 @@ export let RawSocket = module (
 
         /// @brief Use `open`; the ID comes from the library.
         .Internal
-        export const init = func(opened: int64, address_family: AddressFamily, protocol_number: int) {
+        export let init = func(opened: int64, address_family: AddressFamily, protocol_number: int) {
             id = opened;
             family = address_family;
             protocol = protocol_number;
@@ -44,7 +44,7 @@ export let RawSocket = module (
 
         /// @brief The local address reported by the host.
         .NoDiscard
-        export const local_address = func -> Result<ips.IpAddr> {
+        export let local_address = func -> Result<ips.IpAddr> {
             return unless (open_now) Result<ips.IpAddr>.Err(bytes.closed("socket", to_string()));
             return match (host.raw_local_address(id)) {
                 host.AddressOutcome.Ok(reported) => ip_of(reported),
@@ -56,7 +56,7 @@ export let RawSocket = module (
         /// @brief Sends one IP payload to `target`, which must be of the socket's family (else the call traps
         /// with "invalid argument: address family").
         .NoDiscard
-        export const send_to = func(data: uint8[list], target: ips.IpAddr) -> Result<int> {
+        export let send_to = func(data: uint8[list], target: ips.IpAddr) -> Result<int> {
             if (ips.family(target) != family) {
                 trap_with_message("invalid argument: address family");
             }
@@ -70,7 +70,7 @@ export let RawSocket = module (
 
         /// @brief One payload of at most `max` bytes and its sender, waiting up to the read timeout.
         .NoDiscard
-        export const receive_from = func(max: int) -> Result<Datagram<ips.IpAddr>> {
+        export let receive_from = func(max: int) -> Result<Datagram<ips.IpAddr>> {
             bytes.check_maximum(max);
             return unless (open_now) Result<Datagram<ips.IpAddr>>.Err(bytes.closed("socket", to_string()));
             return match (host.raw_receive_from(id, max, timeout_nanos)) {
@@ -81,15 +81,15 @@ export let RawSocket = module (
         };
 
         /// @brief The longest a receive waits; zero waits without limit.
-        export const read_timeout = func -> Duration => of_nanos(timeout_nanos);
+        export let read_timeout = func -> Duration => of_nanos(timeout_nanos);
 
         /// @brief Sets the read timeout. A negative timeout traps with "invalid argument: negative timeout".
-        export const set_read_timeout = func(timeout: Duration) {
+        export let set_read_timeout = func(timeout: Duration) {
             timeout_nanos = support.timeout_nanos(timeout);
         };
 
         /// @brief Releases the socket. Closing again returns Ok.
-        export const close = func -> Result<Unit> {
+        export let close = func -> Result<Unit> {
             return unless (open_now) bytes.ok();
             open_now = false;
             return match (host.close(id)) {
@@ -99,7 +99,7 @@ export let RawSocket = module (
         };
 
         /// @brief Text such as "RawSocket(Ipv4, protocol 1)".
-        export override const to_string = func -> string =>
+        export override let to_string = func -> string =>
             "RawSocket(" + family.to_string() + ", protocol " + protocol.to_string() + ")";
     );
 

@@ -30,21 +30,21 @@ export let Extensions = module (
     export const DecipherOnly: int = 8;
 
     /// @brief One extension as encoded: its OID, criticality and the contents of extnValue.
-    .[Since("0.3.0")]
-    export const Extension = class (
+    .[Final, Since("0.3.0")]
+    export let Extension = class (
         export last oid: Oid;
         export last critical: bool;
         /// @brief The contents of the extnValue OCTET STRING (the DER of the extension's own value).
         export last value: uint8[list];
 
-        export const init = func(id: Oid, is_critical: bool, value_bytes: uint8[list]) {
+        export let init = func(id: Oid, is_critical: bool, value_bytes: uint8[list]) {
             oid = id;
             critical = is_critical;
             value = value_bytes;
         };
 
         /// @brief The DER of the Extension SEQUENCE (criticality omitted when false, as DER requires).
-        export const encode = func -> uint8[list] {
+        export let encode = func -> uint8[list] {
             let items: uint8[list][list] = new([writer.oid(oid)]);
             if (critical) {
                 items.append(writer.boolean(true));
@@ -53,62 +53,62 @@ export let Extensions = module (
             return writer.sequence(items);
         };
 
-        export override const equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other !is that: Extension) {
                 return false;
             }
             return that.oid.equals(oid) && that.critical == critical && same(that.value, value);
         };
 
-        export override const hash_code = func -> uint32 =>
+        export override let hash_code = func -> uint32 =>
             ((oid.hash_code() as uint64 * 31 + der.hash_range(value, 0, value.length) as uint64) & 4294967295) as uint32;
 
         /// @brief "Extension(<oid>[, critical], <n> bytes)".
-        export override const to_string = func -> string {
+        export override let to_string = func -> string {
             last mark = if (critical) ", critical" else "";
             return $"Extension({oid.dotted}{mark}, {value.length} bytes)";
         };
     );
 
     /// @brief basicConstraints: cA and pathLenConstraint (-1 when absent).
-    .[Since("0.3.0")]
-    export const BasicConstraints = class (
+    .[Final, Since("0.3.0")]
+    export let BasicConstraints = class (
         export last ca: bool;
         export last path_length: int;
         export last der_bytes: uint8[list];
 
-        export const init = func(is_ca: bool, path_len: int, encoded: uint8[list]) {
+        export let init = func(is_ca: bool, path_len: int, encoded: uint8[list]) {
             ca = is_ca;
             path_length = path_len;
             der_bytes = encoded;
         };
 
-        export override const equals = func(other: class) -> bool => other is BasicConstraints
+        export override let equals = func(other: class) -> bool => other is BasicConstraints
             && same((other as BasicConstraints).der_bytes, der_bytes);
 
-        export override const hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
-        export override const to_string = func -> string => $"BasicConstraints(ca {ca}, path length {path_length})";
+        export override let hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
+        export override let to_string = func -> string => $"BasicConstraints(ca {ca}, path length {path_length})";
     );
 
     /// @brief keyUsage: a named bit list; `has(KeyCertSign)` and so on.
-    .[Since("0.3.0")]
-    export const KeyUsage = class (
+    .[Final, Since("0.3.0")]
+    export let KeyUsage = class (
         export last bits: BitString;
         export last der_bytes: uint8[list];
 
-        export const init = func(value: BitString, encoded: uint8[list]) {
+        export let init = func(value: BitString, encoded: uint8[list]) {
             bits = value;
             der_bytes = encoded;
         };
 
         /// @brief Whether the bit (DigitalSignature to DecipherOnly) is set.
-        export const has = func(bit: int) -> bool => bits.bit(bit);
+        export let has = func(bit: int) -> bool => bits.bit(bit);
 
-        export override const equals = func(other: class) -> bool => other is KeyUsage
+        export override let equals = func(other: class) -> bool => other is KeyUsage
             && same((other as KeyUsage).der_bytes, der_bytes);
 
-        export override const hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
-        export override const to_string = func -> string {
+        export override let hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
+        export override let to_string = func -> string {
             let names = "";
             last labels: string[] = ["digitalSignature", "nonRepudiation", "keyEncipherment", "dataEncipherment",
                 "keyAgreement", "keyCertSign", "cRLSign", "encipherOnly", "decipherOnly"];
@@ -122,18 +122,18 @@ export let Extensions = module (
     );
 
     /// @brief extKeyUsage: the key purpose OIDs.
-    .[Since("0.3.0")]
-    export const ExtendedKeyUsage = class (
+    .[Final, Since("0.3.0")]
+    export let ExtendedKeyUsage = class (
         export last purposes: Oid[list];
         export last der_bytes: uint8[list];
 
-        export const init = func(values: Oid[list], encoded: uint8[list]) {
+        export let init = func(values: Oid[list], encoded: uint8[list]) {
             purposes = values;
             der_bytes = encoded;
         };
 
         /// @brief Whether the purpose (dotted) is listed.
-        export const has = func(dotted: string) -> bool {
+        export let has = func(dotted: string) -> bool {
             for (let p in purposes) {
                 if (p.dotted == dotted) {
                     return true;
@@ -142,41 +142,41 @@ export let Extensions = module (
             return false;
         };
 
-        export override const equals = func(other: class) -> bool => other is ExtendedKeyUsage
+        export override let equals = func(other: class) -> bool => other is ExtendedKeyUsage
             && same((other as ExtendedKeyUsage).der_bytes, der_bytes);
 
-        export override const hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
-        export override const to_string = func -> string => "ExtendedKeyUsage(" + oid_list(purposes) + ")";
+        export override let hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
+        export override let to_string = func -> string => "ExtendedKeyUsage(" + oid_list(purposes) + ")";
     );
 
     /// @brief A GeneralSubtree of nameConstraints: the base name (minimum 0, maximum absent, as RFC 5280
     /// requires).
-    .[Since("0.3.0")]
-    export const GeneralSubtree = class (
+    .[Final, Since("0.3.0")]
+    export let GeneralSubtree = class (
         export last base: GeneralName;
 
-        export const init = func(name: GeneralName) {
+        export let init = func(name: GeneralName) {
             base = name;
         };
 
-        export override const equals = func(other: class) -> bool => other is GeneralSubtree
+        export override let equals = func(other: class) -> bool => other is GeneralSubtree
             && (other as GeneralSubtree).base.equals(base);
 
-        export override const hash_code = func -> uint32 => base.hash_code();
-        export override const to_string = func -> string => "GeneralSubtree(" + base.to_string() + ")";
+        export override let hash_code = func -> uint32 => base.hash_code();
+        export override let to_string = func -> string => "GeneralSubtree(" + base.to_string() + ")";
     );
 
     /// @brief nameConstraints: permitted and excluded subtrees. `has_permitted` and `has_excluded` say
     /// whether each field was present.
-    .[Since("0.3.0")]
-    export const NameConstraints = class (
+    .[Final, Since("0.3.0")]
+    export let NameConstraints = class (
         export last permitted: GeneralSubtree[list];
         export last excluded: GeneralSubtree[list];
         export last has_permitted: bool;
         export last has_excluded: bool;
         export last der_bytes: uint8[list];
 
-        export const init = func(allowed: GeneralSubtree[list], denied: GeneralSubtree[list], allowed_present: bool,
+        export let init = func(allowed: GeneralSubtree[list], denied: GeneralSubtree[list], allowed_present: bool,
             denied_present: bool, encoded: uint8[list]) {
             permitted = allowed;
             excluded = denied;
@@ -185,25 +185,25 @@ export let Extensions = module (
             der_bytes = encoded;
         };
 
-        export override const equals = func(other: class) -> bool => other is NameConstraints
+        export override let equals = func(other: class) -> bool => other is NameConstraints
             && same((other as NameConstraints).der_bytes, der_bytes);
 
-        export override const hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
-        export override const to_string = func -> string =>
+        export override let hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
+        export override let to_string = func -> string =>
             $"NameConstraints({permitted.length} permitted, {excluded.length} excluded)";
     );
 
     /// @brief authorityKeyIdentifier: keyIdentifier, authorityCertIssuer and authorityCertSerialNumber, each
     /// possibly empty.
-    .[Since("0.3.0")]
-    export const AuthorityKeyIdentifier = class (
+    .[Final, Since("0.3.0")]
+    export let AuthorityKeyIdentifier = class (
         export last key_identifier: uint8[list];
         export last has_key_identifier: bool;
         export last issuer: GeneralName[list];
         export last serial: uint8[list];
         export last der_bytes: uint8[list];
 
-        export const init = func(id: uint8[list], id_present: bool, names: GeneralName[list], serial_number: uint8[list],
+        export let init = func(id: uint8[list], id_present: bool, names: GeneralName[list], serial_number: uint8[list],
             encoded: uint8[list]) {
             key_identifier = id;
             has_key_identifier = id_present;
@@ -212,107 +212,107 @@ export let Extensions = module (
             der_bytes = encoded;
         };
 
-        export override const equals = func(other: class) -> bool => other is AuthorityKeyIdentifier
+        export override let equals = func(other: class) -> bool => other is AuthorityKeyIdentifier
             && same((other as AuthorityKeyIdentifier).der_bytes, der_bytes);
 
-        export override const hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
-        export override const to_string = func -> string => "AuthorityKeyIdentifier(" + hex.encode(key_identifier) + ")";
+        export override let hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
+        export override let to_string = func -> string => "AuthorityKeyIdentifier(" + hex.encode(key_identifier) + ")";
     );
 
     /// @brief A policy qualifier: CPS pointer (`text` is the URI), user notice (`text` is the explicit text,
     /// if any), or another qualifier kept raw.
-    .[Since("0.3.0")]
-    export const PolicyQualifier = class (
+    .[Final, Since("0.3.0")]
+    export let PolicyQualifier = class (
         export last id: Oid;
         export last text: string;
         export last der_bytes: uint8[list];
 
-        export const init = func(qualifier: Oid, value_text: string, encoded: uint8[list]) {
+        export let init = func(qualifier: Oid, value_text: string, encoded: uint8[list]) {
             id = qualifier;
             text = value_text;
             der_bytes = encoded;
         };
 
-        export override const equals = func(other: class) -> bool => other is PolicyQualifier
+        export override let equals = func(other: class) -> bool => other is PolicyQualifier
             && same((other as PolicyQualifier).der_bytes, der_bytes);
 
-        export override const hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
-        export override const to_string = func -> string => $"PolicyQualifier({id.dotted}, {text})";
+        export override let hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
+        export override let to_string = func -> string => $"PolicyQualifier({id.dotted}, {text})";
     );
 
     /// @brief One PolicyInformation of certificatePolicies.
-    .[Since("0.3.0")]
-    export const PolicyInformation = class (
+    .[Final, Since("0.3.0")]
+    export let PolicyInformation = class (
         export last policy: Oid;
         export last qualifiers: PolicyQualifier[list];
         export last der_bytes: uint8[list];
 
-        export const init = func(id: Oid, items: PolicyQualifier[list], encoded: uint8[list]) {
+        export let init = func(id: Oid, items: PolicyQualifier[list], encoded: uint8[list]) {
             policy = id;
             qualifiers = items;
             der_bytes = encoded;
         };
 
-        export override const equals = func(other: class) -> bool => other is PolicyInformation
+        export override let equals = func(other: class) -> bool => other is PolicyInformation
             && same((other as PolicyInformation).der_bytes, der_bytes);
 
-        export override const hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
-        export override const to_string = func -> string => $"PolicyInformation({policy.dotted}, {qualifiers.length} qualifiers)";
+        export override let hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
+        export override let to_string = func -> string => $"PolicyInformation({policy.dotted}, {qualifiers.length} qualifiers)";
     );
 
     /// @brief One pair of policyMappings.
-    .[Since("0.3.0")]
-    export const PolicyMapping = class (
+    .[Final, Since("0.3.0")]
+    export let PolicyMapping = class (
         export last issuer_domain: Oid;
         export last subject_domain: Oid;
 
-        export const init = func(issuer_policy: Oid, subject_policy: Oid) {
+        export let init = func(issuer_policy: Oid, subject_policy: Oid) {
             issuer_domain = issuer_policy;
             subject_domain = subject_policy;
         };
 
-        export override const equals = func(other: class) -> bool => other is PolicyMapping
+        export override let equals = func(other: class) -> bool => other is PolicyMapping
             && (other as PolicyMapping).issuer_domain.equals(issuer_domain)
             && (other as PolicyMapping).subject_domain.equals(subject_domain);
 
-        export override const hash_code = func -> uint32 =>
+        export override let hash_code = func -> uint32 =>
             ((issuer_domain.hash_code() as uint64 * 31 + subject_domain.hash_code() as uint64) & 4294967295) as uint32;
 
-        export override const to_string = func -> string => $"PolicyMapping({issuer_domain.dotted} -> {subject_domain.dotted})";
+        export override let to_string = func -> string => $"PolicyMapping({issuer_domain.dotted} -> {subject_domain.dotted})";
     );
 
     /// @brief policyConstraints: requireExplicitPolicy and inhibitPolicyMapping skip counts (-1 when absent).
-    .[Since("0.3.0")]
-    export const PolicyConstraints = class (
+    .[Final, Since("0.3.0")]
+    export let PolicyConstraints = class (
         export last require_explicit_policy: int;
         export last inhibit_policy_mapping: int;
         export last der_bytes: uint8[list];
 
-        export const init = func(require_skip: int, inhibit_skip: int, encoded: uint8[list]) {
+        export let init = func(require_skip: int, inhibit_skip: int, encoded: uint8[list]) {
             require_explicit_policy = require_skip;
             inhibit_policy_mapping = inhibit_skip;
             der_bytes = encoded;
         };
 
-        export override const equals = func(other: class) -> bool => other is PolicyConstraints
+        export override let equals = func(other: class) -> bool => other is PolicyConstraints
             && same((other as PolicyConstraints).der_bytes, der_bytes);
 
-        export override const hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
-        export override const to_string = func -> string =>
+        export override let hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
+        export override let to_string = func -> string =>
             $"PolicyConstraints(require explicit {require_explicit_policy}, inhibit mapping {inhibit_policy_mapping})";
     );
 
     /// @brief One DistributionPoint of cRLDistributionPoints. `full_name` holds the fullName alternative (or
     /// is empty); `relative_name` keeps nameRelativeToCRLIssuer's DER; `reasons` is empty when absent.
-    .[Since("0.3.0")]
-    export const DistributionPoint = class (
+    .[Final, Since("0.3.0")]
+    export let DistributionPoint = class (
         export last full_name: GeneralName[list];
         export last relative_name: uint8[list];
         export last reasons: uint8[list];
         export last crl_issuer: GeneralName[list];
         export last der_bytes: uint8[list];
 
-        export const init = func(full: GeneralName[list], relative: uint8[list], reason_bits: uint8[list],
+        export let init = func(full: GeneralName[list], relative: uint8[list], reason_bits: uint8[list],
             issuer: GeneralName[list], encoded: uint8[list]) {
             full_name = full;
             relative_name = relative;
@@ -321,31 +321,31 @@ export let Extensions = module (
             der_bytes = encoded;
         };
 
-        export override const equals = func(other: class) -> bool => other is DistributionPoint
+        export override let equals = func(other: class) -> bool => other is DistributionPoint
             && same((other as DistributionPoint).der_bytes, der_bytes);
 
-        export override const hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
-        export override const to_string = func -> string => $"DistributionPoint({full_name.length} names)";
+        export override let hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
+        export override let to_string = func -> string => $"DistributionPoint({full_name.length} names)";
     );
 
     /// @brief One AccessDescription of authorityInfoAccess or subjectInfoAccess.
-    .[Since("0.3.0")]
-    export const AccessDescription = class (
+    .[Final, Since("0.3.0")]
+    export let AccessDescription = class (
         export last method: Oid;
         export last location: GeneralName;
 
-        export const init = func(access_method: Oid, where: GeneralName) {
+        export let init = func(access_method: Oid, where: GeneralName) {
             method = access_method;
             location = where;
         };
 
-        export override const equals = func(other: class) -> bool => other is AccessDescription
+        export override let equals = func(other: class) -> bool => other is AccessDescription
             && (other as AccessDescription).method.equals(method) && (other as AccessDescription).location.equals(location);
 
-        export override const hash_code = func -> uint32 =>
+        export override let hash_code = func -> uint32 =>
             ((method.hash_code() as uint64 * 31 + location.hash_code() as uint64) & 4294967295) as uint32;
 
-        export override const to_string = func -> string => "AccessDescription(" + method.dotted + ", " + location.to_string() + ")";
+        export override let to_string = func -> string => "AccessDescription(" + method.dotted + ", " + location.to_string() + ")";
     );
 
     let same = func(a: uint8[list], b: uint8[list]) -> bool {

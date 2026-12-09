@@ -25,9 +25,9 @@ import * from Std.Core.Unit;
 .Since("0.3.0")
 export let TcpSocket = module (
     /// @brief Represents a host file ID or an unsigned host error code.
-    const FileOutcome = enum (Ok(int64), Error(uint32));
+    let FileOutcome = enum (Ok(int64), Error(uint32));
     /// @brief Represents host success without a value or an unsigned host error code.
-    const FileDone = enum (Ok, Error(uint32));
+    let FileDone = enum (Ok, Error(uint32));
     /// @brief Opens a file; mode 0 reads (as Std.Fs.File.OpenMode.Read).
     let open_file = func(path: string, mode: int) -> FileOutcome host("neura.fs.open", 1);
     /// @brief Releases an open file.
@@ -35,8 +35,8 @@ export let TcpSocket = module (
 
     /// @brief One connected TCP socket.
     /// Made by `connect` of this module, `TcpConnector.connect` and `TcpServer.accept`; its constructor is internal.
-    .[NoDiscard(reason: "a socket must be closed"), NotThreadSafe]
-    export const TcpSocket = class implements StreamSocket<SocketAddr> (
+    .[Final, NoDiscard(reason: "a socket must be closed"), NotThreadSafe]
+    export let TcpSocket = class implements StreamSocket<SocketAddr> (
         /// @brief The host's socket ID.
         last id: int64;
         /// @brief The address text used in error messages.
@@ -54,7 +54,7 @@ export let TcpSocket = module (
 
         /// @brief Use `connect`, `TcpConnector` or `TcpServer`; the handle comes from the library.
         .Internal
-        export const init = func(opened: socket.Handle, dialed: Optional<SocketAddr>, local: Optional<SocketAddr>,
+        export let init = func(opened: socket.Handle, dialed: Optional<SocketAddr>, local: Optional<SocketAddr>,
             uses_multipath: bool) {
             id = opened.id;
             label = opened.address;
@@ -66,15 +66,15 @@ export let TcpSocket = module (
 
         /// @brief Up to `max` bytes; an empty list once the peer has finished sending. A maximum below 1 traps.
         .NoDiscard
-        export const read = func(max: int) -> Result<uint8[list]> => stream.read(max);
+        export let read = func(max: int) -> Result<uint8[list]> => stream.read(max);
 
         /// @brief Writes every byte, as `TcpStream.write`.
         .NoDiscard
-        export const write = func(data: uint8[list]) -> Result<Unit> => stream.write(data);
+        export let write = func(data: uint8[list]) -> Result<Unit> => stream.write(data);
 
         /// @brief The next bytes the peer sent (at most `ReceiveChunk`), or `None` at the end of its data.
         .NoDiscard
-        export const receive = func -> Result<Optional<uint8[list]>> {
+        export let receive = func -> Result<Optional<uint8[list]>> {
             last chunk = stream.read(ReceiveChunk)?;
             return if (chunk.length == 0) Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.None)
                 else Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.Some(chunk));
@@ -82,27 +82,27 @@ export let TcpSocket = module (
 
         /// @brief Sends every byte; the `Std.Net.Transport` form of `write`.
         .NoDiscard
-        export const send = func(data: uint8[list]) -> Result<Unit> => stream.write(data);
+        export let send = func(data: uint8[list]) -> Result<Unit> => stream.write(data);
 
         /// @brief The longest a read waits; zero waits without limit.
-        export const read_timeout = func -> Duration => stream.read_timeout;
+        export let read_timeout = func -> Duration => stream.read_timeout;
 
         /// @brief Sets the read timeout. A negative timeout traps with "invalid argument: negative timeout".
-        export const set_read_timeout = func(timeout: Duration) {
+        export let set_read_timeout = func(timeout: Duration) {
             stream.read_timeout = timeout;
         };
 
         /// @brief The host's socket ID, for library modules that pass the socket to another host service
         /// (`Std.Net.Mesh.Ebpf.map_update_socket`).
         .[Hidden, Internal, NoDiscard, Since("0.3.1")]
-        export const host_id = func -> int64 => id;
+        export let host_id = func -> int64 => id;
 
         /// @brief The peer this socket dialed or was accepted from, or `None` when the host reported none.
-        export const peer_address = func -> Optional<SocketAddr> => peer;
+        export let peer_address = func -> Optional<SocketAddr> => peer;
 
         /// @brief The local port, from the host. Works today.
         .NoDiscard
-        export const local_port = func -> Result<int> {
+        export let local_port = func -> Result<int> {
             return unless (open_now) Result<int>.Err(bytes.closed("socket", label));
             return match (host.local_port(id)) {
                 host.CountOutcome.Ok(port) => Result<int>.Ok(port),
@@ -113,7 +113,7 @@ export let TcpSocket = module (
         /// @brief The local address. Known without the host for an accepted socket whose server is bound to a
         /// specific address; otherwise it asks the host.
         .NoDiscard
-        export const local_address = func -> Result<SocketAddr> {
+        export let local_address = func -> Result<SocketAddr> {
             return unless (open_now) Result<SocketAddr>.Err(bytes.closed("socket", label));
             return match (known_local) {
                 Optional.Some(address) => Result<SocketAddr>.Ok(address),
@@ -128,7 +128,7 @@ export let TcpSocket = module (
         /// @brief Ends reading, writing (the peer reads the end of the stream) or both, keeping the socket
         /// open.
         .NoDiscard
-        export const shutdown = func(how: Shutdown) -> Result<Unit> {
+        export let shutdown = func(how: Shutdown) -> Result<Unit> {
             return unless (open_now) Result<Unit>.Err(bytes.closed("socket", label));
             last code = if (how == Shutdown.Read) 0 else if (how == Shutdown.Write) 1 else 2;
             return match (host.shutdown(id, code)) {
@@ -141,7 +141,7 @@ export let TcpSocket = module (
         /// multipath (chosen at connect), traps with "invalid argument". An empty set does nothing; a non-empty
         /// set is applied with the host's option service.
         .NoDiscard
-        export const set_options = func(options: SocketOptions) -> Result<Unit> {
+        export let set_options = func(options: SocketOptions) -> Result<Unit> {
             support.check_kind(options, SocketKind.TcpStream);
             if (options.multipath) {
                 trap_with_message("invalid argument: multipath is chosen when the socket connects");
@@ -158,7 +158,7 @@ export let TcpSocket = module (
         /// sent. Opening the file needs the fs capability. A negative offset or count traps with
         /// "invalid argument".
         .NoDiscard
-        export const send_file = func(path: string, offset: int64, count: int64) -> Result<int64> {
+        export let send_file = func(path: string, offset: int64, count: int64) -> Result<int64> {
             if (offset < 0 || count < 0) {
                 trap_with_message("invalid argument: negative offset or count");
             }
@@ -198,7 +198,7 @@ export let TcpSocket = module (
         /// The relay uses a bounded temporary buffer and consumes only the prefix accepted by the target.
         /// It waits at most 30 seconds for a quiet source or backpressured destination.
         .NoDiscard
-        export const splice_to = func(target: TcpSocket, count: int64) -> Result<int64> {
+        export let splice_to = func(target: TcpSocket, count: int64) -> Result<int64> {
             if (count < 0) {
                 trap_with_message("invalid argument: negative count");
             }
@@ -214,7 +214,7 @@ export let TcpSocket = module (
         /// The host copies the Neura value at the boundary. Partial sends share one 30-second deadline.
         /// On failure the typed I/O error includes the number of bytes already accepted.
         .NoDiscard
-        export const send_zerocopy = func(data: uint8[list]) -> Result<Unit> {
+        export let send_zerocopy = func(data: uint8[list]) -> Result<Unit> {
             return unless (open_now) Result<Unit>.Err(bytes.closed("socket", label));
             let written = 0;
             let deadline: int64 = 0;
@@ -241,14 +241,14 @@ export let TcpSocket = module (
         };
 
         /// @brief Releases the connection, as `TcpStream.close`. Closing again returns Ok.
-        export const close = func -> Result<Unit> {
+        export let close = func -> Result<Unit> {
             open_now = false;
             return stream.close();
         };
 
         /// @brief Text such as "TcpSocket(to 127.0.0.1:8080)", naming the peer, dialed or accepted, or
         /// "TcpSocket(accepted on 127.0.0.1:9000)" for an accepted socket whose peer the host did not report.
-        export override const to_string = func -> string => match (peer) {
+        export override let to_string = func -> string => match (peer) {
             Optional.Some(address) => "TcpSocket(to " + address.to_string() + ")",
             Optional.None => "TcpSocket(accepted on " + label + ")",
         };

@@ -1,6 +1,6 @@
 // Edge case 72: a yield after a deferred call in an enclosing block.
-const cleanup = func() -> void {};
-const numbers = iterator() -> int {
+let cleanup = func() -> void {};
+let numbers = iterator() -> int {
     defer cleanup();
     yield 1;
 };

@@ -1,4 +1,4 @@
 // Edge case 51: '==' on an any.
 import * from Std.Core.Optional;
 let Shape = class ( export let sides: int = 0; );
-const read = func(v: any) -> bool => v == nil;
+let read = func(v: any) -> bool => v == nil;

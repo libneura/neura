@@ -9,4 +9,4 @@ let Pet = class (
     export let owner: Owner = nil;
     export let age: int = 0;
 );
-const pick = func(ready: bool, done: bool, x: bool) -> bool => ready || done ?? x;
+let pick = func(ready: bool, done: bool, x: bool) -> bool => ready || done ?? x;

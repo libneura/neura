@@ -30,8 +30,8 @@ export let UnixSeqPacketSocket = module (
     export const MaxRecord: int = 65536;
 
     /// @brief One connected Unix-domain sequenced-packet socket.
-    .[NoDiscard(reason: "a socket must be closed"), NotThreadSafe]
-    export const UnixSeqPacketSocket = class implements SeqPacketSocket<UnixAddr> (
+    .[Final, NoDiscard(reason: "a socket must be closed"), NotThreadSafe]
+    export let UnixSeqPacketSocket = class implements SeqPacketSocket<UnixAddr> (
         /// @brief The host's socket ID.
         last id: int64;
         /// @brief The address text used in error messages.
@@ -51,7 +51,7 @@ export let UnixSeqPacketSocket = module (
 
         /// @brief Use `connect` or `UnixSeqPacketListener.accept`; the ID comes from the library.
         .Internal
-        export const init = func(opened: int64, text: string, dialed: Optional<UnixAddr>, local: Optional<UnixAddr>) {
+        export let init = func(opened: int64, text: string, dialed: Optional<UnixAddr>, local: Optional<UnixAddr>) {
             id = opened;
             label = text;
             peer = dialed;
@@ -60,13 +60,13 @@ export let UnixSeqPacketSocket = module (
 
         /// @brief The next record, at most `MaxRecord` bytes, or `None` at the end of the connection.
         .NoDiscard
-        export const receive = func -> Result<Optional<uint8[list]>> => receive_record(MaxRecord);
+        export let receive = func -> Result<Optional<uint8[list]>> => receive_record(MaxRecord);
 
         /// @brief The next record, cut at `max` bytes when longer (then `truncated` is true), or `None` at the end
         /// of the connection. Fails with TimedOut when no record arrives within the read timeout, and with
         /// Cancelled when the task's scope is cancelled first. A maximum below 1 traps with "invalid argument: max".
         .NoDiscard
-        export const receive_record = func(max: int) -> Result<Optional<uint8[list]>> {
+        export let receive_record = func(max: int) -> Result<Optional<uint8[list]>> {
             if (max < 1) {
                 trap_with_message("invalid argument: max");
             }
@@ -81,7 +81,7 @@ export let UnixSeqPacketSocket = module (
         /// @brief Sends `data` as one record. Fails with InvalidInput for an empty record, which a peer could not
         /// tell from the end of the connection.
         .NoDiscard
-        export const send = func(data: uint8[list]) -> Result<Unit> {
+        export let send = func(data: uint8[list]) -> Result<Unit> {
             return unless (open_now) Result<Unit>.Err(bytes.closed("socket", label));
             if (data.length == 0) {
                 return Result<Unit>.Err(bytes.io(errors.IoErrorKind.InvalidInput,
@@ -95,19 +95,19 @@ export let UnixSeqPacketSocket = module (
         };
 
         /// @brief The longest a receive waits; zero waits without limit.
-        export const read_timeout = func -> Duration => of_nanos(timeout_nanos);
+        export let read_timeout = func -> Duration => of_nanos(timeout_nanos);
 
         /// @brief Sets the read timeout. A negative timeout traps with "invalid argument: negative timeout".
-        export const set_read_timeout = func(timeout: Duration) {
+        export let set_read_timeout = func(timeout: Duration) {
             timeout_nanos = support.timeout_nanos(timeout);
         };
 
         /// @brief The dialed peer; for an accepted socket, the path its peer bound, or `None` for an unnamed peer.
-        export const peer_address = func -> Optional<UnixAddr> => peer;
+        export let peer_address = func -> Optional<UnixAddr> => peer;
 
         /// @brief The listener's address for an accepted socket; otherwise the host's report of the bound address.
         .NoDiscard
-        export const local_address = func -> Result<UnixAddr> {
+        export let local_address = func -> Result<UnixAddr> {
             return unless (open_now) Result<UnixAddr>.Err(bytes.closed("socket", label));
             return match (known_local) {
                 Optional.Some(address) => Result<UnixAddr>.Ok(address),
@@ -120,7 +120,7 @@ export let UnixSeqPacketSocket = module (
         };
 
         /// @brief Releases the connection. Closing again returns Ok.
-        export const close = func -> Result<Unit> {
+        export let close = func -> Result<Unit> {
             return unless (open_now) bytes.ok();
             open_now = false;
             return match (host.close(id)) {
@@ -130,13 +130,13 @@ export let UnixSeqPacketSocket = module (
         };
 
         /// @brief Text such as "UnixSeqPacketSocket(to @bus)" or "UnixSeqPacketSocket(accepted on @bus)".
-        export override const to_string = func -> string => match (peer) {
+        export override let to_string = func -> string => match (peer) {
             Optional.Some(address) => "UnixSeqPacketSocket(to " + address.to_string() + ")",
             Optional.None => "UnixSeqPacketSocket(accepted on " + label + ")",
         };
 
         /// @brief A received record: `None` for an empty, whole one (the end), and `truncated` recorded.
-        const record_of = func(received: (uint8[list], bool)) -> Result<Optional<uint8[list]>> {
+        let record_of = func(received: (uint8[list], bool)) -> Result<Optional<uint8[list]>> {
             let (data, cut) = received;
             truncated = cut;
             return if (data.length == 0 && !cut) Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.None)

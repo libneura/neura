@@ -9,11 +9,11 @@ import Std.Program as program;
 let total: int = 10;
 const global_alias: &int = &total;
 
-const increment = func(value: &int) {
+let increment = func(value: &int) {
     ++value;
 };
 
-const choose = func(value: int) -> string => "value"
+let choose = func(value: int) -> string => "value"
     or func(value: &int) -> string => "reference";
 
 let Holder = class (

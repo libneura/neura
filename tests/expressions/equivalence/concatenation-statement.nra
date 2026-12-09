@@ -20,18 +20,18 @@ let Label = class (
 );
 
 let calls = 0;
-const next = func() -> int {
+let next = func() -> int {
     calls = calls + 1;
     console.print_line("next " + calls.to_string());
     return 1;
 };
 
-const fail = func(items: string[]) -> string {
+let fail = func(items: string[]) -> string {
     console.print_line("fail");
     return items[3];
 };
 
-const label = func(value: Label) -> Label {
+let label = func(value: Label) -> Label {
     console.print_line("receiver");
     return value;
 };

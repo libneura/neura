@@ -35,7 +35,7 @@ export let Framing = module (
     export const DefaultMaxMessageSize: int = 4194304;
 
     /// @brief The `grpc-encoding` of a message.
-    export const Compression = enum (Identity, Gzip, Deflate);
+    export let Compression = enum (Identity, Gzip, Deflate);
 
     /// @brief The `grpc-encoding` token: `identity`, `gzip` or `deflate`.
     .NoDiscard
@@ -89,14 +89,15 @@ export let Framing = module (
     };
 
     /// @brief One length-prefixed frame: its flags byte and its message bytes as sent.
-    export const Frame = class (
+    .Final
+    export let Frame = class (
         /// @brief The flags byte.
         export last flags: int;
         /// @brief The message bytes (compressed when the compressed flag is set).
         export last payload: uint8[list];
 
         /// @brief A frame with flags `bits` (0 to 255; otherwise traps with "invalid argument: flags").
-        export const init = func(bits: int, data: uint8[list]) {
+        export let init = func(bits: int, data: uint8[list]) {
             if (bits < 0 || bits > 255) {
                 trap_with_message("invalid argument: flags");
             }
@@ -106,14 +107,14 @@ export let Framing = module (
 
         /// @brief Whether the compressed flag is set.
         .NoDiscard
-        export const is_compressed = func -> bool => (flags & CompressedFlag) != 0;
+        export let is_compressed = func -> bool => (flags & CompressedFlag) != 0;
 
         /// @brief Whether this is a gRPC-Web trailer frame.
         .NoDiscard
-        export const is_trailer = func -> bool => (flags & TrailerFlag) != 0;
+        export let is_trailer = func -> bool => (flags & TrailerFlag) != 0;
 
         /// @brief Equal when the flags and bytes are.
-        export override const equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other !is that: Frame) {
                 return false;
             }
@@ -129,7 +130,7 @@ export let Framing = module (
         };
 
         /// @brief Combines the flags and bytes.
-        export override const hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let hash = hashing.combine(17, flags as uint32);
             for (let b in payload) {
                 hash = hashing.combine(hash, b as uint32);
@@ -138,7 +139,7 @@ export let Framing = module (
         };
 
         /// @brief The flags and size.
-        export override const to_string = func -> string =>
+        export override let to_string = func -> string =>
             "Frame(flags " + flags.to_string() + ", " + payload.length.to_string() + " bytes)";
     );
 
@@ -195,8 +196,8 @@ export let Framing = module (
     ///
     /// With `web` false only flags 0 and 1 are valid; with `web` true flags 128 and 129 (trailer frames) are
     /// too. Any other flags byte fails.
-    .[NotThreadSafe]
-    export const MessageDecoder = class (
+    .[Final, NotThreadSafe]
+    export let MessageDecoder = class (
         /// @brief The largest message accepted.
         last max_size: int;
         /// @brief Whether gRPC-Web trailer flags are valid.
@@ -209,7 +210,7 @@ export let Framing = module (
         let failed: bool = false;
 
         /// @brief A decoder; a maximum below 0 traps with "invalid argument: max_size".
-        export const init = func(max_message_size: int, grpc_web: bool) {
+        export let init = func(max_message_size: int, grpc_web: bool) {
             if (max_message_size < 0) {
                 trap_with_message("invalid argument: max_size");
             }
@@ -218,7 +219,7 @@ export let Framing = module (
         };
 
         /// @brief Adds received bytes.
-        export const push = func(chunk: uint8[list]) {
+        export let push = func(chunk: uint8[list]) {
             for (let b in chunk) {
                 buffer.append(b);
             }
@@ -226,11 +227,11 @@ export let Framing = module (
 
         /// @brief The number of bytes not yet decoded.
         .NoDiscard
-        export const buffered = func -> int => buffer.length - offset;
+        export let buffered = func -> int => buffer.length - offset;
 
         /// @brief The next whole frame, `None` when more bytes are needed, or the failure of a bad frame.
         .NoDiscard
-        export const next = func -> Result<Optional<Frame>> {
+        export let next = func -> Result<Optional<Frame>> {
             if (failed) {
                 return fail(status.Code.Internal, "the decoder already failed");
             }
@@ -264,7 +265,7 @@ export let Framing = module (
 
         /// @brief Checks the stream ended on a frame boundary: leftover bytes fail with INTERNAL.
         .NoDiscard
-        export const finish = func -> Result<Unit> {
+        export let finish = func -> Result<Unit> {
             if (failed || buffer.length > offset) {
                 failed = true;
                 return Result<Unit>.Err(status.error(status.Code.Internal, "stream ended inside a message"));
@@ -273,11 +274,11 @@ export let Framing = module (
         };
 
         /// @brief The buffered byte count.
-        export override const to_string = func -> string =>
+        export override let to_string = func -> string =>
             "MessageDecoder(" + buffered().to_string() + " bytes buffered)";
 
         /// @brief Drops the consumed prefix once it is at least half the buffer.
-        const compact = func {
+        let compact = func {
             if (offset == 0 || offset * 2 < buffer.length) {
                 return;
             }
@@ -290,7 +291,7 @@ export let Framing = module (
         };
 
         /// @brief Marks the decoder failed.
-        const fail = func(code: status.Code, message: string) -> Result<Optional<Frame>> {
+        let fail = func(code: status.Code, message: string) -> Result<Optional<Frame>> {
             failed = true;
             return Result<Optional<Frame>>.Err(status.error(code, message));
         };
@@ -330,8 +331,8 @@ export let Framing = module (
     };
 
     /// @brief Decodes varint-delimited messages from chunks of any size.
-    .[NotThreadSafe]
-    export const DelimitedDecoder = class (
+    .[Final, NotThreadSafe]
+    export let DelimitedDecoder = class (
         /// @brief The largest message accepted.
         last max_size: int;
         /// @brief Received bytes from `offset` on.
@@ -342,7 +343,7 @@ export let Framing = module (
         let failed: bool = false;
 
         /// @brief A decoder; a maximum below 0 traps with "invalid argument: max_size".
-        export const init = func(max_message_size: int) {
+        export let init = func(max_message_size: int) {
             if (max_message_size < 0) {
                 trap_with_message("invalid argument: max_size");
             }
@@ -350,7 +351,7 @@ export let Framing = module (
         };
 
         /// @brief Adds received bytes.
-        export const push = func(chunk: uint8[list]) {
+        export let push = func(chunk: uint8[list]) {
             for (let b in chunk) {
                 buffer.append(b);
             }
@@ -359,7 +360,7 @@ export let Framing = module (
         /// @brief The next whole message, `None` when more bytes are needed, or a failure: a varint over 10 bytes
         /// or 64 bits (INTERNAL) or a length above the maximum (RESOURCE_EXHAUSTED).
         .NoDiscard
-        export const next = func -> Result<Optional<uint8[list]>> {
+        export let next = func -> Result<Optional<uint8[list]>> {
             if (failed) {
                 return fail(status.Code.Internal, "the decoder already failed");
             }
@@ -407,11 +408,11 @@ export let Framing = module (
         };
 
         /// @brief The buffered byte count.
-        export override const to_string = func -> string =>
+        export override let to_string = func -> string =>
             "DelimitedDecoder(" + (buffer.length - offset).to_string() + " bytes buffered)";
 
         /// @brief Marks the decoder failed.
-        const fail = func(code: status.Code, message: string) -> Result<Optional<uint8[list]>> {
+        let fail = func(code: status.Code, message: string) -> Result<Optional<uint8[list]>> {
             failed = true;
             return Result<Optional<uint8[list]>>.Err(status.error(code, message));
         };

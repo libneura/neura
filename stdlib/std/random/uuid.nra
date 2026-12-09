@@ -11,22 +11,22 @@ import * from Std.Core.Result;
 .Since("0.1.0")
 export let Uuid = module (
     /// @brief An immutable 128-bit identifier ordered by its unsigned big-endian bytes.
-    .[NoDiscard, Immutable, ThreadSafe]
-    export const Uuid = class implements Comparable<Uuid> (
+    .[Final, NoDiscard, Immutable, ThreadSafe]
+    export let Uuid = class implements Comparable<Uuid> (
         /// @brief The most significant eight bytes.
         last high: uint64;
         /// @brief The least significant eight bytes.
         last low: uint64;
 
         /// @brief Constructs an identifier from its big-endian halves.
-        export const init = func(high_bits: uint64, low_bits: uint64) {
+        export let init = func(high_bits: uint64, low_bits: uint64) {
             high = high_bits;
             low = low_bits;
         };
 
         /// @brief The 16 bytes in order, as a new list.
         .Pure
-        export const to_bytes = func -> uint8[list] {
+        export let to_bytes = func -> uint8[list] {
             last bytes: uint8[list] = new;
             append_word(bytes, high);
             append_word(bytes, low);
@@ -35,7 +35,7 @@ export let Uuid = module (
 
         /// @brief Lexicographic over the bytes, each unsigned.
         .Pure
-        export const compare_to = func(other: Uuid) -> Ordering {
+        export let compare_to = func(other: Uuid) -> Ordering {
             if (high != other.high) {
                 return order(high < other.high);
             }
@@ -44,7 +44,7 @@ export let Uuid = module (
 
         /// @brief Tests whether another UUID has the same two halves.
         /// Reading the argument can run its class hook.
-        export override const equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other !is id: Uuid) {
                 return false;
             }
@@ -53,7 +53,7 @@ export let Uuid = module (
 
         /// @brief Starts from 17 and combines each byte in order.
         .Pure
-        export override const hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let hash: uint32 = 17;
             for (let b in to_bytes()) {
                 hash = hashing.combine(hash, b as uint32);
@@ -63,7 +63,7 @@ export let Uuid = module (
 
         /// @brief The 36-character hyphenated form in lowercase.
         .Pure
-        export override const to_string = func -> string {
+        export override let to_string = func -> string {
             let text = "";
             last bytes = to_bytes();
             for (let i = 0; i < 16; i++) {

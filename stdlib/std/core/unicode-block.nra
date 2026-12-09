@@ -53,7 +53,7 @@ import * from Std.Core.Optional;
 .Since("0.3.0")
 export let UnicodeBlock = module (
     /// @brief A value of the Block property; NoBlock for code points outside every block.
-    export const UnicodeBlock = enum (
+    export let UnicodeBlock = enum (
         NoBlock, BasicLatin, Latin1Supplement, LatinExtendedA, LatinExtendedB, IpaExtensions,
         SpacingModifierLetters, CombiningDiacriticalMarks, GreekAndCoptic, Cyrillic, CyrillicSupplement, Armenian,
         Hebrew, Arabic, Syriac, ArabicSupplement, Thaana, NKo, Samaritan, Mandaic, SyriacSupplement,

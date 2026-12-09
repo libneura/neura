@@ -3,12 +3,12 @@
 import Std.Io.Console as console;
 import Std.Program as program;
 
-const divide = func(value: int, by: int) -> int {
+let divide = func(value: int, by: int) -> int {
     console.print_line("dividing " + value.to_string());
     return value / by;
 };
 
-const tick = func(label: string) {
+let tick = func(label: string) {
     console.print_line(label);
 };
 

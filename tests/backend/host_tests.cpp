@@ -4514,7 +4514,7 @@ NEURA_TEST(host, a_run_ended_by_a_clamped_parallel_item_records_and_replays) {
     write_text_file(source, R"(import Std.Program as program;
 import Std.Concurrent.Parallel as parallel;
 
-const spin = func(start: int) -> int {
+let spin = func(start: int) -> int {
     let total = start;
     while (true) {
         total = total + 1;
@@ -4560,7 +4560,7 @@ NEURA_TEST(host, a_run_ended_by_a_clamped_parallel_items_heap_records_and_replay
     write_text_file(source, R"(import Std.Program as program;
 import Std.Concurrent.Parallel as parallel;
 
-const build = func(count: int) -> int {
+let build = func(count: int) -> int {
     let values: int[list] = new;
     for (let i = 0; i < count; i++) {
         values.append(i);

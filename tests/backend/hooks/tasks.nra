@@ -8,10 +8,10 @@ let Session = class(
     | set: value;
 );
 
-.[Immutable]
-const Token = class:Session();
+.[Final, Immutable]
+let Token = class:Session();
 
-const nil_session = func -> Session {
+let nil_session = func -> Session {
     let token: Token = nil;
     return token;
 };

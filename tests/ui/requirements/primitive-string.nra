@@ -1,6 +1,6 @@
 // string has no companion conformance to Additive (edge case 100).
 import * from Std.Core.Arithmetic;
-const sum = func<T: Additive<T>>(items: T[]) -> T {
+let sum = func<T: Additive<T>>(items: T[]) -> T {
     let total = T.zero();
     for (let item in items) {
         total = T.add(total, item);

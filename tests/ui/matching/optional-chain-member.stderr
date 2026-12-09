@@ -1,8 +1,8 @@
 error[E0305]: type Optional<Owner> has no member 'name'
-  --> $DIR/optional-chain-member.nra:12:42
+  --> $DIR/optional-chain-member.nra:12:40
    |
-12 | const name = func(pet: Pet) -> string => pet?.owner.name;
-   |                                          ^^^^^^^^^^^^^^^ an optional access gives an Optional
+12 | let name = func(pet: Pet) -> string => pet?.owner.name;
+   |                                        ^^^^^^^^^^^^^^^ an optional access gives an Optional
    |
    = help: continue the chain with '?.name', which skips when the value is absent
 

@@ -37,8 +37,8 @@ export let PermessageDeflate = module (
     ///
     /// A window-bits field is 0 when the parameter is absent and 8 to 15 when it has a value;
     /// `client_max_window_bits` is -1 for the valueless form, which only an offer may use.
-    .[Immutable]
-    export const DeflateParams = class (
+    .[Final, Immutable]
+    export let DeflateParams = class (
         /// @brief The server does not reuse its LZ77 window between messages.
         export last server_no_context_takeover: bool;
         /// @brief The client does not reuse its LZ77 window between messages.
@@ -50,7 +50,7 @@ export let PermessageDeflate = module (
 
         /// @brief Stores the parameters. Window bits outside 0 and 8 to 15 (and -1 for the client) trap with
         /// "invalid argument: window bits".
-        export const init = func(server_no_takeover: bool, client_no_takeover: bool, server_bits: int,
+        export let init = func(server_no_takeover: bool, client_no_takeover: bool, server_bits: int,
             client_bits: int) {
             if (server_bits != 0 && (server_bits < 8 || server_bits > 15)) {
                 trap_with_message("invalid argument: window bits");
@@ -66,7 +66,7 @@ export let PermessageDeflate = module (
 
         /// @brief The element, as written in a Sec-WebSocket-Extensions header.
         .NoDiscard
-        export const to_extension = func -> exts.Extension {
+        export let to_extension = func -> exts.Extension {
             last params: exts.ExtensionParam[list] = new;
             if (server_no_context_takeover) {
                 params.append(new exts.ExtensionParam("server_no_context_takeover", Optional<string>.None));
@@ -88,7 +88,7 @@ export let PermessageDeflate = module (
         };
 
         /// @brief Equal when the four parameters are.
-        export override const equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other !is that: DeflateParams) {
                 return false;
             }
@@ -99,7 +99,7 @@ export let PermessageDeflate = module (
         };
 
         /// @brief Combines the four parameters.
-        export override const hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let hash = hashing.combine(17, hashing.of_bool(server_no_context_takeover));
             hash = hashing.combine(hash, hashing.of_bool(client_no_context_takeover));
             hash = hashing.combine(hash, hashing.of_int64(server_max_window_bits as int64));
@@ -107,12 +107,12 @@ export let PermessageDeflate = module (
         };
 
         /// @brief The header form.
-        export override const to_string = func -> string => to_extension().to_string();
+        export override let to_string = func -> string => to_extension().to_string();
     );
 
     /// @brief What a server is willing to agree to.
-    .[Immutable]
-    export const ServerConfig = class (
+    .[Final, Immutable]
+    export let ServerConfig = class (
         /// @brief Accept offers that limit the server's window (`server_max_window_bits`).
         export last accept_server_window_limit: bool;
         /// @brief Always answer `server_no_context_takeover`.
@@ -123,7 +123,7 @@ export let PermessageDeflate = module (
         export last client_max_window_bits: int;
 
         /// @brief Stores the policy. Window bits outside 0 and 8 to 15 trap with "invalid argument: window bits".
-        export const init = func(accept_limit: bool, server_no_takeover: bool, client_no_takeover: bool,
+        export let init = func(accept_limit: bool, server_no_takeover: bool, client_no_takeover: bool,
             client_bits: int) {
             if (client_bits != 0 && (client_bits < 8 || client_bits > 15)) {
                 trap_with_message("invalid argument: window bits");
@@ -135,7 +135,7 @@ export let PermessageDeflate = module (
         };
 
         /// @brief Equal when the four settings are.
-        export override const equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other !is that: ServerConfig) {
                 return false;
             }
@@ -146,12 +146,12 @@ export let PermessageDeflate = module (
         };
 
         /// @brief Combines the four settings, consistent with equals.
-        export override const hash_code = func -> uint32 => hashing.combine(hashing.combine(hashing.combine(
+        export override let hash_code = func -> uint32 => hashing.combine(hashing.combine(hashing.combine(
             hashing.of_bool(accept_server_window_limit), hashing.of_bool(server_no_context_takeover)),
             hashing.of_bool(client_no_context_takeover)), client_max_window_bits as uint32);
 
         /// @brief The four settings.
-        export override const to_string = func -> string =>
+        export override let to_string = func -> string =>
             "ServerConfig(accept_server_window_limit " + accept_server_window_limit.to_string()
             + ", server_no_context_takeover " + server_no_context_takeover.to_string()
             + ", client_no_context_takeover " + client_no_context_takeover.to_string()
@@ -275,8 +275,8 @@ export let PermessageDeflate = module (
     /// `server_max_window_bits` for a server; 15 when absent) and always decompresses with a 15-bit window (see
     /// the module description). A direction whose `*_no_context_takeover` was agreed starts each message with an
     /// empty window.
-    .[NotThreadSafe]
-    export const DeflateCodec = class (
+    .[Final, NotThreadSafe]
+    export let DeflateCodec = class (
         /// @brief The agreed parameters.
         export last params: DeflateParams;
         /// @brief The endpoint this codec serves.
@@ -287,7 +287,7 @@ export let PermessageDeflate = module (
         last fresh_decompress: bool;
 
         /// @brief Stores the agreement and role and prepares both directions.
-        export const init = func(agreed: DeflateParams, endpoint: Role) {
+        export let init = func(agreed: DeflateParams, endpoint: Role) {
             params = agreed;
             role = endpoint;
             last client = match (endpoint) {
@@ -304,7 +304,7 @@ export let PermessageDeflate = module (
         /// @brief The payload of a compressed message: DEFLATE of the message with a sync flush, tail stripped
         /// (section 7.2.1).
         .NoDiscard
-        export const compress = func(message: uint8[list]) -> Result<uint8[list]> {
+        export let compress = func(message: uint8[list]) -> Result<uint8[list]> {
             if (fresh_compress) {
                 deflater.reset();
             }
@@ -315,7 +315,7 @@ export let PermessageDeflate = module (
         /// fails like an uncompressed one, with status 1009 and "message exceeds the limit of N bytes";
         /// malformed data fails with status 1007. After a failure the codec starts over with empty windows.
         .NoDiscard
-        export const decompress = func(payload: uint8[list], max_size: int) -> Result<uint8[list]> {
+        export let decompress = func(payload: uint8[list], max_size: int) -> Result<uint8[list]> {
             if (fresh_decompress) {
                 inflater.reset();
             }
@@ -336,7 +336,7 @@ export let PermessageDeflate = module (
         };
 
         /// @brief The agreement and role.
-        export override const to_string = func -> string =>
+        export override let to_string = func -> string =>
             "DeflateCodec(" + params.to_string() + ", " + role.to_string() + ")";
     );
 

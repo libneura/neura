@@ -5,7 +5,7 @@ import Std.Core.Result as result;
 import Std.Core.Error as error;
 
 export let Words = module (
-    export const Token = enum (Empty, Count(int), Name(string), Items(int[list]));
+    export let Token = enum (Empty, Count(int), Name(string), Items(int[list]));
 
     export let some = func(value: int) -> optional.Optional<int> => optional.Optional<int>.Some(value);
 

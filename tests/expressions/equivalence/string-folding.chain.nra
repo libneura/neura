@@ -4,7 +4,7 @@
 import Std.Io.Console as console;
 import Std.Program as program;
 
-const greeting = func() -> string => "hi " + "there" + "!";
+let greeting = func() -> string => "hi " + "there" + "!";
 
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

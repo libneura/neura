@@ -6,7 +6,7 @@ let Pair = class (
     export let second: int = 0;
 );
 
-const disjoint_fork = func(pair: Pair, choose: bool) -> int {
+let disjoint_fork = func(pair: Pair, choose: bool) -> int {
     let before = pair.first;
     let bias = 0;
     if (choose) {
@@ -18,7 +18,7 @@ const disjoint_fork = func(pair: Pair, choose: bool) -> int {
     return before + pair.first + bias;
 };
 
-const alias_fork = func(pair: Pair, alias: Pair, choose: bool) -> int {
+let alias_fork = func(pair: Pair, alias: Pair, choose: bool) -> int {
     let before = pair.first;
     if (choose) {
         alias.first = before + 2;
@@ -28,7 +28,7 @@ const alias_fork = func(pair: Pair, alias: Pair, choose: bool) -> int {
     return before * 10 + pair.first;
 };
 
-const collection_fork = func(values: uint64[list], alias: uint64[list], action: int) -> uint64 {
+let collection_fork = func(values: uint64[list], alias: uint64[list], action: int) -> uint64 {
     let before = values[0];
     let length = values.length;
     if (action == 1) {
@@ -41,7 +41,7 @@ const collection_fork = func(values: uint64[list], alias: uint64[list], action: 
     return before + values[0] + ((values.length - length) as uint64) * 100'000u64;
 };
 
-const read_tail = func(values: uint64[list], alias: uint64[list], grow: bool) -> uint64 {
+let read_tail = func(values: uint64[list], alias: uint64[list], grow: bool) -> uint64 {
     let before = values[0];
     let length = values.length;
     if (grow) {
@@ -50,7 +50,7 @@ const read_tail = func(values: uint64[list], alias: uint64[list], grow: bool) ->
     return before + values[length];
 };
 
-const loop_alias = func(values: uint64[list], alias: uint64[list], count: int) -> uint64 {
+let loop_alias = func(values: uint64[list], alias: uint64[list], count: int) -> uint64 {
     let total = 0u64;
     for (let index = 0; index < count; index = index + 1) {
         let before = values[0];

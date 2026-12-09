@@ -3,7 +3,7 @@ import Std.Io.Console as console;
 import Std.Program as program;
 
 let Main = module:program.Entry (
-    const V = enum (Null, Value(any));
+    let V = enum (Null, Value(any));
     let Box = class<T> (
         export let item: T;
         export let init = func(value: T) -> void {

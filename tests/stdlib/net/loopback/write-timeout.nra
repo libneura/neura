@@ -26,13 +26,13 @@ import * from Std.Core.Unit;
 const Size = 8388608;
 
 // The outcome's error kind and message, or "Ok".
-const text_of = func(outcome: result.Result<Unit>) -> string => match (outcome) {
+let text_of = func(outcome: result.Result<Unit>) -> string => match (outcome) {
     result.Result.Ok(_) => "Ok",
     result.Result.Err(failure) => errors.message(failure),
 };
 
 // The N of "stream write timed out after N bytes", or -1 when the outcome is not a timeout.
-const timed_out_after = func(outcome: result.Result<Unit>) -> int {
+let timed_out_after = func(outcome: result.Result<Unit>) -> int {
     match (outcome) {
         result.Result.Err(errors.Error.Io { kind, message, path: _ }) => {
             last start = strings.index_of(message, "timed out after ");

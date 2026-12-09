@@ -1,4 +1,4 @@
 // A static function without a body outside an interface (edge case 95).
 let Money = class (
-    static const zero = func() -> Money;
+    static let zero = func() -> Money;
 );

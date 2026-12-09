@@ -7,21 +7,23 @@ let Describe = interface (
 );
 
 let App = module (
-    .[Immutable]
-    export const Label = class (export text: string) implements Describe (
-        export override const equals = func(other: class) -> bool {
+    .[Final, Immutable]
+    export let Label = class implements Describe (
+        export last text: string;
+        export let init = func(text: string) => set;
+        export override let equals = func(other: class) -> bool {
             if (!(other is Label)) {
                 return false;
             }
             const that = other as Label;
             return instance.text.equals(that.text);
         };
-        export override const hash_code = func() -> uint32 {
+        export override let hash_code = func() -> uint32 {
             let hash: uint32 = 1;
             hash = ((hash as uint64 * 31 + instance.text.hash_code() as uint64) & 4294967295) as uint32;
             return hash;
         };
-        export override const to_string = func() -> string => "App.Label(text: " + instance.text.to_string() + ")";
+        export override let to_string = func() -> string => "App.Label(text: " + instance.text.to_string() + ")";
     );
 );
 

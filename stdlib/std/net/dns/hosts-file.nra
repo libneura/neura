@@ -29,25 +29,26 @@ export let HostsFile = module (
     export const DefaultPath = "/etc/hosts";
 
     /// @brief One accepted line: an address and its names, the canonical name first.
-    export const HostsEntry = class (
+    .Final
+    export let HostsEntry = class (
         /// @brief The address of the line.
         export last address: ips.IpAddr;
         /// @brief The canonical name followed by the aliases, as written (trailing dot dropped).
         export last names: string[list];
 
         /// @brief An entry for `ip` with `host_names` (at least one).
-        export const init = func(ip: ips.IpAddr, host_names: string[list]) {
+        export let init = func(ip: ips.IpAddr, host_names: string[list]) {
             address = ip;
             names = host_names;
         };
 
         /// @brief The first name on the line.
         .NoDiscard
-        export const canonical_name = func -> string => names[0];
+        export let canonical_name = func -> string => names[0];
 
         /// @brief Whether `name` is one of the entry's names, ASCII case-insensitively, a trailing dot ignored.
         .NoDiscard
-        export const has_name = func(name: string) -> bool {
+        export let has_name = func(name: string) -> bool {
             last wanted = normalize(name);
             for (let n in names) {
                 if (strings.to_ascii_lower(n) == wanted) {
@@ -58,7 +59,7 @@ export let HostsFile = module (
         };
 
         /// @brief Equal when the addresses are equal and the names are equal in order (case-sensitively).
-        export override const equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other !is that: HostsEntry) {
                 return false;
             }
@@ -74,7 +75,7 @@ export let HostsFile = module (
         };
 
         /// @brief Combines the address hash and the name hashes.
-        export override const hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let hash = ips.hash(address);
             for (let n in names) {
                 hash = hashing.combine(hash, strings.hash(n));
@@ -83,12 +84,13 @@ export let HostsFile = module (
         };
 
         /// @brief The line form, such as "127.0.0.1 localhost loopback".
-        export override const to_string = func -> string =>
+        export override let to_string = func -> string =>
             ips.to_string(address) + " " + strings.join(names, " ");
     );
 
     /// @brief A skipped line: its 1-based number, its text, and why it was skipped.
-    export const HostsProblem = class (
+    .Final
+    export let HostsProblem = class (
         /// @brief The 1-based line number.
         export last line: int;
         /// @brief The line as read, without its end-of-line characters.
@@ -97,14 +99,14 @@ export let HostsFile = module (
         export last reason: string;
 
         /// @brief A problem on line `number`.
-        export const init = func(number: int, line_text: string, why: string) {
+        export let init = func(number: int, line_text: string, why: string) {
             line = number;
             text = line_text;
             reason = why;
         };
 
         /// @brief Equal when the line number, text and reason are equal.
-        export override const equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other !is that: HostsProblem) {
                 return false;
             }
@@ -112,41 +114,42 @@ export let HostsFile = module (
         };
 
         /// @brief Combines the line number, text and reason.
-        export override const hash_code = func -> uint32 =>
+        export override let hash_code = func -> uint32 =>
             hashing.combine(hashing.combine(line as uint32, strings.hash(text)), strings.hash(reason));
 
         /// @brief Text such as "line 3: invalid address".
-        export override const to_string = func -> string => "line " + line.to_string() + ": " + reason;
+        export override let to_string = func -> string => "line " + line.to_string() + ": " + reason;
     );
 
     /// @brief A parsed host table: its entries in file order and the lines it skipped.
-    export const HostsFile = class (
+    .Final
+    export let HostsFile = class (
         /// @brief The accepted lines in file order.
         last table: HostsEntry[list];
         /// @brief The skipped lines in file order.
         last skipped: HostsProblem[list];
 
         /// @brief A table of `accepted` entries and `rejected` lines.
-        export const init = func(accepted: HostsEntry[list], rejected: HostsProblem[list]) {
+        export let init = func(accepted: HostsEntry[list], rejected: HostsProblem[list]) {
             table = accepted;
             skipped = rejected;
         };
 
         /// @brief The accepted entries in file order.
         .NoDiscard
-        export const entries = func -> HostsEntry[list] => table;
+        export let entries = func -> HostsEntry[list] => table;
 
         /// @brief The skipped lines in file order.
         .NoDiscard
-        export const problems = func -> HostsProblem[list] => skipped;
+        export let problems = func -> HostsProblem[list] => skipped;
 
         /// @brief The number of accepted entries.
         .NoDiscard
-        export const size = func -> int => table.length;
+        export let size = func -> int => table.length;
 
         /// @brief Every address listed for `name`, in file order, both families; empty when none.
         .NoDiscard
-        export const lookup = func(name: string) -> ips.IpAddr[list] {
+        export let lookup = func(name: string) -> ips.IpAddr[list] {
             last found: ips.IpAddr[list] = new;
             for (let entry in table) {
                 if (entry.has_name(name)) {
@@ -158,7 +161,7 @@ export let HostsFile = module (
 
         /// @brief The addresses of `name` of one family (`AddressFamily.Ipv4` or `Ipv6`), in file order.
         .NoDiscard
-        export const lookup_family = func(name: string, wanted: AddressFamily) -> ips.IpAddr[list] {
+        export let lookup_family = func(name: string, wanted: AddressFamily) -> ips.IpAddr[list] {
             last found: ips.IpAddr[list] = new;
             for (let ip in lookup(name)) {
                 if (ips.family(ip) == wanted) {
@@ -170,16 +173,16 @@ export let HostsFile = module (
 
         /// @brief The IPv4 addresses of `name`.
         .NoDiscard
-        export const lookup_v4 = func(name: string) -> ips.IpAddr[list] => lookup_family(name, AddressFamily.Ipv4);
+        export let lookup_v4 = func(name: string) -> ips.IpAddr[list] => lookup_family(name, AddressFamily.Ipv4);
 
         /// @brief The IPv6 addresses of `name`.
         .NoDiscard
-        export const lookup_v6 = func(name: string) -> ips.IpAddr[list] => lookup_family(name, AddressFamily.Ipv6);
+        export let lookup_v6 = func(name: string) -> ips.IpAddr[list] => lookup_family(name, AddressFamily.Ipv6);
 
         /// @brief Every name listed for `ip` (equal addresses, zone included), in file order, canonical names
         /// first within each line; empty when none.
         .NoDiscard
-        export const reverse = func(ip: ips.IpAddr) -> string[list] {
+        export let reverse = func(ip: ips.IpAddr) -> string[list] {
             last found: string[list] = new;
             for (let entry in table) {
                 if (ips.equals(entry.address, ip)) {
@@ -192,7 +195,7 @@ export let HostsFile = module (
         };
 
         /// @brief Equal when the entries and the problems are equal, in order.
-        export override const equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other !is that: HostsFile) {
                 return false;
             }
@@ -209,7 +212,7 @@ export let HostsFile = module (
         };
 
         /// @brief Combines the hashes of the entries and the problems, consistent with equals.
-        export override const hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let hash: uint32 = 17;
             for (let entry in table) {
                 hash = hashing.combine(hash, entry.hash_code());
@@ -221,7 +224,7 @@ export let HostsFile = module (
         };
 
         /// @brief Text such as "HostsFile(3 entries, 1 problems)".
-        export override const to_string = func -> string =>
+        export override let to_string = func -> string =>
             "HostsFile(" + table.length.to_string() + " entries, " + skipped.length.to_string() + " problems)";
     );
 

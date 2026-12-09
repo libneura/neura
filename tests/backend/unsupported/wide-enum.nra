@@ -3,7 +3,7 @@
 // variant needs, here 40 int32 words and 30 int64 words. More than 64 is E0449.
 import Std.Program as program;
 
-const Wide = enum (
+let Wide = enum (
     Narrow((int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int,
             int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int)),
     Long((int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64,

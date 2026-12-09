@@ -1,11 +1,11 @@
 // Tuples in parentheses (Types.md, Tuples), each form with a comment and a
 // line break inside its parentheses.
-const Light = enum (Red, Green);
+let Light = enum (Red, Green);
 
-const id = func<T>(value: T) -> T => value;
+let id = func<T>(value: T) -> T => value;
 
 // A function type's parameter and result; a result type directly before a body.
-const swap = func(pair: (int32,
+let swap = func(pair: (int32,
                        // the label
                        string)) -> (string, int32) {
     return (pair[1],
@@ -19,12 +19,12 @@ let rows: (int32, string)[] = [(1, "a"), (2, "b")];
 let more: (int32, string)[list] = new;
 
 // One-tuples in a type, an expression and a pattern; a group in each.
-const one = func(value: (int32,)) -> (int32) => match (value) {
+let one = func(value: (int32,)) -> (int32) => match (value) {
     (only,) => only,
 };
 let grouped: (int32) = (7);
 
-const sum = func(a: int32, b: int32) -> int32 {
+let sum = func(a: int32, b: int32) -> int32 {
     // A generic argument, and an argument.
     let pair = id<(int32,
                    // the second

@@ -6,7 +6,7 @@ let button = html(label: string, press: func(ui.ClickEvent) -> void) {
     <button type="button" on:click={press}>{label}</button>
 };
 
-const counter = func() -> ui.View {
+let counter = func() -> ui.View {
     let clicks: int[list] = new();
     return button("Add", func(event: ui.ClickEvent) { clicks.append(event.detail); });
 };

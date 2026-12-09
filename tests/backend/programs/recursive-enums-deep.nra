@@ -7,11 +7,11 @@
 import Std.Io.Console as console;
 import Std.Program as program;
 
-const Ints = enum (Nil, Cons(int, Ints));
-const Tree = enum (Leaf(int), Node(Tree, Tree));
-const Chain = enum<T> (End, Link(T, Chain<T>));
+let Ints = enum (Nil, Cons(int, Ints));
+let Tree = enum (Leaf(int), Node(Tree, Tree));
+let Chain = enum<T> (End, Link(T, Chain<T>));
 
-const build = func(count: int) -> Ints {
+let build = func(count: int) -> Ints {
     let list = Ints.Nil;
     for (let i in 0 .. count) {
         list = Ints.Cons(i, list);
@@ -20,7 +20,7 @@ const build = func(count: int) -> Ints {
 };
 
 // Sums by a loop, so the depth of the list costs no frames.
-const total = func(list: Ints) -> int64 {
+let total = func(list: Ints) -> int64 {
     let sum: int64 = 0;
     let cursor = list;
     let walking = true;
@@ -38,7 +38,7 @@ const total = func(list: Ints) -> int64 {
     return sum;
 };
 
-const reverse = func(list: Ints) -> Ints {
+let reverse = func(list: Ints) -> Ints {
     let result = Ints.Nil;
     let cursor = list;
     let walking = true;
@@ -57,7 +57,7 @@ const reverse = func(list: Ints) -> Ints {
 };
 
 // build(count) with `last` instead of 0 as its innermost element.
-const build_ending = func(count: int, last_: int) -> Ints {
+let build_ending = func(count: int, last_: int) -> Ints {
     let list = Ints.Cons(last_, Ints.Nil);
     for (let i in 1 .. count) {
         list = Ints.Cons(i, list);
@@ -65,13 +65,13 @@ const build_ending = func(count: int, last_: int) -> Ints {
     return list;
 };
 
-const first = func(list: Ints) -> int => match (list) {
+let first = func(list: Ints) -> int => match (list) {
     Ints.Cons(head, _) => head,
     Ints.Nil => -1,
 };
 
 // A left spine of `depth` nodes, built by a loop, and its depth measured by a loop.
-const spine = func(depth: int) -> Tree {
+let spine = func(depth: int) -> Tree {
     let tree = Tree.Leaf(0);
     for (let i in 1 .. depth + 1) {
         tree = Tree.Node(tree, Tree.Leaf(i));
@@ -79,7 +79,7 @@ const spine = func(depth: int) -> Tree {
     return tree;
 };
 
-const left_depth = func(tree: Tree) -> int {
+let left_depth = func(tree: Tree) -> int {
     let depth = 0;
     let cursor = tree;
     let walking = true;

@@ -11,6 +11,6 @@ let Point = class (
     };
 );
 
-const run = func(owner: UniquePointer<Point>, look: func(Point) -> int64) -> int64 {
+let run = func(owner: UniquePointer<Point>, look: func(Point) -> int64) -> int64 {
     return owner.with_read<int64>(func(point: Point) -> int64 => look(point));
 };

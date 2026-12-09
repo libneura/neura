@@ -1,9 +1,9 @@
 // Two bounds require one name with different signatures (edge case 104).
 let Additive = interface<T> (
-    static const zero = func() -> T;
-    static const add = func(left: T, right: T) -> T;
+    static let zero = func() -> T;
+    static let add = func(left: T, right: T) -> T;
 );
 let Counted = interface<T> (
-    static const zero = func() -> int;
+    static let zero = func() -> int;
 );
-const make = func<T: [Additive<T>, Counted<T>]>() -> T => T.zero();
+let make = func<T: [Additive<T>, Counted<T>]>() -> T => T.zero();

@@ -1,8 +1,8 @@
 // Copies that compile (docs/design/Records030.md, edge cases 41, 42, 43, 53,
 // 54, 55 and 56).
-const User = record (id: int64, name: string, active: bool);
+let User = record (id: int64, name: string, active: bool);
 let user = new User(7, "Ada", true);
-const Node = record (value: int, next: Node);
+let Node = record (value: int, next: Node);
 let node = new Node(1, nil);
 
 // Cases 41 and 42.

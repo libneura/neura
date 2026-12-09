@@ -25,8 +25,8 @@ import * from Std.Core.Unit;
 export let UnixStream = module (
     /// @brief One connected Unix-domain stream.
     /// Made by `connect` of this module and `UnixListener.accept`; its constructor is internal.
-    .[NoDiscard(reason: "a socket must be closed"), NotThreadSafe]
-    export const UnixStream = class implements StreamSocket<UnixAddr> (
+    .[Final, NoDiscard(reason: "a socket must be closed"), NotThreadSafe]
+    export let UnixStream = class implements StreamSocket<UnixAddr> (
         /// @brief The host's socket ID.
         last id: int64;
         /// @brief The address text used in error messages.
@@ -42,7 +42,7 @@ export let UnixStream = module (
 
         /// @brief Use `connect` or `UnixListener.accept`; the handle comes from the library.
         .Internal
-        export const init = func(opened: socket.Handle, dialed: Optional<UnixAddr>, local: Optional<UnixAddr>) {
+        export let init = func(opened: socket.Handle, dialed: Optional<UnixAddr>, local: Optional<UnixAddr>) {
             id = opened.id;
             label = opened.address;
             stream = new TcpStream(opened);
@@ -52,15 +52,15 @@ export let UnixStream = module (
 
         /// @brief Up to `max` bytes; an empty list once the peer has finished sending. A maximum below 1 traps.
         .NoDiscard
-        export const read = func(max: int) -> Result<uint8[list]> => stream.read(max);
+        export let read = func(max: int) -> Result<uint8[list]> => stream.read(max);
 
         /// @brief Writes every byte.
         .NoDiscard
-        export const write = func(data: uint8[list]) -> Result<Unit> => stream.write(data);
+        export let write = func(data: uint8[list]) -> Result<Unit> => stream.write(data);
 
         /// @brief The next bytes the peer sent (at most `ReceiveChunk`), or `None` at the end of its data.
         .NoDiscard
-        export const receive = func -> Result<Optional<uint8[list]>> {
+        export let receive = func -> Result<Optional<uint8[list]>> {
             last chunk = stream.read(ReceiveChunk)?;
             return if (chunk.length == 0) Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.None)
                 else Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.Some(chunk));
@@ -68,24 +68,24 @@ export let UnixStream = module (
 
         /// @brief Sends every byte; the `Std.Net.Transport` form of `write`.
         .NoDiscard
-        export const send = func(data: uint8[list]) -> Result<Unit> => stream.write(data);
+        export let send = func(data: uint8[list]) -> Result<Unit> => stream.write(data);
 
         /// @brief The longest a read waits; zero waits without limit.
-        export const read_timeout = func -> Duration => stream.read_timeout;
+        export let read_timeout = func -> Duration => stream.read_timeout;
 
         /// @brief Sets the read timeout. A negative timeout traps with "invalid argument: negative timeout".
-        export const set_read_timeout = func(timeout: Duration) {
+        export let set_read_timeout = func(timeout: Duration) {
             stream.read_timeout = timeout;
         };
 
         /// @brief The dialed peer; for an accepted socket, the path its peer bound, or `None` for an unnamed peer
         /// (the usual case).
-        export const peer_address = func -> Optional<UnixAddr> => peer;
+        export let peer_address = func -> Optional<UnixAddr> => peer;
 
         /// @brief The listener's address for an accepted socket; otherwise it asks the host, which traps in
         /// For accepted streams the host reports the bound address.
         .NoDiscard
-        export const local_address = func -> Result<UnixAddr> {
+        export let local_address = func -> Result<UnixAddr> {
             return unless (open_now) Result<UnixAddr>.Err(bytes.closed("socket", label));
             return match (known_local) {
                 Optional.Some(address) => Result<UnixAddr>.Ok(address),
@@ -99,7 +99,7 @@ export let UnixStream = module (
 
         /// @brief Ends reading, writing or both on the connected Unix stream.
         .NoDiscard
-        export const shutdown = func(how: Shutdown) -> Result<Unit> {
+        export let shutdown = func(how: Shutdown) -> Result<Unit> {
             return unless (open_now) Result<Unit>.Err(bytes.closed("socket", label));
             last code = if (how == Shutdown.Read) 0 else if (how == Shutdown.Write) 1 else 2;
             return match (host.shutdown(id, code)) {
@@ -109,13 +109,13 @@ export let UnixStream = module (
         };
 
         /// @brief Releases the connection. Closing again returns Ok.
-        export const close = func -> Result<Unit> {
+        export let close = func -> Result<Unit> {
             open_now = false;
             return stream.close();
         };
 
         /// @brief Text such as "UnixStream(to /run/app.sock)" or "UnixStream(accepted on @bus)".
-        export override const to_string = func -> string => match (peer) {
+        export override let to_string = func -> string => match (peer) {
             Optional.Some(address) => "UnixStream(to " + address.to_string() + ")",
             Optional.None => "UnixStream(accepted on " + label + ")",
         };

@@ -15,10 +15,10 @@ import Std.Reflect.Type.TypeDescriptor as types;
 import Std.Reflect.Dynamic.Variant as variants;
 import Std.Test as test;
 
-const Address = record (city: string, zip: int32);
-const User = record (id: int64, name: string, score: float64, active: bool, span: (int32, int32), home: Address,
+let Address = record (city: string, zip: int32);
+let User = record (id: int64, name: string, score: float64, active: bool, span: (int32, int32), home: Address,
                    nickname: Optional<string>);
-const Shape = enum (Dot, Circle { radius: float64 }, Rect(int32, int32));
+let Shape = enum (Dot, Circle { radius: float64 }, Rect(int32, int32));
 
 let Account = class (
     export let owner: string = "";
@@ -34,7 +34,7 @@ let Account = class (
     export let init = func { };
 );
 
-const Status = enum (Open, Closed);
+let Status = enum (Open, Closed);
 
 let Order = class (
     export let id: int64 = 0;
@@ -64,7 +64,7 @@ let Vault = class implements policies.Layout (
     export let init = func { };
 );
 
-const Login = record (user: string, .Sensitive password: string);
+let Login = record (user: string, .Sensitive password: string);
 
 .Sensitive
 let Token = class (
@@ -72,7 +72,7 @@ let Token = class (
     export let init = func { };
 );
 
-const Mode = enum (.SerialName("fast") Quick, Slow);
+let Mode = enum (.SerialName("fast") Quick, Slow);
 
 let Session = class (
     export let user: string = "u";

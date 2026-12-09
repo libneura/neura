@@ -1,22 +1,22 @@
 import Std.Io.Console as console;
 import Std.Program as program;
 
-const distance = func(a: float64, b: float64, label: string) -> string {
+let distance = func(a: float64, b: float64, label: string) -> string {
     return label + (a + b).to_string();
 };
-const sum = func(first: int, second: int, rest: ...int) -> int {
+let sum = func(first: int, second: int, rest: ...int) -> int {
     let total = first + second;
     for (let n: int in rest) {
         total += n;
     }
     return total;
 };
-const pick = func(a: int, b: int) -> int {
+let pick = func(a: int, b: int) -> int {
     return a;
 } or func(a: string, b: string) -> string {
     return b;
 };
-const combine = func(f: func(int, int) -> int, g: func(int, int) -> int, x: int, y: int) -> int {
+let combine = func(f: func(int, int) -> int, g: func(int, int) -> int, x: int, y: int) -> int {
     return f(x, y) + g(y, x);
 };
 

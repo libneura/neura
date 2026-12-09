@@ -29,8 +29,8 @@ import Std.Crypto.Pki.DerWriter as writer;
 .Since("0.3.0")
 export let PrivateKeyInfo = module (
     /// @brief A OneAsymmetricKey: version 0 (v1) or 1 (v2, which may carry the public key).
-    .[Since("0.3.0")]
-    export const PrivateKeyInfo = class (
+    .[Final, Since("0.3.0")]
+    export let PrivateKeyInfo = class (
         /// @brief 0 for v1 (PrivateKeyInfo), 1 for v2.
         export last version: int;
         export last algorithm: AlgorithmIdentifier;
@@ -41,7 +41,7 @@ export let PrivateKeyInfo = module (
         /// @brief The [1] publicKey bytes (v2 only).
         export last public_key: Optional<uint8[list]>;
 
-        export const init = func(version_number: int, id: AlgorithmIdentifier, key: secret_bytes.SecretBytes,
+        export let init = func(version_number: int, id: AlgorithmIdentifier, key: secret_bytes.SecretBytes,
             attribute_der: uint8[list], public_bytes: Optional<uint8[list]>) {
             version = version_number;
             algorithm = id;
@@ -51,7 +51,7 @@ export let PrivateKeyInfo = module (
         };
 
         /// @brief The DER encoding, held as a secret.
-        export const encode = func -> secret_bytes.SecretBytes {
+        export let encode = func -> secret_bytes.SecretBytes {
             let items: uint8[list][list] = new([writer.integer(version as int64), algorithm.der_bytes,
                 writer.octet_string(private_key.expose())]);
             if (attributes.length > 0) {
@@ -71,15 +71,15 @@ export let PrivateKeyInfo = module (
         };
 
         /// @brief Overwrites the private key bytes.
-        export const wipe = func => private_key.wipe();
+        export let wipe = func => private_key.wipe();
 
         /// @brief A fixed placeholder for the private key.
-        export override const to_string = func -> string => "PrivateKeyInfo(<redacted>)";
+        export override let to_string = func -> string => "PrivateKeyInfo(<redacted>)";
     );
 
     /// @brief An EncryptedPrivateKeyInfo with PBES2 parameters read out. Not secret: compared by DER.
-    .[Since("0.3.0")]
-    export const EncryptedPrivateKeyInfo = class (
+    .[Final, Since("0.3.0")]
+    export let EncryptedPrivateKeyInfo = class (
         export last der_bytes: uint8[list];
         export last salt: uint8[list];
         export last iterations: int;
@@ -95,7 +95,7 @@ export let PrivateKeyInfo = module (
         export last tag_length: int;
         export last encrypted_data: uint8[list];
 
-        export const init = func(encoded: uint8[list], salt_bytes: uint8[list], count: int, length: int, prf_id: Oid,
+        export let init = func(encoded: uint8[list], salt_bytes: uint8[list], count: int, length: int, prf_id: Oid,
             cipher_id: Oid, iv_bytes: uint8[list], icv: int, data: uint8[list]) {
             der_bytes = encoded;
             salt = salt_bytes;
@@ -110,7 +110,7 @@ export let PrivateKeyInfo = module (
 
         /// @brief Decrypts with the password (its UTF-8 bytes, as RFC 8018 recommends).
         .NoDiscard
-        export const decrypt = func(password: uint8[list]) -> Result<PrivateKeyInfo> {
+        export let decrypt = func(password: uint8[list]) -> Result<PrivateKeyInfo> {
             last key_size = aes_key_size(cipher.dotted);
             if (key_length >= 0 && key_length != key_size) {
                 return unsupported<PrivateKeyInfo>("PBKDF2 keyLength does not match the cipher");
@@ -147,7 +147,7 @@ export let PrivateKeyInfo = module (
             return authentication<PrivateKeyInfo>();
         };
 
-        export override const equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other !is that: EncryptedPrivateKeyInfo) {
                 return false;
             }
@@ -162,10 +162,10 @@ export let PrivateKeyInfo = module (
             return true;
         };
 
-        export override const hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
+        export override let hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
 
         /// @brief "EncryptedPrivateKeyInfo(<cipher>, <iterations> iterations)".
-        export override const to_string = func -> string => $"EncryptedPrivateKeyInfo({cipher.dotted}, {iterations} iterations)";
+        export override let to_string = func -> string => $"EncryptedPrivateKeyInfo({cipher.dotted}, {iterations} iterations)";
     );
 
     let fail = func<T>(offset: int, message: string) -> Result<T> =>

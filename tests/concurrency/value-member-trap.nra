@@ -4,9 +4,9 @@
 import Std.Io.Console as console;
 import Std.Program as program;
 
-const Tree = enum (Leaf(int), Node(Tree, Tree));
+let Tree = enum (Leaf(int), Node(Tree, Tree));
 
-const show = func(count: int) -> int {
+let show = func(count: int) -> int {
     let tree = Tree.Leaf(0);
     for (let i in 0 .. count) {
         tree = Tree.Node(tree, Tree.Leaf(i));

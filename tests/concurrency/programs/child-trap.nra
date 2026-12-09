@@ -3,9 +3,9 @@
 import Std.Io.Console as console;
 import Std.Program as program;
 
-const divide = func(value: int, by: int) -> int => value / by;
+let divide = func(value: int, by: int) -> int => value / by;
 
-const relay = func(by: int) -> int {
+let relay = func(by: int) -> int {
     scope {
         let inner = spawn divide(10, by);
         return inner.join();

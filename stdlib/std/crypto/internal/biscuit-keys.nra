@@ -14,7 +14,7 @@ import * from Std.Crypto.Algorithm;
 
 /// @brief Ed25519 and ECDSA P-256 key dispatch for the Biscuit wire format. Internal.
 export let BiscuitKeys = module (
-    export const SignatureAlgorithm = enum (Ed25519, P256);
+    export let SignatureAlgorithm = enum (Ed25519, P256);
 
     let unsupported = func<T>(message: string) -> Result<T> => Result<T>.Err(errors.custom("biscuit.unsupported", message));
     let invalid = func<T>(message: string) -> Result<T> => Result<T>.Err(errors.custom("biscuit.format", message));

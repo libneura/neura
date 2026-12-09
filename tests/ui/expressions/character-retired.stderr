@@ -120,14 +120,14 @@ help: write the byte literal
    |                          ~~~~
 
 error[E0290]: a character literal is retired; write a byte literal
-  --> $DIR/character-retired.nra:19:43
+  --> $DIR/character-retired.nra:19:41
    |
-19 | const same = func<T>(value: T) -> byte => 'B';
-   |                                           ^^^ write b'B'
+19 | let same = func<T>(value: T) -> byte => 'B';
+   |                                         ^^^ write b'B'
    |
 help: write the byte literal
    |
-19 | const same = func<T>(value: T) -> byte => b'B';
-   |                                           ~~~~
+19 | let same = func<T>(value: T) -> byte => b'B';
+   |                                         ~~~~
 
 For more information about this error, try `neura explain E0290`.

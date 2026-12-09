@@ -9,4 +9,4 @@ let Box = class (
     export let total = func -> int => size + last;
 );
 
-const first = func -> int => last;
+let first = func -> int => last;

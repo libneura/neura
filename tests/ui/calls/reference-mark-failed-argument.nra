@@ -1,9 +1,9 @@
 // A '&' whose own expression fails to lower is not reported as unbound
 // (E0293): the error stands alone, and check --fix removes nothing.
-const bump = func(value: &int) {
+let bump = func(value: &int) {
     ++value;
 };
-const run = func {
+let run = func {
     let count = 1;
     bump(&cuont);
 };

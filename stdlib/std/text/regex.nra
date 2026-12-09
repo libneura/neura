@@ -29,8 +29,8 @@ import Std.Core.Result as result;
 .Since("0.1.0")
 export let Regex = module (
     /// @brief Stores three matching options whose values participate in equality and hashing.
-    .[Since("0.1.0")]
-    export const RegexFlags = class (
+    .[Final, Since("0.1.0")]
+    export let RegexFlags = class (
         /// @brief Enables ASCII-only case-insensitive matching.
         export let ignore_ascii_case: bool = false;
         /// @brief Makes caret and dollar match LF-delimited line boundaries.
@@ -40,7 +40,7 @@ export let Regex = module (
 
         /// @brief Compares flags by their three Boolean values.
         /// Reading the argument can run its class hook.
-        export override const equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other !is flags: RegexFlags) {
                 return false;
             }
@@ -50,19 +50,19 @@ export let Regex = module (
 
         /// @brief Encodes the enabled flags as a bit mask.
         .Pure
-        export override const hash_code = func -> uint32 =>
+        export override let hash_code = func -> uint32 =>
             (if (ignore_ascii_case) 1 else 0) | (if (multi_line) 2 else 0) | (if (dot_all) 4 else 0);
 
         /// @brief Formats the flags as a RegexFlags description.
         .Pure
-        export override const to_string = func -> string =>
+        export override let to_string = func -> string =>
             "RegexFlags(ignore_ascii_case=" + ignore_ascii_case.to_string() +
             ", multi_line=" + multi_line.to_string() + ", dot_all=" + dot_all.to_string() + ")";
     );
 
     /// @brief One match: group 0 is the whole match. Immutable.
-    .[Since("0.1.0")]
-    export const RegexMatch = class (
+    .[Final, Since("0.1.0")]
+    export let RegexMatch = class (
         /// @brief The original input retained by the match.
         last input: string;
         /// @brief The capture start and end offsets in UTF-8 bytes. Unset captures use -1.
@@ -81,7 +81,7 @@ export let Regex = module (
             | get: end;
 
         /// @brief Stores the original input, capture offsets, and capture names.
-        export const init = func(text: string, captured: int[list], group_names: string[list]) {
+        export let init = func(text: string, captured: int[list], group_names: string[list]) {
             input = text;
             slots = captured;
             names = group_names;
@@ -91,11 +91,11 @@ export let Regex = module (
 
         /// @brief Returns the whole matched substring.
         .[NoDiscard, Pure]
-        export const text = func -> string => input.slice(start, end);
+        export let text = func -> string => input.slice(start, end);
 
         /// @brief Tests equality of input, capture offsets, and group names.
         /// Reading the argument can run its class hook.
-        export override const equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other !is found: RegexMatch) {
                 return false;
             }
@@ -104,17 +104,17 @@ export let Regex = module (
 
         /// @brief Combines the hashes of the input, capture offsets, and group names.
         .Pure
-        export override const hash_code = func -> uint32 =>
+        export override let hash_code = func -> uint32 =>
             hashing.combine(hashing.combine(input.hash_code(), slots.hash_code()), names.hash_code());
 
         /// @brief Returns the whole matched substring.
         .Pure
-        export override const to_string = func -> string => text();
+        export override let to_string = func -> string => text();
 
         /// @brief The group's text, or None when the group did not participate. An index outside 0 through
         /// the Regex's group_count traps with "invalid argument: no such group".
         .[NoDiscard, Pure]
-        export const group = func(index: int) -> optional.Optional<string> {
+        export let group = func(index: int) -> optional.Optional<string> {
             check_group(index);
             last start_offset = slots[2 * index];
             if (start_offset < 0) {
@@ -125,7 +125,7 @@ export let Regex = module (
 
         /// @brief The group's start offset, or -1 when it did not participate.
         .Pure
-        export const group_start = func(index: int) -> int {
+        export let group_start = func(index: int) -> int {
             check_group(index);
             return slots[2 * index];
         };
@@ -133,11 +133,11 @@ export let Regex = module (
         /// @brief The named group's text, or None when it did not participate. A name the pattern does not
         /// define traps with "invalid argument: no such group".
         .[NoDiscard, Pure]
-        export const named_group = func(name: string) -> optional.Optional<string> =>
+        export let named_group = func(name: string) -> optional.Optional<string> =>
             group(group_index(names, name));
 
         /// @brief Traps unless the index identifies group zero or a valid capture.
-        const check_group = func(index: int) {
+        let check_group = func(index: int) {
             if (index < 0 || index > names.length) {
                 trap_with_message("invalid argument: no such group");
             }
@@ -145,8 +145,8 @@ export let Regex = module (
     );
 
     /// @brief Stores a compiled pattern and provides matching, replacement, and splitting.
-    .[Since("0.1.0"), NotThreadSafe]
-    export const Regex = class (
+    .[Final, Since("0.1.0"), NotThreadSafe]
+    export let Regex = class (
         /// @brief The compiled program and its reusable execution state.
         last program: machine.Program;
         /// @brief The names of the capturing groups in capture order.
@@ -163,7 +163,7 @@ export let Regex = module (
             | get: group_count;
 
         /// @brief Called by compile_with; the program type is internal to the library.
-        export const init = func(text: string, compiled: machine.Program, group_names: string[list]) {
+        export let init = func(text: string, compiled: machine.Program, group_names: string[list]) {
             pattern = text;
             program = compiled;
             names = group_names;
@@ -171,29 +171,29 @@ export let Regex = module (
         };
 
         /// @brief Tests whether the pattern matches anywhere in the input.
-        export const is_match = func(input: string) -> bool =>
+        export let is_match = func(input: string) -> bool =>
             machine.search(program, input, 0, machine.Earliest).length > 0;
 
         /// @brief Whether the pattern matches the whole input.
-        export const matches_fully = func(input: string) -> bool =>
+        export let matches_fully = func(input: string) -> bool =>
             machine.search(program, input, 0, machine.Whole).length > 0;
 
         /// @brief Returns the first match or nil when none exists.
-        export const find = func(input: string) -> RegexMatch => match_at(input, 0);
+        export let find = func(input: string) -> RegexMatch => match_at(input, 0);
 
         /// @brief The first match starting at or after the offset, or nil.
         ///
         /// The offset must be a character boundary from 0 through the byte length; otherwise the call traps
         /// with "invalid argument: offset out of range" or "invalid argument: offset is not a character
         /// boundary". ^ and \b still see the text before the offset.
-        export const find_from = func(input: string, offset: int) -> RegexMatch {
+        export let find_from = func(input: string, offset: int) -> RegexMatch {
             check_offset(input, offset);
             return match_at(input, offset);
         };
 
         /// @brief Successive non-overlapping matches. After an empty match the search resumes one scalar value
         /// later.
-        export const find_all = func(input: string) -> RegexMatch[list] {
+        export let find_all = func(input: string) -> RegexMatch[list] {
             last matches: RegexMatch[list] = new;
             last length = input.byte_length;
             let pos = 0;
@@ -220,11 +220,11 @@ export let Regex = module (
         /// group, and $$ is a dollar sign; a group that did not participate inserts nothing. A reference to a
         /// group the pattern does not have traps with "invalid argument: no such group"; any other $ traps with
         /// "invalid argument: malformed replacement". The replacement is checked before matching.
-        export const replace_all = func(input: string, replacement: string) -> string =>
+        export let replace_all = func(input: string, replacement: string) -> string =>
             replace_matches(input, replacement, find_all(input));
 
         /// @brief Replaces the first match, with the rules of replace_all.
-        export const replace_first = func(input: string, replacement: string) -> string {
+        export let replace_first = func(input: string, replacement: string) -> string {
             last matches: RegexMatch[list] = new;
             last first = find(input);
             if (first != nil) {
@@ -235,7 +235,7 @@ export let Regex = module (
 
         /// @brief The pieces between the matches of find_all, with the rules of Strings.split: empty pieces are
         /// kept, and an input without a match gives one piece.
-        export const split = func(input: string) -> string[list] {
+        export let split = func(input: string) -> string[list] {
             last pieces: string[list] = new;
             let start = 0;
             for (let found in find_all(input)) {
@@ -248,7 +248,7 @@ export let Regex = module (
 
         /// @brief Tests equality of the original pattern and recorded compilation options.
         /// Reading the argument can run its class hook.
-        export override const equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             if (other !is expression: Regex) {
                 return false;
             }
@@ -257,24 +257,24 @@ export let Regex = module (
 
         /// @brief Hashes the original pattern and recorded compilation options.
         .Pure
-        export override const hash_code = func -> uint32 =>
+        export override let hash_code = func -> uint32 =>
             hashing.combine(pattern.hash_code(), compile_options().hash_code());
 
         /// @brief Returns the original pattern text.
         .Pure
-        export override const to_string = func -> string => pattern;
+        export override let to_string = func -> string => pattern;
 
         /// @brief Returns the option bits or -1 for an uninitialized program.
-        const compile_options = func -> int => if (program == nil) -1 else program.options;
+        let compile_options = func -> int => if (program == nil) -1 else program.options;
 
         /// @brief Searches from a validated byte offset and wraps any matching capture offsets.
-        const match_at = func(input: string, offset: int) -> RegexMatch {
+        let match_at = func(input: string, offset: int) -> RegexMatch {
             last slots = machine.search(program, input, offset, machine.Leftmost);
             return if (slots.length == 0) nil else new(input, slots, names);
         };
 
         /// @brief Builds replacement output from the replacement template and supplied matches.
-        const replace_matches = func(input: string, replacement: string, matches: RegexMatch[list]) -> string {
+        let replace_matches = func(input: string, replacement: string, matches: RegexMatch[list]) -> string {
             last segments = parse_replacement(replacement, names);
             if (matches.length == 0) {
                 return input;

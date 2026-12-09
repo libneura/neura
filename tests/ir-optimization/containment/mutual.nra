@@ -1,4 +1,4 @@
 let Mutual = module (
-    const Expression = enum (Number(int), Group(Statement));
-    const Statement = enum (Empty, Value(int, Expression));
+    let Expression = enum (Number(int), Group(Statement));
+    let Statement = enum (Empty, Value(int, Expression));
 );

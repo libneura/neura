@@ -2,7 +2,7 @@
 import Std.Io.Console as console;
 import Std.Program as program;
 
-const transform = func<T, U>(items: T[list], convert: func(T) -> U) -> U[list] {
+let transform = func<T, U>(items: T[list], convert: func(T) -> U) -> U[list] {
     let result: U[list] = new;
     for (let item: T in items) {
         result.append(convert(item));
@@ -10,9 +10,9 @@ const transform = func<T, U>(items: T[list], convert: func(T) -> U) -> U[list] {
     return result;
 };
 
-const both = func<T>(f: func(int) -> T, g: func(T) -> T) -> T => g(f(1));
-const apply = func(f: func(int, int) -> int) -> int => f(3, 4);
-const adder = func -> func(int, int) -> int {
+let both = func<T>(f: func(int) -> T, g: func(T) -> T) -> T => g(f(1));
+let apply = func(f: func(int, int) -> int) -> int => f(3, 4);
+let adder = func -> func(int, int) -> int {
     return func(a: int, b: int) -> int => a + b;
 };
 

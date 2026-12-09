@@ -1,8 +1,8 @@
 let Cell = class<T> ();
 let View = interface<T> ();
 
-const class_default = func<T>(witness: T, cell: Cell<T> = nil) -> bool => cell == nil;
-const interface_default = func<T>(witness: T, view: View<T> = nil) -> bool => view == nil;
+let class_default = func<T>(witness: T, cell: Cell<T> = nil) -> bool => cell == nil;
+let interface_default = func<T>(witness: T, view: View<T> = nil) -> bool => view == nil;
 
 let class_omitted = class_default<int32>(1);
 let interface_omitted = interface_default<bool>(true);

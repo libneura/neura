@@ -8,10 +8,10 @@ import Std.Reflect.Dynamic.Variant as variants;
 import Std.Reflect.Codec.JsonBridge as bridge;
 import Std.Reflect.Codec.SchemaBuilder as schemas;
 
-const Address = record (city: string, zip: int32);
-const User = record (id: int64, name: string, score: float64, active: bool, span: (int32, int32),
+let Address = record (city: string, zip: int32);
+let User = record (id: int64, name: string, score: float64, active: bool, span: (int32, int32),
                    home: Address, nickname: Optional<string>);
-const Shape = enum (Dot, Circle { radius: float64 }, Rect(int32, int32));
+let Shape = enum (Dot, Circle { radius: float64 }, Rect(int32, int32));
 let Account = class (
     export let owner: string = "";
     export let notes: string[list] = new;

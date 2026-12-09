@@ -1,4 +1,4 @@
 // Edge case 74: a generator's parameter cannot be an array.
-const numbers = iterator(items: int[]) -> int {
+let numbers = iterator(items: int[]) -> int {
     yield items[0];
 };

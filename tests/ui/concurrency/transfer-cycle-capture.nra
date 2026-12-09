@@ -8,16 +8,16 @@
 import Std.Program as program;
 import Std.Io.Console as console;
 
-const E = enum (Nil, X(func() -> int), Y(int[list]));
+let E = enum (Nil, X(func() -> int), Y(int[list]));
 
 const ge: E = E.Nil;
 
-const peek = func -> int => match (ge) {
+let peek = func -> int => match (ge) {
     E.Nil => 0,
     _ => 1,
 };
 
-const run = func(f: func() -> int) -> int => f();
+let run = func(f: func() -> int) -> int => f();
 
 let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

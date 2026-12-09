@@ -1,8 +1,8 @@
 // Edge case 49: a task cannot be converted to class.
 import * from Std.Core.Optional;
 let Shape = class ( export let sides: int = 0; );
-const work = func() -> int => 1;
-const run = func() {
+let work = func() -> int => 1;
+let run = func() {
     scope {
         let task = spawn work();
         let c: class = task;

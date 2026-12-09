@@ -1,6 +1,6 @@
 // A comparison chain whose statement lowering leaves at an error is reported
 // without a fix (E0292): the types its fix depends on are not final there.
-const f = func(x: int32, s: string) -> bool {
+let f = func(x: int32, s: string) -> bool {
     let m: bool = (x == 1 or 2) == s;
     return m;
 };

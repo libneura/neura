@@ -8,7 +8,7 @@ let Circle = class : Shape (
 let Other = class (
     export let value: int = 0;
 );
-const check = func(a: Shape, b: Shape) -> int {
+let check = func(a: Shape, b: Shape) -> int {
     if (a is circle: Circle && b is circle: Circle) {
         return 1;
     }

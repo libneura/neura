@@ -35,7 +35,7 @@ let Hooked = class (
     export last value: int = 17;
 );
 
-const reassign = func(node: Node = nil) -> int {
+let reassign = func(node: Node = nil) -> int {
     let item = node;
     if (item) {
         console.println("{}", item.value);
@@ -45,7 +45,7 @@ const reassign = func(node: Node = nil) -> int {
     return 0;
 };
 
-const loop_ = func(node: Node) -> int {
+let loop_ = func(node: Node) -> int {
     let item = node;
     if (!item) {
         return 0;
@@ -60,7 +60,7 @@ const loop_ = func(node: Node) -> int {
     }
 };
 
-const capture = func -> int {
+let capture = func -> int {
     let item: Node = nil;
     let read = new func -> int => item.value;  // trap: closure
     item = new Node();
@@ -68,7 +68,7 @@ const capture = func -> int {
     return read();
 };
 
-const alias = func -> int {
+let alias = func -> int {
     let holder = new Holder();
     holder.item = new Node();
     let other = holder;
@@ -79,7 +79,7 @@ const alias = func -> int {
     return 0;
 };
 
-const read_destroyed = func -> int {
+let read_destroyed = func -> int {
     let holder = new Holder();
     last saved = holder;
     if (saved) {
@@ -89,7 +89,7 @@ const read_destroyed = func -> int {
     return 0;
 };
 
-const mutate_field = func -> int {
+let mutate_field = func -> int {
     let holder = new Holder();
     holder.item = new Node();
     if (holder.item) {
@@ -99,7 +99,7 @@ const mutate_field = func -> int {
     return 0;
 };
 
-const read_global = func -> int {
+let read_global = func -> int {
     if (State.item) {
         State.clear();
         return State.item.value;  // trap: global
@@ -107,7 +107,7 @@ const read_global = func -> int {
     return 0;
 };
 
-const read_hook = func -> int {
+let read_hook = func -> int {
     last item = new Hooked();
     if (item) {
         return item.value;  // trap: getter
@@ -115,27 +115,27 @@ const read_hook = func -> int {
     return 0;
 };
 
-const require_item = func(item: Node = nil) -> int {
+let require_item = func(item: Node = nil) -> int {
     if (!item) {
         trap_with_message("missing item");  // trap: explicit-guard
     }
     return item.value;
 };
 
-const read_generic = func<T: Node>(item: T) -> int => item.value;  // trap: generic
+let read_generic = func<T: Node>(item: T) -> int => item.value;  // trap: generic
 
-const choose = func(present: bool) -> Node => if (present) new Node() else nil;
+let choose = func(present: bool) -> Node => if (present) new Node() else nil;
 
-const read_contract = func(item: Node) -> int => item.value;  // trap: task-argument
+let read_contract = func(item: Node) -> int => item.value;  // trap: task-argument
 
-const task_argument = func -> int {
+let task_argument = func -> int {
     scope {
         let child = spawn read_contract(nil);
         return child.join();
     }
 };
 
-const task_result = func -> int {
+let task_result = func -> int {
     scope {
         let child = spawn choose(false);
         let item = child.join();
@@ -143,7 +143,7 @@ const task_result = func -> int {
     }
 };
 
-const run_case = func(mode: string) -> int {
+let run_case = func(mode: string) -> int {
     if (mode == "reassignment") {
         return reassign(new Node());
     }

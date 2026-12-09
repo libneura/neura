@@ -6,7 +6,7 @@ let Point = class (
     export let x: int64 = 0;
 );
 
-const run = func(owner: UniquePointer<Point>) {
+let run = func(owner: UniquePointer<Point>) {
     owner.with_mut(func(point: Point) {
         destroy point;
     });

@@ -2,4 +2,4 @@
 let Shape = interface (
     export let area = func() -> int;
 );
-const P = record implements Shape (x: int);
+let P = record implements Shape (x: int);

@@ -5,14 +5,14 @@ let Node = class (
     export last value: int = 17;
 );
 
-const guarded = func(item: Node = nil) -> int {
+let guarded = func(item: Node = nil) -> int {
     if (!item) {
         return 0;
     }
     return item.value;
 };
 
-const make = func -> Node => new Node();
+let make = func -> Node => new Node();
 
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

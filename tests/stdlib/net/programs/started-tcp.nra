@@ -17,7 +17,7 @@ import Std.Net.TcpPending as tcp_pending;
 import Std.Net.TcpStream as tcp_stream;
 import * from Std.Core.Unit;
 
-const text_of = func(data: uint8[list]) -> string {
+let text_of = func(data: uint8[list]) -> string {
     let (valid, text) = string.from_utf8(data);
     return if (valid) text else "<invalid>";
 };

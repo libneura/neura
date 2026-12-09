@@ -735,8 +735,19 @@ void AnalysisSession::index_workspace() {
     std::error_code error;
     std::size_t count = 0;
     const auto options = fs::directory_options::skip_permission_denied;
+    // The library, when it lies inside the workspace, as the repository's
+    // own `stdlib` does, is not workspace source: analysis reads the files
+    // of it that a program imports, as library files.
+    std::error_code library_error;
+    const auto library_root = library.empty() ? fs::path{} : fs::weakly_canonical(library, library_error);
     for (fs::recursive_directory_iterator it(root, options, error), end; !error && it != end; it.increment(error)) {
         const auto name = it->path().filename().string();
+        std::error_code same_error;
+        if (!library_root.empty() && !library_error && it->is_directory(error) &&
+            fs::equivalent(it->path(), library_root, same_error)) {
+            it.disable_recursion_pending();
+            continue;
+        }
         if (it->is_directory(error) && (name == ".git" || name == ".claude" || name == ".codex" ||
                                         name == ".worktrees" || name == "worktrees" || name == "out" ||
                                         name == "node_modules" || name == "build" || name.starts_with("build-") ||
@@ -1102,9 +1113,15 @@ void AnalysisSession::index_compiler() {
         const auto &original = program->symbols[id];
         if (original.name.empty() || original.name.starts_with('$') || original.kind == SymbolKind::File)
             continue;
+        // An overload after `or` is lowered under a generated name, such as
+        // `write$12$2`; the source writes it under its group's name.
+        std::string name = original.name;
+        if (original.kind == SymbolKind::Function && original.overload_group < program->symbols.size() &&
+            original.overload_group != id)
+            name = program->symbols[original.overload_group].name;
         std::optional<std::size_t> best;
         std::size_t distance = std::numeric_limits<std::size_t>::max();
-        const auto candidates = symbol_names_.find({original.span.file, original.name});
+        const auto candidates = symbol_names_.find({original.span.file, name});
         const auto consider = [&](std::size_t i) {
             const auto &s = symbols[i];
             // An import alias has no compiler symbol of its own.
@@ -1140,17 +1157,17 @@ void AnalysisSession::index_compiler() {
             if (doc == documents.end())
                 continue;
             EditorSymbol symbol;
-            symbol.name = original.name;
-            symbol.qualified = original.name;
+            symbol.name = name;
+            symbol.qualified = name;
             symbol.file = original.span.file;
             symbol.span = original.span;
-            symbol.selection = named_span(doc->second, original.span, original.name);
+            symbol.selection = named_span(doc->second, original.span, name);
             symbol.scope = Span{original.span.file, 1, 1, 0, doc->second.source.size()};
             symbol.kind = symbol_kind(original.kind);
             symbol.token_type = symbol_token(original.kind);
             symbols.push_back(std::move(symbol));
             best = symbols.size() - 1;
-            auto &indices = symbol_names_[{original.span.file, original.name}];
+            auto &indices = symbol_names_[{original.span.file, name}];
             const auto next = std::lower_bound(indices.begin(), indices.end(), symbols[*best].selection.offset,
                 [&](std::size_t i, std::size_t at) { return symbols[i].selection.offset < at; });
             indices.insert(next, *best);
@@ -1265,6 +1282,21 @@ void AnalysisSession::index_compiler() {
             }
         }
     }
+    // The import alias that the name written at `offset` resolves to, when
+    // the name is not a member after `.`: such a name refers to the alias,
+    // also where it spells the export's own name, as the `hello` of
+    // `import { hello as hello } from M;` does.
+    const auto written_alias = [&](const EditorDocument &doc, std::string_view name,
+                                   std::size_t offset) -> std::optional<std::size_t> {
+        if (!alias_names.contains({doc.path, std::string(name)}))
+            return std::nullopt;
+        const auto previous = offset ? doc.source.find_last_not_of(" \t\r\n", offset - 1) : std::string::npos;
+        if (previous != std::string::npos && doc.source[previous] == '.')
+            return std::nullopt;
+        if (const auto alias = resolve_name(doc, name, offset); alias && symbols[*alias].import_item)
+            return alias;
+        return std::nullopt;
+    };
     // Type references disappear during lowering unless the editor records
     // them alongside the resolved declaration types. Pair syntax with those
     // compiler types instead of guessing qualified names by spelling.
@@ -1281,8 +1313,16 @@ void AnalysisSession::index_compiler() {
             if (const auto separator = name.find_last_of('.'); separator != std::string::npos)
                 name.erase(0, separator + 1);
             const auto span = named_span(doc->second, syntax.span, name, true);
-            if (span.length == name.size() && doc->second.source.substr(span.offset, span.length) == name)
-                references.push_back({span, found->second, false, symbols[found->second].token_type});
+            // A type written with the name an import alias binds refers to
+            // the alias, which stands for the export in every position; a
+            // type written with another name than its declaration's is left
+            // to the lexical resolution below.
+            if (span.length == name.size() && doc->second.source.substr(span.offset, span.length) == name) {
+                if (const auto alias = written_alias(doc->second, name, span.offset))
+                    references.push_back({span, *alias, false, -1});
+                else if (name == symbols[found->second].name)
+                    references.push_back({span, found->second, false, symbols[found->second].token_type});
+            }
         }
         for (std::size_t i = 0; i < syntax.arguments.size() && i < type->arguments.size(); ++i)
             type_references(syntax.arguments[i], type->arguments[i]);
@@ -1379,15 +1419,9 @@ void AnalysisSession::index_compiler() {
             return;
         // A use of a name that an import alias binds, such as the `hello`
         // of `import { hello as hello } from M;`, refers to the alias.
-        if (alias_names.contains({doc->first, s.name})) {
-            const auto previous = selection.offset
-                ? doc->second.source.find_last_not_of(" \t\r\n", selection.offset - 1) : std::string::npos;
-            if (previous == std::string::npos || doc->second.source[previous] != '.')
-                if (const auto alias = resolve_name(doc->second, s.name, selection.offset);
-                    alias && symbols[*alias].import_item) {
-                    references.push_back({selection, *alias, write, -1});
-                    return;
-                }
+        if (const auto alias = written_alias(doc->second, s.name, selection.offset)) {
+            references.push_back({selection, *alias, write, -1});
+            return;
         }
         if (type < 0 && program->symbols[symbol].kind == SymbolKind::Field)
             type = find_attribute(program->symbols[symbol], AttributeId::AccessorGet) ||

@@ -162,6 +162,14 @@ ApplicationServices::ApplicationServices(ServerExchange* exchange, bool http_ser
             const auto level = static_cast<std::uint32_t>(request.arguments.at(0).bits);
             const auto fields = pairs_of(request.arguments.at(2), false);
             if (level > 4 || !fields) return fail(host_error::invalid_input);
+            // The keys the host writes itself (src/server/json_line.hpp): a
+            // field may not stand in for the level, the request or the
+            // message of its own record.
+            for (const auto& [name, value] : *fields) {
+                for (const std::string_view reserved : {"time_ms", "level", "request_id", "message", "truncated"}) {
+                    if (name == reserved) return fail(host_error::invalid_input);
+                }
+            }
             state->exchange->log(level, request.arguments.at(1).bytes, *fields);
             return HostCompletion::ok();
         });

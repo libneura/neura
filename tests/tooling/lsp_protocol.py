@@ -2080,6 +2080,16 @@ class LanguageServerTests(unittest.TestCase):
          dict(WORD_IN_CONDITION, nil=None, iterator=None, func=None)),
         ('if value', 'let f = func() -> int {\n    let x = if (true) 1 §;\n    return x;\n};\n', False, {'else'}, {}),
         ('tag arguments', '.Since(§)\nlet z = 1;\n', False, set(), {'true': None, 'false': None}),
+        ('match arm value', 'let f = func() -> int {\n    return match (E.A) {\n        E.A => §,\n        E.B => 2,\n    };\n};\n',
+         False, {'if', 'match', 'new'},
+         {'new': 'new P(1).x', 'with': 'with (new P(1)) { x: 2 }.x', 'typeof': None, 'nameof': None, 'nil': None,
+          'true': None, 'false': None, 'func': None, 'iterator': None}),
+        ('iterable', 'let f = func() {\n    for (let i in §) { }\n};\n', False, {'if', 'match'},
+         {'if': 'if (true) [1] else [2]', 'match': 'match (E.A) { E.A => [1], E.B => [2] }', 'new': None,
+          'with': None, 'typeof': None, 'nameof': None, 'nil': None, 'true': None, 'false': None, 'func': None,
+          'iterator': 'iterator() -> int { yield 1; }()'}),
+        ('type argument', 'let f = func() {\n    let (o, i, c) = channels.open<§>(1);\n};\n', False, {'func'},
+         {'func': 'func() -> int'}),
     )
     WORD_HEAD = ('import Std.Encoding.Json as json;\nimport Std.Concurrent.Channel as channels;\n'
                  'import Std.Io.Closeable as closeable;\nimport * from Std.Core.Result;\nimport * from Std.Core.Unit;\n'

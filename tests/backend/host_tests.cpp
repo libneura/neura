@@ -10,6 +10,7 @@
 #include "nvm/driver.hpp"
 #include "nvm/dtls_internal.hpp"
 #include "nvm/tls_internal.hpp"
+#include "nvm/tls_material.hpp"
 #include "nvm/generation_internal.hpp"
 #include "nvm/secret_services.hpp"
 #include "nvm/sql_services.hpp"
@@ -19,6 +20,7 @@
 #include "nvm/trace_file.hpp"
 #ifdef NEURA_HAS_SQL
 #include "sql/sql_engine.hpp"
+#include "sql/sql_providers.hpp"
 #endif
 
 #include <algorithm>
@@ -29,6 +31,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <functional>
+#include <iterator>
 #include <iostream>
 #include <optional>
 #include <thread>
@@ -45,6 +49,7 @@
 #include <poll.h>
 #include <sys/ioctl.h>
 #include <sys/socket.h>
+#include <sys/un.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #ifdef __linux__
@@ -120,6 +125,11 @@ public:
 private:
     fs::path path_;
 };
+
+std::string read_text_file(const fs::path& path) {
+    std::ifstream in(path, std::ios::binary);
+    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+}
 
 void write_text_file(const fs::path& path, std::string_view contents) {
     std::ofstream out(path, std::ios::binary);
@@ -595,6 +605,164 @@ NEURA_TEST(host, file_prefixes_reject_escapes) {
     }
     fs::current_path(previous);
 }
+
+#ifndef _WIN32
+namespace {
+
+// Runs `change` once, the first time the file services pass a path that ends
+// in `suffix` to the test seam, between their check and their use.
+class SwapAfterCheck {
+public:
+    SwapAfterCheck(std::string suffix, std::function<void()> change) {
+        nvm::fs_checked_hook = [suffix = std::move(suffix), change = std::move(change),
+                                done = false](const std::string& path) mutable {
+            if (done || !path.ends_with(suffix)) return;
+            done = true;
+            change();
+        };
+    }
+    ~SwapAfterCheck() { nvm::fs_checked_hook = nullptr; }
+    SwapAfterCheck(const SwapAfterCheck&) = delete;
+    SwapAfterCheck& operator=(const SwapAfterCheck&) = delete;
+};
+
+// A prefix `allowed` holding the directory d with a file, a file f, and a
+// directory `outside` beside it with a secret; `swap_d` and `swap_f` replace
+// d and f by links to `outside` and its secret.
+struct RaceTree {
+    explicit RaceTree(std::string_view name) : dir(name) {
+        fs::create_directories(allowed() / "d");
+        fs::create_directories(outside());
+        write_text_file(allowed() / "d" / "secret", "inside");
+        write_text_file(allowed() / "f", "inside");
+        write_text_file(outside() / "secret", "OUTSIDE");
+    }
+    fs::path allowed() const { return dir.path() / "allowed"; }
+    fs::path outside() const { return dir.path() / "outside"; }
+    HostValue path(std::string_view child) const { return text((allowed() / child).string()); }
+    void swap_d() const {
+        fs::rename(allowed() / "d", allowed() / "moved");
+        fs::create_directory_symlink(outside(), allowed() / "d");
+    }
+    void swap_f() const {
+        fs::remove(allowed() / "f");
+        fs::create_symlink(outside() / "secret", allowed() / "f");
+    }
+    nvm::Capabilities capabilities() const {
+        nvm::Capabilities granted;
+        granted.fs = true;
+        granted.fs_prefixes = {allowed().string()};
+        return granted;
+    }
+
+    TemporaryDirectory dir;
+};
+
+} // namespace
+
+// A path is resolved and checked once and then used through descriptors: a
+// directory on the way, or the last component, replaced by a link after the
+// check is refused, for every file service, instead of being followed out
+// of the prefix.
+NEURA_TEST(host, file_prefixes_refuse_a_link_swapped_in_after_the_check) {
+    const auto refused = [](std::string_view what, std::string service, std::vector<HostValue> arguments,
+                            bool swap_last, std::string suffix) {
+        RaceTree tree("swap");
+        Host host(tree.capabilities());
+        {
+            SwapAfterCheck swap(std::move(suffix), [&] { swap_last ? tree.swap_f() : tree.swap_d(); });
+            for (auto& argument : arguments) {
+                if (argument.bytes.starts_with("@")) argument = tree.path(argument.bytes.substr(1));
+            }
+            expect_error(host.call(service, arguments), host_error::capability_denied, std::string(what));
+        }
+        check_equal(read_text_file(tree.outside() / "secret"), std::string("OUTSIDE"),
+                    std::string(what) + ": the secret outside is untouched");
+        check(!fs::exists(tree.outside() / "new") && !fs::exists(tree.outside() / "renamed"),
+              std::string(what) + ": nothing was created outside");
+    };
+    const auto at = [](std::string child) { return text("@" + child); };
+    for (const auto mode : {0, 1, 2, 3}) {
+        refused("open mode " + std::to_string(mode) + " through a swapped directory", "neura.fs.open",
+                {at("d/secret"), i32(mode)}, false, "/d/secret");
+        refused("open mode " + std::to_string(mode) + " of a swapped last component", "neura.fs.open",
+                {at("f"), i32(mode)}, true, "/f");
+    }
+    refused("create through a swapped directory", "neura.fs.open", {at("d/new"), i32(4)}, false, "/d/new");
+    refused("stat through a swapped directory", "neura.fs.stat", {at("d/secret"), boolean(true)}, false, "/d/secret");
+    refused("stat of a swapped last component", "neura.fs.stat", {at("f"), boolean(true)}, true, "/f");
+    refused("list of a swapped directory", "neura.fs.list", {at("d")}, false, "/d");
+    refused("make a directory through a swapped directory", "neura.fs.make_directory", {at("d/new")}, false,
+            "/d/new");
+    refused("remove through a swapped directory", "neura.fs.remove", {at("d/secret"), boolean(false)}, false,
+            "/d/secret");
+    refused("rename through a swapped directory", "neura.fs.rename", {at("d/secret"), at("renamed")}, false,
+            "/d/secret");
+    refused("remove a tree through a swapped directory", "neura.fs.remove_tree", {at("d/secret")}, false,
+            "/d/secret");
+    // The rules of the static case hold: a link that stays inside is
+    // followed, one that leads out is refused.
+    RaceTree tree("static");
+    fs::create_directory_symlink(tree.allowed() / "d", tree.allowed() / "inner");
+    Host host(tree.capabilities());
+    const auto opened = host.call("neura.fs.open", {tree.path("inner/secret"), i32(0)});
+    expect_ok(opened, "a link inside the prefix is followed");
+    tree.swap_d();
+    expect_error(host.call("neura.fs.open", {tree.path("d/secret"), i32(0)}), host_error::capability_denied,
+                 "a link out of the prefix is refused");
+}
+
+// Credential files for TLS are opened through the same check.
+NEURA_TEST(host, tls_credential_files_refuse_a_link_swapped_in_after_the_check) {
+    for (const bool swap_last : {false, true}) {
+        RaceTree tree("tls-swap");
+        const auto granted = tree.capabilities();
+        const std::vector<nvm::ResolvedPath> prefixes{nvm::resolve_path(tree.allowed().string(), true)};
+        std::string path = (tree.allowed() / (swap_last ? "f" : "d/secret")).string();
+        {
+            SwapAfterCheck swap(swap_last ? "/f" : "/d/secret", [&] { swap_last ? tree.swap_f() : tree.swap_d(); });
+            check_equal(nvm::provider::tls_material::read(granted, prefixes, path), host_error::capability_denied,
+                        swap_last ? "a swapped credential file" : "a credential file below a swapped directory");
+        }
+        check(path != "OUTSIDE", "the secret was not read");
+    }
+    RaceTree tree("tls-static");
+    const std::vector<nvm::ResolvedPath> prefixes{nvm::resolve_path(tree.allowed().string(), true)};
+    std::string inside = (tree.allowed() / "f").string();
+    check_equal(nvm::provider::tls_material::read(tree.capabilities(), prefixes, inside), std::uint32_t{0},
+                "a credential file inside is read");
+    check_equal(inside, std::string("inside"), "its bytes");
+}
+
+// Std.Fs.Fs.remove_tree never descends into a link, also when a directory it
+// is about to enter is replaced by one, with or without prefixes.
+NEURA_TEST(host, remove_tree_does_not_follow_a_directory_swapped_for_a_link) {
+    for (const bool prefixed : {false, true}) {
+        RaceTree tree(prefixed ? "tree-prefixed" : "tree-open");
+        fs::create_directories(tree.allowed() / "d" / "deeper");
+        write_text_file(tree.allowed() / "d" / "deeper" / "x", "x");
+        Host host(prefixed ? tree.capabilities() : everything());
+        {
+            SwapAfterCheck swap("/d", [&] { tree.swap_d(); });
+            (void)host.call("neura.fs.remove_tree", {text(tree.allowed().string())});
+        }
+        check_equal(read_text_file(tree.outside() / "secret"), std::string("OUTSIDE"),
+                    std::string(prefixed ? "prefixed" : "open") + ": the directory a link leads to is untouched");
+        check(!fs::is_symlink(tree.allowed() / "d"), "the link itself was removed");
+    }
+    // Without a race the whole tree goes, links as entries.
+    RaceTree tree("tree-plain");
+    fs::create_directory_symlink(tree.outside(), tree.allowed() / "link");
+    Host host(tree.capabilities());
+    expect_ok(host.call("neura.fs.remove_tree", {text(tree.allowed().string())}), "remove the tree");
+    check(!fs::exists(tree.allowed()), "the tree is gone");
+    check_equal(read_text_file(tree.outside() / "secret"), std::string("OUTSIDE"), "the link's target survives");
+    expect_error(host.call("neura.fs.remove_tree", {text(tree.allowed().string())}), host_error::not_found,
+                 "a missing tree");
+    expect_error(host.call("neura.fs.remove_tree", {text(tree.outside().string())}), host_error::capability_denied,
+                 "a tree outside the prefix");
+}
+#endif
 
 NEURA_TEST(host, file_ids_are_limited_and_released_when_a_run_ends) {
     TemporaryDirectory dir("limit");
@@ -1532,6 +1700,69 @@ NEURA_TEST(host, unix_socket_paths_need_the_file_grant) {
 #endif
 }
 
+#if defined(__linux__) || defined(__APPLE__)
+// Under prefixes a pathname socket is checked as the file services check a
+// path: a directory of the path replaced by a link after the resolution is
+// refused when it is walked, and one replaced after the walk is not followed,
+// because bind and connect are given the name below the walked directory's
+// descriptor. Either way no socket is made or reached beside the link's
+// target.
+NEURA_TEST(host, unix_socket_paths_refuse_a_directory_swapped_after_the_check) {
+    TemporaryDirectory dir("unixswap");
+    const auto allowed = dir.path() / "allowed";
+    const auto outside = dir.path() / "outside";
+    fs::create_directories(allowed / "d");
+    fs::create_directories(outside);
+    const auto at = [](const fs::path& p) { return text(p.string()); };
+    const auto swap_d = [&] {
+        fs::rename(allowed / "d", allowed / "d.checked");
+        fs::create_directory_symlink(outside, allowed / "d");
+    };
+    const auto restore_d = [&] {
+        fs::remove(allowed / "d");
+        fs::rename(allowed / "d.checked", allowed / "d");
+    };
+    Host maker(everything());
+    expect_ok(maker.call("neura.net.unix.listen", {at(outside / "c.sock")}), "a socket outside, whole grant");
+
+    nvm::Capabilities limited;
+    limited.net = limited.fs = true;
+    limited.fs_prefixes = {allowed.string()};
+    Host host(limited);
+    // Swapped between the resolution and the walk.
+    for (const auto* service : {"neura.net.unix.listen", "neura.net.unix.datagram", "neura.net.unix.connect"}) {
+        const auto name = std::string(service).ends_with("connect") ? "c.sock" : "b.sock";
+        {
+            SwapAfterCheck swap(std::string("d/") + name, swap_d);
+            expect_error(host.call(service, {at(allowed / "d" / name)}), host_error::capability_denied,
+                         std::string(service) + ", swapped after the check");
+        }
+        restore_d();
+        check(!fs::exists(outside / "b.sock"), std::string("no socket beside the link's target: ") + service);
+    }
+    // Swapped after the walk: the address the services hand to bind names
+    // the walked directory, so the socket is made there.
+    const std::vector<nvm::ResolvedPath> resolved_prefixes{nvm::resolve_path(allowed.string(), true)};
+    auto held = nvm::provider::check_path_at(limited, resolved_prefixes, (allowed / "d" / "g.sock").string(), false);
+    check_equal(held.error, 0u, "check of g.sock");
+    swap_d();
+    const auto through = held.descriptor_path();
+    sockaddr_un address{};
+    address.sun_family = AF_UNIX;
+    check(!through.empty() && through.size() < sizeof address.sun_path, "a descriptor path that fits");
+    std::memcpy(address.sun_path, through.c_str(), through.size() + 1);
+    const int socket = ::socket(AF_UNIX, SOCK_STREAM, 0);
+    check(::bind(socket, reinterpret_cast<sockaddr*>(&address), sizeof address) == 0, "bind through the descriptor");
+    ::close(socket);
+    check(fs::exists(allowed / "d.checked" / "g.sock"), "the socket is in the walked directory");
+    check(!fs::exists(outside / "g.sock"), "and not beside the link's target");
+    restore_d();
+    // Unchanged paths still work.
+    expect_ok(host.call("neura.net.unix.listen", {at(allowed / "d" / "f.sock")}), "listen, unchanged");
+    expect_ok(host.call("neura.net.unix.connect", {at(allowed / "d" / "f.sock")}), "connect, unchanged");
+}
+#endif
+
 #ifdef __linux__
 // neura.net.ebpf.prog_attach cannot run here (it needs CAP_BPF and a loaded
 // program), so its two checks are tested as the service calls them.
@@ -1602,6 +1833,22 @@ NEURA_TEST(host, ebpf_attach_targets_are_checked) {
     fs::create_symlink("net:[4026531840]", allowed / "magic-looking");
     check_equal(closes(nvm::provider::open_ebpf_target(whole, limited, (allowed / "magic-looking").string(), 2)),
                 host_error::not_found, "a link whose text looks like a namespace's, outside procfs");
+    // A directory of the path replaced by a link after the check, here to a
+    // directory outside whose entry leads to a namespace file: the target is
+    // opened from the walked directory without following a link, so it is
+    // refused instead of opened.
+    fs::create_directories(allowed / "sub");
+    fs::create_directories(dir.path() / "elsewhere");
+    ::mkfifo((allowed / "sub" / "target").c_str(), 0600);
+    fs::create_symlink("/proc/self/ns/net", dir.path() / "elsewhere" / "target");
+    {
+        SwapAfterCheck swap("sub/target", [&] {
+            fs::rename(allowed / "sub", allowed / "sub.checked");
+            fs::create_directory_symlink(dir.path() / "elsewhere", allowed / "sub");
+        });
+        check_equal(closes(nvm::provider::open_ebpf_target(whole, limited, (allowed / "sub" / "target").string(), 2)),
+                    host_error::capability_denied, "a directory swapped for a link after the check");
+    }
     if (cgroup2) {
         const std::vector<nvm::ResolvedPath> cgroup_prefix{nvm::resolve_path("/sys/fs/cgroup", true)};
         check_equal(closes(nvm::provider::open_ebpf_target(whole, cgroup_prefix, "/sys/fs/cgroup", 0)),
@@ -1889,6 +2136,251 @@ NEURA_TEST(host, sql_services_refuse_a_lease_they_did_not_hand_out) {
     check(session.call(nvm::SqlOperation::Release, {number(lease)}).completion.success, "release the lease");
     refused(session.call(nvm::SqlOperation::Execute, statement(lease, "SELECT 1")), "execute on a released lease");
     refused(session.call(nvm::SqlOperation::Release, {number(lease)}), "a second release");
+}
+
+namespace {
+
+// One SQLite file pool in a fresh directory, with a directory beside it that
+// no statement may reach, and calls by lease.
+class SqliteFilePool {
+public:
+    explicit SqliteFilePool(std::string_view name)
+        : directory_(name), engine_({sql::parse_pool_option("main=sqlite:" + (directory_ / "inside.db"))}),
+          session_(engine_) {
+        fs::create_directories(directory_.path() / "outside");
+    }
+
+    std::string outside(std::string_view file) const { return (directory_.path() / "outside" / file).string(); }
+    std::size_t open_connections() { return engine_.find("main")->open_count(); }
+
+    std::int64_t acquire() {
+        const auto answer = session_.call(nvm::SqlOperation::Acquire, {text("main"), i64(0)});
+        check(answer.completion.success, "acquire: " + answer.detail);
+        return static_cast<std::int64_t>(answer.completion.value.bits);
+    }
+    void release(std::int64_t lease) {
+        check(session_.call(nvm::SqlOperation::Release, {i64(lease)}).completion.success, "release");
+    }
+    nvm::SqlAnswer execute(std::int64_t lease, std::string statement) {
+        return session_.call(nvm::SqlOperation::Execute, arguments(lease, std::move(statement)));
+    }
+    void run(std::int64_t lease, const std::string& statement) {
+        const auto answer = execute(lease, statement);
+        check(answer.completion.success, statement + ": " + answer.detail);
+    }
+    // The first column of the first row, as the int64 SQLite gives.
+    std::int64_t number(std::int64_t lease, std::string statement) {
+        auto query = arguments(lease, statement);
+        query.push_back(i32(1));
+        const auto answer = session_.call(nvm::SqlOperation::Query, query);
+        check(answer.completion.success && answer.completion.value.elements.size() > 2 &&
+                  !answer.completion.value.elements[2].elements.empty(),
+              statement + ": " + answer.detail);
+        if (!answer.completion.success || answer.completion.value.elements[2].elements.empty()) return -1;
+        return static_cast<std::int64_t>(answer.completion.value.elements[2].elements[0].bits);
+    }
+    // A statement the connection must refuse with PermissionDenied, whose
+    // detail names no path.
+    void refused(std::int64_t lease, const std::string& statement) {
+        const auto answer = execute(lease, statement);
+        expect_error(answer.completion, host_error::permission_denied, statement);
+        check(answer.detail.find(directory_.path().string()) == std::string::npos &&
+                  answer.detail.find("outside") == std::string::npos,
+              statement + ": the detail names no path: " + answer.detail);
+    }
+
+private:
+    std::vector<HostValue> arguments(std::int64_t lease, std::string statement) {
+        return {i64(lease), text(std::move(statement)), HostValue{}, HostValue{}, HostValue{}, HostValue{}};
+    }
+
+    TemporaryDirectory directory_;
+    sql::Engine engine_;
+    sql::Session session_;
+};
+
+} // namespace
+
+// A PostgreSQL data exception (class 22) quotes the value that failed in its
+// message; the error the program sees names the SQLSTATE and the column, and
+// not the value. Checked at the classification, without a server.
+NEURA_TEST(host, sql_postgres_data_exceptions_hide_the_value) {
+    const auto classify = [](std::string state, std::string message, std::string column = "") {
+        return sql::classify_postgres_error({std::move(state), std::move(message), "", std::move(column)});
+    };
+    for (const auto* state : {"22P02", "22007", "22003", "22001", "22008", "22023"}) {
+        const auto status = classify(state, "invalid input syntax for type uuid: \"secret-value\"");
+        check_equal(status.code, host_error::invalid_input, std::string(state) + " is InvalidInput");
+        check_equal(status.detail, "invalid data value (SQLSTATE " + std::string(state) + ")",
+                    std::string(state) + " names no value");
+    }
+    const auto named = classify("22001", "value too long for type character varying(3): \"secret\"", "code");
+    check_equal(named.detail, std::string("invalid data value for column code (SQLSTATE 22001)"), "with the column");
+    // The other classes keep their detail.
+    check_equal(sql::classify_postgres_error({"23505", "duplicate key", "users_email_key", ""}).detail,
+                std::string("users_email_key"), "a constraint's name");
+    check_equal(classify("42P01", "relation \"t\" does not exist").detail,
+                std::string("relation \"t\" does not exist"), "an undefined table");
+    check_equal(classify("40001", "could not serialize").code, host_error::serialization, "serialization");
+}
+
+// A PostgreSQL mode weaker than verify-full is accepted only when the URL
+// itself names only loopback hosts or socket directories: with no host, or
+// with a service, libpq would take the host from the environment or a
+// service file, which may be remote.
+NEURA_TEST(host, sql_postgres_weaker_tls_needs_a_named_loopback_host) {
+    if (!sql::postgres_available()) {
+        std::cout << "  (no PostgreSQL provider in this build: the URL check is not compiled)\n";
+        return;
+    }
+    const auto check_url = [](const std::string& url) {
+        sql::PoolConfig config;
+        config.name = "main";
+        config.url = url;
+        return sql::check_postgres_url(config);
+    };
+    for (const std::string url : {"postgresql://u@127.0.0.1/db?sslmode=disable", "postgresql://u@localhost/db?sslmode=require",
+                                  "postgresql://u@[::1]:5433/db?sslmode=prefer",
+                                  "postgresql://u@%2Fvar%2Frun%2Fpostgresql/db?sslmode=disable",
+                                  "host=/tmp dbname=db sslmode=disable", "host=localhost,127.0.0.1 dbname=db sslmode=allow",
+                                  "hostaddr=127.0.0.1 dbname=db sslmode=disable", "postgresql://u@db.example.com/db",
+                                  "postgresql:///db", "service=main", "service=main sslmode=verify-full"}) {
+        const auto status = check_url(url);
+        check(status.ok(), url + " is accepted: " + status.detail);
+    }
+    for (const std::string url : {"postgresql:///db?sslmode=disable", "postgresql://u@/db?sslmode=disable",
+                                  "dbname=db sslmode=disable", "postgresql://u@db.example.com/db?sslmode=require",
+                                  "host=localhost, dbname=db sslmode=disable", "host=localhost,db.example.com sslmode=disable",
+                                  "hostaddr=10.0.0.1 sslmode=disable", "host=localhost hostaddr=10.0.0.1 sslmode=disable",
+                                  "host=localhost service=main sslmode=disable",
+                                  "postgresql://u@localhost/db?service=main&sslmode=disable"}) {
+        const auto status = check_url(url);
+        check_equal(status.code, host_error::invalid_input, url + " is refused");
+    }
+}
+
+// A pooled SQLite connection reaches no file but its pool's database, so the
+// sql group grants nothing the fs capability withholds. Each refusal is
+// PermissionDenied without the path, and creates nothing.
+NEURA_TEST(host, sql_sqlite_refuses_attach) {
+    SqliteFilePool pool("sql-attach");
+    {
+        sql::Engine other({sql::parse_pool_option("other=sqlite:" + pool.outside("secret.db"))});
+        sql::Session writer(other);
+        const auto lease = writer.call(nvm::SqlOperation::Acquire, {text("other"), i64(0)});
+        check(writer.call(nvm::SqlOperation::Execute, {lease.completion.value, text("CREATE TABLE s(v)"), HostValue{},
+                                                      HostValue{}, HostValue{}, HostValue{}})
+                  .completion.success,
+              "make a database outside");
+    }
+    const auto lease = pool.acquire();
+    pool.refused(lease, "ATTACH DATABASE '" + pool.outside("secret.db") + "' AS s");
+    pool.refused(lease, "ATTACH '" + pool.outside("created.db") + "' AS w");
+    pool.refused(lease, "ATTACH ':memory:' AS m");
+    pool.refused(lease, "ATTACH 'file:" + pool.outside("uri.db") + "?mode=rwc' AS u");
+    check(!fs::exists(pool.outside("created.db")) && !fs::exists(pool.outside("uri.db")), "no file was created");
+    pool.release(lease);
+}
+
+NEURA_TEST(host, sql_sqlite_refuses_detach) {
+    SqliteFilePool pool("sql-detach");
+    const auto lease = pool.acquire();
+    pool.refused(lease, "DETACH DATABASE temp");
+    pool.refused(lease, "DETACH main");
+    pool.release(lease);
+}
+
+// SQLite runs VACUUM INTO, and VACUUM itself, as an ATTACH of the target.
+NEURA_TEST(host, sql_sqlite_refuses_vacuum_into) {
+    SqliteFilePool pool("sql-vacuum");
+    const auto lease = pool.acquire();
+    pool.run(lease, "CREATE TABLE t(a)");
+    pool.refused(lease, "VACUUM INTO '" + pool.outside("vacuumed.db") + "'");
+    pool.refused(lease, "VACUUM main INTO '" + pool.outside("vacuumed.db") + "'");
+    pool.refused(lease, "VACUUM");
+    check(!fs::exists(pool.outside("vacuumed.db")), "no file was written");
+    pool.release(lease);
+}
+
+NEURA_TEST(host, sql_sqlite_refuses_path_pragmas) {
+    SqliteFilePool pool("sql-pragma-path");
+    const auto lease = pool.acquire();
+    pool.refused(lease, "PRAGMA temp_store_directory = '" + pool.outside("") + "'");
+    pool.refused(lease, "PRAGMA temp_store_directory");
+    pool.refused(lease, "PRAGMA data_store_directory = '" + pool.outside("") + "'");
+    pool.refused(lease, "PRAGMA lock_proxy_file = '" + pool.outside("lock") + "'");
+    pool.release(lease);
+}
+
+// Defensive mode, no trusted schema and no extension loading.
+NEURA_TEST(host, sql_sqlite_connection_is_defensive) {
+    SqliteFilePool pool("sql-defensive");
+    const auto lease = pool.acquire();
+    check_equal(pool.number(lease, "PRAGMA trusted_schema"), std::int64_t{0}, "trusted_schema is off");
+    pool.run(lease, "CREATE TABLE t(a)");
+    pool.run(lease, "PRAGMA writable_schema = ON");
+    const auto edited = pool.execute(lease, "UPDATE sqlite_schema SET sql = 'CREATE TABLE t(b)' WHERE name = 't'");
+    check(!edited.completion.success, "defensive mode keeps the schema read-only");
+    const auto loaded = pool.execute(lease, "SELECT load_extension('" + pool.outside("x.so") + "')");
+    expect_error(loaded.completion, host_error::invalid_input, "load_extension does not exist");
+    pool.release(lease);
+}
+
+// Statements, reads, pragmas that read and transactions keep the connection
+// in the pool.
+NEURA_TEST(host, sql_sqlite_ordinary_use_keeps_the_connection) {
+    SqliteFilePool pool("sql-ordinary");
+    auto lease = pool.acquire();
+    pool.run(lease, "CREATE TABLE parent(id INTEGER PRIMARY KEY)");
+    pool.run(lease, "CREATE TABLE child(parent INTEGER REFERENCES parent(id))");
+    pool.run(lease, "CREATE INDEX child_parent ON child(parent)");
+    pool.run(lease, "CREATE VIEW parents AS SELECT id FROM parent");
+    pool.run(lease, "CREATE TRIGGER keep AFTER INSERT ON parent BEGIN SELECT 1; END");
+    pool.run(lease, "INSERT INTO parent VALUES (1)");
+    check(pool.number(lease, "SELECT count(*) FROM pragma_table_info('child')") == 1, "table_info reads");
+    check(pool.number(lease, "PRAGMA foreign_keys") == 1, "foreign keys are on");
+    pool.run(lease, "PRAGMA table_info(child)");
+    pool.run(lease, "PRAGMA index_list('child')");
+    pool.run(lease, "PRAGMA foreign_key_check(child)");
+    pool.run(lease, "PRAGMA integrity_check");
+    const auto orphan = pool.execute(lease, "INSERT INTO child VALUES (7)");
+    expect_error(orphan.completion, host_error::constraint_violation, "foreign keys are enforced");
+    pool.release(lease);
+    check_equal(pool.open_connections(), std::size_t{1}, "the connection went back to the pool");
+    lease = pool.acquire();
+    check_equal(pool.number(lease, "SELECT count(*) FROM parents"), std::int64_t{1}, "the data is there");
+    pool.release(lease);
+    check_equal(pool.open_connections(), std::size_t{1}, "and again");
+}
+
+// A lease that leaves session state on its connection does not hand it on:
+// the pool closes it, and the next lease gets a fresh one.
+NEURA_TEST(host, sql_sqlite_session_state_is_not_lent_again) {
+    SqliteFilePool pool("sql-session");
+    auto lease = pool.acquire();
+    pool.run(lease, "CREATE TABLE t(a)");
+    pool.run(lease, "CREATE TABLE log(a)");
+    pool.release(lease);
+    for (const std::string change : {"PRAGMA foreign_keys = OFF", "PRAGMA recursive_triggers = 1",
+                                     "PRAGMA main.cache_size = 10", "PRAGMA query_only(1)",
+                                     "CREATE TEMP TABLE scratch(a)", "CREATE TEMPORARY TABLE scratch(a)",
+                                     "CREATE TABLE temp.scratch(a)", "CREATE TEMP VIEW v AS SELECT 1",
+                                     "CREATE TEMP TRIGGER spy AFTER INSERT ON main.t BEGIN "
+                                     "INSERT INTO main.log VALUES (new.a); END"}) {
+        lease = pool.acquire();
+        pool.run(lease, change);
+        pool.release(lease);
+        check_equal(pool.open_connections(), std::size_t{0}, change + ": the connection was closed");
+        lease = pool.acquire();
+        check_equal(pool.number(lease, "PRAGMA foreign_keys"), std::int64_t{1}, change + ": foreign keys on");
+        check_equal(pool.number(lease, "PRAGMA recursive_triggers"), std::int64_t{0}, change + ": defaults");
+        check_equal(pool.number(lease, "SELECT count(*) FROM temp.sqlite_schema"), std::int64_t{0},
+                    change + ": no temporary object");
+        pool.run(lease, "INSERT INTO t VALUES ('secret')");
+        check_equal(pool.number(lease, "SELECT count(*) FROM log"), std::int64_t{0}, change + ": no trigger fired");
+        pool.release(lease);
+        check_equal(pool.open_connections(), std::size_t{1}, change + ": the fresh connection is kept");
+    }
 }
 #endif
 
@@ -2517,6 +3009,16 @@ NEURA_TEST(host, application_services_check_order_and_limits) {
     expect_ok(call("neura.app.log", {i32(2), text("note"), flat({"a", "b"})}), "log");
     check_equal(exchange.logged, std::string("note"), "logged message");
     expect_error(call("neura.app.log", {i32(9), text("x"), flat({})}), host_error::invalid_input, "log level");
+    // A field cannot reuse a key of the record itself, which a log pipeline
+    // would read in its place.
+    for (const auto* reserved : {"time_ms", "level", "request_id", "message", "truncated"}) {
+        exchange.logged.clear();
+        expect_error(call("neura.app.log", {i32(2), text("forged"), flat({"ok", "1", reserved, "x"})}),
+                     host_error::invalid_input, std::string("a field named ") + reserved);
+        check(exchange.logged.empty(), std::string("nothing logged for ") + reserved);
+    }
+    expect_ok(call("neura.app.log", {i32(2), text("note"), flat({"Level", "x", "levels", "y"})}),
+              "names that only resemble a reserved key");
     expect_ok(call("neura.app.metric", {text("orders_total"), i32(1), i64(3)}), "counter");
     expect_ok(call("neura.app.metric", {text("queue:depth"), i32(2), i64(-4)}), "gauge");
     expect_error(call("neura.app.metric", {text("9lives"), i32(1), i64(1)}), host_error::invalid_input, "metric name");

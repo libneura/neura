@@ -1847,7 +1847,7 @@ if(BUILD_TESTING AND NEURA_SDK)
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib/net-dns/deadline/deadline.py" --neura "$<TARGET_FILE:neura>")
     set_tests_properties(stdlib-net-dns-deadline PROPERTIES TIMEOUT 300)
     # Whether a Std.Random.Random's output predicts its later output: it does
-    # for from_entropy (xoshiro256**) and does not for secure().
+    # for from_entropy (xoshiro256**) and does not for SecureRandom.
     add_test(NAME stdlib-random-prediction COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib/random/prediction/prediction.py" --neura "$<TARGET_FILE:neura>")
     set_tests_properties(stdlib-random-prediction PROPERTIES TIMEOUT 300)
@@ -1856,6 +1856,14 @@ if(BUILD_TESTING AND NEURA_SDK)
             add_test(NAME tooling-${suite} COMMAND "${Python3_EXECUTABLE}"
                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/tooling/${suite}.py" "$<TARGET_FILE:neura>")
             set_tests_properties(tooling-${suite} PROPERTIES TIMEOUT 180)
+        endif()
+    endforeach()
+    # These two start a process per case. On the macOS runners, where starting
+    # a process costs about nine times what it does on Linux, the formatter
+    # suite took 128 s and the protocol suite passed its 180 s.
+    foreach(suite IN ITEMS formatter_tests lsp_protocol)
+        if(TEST tooling-${suite})
+            set_tests_properties(tooling-${suite} PROPERTIES TIMEOUT 900)
         endif()
     endforeach()
     add_executable(neura_coverage_tests tests/tooling/coverage_unit.cpp)
@@ -2056,6 +2064,19 @@ if(BUILD_TESTING AND NEURA_SDK)
     add_test(NAME records-codecs COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/records/codecs.py" "$<TARGET_FILE:neura>")
     set_tests_properties(records-codecs PROPERTIES TIMEOUT 300)
+    # The file prefix check and the use of a path are one resolution: a link
+    # swapped in after the check is refused (docs/runtime/NVM.md, "File
+    # services"). Windows keeps a residual race, so it does not run there.
+    if(NOT WIN32)
+        add_test(NAME fs-prefix-race COMMAND "${Python3_EXECUTABLE}" -I
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/fs-race/fs_prefix_race.py" "$<TARGET_FILE:neura>")
+        set_tests_properties(fs-prefix-race PROPERTIES TIMEOUT 600)
+    endif()
+    # Peer-chosen keys in maps ordered by key: steps do not depend on hash
+    # codes (docs/lang/Stdlib.md, Json, InMemoryRateStore, TokenBucketLimiter).
+    add_test(NAME stdlib-colliding-keys COMMAND "${Python3_EXECUTABLE}" -I
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib-scale/colliding_keys.py" "$<TARGET_FILE:neura>")
+    set_tests_properties(stdlib-colliding-keys PROPERTIES TIMEOUT 600)
     # Std.Reflect (docs/design/Reflect030.md) in every build, from .nir, without
     # names, deterministically, and across a .nir module.
     add_test(NAME reflect-boundary COMMAND "${Python3_EXECUTABLE}"
@@ -2798,8 +2819,7 @@ if(BUILD_TESTING AND NEURA_SDK)
         endif()
         neura_target_defaults(neura_tls_material_test)
         if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-            target_link_options(neura_tls_material_test PRIVATE "LINKER:--wrap=open" "LINKER:--wrap=readlink"
-                "LINKER:--wrap=syscall")
+            target_link_options(neura_tls_material_test PRIVATE "LINKER:--wrap=open" "LINKER:--wrap=openat")
         endif()
         add_test(NAME tls-material COMMAND neura_tls_material_test)
         set(h2_loopback_options)

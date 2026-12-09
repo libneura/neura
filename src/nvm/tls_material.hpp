@@ -17,19 +17,6 @@
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
-#if defined(F_GETPATH) || (defined(__FreeBSD__) && defined(F_KINFO))
-#include <sys/param.h>
-#endif
-#if defined(__FreeBSD__) && defined(F_KINFO)
-#include <sys/user.h>
-#endif
-#if defined(__linux__)
-#include <string>
-#include <sys/syscall.h>
-#if __has_include(<linux/openat2.h>)
-#include <linux/openat2.h>
-#endif
-#endif
 #endif
 #include <openssl/err.h>
 #include <openssl/pem.h>
@@ -157,8 +144,8 @@ inline std::uint32_t windows_name_error(std::wstring name, const std::vector<Res
 
 #endif
 
-inline std::uint32_t opened_path_error(platform::native_file file, const std::vector<ResolvedPath>& prefixes) {
 #ifdef _WIN32
+inline std::uint32_t opened_path_error(platform::native_file file, const std::vector<ResolvedPath>& prefixes) {
     std::wstring name(512, L'\0');
     for (;;) {
         const auto size = ::GetFinalPathNameByHandleW(file, name.data(), static_cast<DWORD>(name.size()),
@@ -168,79 +155,6 @@ inline std::uint32_t opened_path_error(platform::native_file file, const std::ve
         name.resize(size);
     }
     return windows_name_error(std::move(name), prefixes);
-#else
-    std::string name;
-#if defined(__linux__)
-    name.resize(512);
-    const auto link = "/proc/self/fd/" + std::to_string(file);
-    for (;;) {
-        const auto size = ::readlink(link.c_str(), name.data(), name.size());
-        // Without procfs the opened object cannot be checked against the prefixes.
-        if (size < 0) return errno == ENOENT || errno == ENOTDIR || errno == EACCES || errno == EPERM
-            ? host_error::unsupported : host_error::from_errno(errno);
-        if (static_cast<std::size_t>(size) < name.size()) { name.resize(static_cast<std::size_t>(size)); break; }
-        if (name.size() >= 1024 * 1024) return host_error::invalid_input;
-        name.resize(name.size() * 2);
-    }
-    // An unlinked object has no authorizable pathname.
-    if (name.ends_with(" (deleted)")) return host_error::capability_denied;
-#elif defined(F_GETPATH)
-    char buffer[MAXPATHLEN]{};
-    if (::fcntl(file, F_GETPATH, buffer) != 0) return host_error::from_errno(errno);
-    name.assign(buffer, std::find(std::begin(buffer), std::end(buffer), '\0'));
-#elif defined(__FreeBSD__) && defined(F_KINFO)
-    struct kinfo_file info{};
-    info.kf_structsize = sizeof(info);
-    if (::fcntl(file, F_KINFO, &info) != 0) return host_error::from_errno(errno);
-    name.assign(info.kf_path, std::find(std::begin(info.kf_path), std::end(info.kf_path), '\0'));
-#else
-    (void)file;
-    return host_error::unsupported;
-#endif
-    return name.starts_with('/') && path_permitted(resolved_name(name), prefixes) ?
-        0 : host_error::capability_denied;
-#endif
-}
-
-#if defined(__linux__)
-// Opens `candidate`, a name resolve_path gave, as an O_PATH handle. The
-// handle names the object without opening it, so a FIFO or device is not
-// opened. The name has no symbolic link once resolved, and openat2 with
-// RESOLVE_NO_SYMLINKS refuses one in any component (ELOOP): a directory
-// swapped for a link after the check cannot redirect the open. Without
-// openat2 (ENOSYS before Linux 5.6, or EPERM from a seccomp filter) the
-// O_PATH open follows such a link in a directory component, and the
-// descriptor-to-path check of the handle rejects where it leads before
-// anything is opened for reading.
-inline platform::native_file open_name(const std::string& candidate) {
-#if defined(SYS_openat2) && defined(RESOLVE_NO_SYMLINKS)
-    open_how how{};
-    how.flags = O_PATH | O_CLOEXEC;
-    how.resolve = RESOLVE_NO_SYMLINKS | RESOLVE_NO_MAGICLINKS;
-    const auto opened = ::syscall(SYS_openat2, AT_FDCWD, candidate.c_str(), &how, sizeof how);
-    if (opened >= 0 || (errno != ENOSYS && errno != EPERM)) return static_cast<platform::native_file>(opened);
-#endif
-    return ::open(candidate.c_str(), O_PATH | O_CLOEXEC | O_NOFOLLOW);
-}
-#endif
-
-#ifndef _WIN32
-// Opens a resolved credential name for reading without blocking. Under path
-// prefixes the open refuses a symbolic link (ELOOP): with O_NOFOLLOW_ANY
-// (macOS 11 and later) in every component, so a directory swapped for a link
-// after the checks makes the open fail instead of following it; elsewhere,
-// with O_NOFOLLOW, only in the final component. macOS 26 rejects the two
-// flags together with EINVAL, so exactly one of them is passed.
-inline platform::native_file open_for_reading(const std::string& candidate, bool restricted) {
-    auto flags = O_RDONLY | O_CLOEXEC | O_NONBLOCK;
-    if (restricted) {
-#ifdef O_NOFOLLOW_ANY
-        flags |= O_NOFOLLOW_ANY;
-#else
-        flags |= O_NOFOLLOW;
-#endif
-    }
-    return ::open(candidate.c_str(), flags);
 }
 #endif
 
@@ -277,69 +191,39 @@ inline std::uint32_t read(const Capabilities& capabilities, const std::vector<Re
         return host_error::invalid_input;
     if (const auto error = opened_path_error(file.get(), prefixes)) return error;
 #else
-    std::string candidate = path;
-    if (!prefixes.empty()) {
-#if !defined(__linux__) && !defined(F_GETPATH) && !(defined(__FreeBSD__) && defined(F_KINFO))
-        // No descriptor-to-path facility (for example OpenBSD): the opened
-        // object cannot be checked against the prefixes.
-        return host_error::unsupported;
-#else
-        const auto resolved = resolve_path(path, true);
-        if (resolved.error) return resolved.error;
-        if (!path_permitted(resolved, prefixes)) return host_error::capability_denied;
-        candidate = resolved.text();
-#endif
-    }
-    // Check the kind before opening, so a FIFO or device is not opened.
-    // This also preserves lookup failures such as a trailing slash on a file.
-    struct stat before{};
-    if (::stat(path.c_str(), &before) != 0) return host_error::from_errno(errno);
-    if (!S_ISREG(before.st_mode)) return host_error::invalid_input;
     platform::UniqueFile file;
-#if defined(__linux__)
     if (!prefixes.empty()) {
-        // docs/runtime/NVM.md, "TLS credential files": check the object the
-        // resolved name leads to now, through a handle that opens nothing,
-        // and only then open that same object for reading.
-        const platform::UniqueFile name(open_name(candidate));
-        if (!name) return errno == ELOOP ? host_error::capability_denied : host_error::from_errno(errno);
+        // docs/runtime/NVM.md, "TLS credential files": the name is resolved
+        // and checked once, and the file is opened from the checked
+        // directory without following a link, after its kind is read from
+        // the same directory, so a FIFO or device is not opened.
+        const auto checked = check_path_at(capabilities, prefixes, path, true);
+        if (checked.error) return checked.error;
         struct stat named{};
-        if (::fstat(name.get(), &named) != 0) return host_error::from_errno(errno);
+        if (::fstatat(checked.directory, checked.name.c_str(), &named, AT_SYMLINK_NOFOLLOW) != 0) {
+            return host_error::from_errno(errno);
+        }
+        if (S_ISLNK(named.st_mode)) return host_error::capability_denied;
         if (!S_ISREG(named.st_mode)) return host_error::invalid_input;
-        if (named.st_nlink == 0) return host_error::capability_denied;
-        if (const auto error = opened_path_error(name.get(), prefixes)) return error;
-        const auto handle = "/proc/self/fd/" + std::to_string(name.get());
-        file = platform::UniqueFile(::open(handle.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK));
-        if (!file) return host_error::from_errno(errno);
+        // A trailing slash names a directory, as stat(2) answers for a file.
+        if (path.back() == '/') return host_error::from_errno(ENOTDIR);
+        file = platform::UniqueFile(
+            retry_openat(checked.directory, checked.name.c_str(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK));
+        if (!file) return nofollow_failure(checked.directory, checked.name.c_str(), errno);
         struct stat info{};
         if (::fstat(file.get(), &info) != 0) return host_error::from_errno(errno);
         if (info.st_dev != named.st_dev || info.st_ino != named.st_ino) return host_error::capability_denied;
-    } else
-#else
-    if (!prefixes.empty()) {
-        // Check the kind of the resolved name itself. With O_NOFOLLOW_ANY
-        // (macOS) a directory swapped between this check and the open makes
-        // the open fail. With O_NOFOLLOW alone it can still redirect the
-        // open; the descriptor check below then rejects the object, but it
-        // has been opened (docs/runtime/NVM.md).
-        struct stat resolved{};
-        if (::stat(candidate.c_str(), &resolved) != 0) return host_error::from_errno(errno);
-        if (!S_ISREG(resolved.st_mode)) return host_error::invalid_input;
-    }
-#endif
-    {
-        file = platform::UniqueFile(open_for_reading(candidate, !prefixes.empty()));
-        // A link met under prefixes is a refusal, as on Linux.
-        if (!file)
-            return !prefixes.empty() && errno == ELOOP ? host_error::capability_denied : host_error::from_errno(errno);
+    } else {
+        // Check the kind before opening, so a FIFO or device is not opened.
+        struct stat before{};
+        if (::stat(path.c_str(), &before) != 0) return host_error::from_errno(errno);
+        if (!S_ISREG(before.st_mode)) return host_error::invalid_input;
+        file = platform::UniqueFile(::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK));
+        if (!file) return host_error::from_errno(errno);
     }
     struct stat info{};
     if (::fstat(file.get(), &info) != 0) return host_error::from_errno(errno);
     if (!S_ISREG(info.st_mode)) return host_error::invalid_input;
-    if (!prefixes.empty()) {
-        if (info.st_nlink == 0) return host_error::capability_denied;
-        if (const auto error = opened_path_error(file.get(), prefixes)) return error;
-    }
 #endif
     constexpr std::size_t limit = 16 * 1024 * 1024;
     std::string bytes;

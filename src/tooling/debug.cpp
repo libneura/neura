@@ -243,7 +243,7 @@ struct InspectedValue {
     bool any = false;
     // The elements of a tuple written in a debug expression, which an
     // index reads.
-    std::vector<InspectedValue> elements;
+    std::vector<InspectedValue> elements{};
 };
 
 using DebugWords = std::span<const nvm::DebugValue>;

@@ -304,6 +304,7 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 - `Std.Crypto.Random.ChaCha20Drbg`: a wiped generator stays wiped. `reseed`, `reseed_from_entropy`, `fill` and the `next_*` members trap with "invalid state: generator wiped" after `wipe`, as its documentation says.
 - `Std.Crypto.Symmetric.OnlineCipher` has a keyed form (`keyed_encryptor`, `keyed_encryptor_with`, `keyed_decryptor`, `seal_segments_keyed`, `open_segments_keyed`) that derives a fresh key for every stream from the caller's key and a random salt sent in a 33-byte header, so callers no longer choose nonce prefixes; the documentation now states how few streams a random 7-byte prefix allows per key.
 - Every RSA private-key operation is blinded with a fresh random factor and checked with the public exponent before its result is released: `RsaOaep.decrypt` and `RsaPssSigner` now go through the same path as JWS signing and RSA blind signatures. `RsaOaep.decrypt`, `RsaPssSigner.sign_with_salt` and JWE RSA-OAEP-256 opening therefore draw randomness (from a given generator, else `Entropy.os_bytes`) and return the entropy source's error when it fails.
+- `Std.Crypto.Pqc.MlKem` (and the hybrid KEMs built on it) and `SlhDsa` clear the hash and sponge state they keep between operations at the end of each key generation, encapsulation, decapsulation and signature, so no seed, key or shared secret stays in the primitive object after the operation.
 
 ### Known limitations
 

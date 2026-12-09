@@ -279,7 +279,7 @@ ui-tags 5
 ui-lexer 5
 project-package 5
 expressions-string-joins 4
-expressions-characters 10
+expressions-characters 25
 pointer-unused-import 4
 stdlib-frozen 4
 concurrency-schedules 4

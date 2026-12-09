@@ -272,6 +272,80 @@ class CharacterTests(unittest.TestCase):
             self.assertIn('s1 := 233, s2 := 8238', stripped)
             self.assertNotIn(':char', stripped)
 
+    def test_forged_values(self):
+        # A `char` that is no scalar value cannot be written in source, and
+        # the .nir reader refuses one as a literal; an image can still hold
+        # one, as the uint32 word it is. Each consumer of a forged word
+        # answers or traps, the same on every tier, and never reads out of
+        # bounds. 1114109 (U+10FFFD) is replaced in the image's constant.
+        groups = {
+            'to_string': ('console.print_line(forged.to_string());', 'trap: text is not valid UTF-8'),
+            'interpolation': ('console.print_line($"[{forged}]");', 'trap: text is not valid UTF-8'),
+            'classification': ('console.print_line(forged.is_letter().to_string() + '
+                               'forged.is_whitespace().to_string());', 'falsefalse\n'),
+            'case': ('console.print_line((forged.to_upper() as uint32).to_string());',
+                     'invalid argument: not a Unicode scalar value'),
+            'digit': ('console.print_line(forged.digit(10).to_string());', '-1\n'),
+            'comparison': ("console.print_line((forged < 'a').to_string() + (forged == 'a').to_string());",
+                           'falsefalse\n'),
+            'hashing': ('let set = hash_set.create<char>(); console.print_line((forged.hash_code() == '
+                        '(forged as uint32) && set.add(forged) && set.contains(forged)).to_string());', 'true\n'),
+            'building': ('let built = string_builder.create(); built.append_value(forged); '
+                         'console.print_line(built.to_string());', 'trap: text is not valid UTF-8'),
+            'range': ("let count: uint32 = 0; for (let c in forged ..= forged) { count += 1; } "
+                      "console.print_line(count.to_string());", None),
+        }
+        values = {55296: '00d80000', 1114112: '00001100', 4294967295: 'ffffffff'}
+        imports = 'import Std.Core.StringBuilder as string_builder;\n'
+        header = HEADER.replace('\nlet identity', "\nlet forged: char = '\\u{10FFFD}';\nlet identity", 1)
+        for name, (statement, expected) in groups.items():
+            source = self.root / f'forged-{name}.nra'
+            source.write_text(imports + header + '        console.print_line("before");\n        ' + statement + '\n' +
+                              FOOTER, encoding='utf-8')
+            self.neura('build', '--no-optimize', source, '-o', f'forged-{name}.nvr')
+            assembly = self.neura('disassemble', f'forged-{name}.nvr').stdout
+            self.assertEqual(assembly.count('bytes fdff1000'), 1, name)
+            for value, encoded in values.items():
+                with self.subTest(consumer=name, value=value):
+                    forged = self.root / f'forged-{name}-{value}.nasm'
+                    forged.write_text(assembly.replace('bytes fdff1000', 'bytes ' + encoded), encoding='utf-8')
+                    image = f'forged-{name}-{value}.nvr'
+                    self.neura('assemble', forged, '-o', image)
+                    outcomes = set()
+                    for run in RUNS:
+                        for _ in range(2):
+                            result = self.neura('run', *run, image, check=False)
+                            outcome = (result.returncode, result.stdout.replace('\r\n', '\n'),
+                                       result.stderr.split(' in function')[0].split(': ', 1)[-1])
+                            outcomes.add(outcome)
+                    self.assertEqual(len(outcomes), 1, outcomes)
+                    code, stdout, stderr = outcomes.pop()
+                    self.assertTrue(stdout.startswith('before\n'), stdout)
+                    if expected is None and value == 4294967295:
+                        # Stepping past the uint32 end is checked arithmetic.
+                        self.assertNotEqual(code, 0)
+                        self.assertIn('arithmetic failure', stderr)
+                    elif expected is None:
+                        # The range holds the one forged value, or none
+                        # when it is not above the scalar values' end.
+                        self.assertEqual(code, 0, stderr)
+                    elif expected.endswith('\n'):
+                        self.assertEqual((code, stdout), (0, 'before\n' + expected), stderr)
+                    else:
+                        self.assertNotEqual(code, 0)
+                        self.assertIn(expected, stderr)
+        # The reader refuses a forged literal.
+        source = self.root / 'literal.nra'
+        source.write_text("let c: char = '\\u{100000}';\n", encoding='utf-8')
+        self.neura('emit-ir', '--no-optimize', source, '-o', 'literal.nir')
+        data = (self.root / 'literal.nir').read_bytes()
+        old = (7).to_bytes(4, 'little') + b'1048576'
+        self.assertEqual(data.count(old), 1)
+        (self.root / 'forged.nir').write_bytes(data.replace(old, (5).to_bytes(4, 'little') + b'55296'))
+        refused = self.neura('build', 'forged.nir', '-o', 'forged.nvr', check=False)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("character literal '55296' is not a Unicode scalar value", refused.stderr)
+
 
 if __name__ == '__main__':
     unittest.main(argv=sys.argv[:1])

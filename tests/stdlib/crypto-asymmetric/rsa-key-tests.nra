@@ -1,0 +1,81 @@
+// test-options: --gpu=off --max-steps 1500000000
+import Std.Crypto.Asymmetric.Rsa as rsa;
+import Std.Crypto.Asymmetric.RsaPkcs1v15 as rsa_pkcs1v15;
+import Std.Crypto.Asymmetric.RsaPss as rsa_pss;
+import * from Std.Crypto.Algorithm;
+import Std.Encoding.Hex as hex;
+import Std.Test as test;
+import RsaKeyVectors as vectors;
+import * from Std.Core.Error;
+import * from Std.Core.Result;
+
+// The step limit above bounds each test: before a padded exponent was sized from its value, the verification
+// below alone took more than 2,700,000,000 steps.
+let RsaKeyTests = module (
+    let decode = func(text: string) -> uint8[list] {
+        if (text == "-") {
+            let none: uint8[list] = new;
+            return none;
+        }
+        return test.assert_ok(hex.decode(text));
+    };
+
+    let outcome = func(result: Result<rsa.RsaPrivateKey>) -> string {
+        match (result) {
+            Result.Ok(_) => {
+                return "ok";
+            },
+            Result.Err(error) => {
+                match (error) {
+                    Error.Custom(detail) if detail.code() == "crypto.invalid_key" => {
+                        return "invalid";
+                    },
+                    _ => {
+                        return error.to_string();
+                    },
+                }
+            },
+        }
+        return "";
+    };
+
+    export let test_private_keys_are_checked_without_trapping = func {
+        last rows = vectors.keys;
+        for (let i = 0; i < rows.length; i += 10) {
+            last result = rsa.parse_private_key(decode(rows[i + 1]), decode(rows[i + 2]), decode(rows[i + 3]),
+                decode(rows[i + 4]), decode(rows[i + 5]), decode(rows[i + 6]), decode(rows[i + 7]),
+                decode(rows[i + 8]));
+            test.assert_with(outcome(result) == rows[i + 9], rows[i] + ": " + outcome(result));
+        }
+    };
+
+    export let test_an_exponent_with_leading_zeros_costs_what_its_value_costs = func {
+        last row = vectors.padded;
+        last padded = test.assert_ok(rsa.parse_public_key(decode(row[0]), decode(row[1])));
+        test.assert_equal_string("010001", hex.encode(padded.exponent()));
+        test.assert(padded.equals(test.assert_ok(rsa.parse_public_key(decode(row[0]), decode("010001")))));
+        last verifier = new rsa_pkcs1v15.RsaPkcs1v15Verifier(padded);
+        test.assert(verifier.verify(decode(row[2]), decode(row[3])));
+        test.assert(!verifier.verify(new([7]), decode(row[3])));
+    };
+
+    export let test_a_locked_key_signs_from_its_locked_copy = func {
+        last rows = vectors.keys;
+        last key = test.assert_ok(rsa.parse_private_key(decode(rows[1]), decode(rows[2]), decode(rows[3]),
+            decode(rows[4]), decode(rows[5]), decode(rows[6]), decode(rows[7]), decode(rows[8])));
+        last message = decode("00112233");
+        let salt: uint8[list] = new;
+        for (let i = 0; i < 32; i++) {
+            salt.append(i as uint8);
+        }
+        last early = new rsa_pss.RsaPssSigner(key, Algorithm.Sha256, 32);
+        last before = test.assert_ok(early.sign_with_salt(message, salt));
+        key.lock();
+        test.assert_equal_string(hex.encode(before), hex.encode(test.assert_ok(early.sign_with_salt(message, salt))));
+        last late = new rsa_pss.RsaPssSigner(key, Algorithm.Sha256, 32);
+        test.assert_equal_string(hex.encode(before), hex.encode(test.assert_ok(late.sign_with_salt(message, salt))));
+        test.assert(new rsa_pss.RsaPssVerifier(key.public_key, Algorithm.Sha256, 32).verify(message, before));
+        key.wipe();
+        test.assert(key.is_wiped());
+    };
+);

@@ -46,6 +46,40 @@ let DerTests = module (
         test.assert(test.assert_ok(oid.parse("2.999")).matches("2.999"));
     };
 
+    /// @brief Content bytes 2a (1.2) then `arcs` more arcs, the last of `last_length` bytes and the others of one.
+    let oid_content = func(arcs: int, last_length: int) -> uint8[list] {
+        let content: uint8[list] = new([42]);
+        for (let i = 1; i < arcs; i++) {
+            content.append(1);
+        }
+        for (let i = 1; i < last_length; i++) {
+            content.append(255);
+        }
+        content.append(127);
+        return content;
+    };
+
+    export let test_oid_size_bounds = func {
+        // A 128-bit UUID arc under 2.25 takes 19 bytes.
+        last uuid = "2.25.329800735698586629295641978511506172918";
+        test.assert(test.assert_ok(oid.parse(uuid)).matches(uuid));
+        let _ = test.assert_ok(oid.from_content(oid_content(1, oid.MaxArcLength), 0));
+        let _ = test.assert_ok(oid.from_content(oid_content(oid.MaxArcs - 2, 1), 0));
+        last long_arc = test.assert_err(oid.from_content(oid_content(1, oid.MaxArcLength + 1), 0));
+        test.assert_equal_string("Parse{kind: Syntax, offset: 21, message: OBJECT IDENTIFIER subidentifier too long}",
+            long_arc.to_string());
+        last many = test.assert_err(oid.from_content(oid_content(oid.MaxArcs - 1, 1), 0));
+        test.assert_equal_string("Parse{kind: Syntax, offset: 127, message: OBJECT IDENTIFIER has too many arcs}",
+            many.to_string());
+        // One arc of the longest content: refused after its 21st byte, so fifty of them stay far inside the step
+        // limit (each cost millions of steps when every byte multiplied a growing decimal number).
+        last huge = oid_content(1, oid.MaxContentLength - 1);
+        for (let i = 0; i < 50; i++) {
+            let _ = test.assert_err(oid.from_content(huge, 0));
+            let _ = test.assert_err(test.assert_ok(der.parse(writer.tlv(0, false, 6, huge))).oid());
+        }
+    };
+
     export let test_integers = func {
         last rows = vectors.integers;
         for (let i = 0; i < rows.length; i += 2) {

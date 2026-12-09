@@ -9,6 +9,7 @@ import Std.Time.Instant as time;
 import Std.Core.UInt64 as uint64s;
 import SevSnpVectors as vectors;
 import * from Std.Core.Error;
+import * from Std.Core.Result;
 
 let SevSnpTests = module (
     let decode = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
@@ -34,6 +35,11 @@ let SevSnpTests = module (
         test.assert(report.hash_code() == test.assert_ok(sev.parse(bytes)).hash_code());
     };
 
+    /// @brief Asserts that verification failed with exactly this error.
+    let refused = func(expected: string, result: Result<sev.Report>) {
+        test.assert_equal_string(expected, test.assert_err(result).to_string());
+    };
+
     export let test_evidence_rejections = func {
         last row = vectors.milan;
         last vcek = decode(row[1]);
@@ -45,20 +51,28 @@ let SevSnpTests = module (
         let measurement = decode(row[6]);
         last tcb = test.assert_ok(uint64s.parse(row[7]));
         // The public sample allows debugging. It must fail with the default policy.
-        let _ = test.assert_err(sev.verify(bytes, vcek, ask, ark, at, data, measurement, tcb));
-        let _ = test.assert_err(sev.verify(bytes, vcek, ask, ark, at, data, measurement, tcb + 1, true));
-        let _ = test.assert_err(sev.verify(bytes, vcek, ask, ask, at, data, measurement, tcb, true));
+        last claims = "Custom(crypto.sev_snp: the report does not meet the expected claims or guest policy)";
+        refused(claims, sev.verify(bytes, vcek, ask, ark, at, data, measurement, tcb));
+        refused(claims, sev.verify(bytes, vcek, ask, ark, at, data, measurement, tcb + 1, true));
+        refused("Custom(crypto.sev_snp: the VCEK is not chained through the provisioned ASK)",
+            sev.verify(bytes, vcek, ask, ask, at, data, measurement, tcb, true));
         data[0] = data[0] ^ 1;
-        let _ = test.assert_err(sev.verify(bytes, vcek, ask, ark, at, data, measurement, tcb, true));
+        refused(claims, sev.verify(bytes, vcek, ask, ark, at, data, measurement, tcb, true));
         data[0] = data[0] ^ 1;
         measurement[0] = measurement[0] ^ 1;
-        let _ = test.assert_err(sev.verify(bytes, vcek, ask, ark, at, data, measurement, tcb, true));
+        refused(claims, sev.verify(bytes, vcek, ask, ark, at, data, measurement, tcb, true));
         measurement[0] = measurement[0] ^ 1;
+        // A signed byte of the report body, then a byte of the chip ID that the VCEK is bound to.
         bytes[192] = bytes[192] ^ 1;
-        let _ = test.assert_err(sev.verify(bytes, vcek, ask, ark, at, data, measurement, tcb, true));
+        refused("Custom(crypto.sev_snp: the VCEK report signature is invalid)",
+            sev.verify(bytes, vcek, ask, ark, at, data, measurement, tcb, true));
         bytes[192] = bytes[192] ^ 1;
         bytes[416] = bytes[416] ^ 1;
-        let _ = test.assert_err(sev.verify(bytes, vcek, ask, ark, at, data, measurement, tcb, true));
+        refused("Custom(crypto.sev_snp: the VCEK does not match this report's chip, product and reported TCB)",
+            sev.verify(bytes, vcek, ask, ark, at, data, measurement, tcb, true));
+        // Unchanged, the same evidence is accepted.
+        bytes[416] = bytes[416] ^ 1;
+        let _ = test.assert_ok(sev.verify(bytes, vcek, ask, ark, at, data, measurement, tcb, true));
     };
 
     export let test_structural_rejections = func {

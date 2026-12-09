@@ -47,4 +47,24 @@ let PasetoPublicTests = module (
         let _ = test.assert_err(verify.open(good[6], new([0])));
         let _ = test.assert_err(verify.open(good[6] + ".YQ", new));
     };
+
+    /// @brief The token with the base64url character at `at` replaced by another.
+    let altered = func(token: string, at: int) -> string {
+        last replacement = if (token.slice(at, at + 1) == "A") "B" else "A";
+        return token.slice(0, at) + replacement + token.slice(at + 1, token.byte_length);
+    };
+
+    export let test_altered_and_truncated_tokens_are_refused = func {
+        last good = vectors.public_tokens;
+        last verify = new paseto.PublicVerifier(test.assert_ok(ed25519.parse_public_key(bytes(good[2]))));
+        last token = good[6];
+        last assertion = bytes(good[5]);
+        let _ = test.assert_ok(verify.open(token, assertion));
+        // Positions in the header, the payload and the signature.
+        for (let at in [3, 10, 20, token.byte_length - 2, token.byte_length - 5]) {
+            let _ = test.assert_err(verify.open(altered(token, at), assertion));
+        }
+        let _ = test.assert_err(verify.open(token.slice(0, token.byte_length - 4), assertion));
+        let _ = test.assert_err(verify.open(vectors.local[6], new));
+    };
 );

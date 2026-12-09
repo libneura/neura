@@ -2,7 +2,10 @@ import Std.Crypto.Internal.BiscuitExternals as externals;
 import Std.Encoding.Hex as hex;
 import Std.Core.Error as errors;
 import Std.Core.Int64 as int64s;
-import Std.Text.Regex as regex;
+import Std.Text.Internal.RegexMachine as regex_machine;
+import Std.Text.Internal.RegexParser as regex_parser;
+import * from Std.Collections.StringMap;
+import Std.Collections.StringMap as string_maps;
 import Std.Text.Strings as strings;
 import Std.Core.UInt64 as uint64s;
 import * from Std.Core.Optional;
@@ -16,11 +19,103 @@ export let BiscuitExpr = module (
     export const MaxOps: int = 64;
     export const MaxTextBytes: int = 1024;
     const MaxExternalNodes: int = 1024;
+    /// @brief The most bytes of a regular expression in a Biscuit expression.
+    export const MaxPatternBytes: int = 128;
+    /// @brief The most instructions a Biscuit regular expression may compile to: far beyond any pattern a policy
+    /// writes, and well below the 10,000 of Std.Text.Regex, so that one match costs at most
+    /// MaxTextBytes x MaxPatternInstructions machine steps.
+    export const MaxPatternInstructions: int = 512;
+    /// @brief The machine steps (input positions times instructions) one work unit pays for in a match. Each
+    /// SlotsPerCell capture slots of the pattern add one more cell, since threads carry their captures.
+    const MatchCellsPerUnit: int = 4;
+    const SlotsPerCell: int = 16;
+    /// @brief The text bytes one work unit pays for in a text operation.
+    const BytesPerUnit: int = 32;
 
     export let fail = func<T>(code: string, message: string) -> Result<T> =>
         Result<T>.Err(errors.custom(code, message));
 
     export let Kind = enum (Variable, Text, Integer, Date, Boolean, Bytes, Set, Null, Array, Map);
+
+    /// @brief The work budget of one authorization, and the regular expressions it compiled. One unit is about one
+    /// Datalog matching step; an operation whose cost grows with its operands is charged that cost, in units,
+    /// before it runs. Each distinct pattern is compiled once per authorization.
+    export let Meter = class (
+        last limit: int;
+        let work: int = 0;
+        let compiled: StringMap<regex_machine.Program> = string_maps.create<regex_machine.Program>();
+        let rejected: StringMap<bool> = string_maps.create<bool>();
+
+        export let init = func(max_work: int) {
+            limit = max_work;
+        };
+
+        /// @brief Spends `units` (at least 1); a charge past the limit is the `biscuit.limit` error, and so is every
+        /// charge after it.
+        export let charge = func(units: int) -> Result<Unit> {
+            if (units > limit - work) {
+                work = limit;
+                return fail<Unit>("biscuit.limit", "too many Datalog matching steps");
+            }
+            work += units;
+            return Result<Unit>.Ok(Unit.Value);
+        };
+
+        /// @brief The compiled pattern, compiled on first use: a pattern of more than MaxPatternInstructions
+        /// instructions is the `biscuit.limit` error, refused before it is compiled.
+        export let program = func(pattern: string) -> Result<regex_machine.Program> {
+            charge(1 + pattern.byte_length / BytesPerUnit)?;
+            match (compiled.get(pattern)) {
+                Optional.Some(found) => {
+                    return Result<regex_machine.Program>.Ok(found);
+                },
+                Optional.None => {},
+            }
+            if (rejected.contains_key(pattern)) {
+                return invalid<regex_machine.Program>("unsupported Biscuit regular expression");
+            }
+            last syntax: regex_parser.Parser = new(pattern);
+            syntax.parse();
+            if (syntax.failed) {
+                rejected.set(pattern, true);
+                return invalid<regex_machine.Program>("unsupported Biscuit regular expression");
+            }
+            if (syntax.size + 3 > MaxPatternInstructions) {
+                return fail<regex_machine.Program>("biscuit.limit", "Biscuit regular expression exceeds "
+                    + MaxPatternInstructions.to_string() + " instructions");
+            }
+            charge(syntax.size + 3)?;
+            last made = regex_machine.compile(syntax.root, syntax.groups, false, false, false);
+            compiled.set(pattern, made);
+            return Result<regex_machine.Program>.Ok(made);
+        };
+
+        export override let to_string = func -> string => "Biscuit Meter";
+    );
+
+    /// @brief The work units a term stands for: 1, plus one per BytesPerUnit bytes of its text, plus its items and
+    /// keys.
+    export let weight = func(term: Term) -> int {
+        let total = 1 + term.text.byte_length / BytesPerUnit;
+        for (let item in term.items) {
+            total += weight(item);
+        }
+        for (let key in term.keys) {
+            total += weight(key);
+        }
+        return total;
+    };
+
+    let collection = func(term: Term) -> bool => term.kind == Kind.Set || term.kind == Kind.Array || term.kind == Kind.Map;
+
+    /// @brief The work units of comparing or combining two terms: the product of their weights when either is a
+    /// collection (set and map comparisons compare every pair), else their total weight.
+    export let pair_cost = func(left: Term, right: Term) -> int {
+        if (collection(left) || collection(right)) {
+            return weight(left) * weight(right);
+        }
+        return weight(left) + weight(right) - 1;
+    };
 
     // Scalars retain their exact canonical text. Sets and arrays use items, and maps add parallel keys.
     export let Term = class (
@@ -322,7 +417,7 @@ export let BiscuitExpr = module (
         return invalid<Term>("invalid Biscuit integer operation");
     };
 
-    let text_operation = func(code: int, left: string, right: string) -> Result<Term> {
+    let text_operation = func(code: int, left: string, right: string, meter: Meter) -> Result<Term> {
         if (code == 5) {
             return Result<Term>.Ok(bool_term(strings.contains(left, right)));
         }
@@ -333,18 +428,15 @@ export let BiscuitExpr = module (
             return Result<Term>.Ok(bool_term(strings.ends_with(left, right)));
         }
         if (code == 8) {
-            // The standard regex engine uses a bounded NFA. Limit work per expression as well.
-            if (left.byte_length > MaxTextBytes || right.byte_length > 128) {
+            // The regex machine is a bounded NFA: a match costs at most (input bytes + 1) x instructions steps, each
+            // dearer with more capture slots, which is charged before it runs.
+            if (left.byte_length > MaxTextBytes || right.byte_length > MaxPatternBytes) {
                 return fail<Term>("biscuit.limit", "Biscuit regex input exceeds the byte limit");
             }
-            match (regex.compile(right)) {
-                Result.Ok(pattern) => {
-                    return Result<Term>.Ok(bool_term(pattern.is_match(left)));
-                },
-                Result.Err(_) => {
-                    return invalid<Term>("unsupported Biscuit regular expression");
-                },
-            }
+            last program = meter.program(right)?;
+            last cells = (left.byte_length + 1) * program.insts.length * (1 + program.slot_count / SlotsPerCell);
+            meter.charge(1 + cells / MatchCellsPerUnit)?;
+            return Result<Term>.Ok(bool_term(regex_machine.search(program, left, 0, regex_machine.Earliest).length > 0));
         }
         if (code == 9) {
             if (left.byte_length + right.byte_length > MaxTextBytes) {
@@ -427,7 +519,8 @@ export let BiscuitExpr = module (
         return invalid<Term>("invalid Biscuit lookup operands");
     };
 
-    let binary = func(code: int, left: Term, right: Term) -> Result<Term> {
+    let binary = func(code: int, left: Term, right: Term, meter: Meter) -> Result<Term> {
+        meter.charge(pair_cost(left, right))?;
         if (code == 4 || (code >= 20 && code <= 22)) {
             if ((code == 4 || code == 20) && left.kind != right.kind) {
                 return invalid<Term>("strict Biscuit equality requires operands of one type");
@@ -452,7 +545,7 @@ export let BiscuitExpr = module (
                 return integer_operation(code, int64s.parse(left.text)?, int64s.parse(right.text)?);
             }
             if (left.kind == Kind.Text) {
-                return text_operation(code, left.text, right.text);
+                return text_operation(code, left.text, right.text, meter);
             }
             if (left.kind == Kind.Date && code <= 3) {
                 last a = uint64s.parse(left.text)?;
@@ -468,12 +561,12 @@ export let BiscuitExpr = module (
         return invalid<Term>("invalid Biscuit binary operands");
     };
 
-    let resolve = func(term: Term, bindings: (string, Term)[list], step: func() -> Result<Unit>) -> Result<Term> {
+    let resolve = func(term: Term, bindings: (string, Term)[list], meter: Meter) -> Result<Term> {
         if (term.kind != Kind.Variable) {
             return Result<Term>.Ok(term);
         }
         for (let binding in bindings) {
-            step()?;
+            meter.charge(1)?;
             if (binding[0] == term.text) {
                 return Result<Term>.Ok(binding[1]);
             }
@@ -664,16 +757,16 @@ export let BiscuitExpr = module (
     };
 
     let quantify = func(code: int, left: Term, closure: Operation, bindings: (string, Term)[list],
-        step: func() -> Result<Unit>, registry: externals.Registry) -> Result<Term> {
+        meter: Meter, registry: externals.Registry) -> Result<Term> {
         if (left.kind != Kind.Set && left.kind != Kind.Array && left.kind != Kind.Map) {
             return invalid<Term>("Biscuit quantifier requires a collection");
         }
         last unanimous = code == 25;
         for (let i = 0; i < left.items.length; i++) {
-            step()?;
+            meter.charge(1)?;
             last item = if (left.kind == Kind.Map) new Term(Kind.Array, new([left.keys[i], left.items[i]]), new) else left.items[i];
             bindings.append((closure.parameter, item));
-            last result = evaluate(closure.body, bindings, step, registry);
+            last result = evaluate(closure.body, bindings, meter, registry);
             bindings.remove_at(bindings.length - 1);
             if ((as_bool(result?)?) != unanimous) {
                 return Result<Term>.Ok(bool_term(!unanimous));
@@ -683,9 +776,9 @@ export let BiscuitExpr = module (
     };
 
     let with_closure = func(code: int, left: Operation, right: Operation, bindings: (string, Term)[list],
-        step: func() -> Result<Unit>, registry: externals.Registry) -> Result<Term> {
+        meter: Meter, registry: externals.Registry) -> Result<Term> {
         if (code == 29) {
-            match (evaluate(left.body, bindings, step, registry)) {
+            match (evaluate(left.body, bindings, meter, registry)) {
                 Result.Ok(value) => {
                     return Result<Term>.Ok(value);
                 },
@@ -702,24 +795,24 @@ export let BiscuitExpr = module (
             }
         }
         if (code == 25 || code == 26) {
-            return quantify(code, left.value, right, bindings, step, registry);
+            return quantify(code, left.value, right, bindings, meter, registry);
         }
         last test = as_bool(left.value)?;
         if ((code == 23 && !test) || (code == 24 && test)) {
             return Result<Term>.Ok(left.value);
         }
-        return evaluate(right.body, bindings, step, registry);
+        return evaluate(right.body, bindings, meter, registry);
     };
 
     /// @brief Evaluates previously validated stack code under a shared work budget.
     export let evaluate = func(operations: Operation[list], bindings: (string, Term)[list],
-        step: func() -> Result<Unit>, registry: externals.Registry) -> Result<Term> {
+        meter: Meter, registry: externals.Registry) -> Result<Term> {
         let stack: Operation[list] = new;
         for (let op in operations) {
-            step()?;
+            meter.charge(1)?;
             match (op.kind) {
                 OperationKind.Value => {
-                    stack.append(new Operation(resolve(op.value, bindings, step)?));
+                    stack.append(new Operation(resolve(op.value, bindings, meter)?));
                 },
                 OperationKind.Closure => {
                     stack.append(op);
@@ -727,6 +820,9 @@ export let BiscuitExpr = module (
                 OperationKind.Unary => {
                     last index = stack.length - 1;
                     last input = stack[index].value;
+                    if (op.external_name != "") {
+                        meter.charge(weight(input))?;
+                    }
                     last computed = if (op.external_name == "") unary(op.code, input)?
                         else external_call(registry, op.external_name, input, Optional<Term>.None)?;
                     stack[index] = new Operation(computed);
@@ -738,11 +834,12 @@ export let BiscuitExpr = module (
                     last left = stack[index];
                     last computed: Term;
                     if (left.kind == OperationKind.Closure || right.kind == OperationKind.Closure) {
-                        computed = with_closure(op.code, left, right, bindings, step, registry)?;
+                        computed = with_closure(op.code, left, right, bindings, meter, registry)?;
                     } else if (op.external_name != "") {
+                        meter.charge(weight(left.value) + weight(right.value))?;
                         computed = external_call(registry, op.external_name, left.value, Optional<Term>.Some(right.value))?;
                     } else {
-                        computed = binary(op.code, left.value, right.value)?;
+                        computed = binary(op.code, left.value, right.value, meter)?;
                     }
                     stack[index] = new Operation(computed);
                 },

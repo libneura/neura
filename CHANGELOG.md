@@ -98,6 +98,7 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
   - `open_json` inflates the same way when `zip` is in the protected header; elsewhere in JWE JSON it is refused.
   - Other `zip` values are still refused.
 - `Std.Ui.ModelHost` scripts every event class and field a browser delivers, since a program cannot construct the `#Internal` events itself: `key`, `scroll`, `focus_in`, `pointer_down`, `pointer_up`, `toggle` and `close_dialog` are new; `click` takes an optional button, position, modifier keys and detail, `pointer_move` optional modifier keys, button and device, `input` optional `checked` and `composing`, `submit` an optional submitter; and `ModelHost.modifiers(alt, ctrl, meta, shift)` makes the modifier keys. A test fails when `Std.Ui` gains an event class or field the model host cannot script. [State and components](docs/apps/Components.md)
+- `Std.Time.Duration` has `checked_plus`, `checked_minus` and `checked_multiplied_by`, which return `None` where the operator traps, the clamping `saturating_plus`, `saturating_minus`, `saturating_multiplied_by`, `saturating_of_seconds` and `saturating_of_millis`, and the constants `Min` and `Max`. `Std.Time.Instant` has `checked_plus`, `checked_minus`, `checked_duration_since`, their `saturating_` forms, and the constants `Min` and `Max`. [Standard library](docs/lang/Stdlib.md#121-stdtime)
 
 ### Changed
 
@@ -294,6 +295,8 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 - `typeof([A, B])` with types reports E0276 with its fix that writes `(A, B)`; with values it remains an array.
 - `match ()` reports E0204 and says a tuple has at least one element.
 - A template can write `pathLength` on the SVG elements that list it (`path`, `rect`, `circle`, `ellipse`, `line`, `polygon`, `polyline`); the parser refused its capital with `E0245`. The capitals an SVG attribute may have are those of the SVG attribute table, and `E0245` for another capitalization on an SVG element, such as `PathLength`, names the spelling to write. [HTML templates](docs/design/Html030.md)
+
+### Security
 
 ### Known limitations
 

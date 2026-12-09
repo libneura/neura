@@ -2,9 +2,11 @@ import Std.Time.Internal.Calendar as calendar;
 import * from Std.Core.Comparable;
 import Std.Time.Duration as duration;
 import Std.Core.Hash as hashing;
+import Std.Core.Int64 as int64s;
 import Std.Time.LocalDate as local_date;
 import Std.Time.LocalDateTime as local_date_time;
 import Std.Time.LocalTime as local_time;
+import * from Std.Core.Optional;
 import * from Std.Core.Ordering;
 import Std.Core.Result as result;
 import Std.Time.ZoneOffset as zone_offset;
@@ -13,7 +15,9 @@ import Std.Time.ZoneOffset as zone_offset;
 /// from 0 through 999,999,999 (Stdlib.md section 12.1).
 ///
 /// Leap seconds are ignored, as in POSIX time. Arithmetic is checked: a result beyond int64 seconds traps with
-/// reason 1.
+/// reason 1. The `checked_` members return `None` instead, and the `saturating_` members clamp to `Min` or `Max`
+/// (an instant) or to `Duration.Min` or `Duration.Max` (a difference), for times a program does not control,
+/// such as a date a peer sent.
 /// @see [Std.Time.Instant](https://github.com/libneura/neura/wiki/Stdlib-Time-Instant)
 .Since("0.1.0")
 export let Instant = module (
@@ -65,6 +69,91 @@ export let Instant = module (
             }
             return new(whole, part as int);
         };
+
+        /// @brief This instant plus `span`, or `None` when the result is beyond int64 seconds.
+        .[Pure, NoDiscard, Since("0.3.1")]
+        export let checked_plus = func(span: duration.Duration) -> Optional<Instant> {
+            last total = span.to_nanos();
+            // Both parts are small: |carry| is below 2^34, so only the last addition can overflow.
+            let carry = calendar.floor_div(total, calendar.NanosPerSecond);
+            let part = (nanos as int64) + calendar.floor_mod(total, calendar.NanosPerSecond);
+            if (part >= calendar.NanosPerSecond) {
+                carry++;
+                part -= calendar.NanosPerSecond;
+            }
+            return match (int64s.checked_add(epoch_seconds, carry)) {
+                Optional.Some(whole) => Optional<Instant>.Some(new Instant(whole, part as int)),
+                Optional.None => Optional<Instant>.None,
+            };
+        };
+
+        /// @brief This instant minus `span`, or `None` when the result is beyond int64 seconds.
+        .[Pure, NoDiscard, Since("0.3.1")]
+        export let checked_minus = func(span: duration.Duration) -> Optional<Instant> {
+            last total = span.to_nanos();
+            let carry = calendar.floor_div(total, calendar.NanosPerSecond);
+            let part = (nanos as int64) - calendar.floor_mod(total, calendar.NanosPerSecond);
+            if (part < 0) {
+                carry++;
+                part += calendar.NanosPerSecond;
+            }
+            return match (int64s.checked_sub(epoch_seconds, carry)) {
+                Optional.Some(whole) => Optional<Instant>.Some(new Instant(whole, part as int)),
+                Optional.None => Optional<Instant>.None,
+            };
+        };
+
+        /// @brief This instant plus `span`, clamped to `Min` or `Max`.
+        .[Pure, Since("0.3.1")]
+        export let saturating_plus = func(span: duration.Duration) -> Instant => match (checked_plus(span)) {
+            Optional.Some(moment) => moment,
+            Optional.None => if (span.is_negative()) Min else Max,
+        };
+
+        /// @brief This instant minus `span`, clamped to `Min` or `Max`.
+        .[Pure, Since("0.3.1")]
+        export let saturating_minus = func(span: duration.Duration) -> Instant => match (checked_minus(span)) {
+            Optional.Some(moment) => moment,
+            Optional.None => if (span.is_negative()) Max else Min,
+        };
+
+        /// @brief This instant minus `other`, or `None` when the difference does not fit a Duration (about 292
+        /// years either way).
+        .[Pure, NoDiscard, Since("0.3.1")]
+        export let checked_duration_since = func(other: Instant) -> Optional<duration.Duration> {
+            // Seconds that differ by more than 2^34 cannot fit; testing that first keeps the subtraction in range.
+            last loose: int64 = 17179869184;
+            if ((epoch_seconds >= 0 && other.epoch_seconds < epoch_seconds - loose)
+                || (epoch_seconds < 0 && other.epoch_seconds > epoch_seconds + loose)) {
+                return Optional<duration.Duration>.None;
+            }
+            let whole = epoch_seconds - other.epoch_seconds;
+            let part = ((nanos - other.nanos) as int64);
+            if (whole > 0 && part < 0) {
+                whole--;
+                part += calendar.NanosPerSecond;
+            } else if (whole < 0 && part > 0) {
+                whole++;
+                part -= calendar.NanosPerSecond;
+            }
+            // The parts now share a sign; the whole seconds of a Duration are at most 9,223,372,036 either way, so
+            // the product is within int64 and only the sum can leave it.
+            if (whole > 9223372036 || whole < -9223372036) {
+                return Optional<duration.Duration>.None;
+            }
+            return match (int64s.checked_add(whole * calendar.NanosPerSecond, part)) {
+                Optional.Some(count) => Optional<duration.Duration>.Some(duration.of_nanos(count)),
+                Optional.None => Optional<duration.Duration>.None,
+            };
+        };
+
+        /// @brief This instant minus `other`, clamped to `Duration.Min` or `Duration.Max`.
+        .[Pure, Since("0.3.1")]
+        export let saturating_duration_since = func(other: Instant) -> duration.Duration =>
+            match (checked_duration_since(other)) {
+                Optional.Some(span) => span,
+                Optional.None => if (compare_to(other) == Ordering.Less) duration.Min else duration.Max,
+            };
 
         /// @brief This instant minus `other`. Traps (reason 1) when the difference does not fit a Duration.
         .Pure
@@ -135,6 +224,14 @@ export let Instant = module (
 
     /// @brief The Unix epoch, 1970-01-01T00:00:00Z.
     export const Epoch: Instant = new Instant(0, 0);
+
+    /// @brief The latest instant: the largest int64 second count and 999,999,999 nanoseconds.
+    .Since("0.3.1")
+    export const Max: Instant = new Instant(9223372036854775807, 999999999);
+
+    /// @brief The earliest instant: the most negative int64 second count and zero nanoseconds.
+    .Since("0.3.1")
+    export const Min: Instant = new Instant(-9223372036854775807 - 1, 0);
 
     /// @brief `nanos` may be any int: whole seconds in it move into the seconds, and a negative remainder
     /// borrows one.

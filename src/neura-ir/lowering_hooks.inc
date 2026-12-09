@@ -225,9 +225,11 @@ std::string Lowering::describe_found(const std::string& message) {
     return at == std::string::npos ? std::string("another type") : "'" + message.substr(at + 6) + "'";
 }
 
-// E0545: a declaration of a class type that has an effective setter, with no
-// initializer, among what this compilation declared. A deferred `last`
-// binding has no default and is exempt; `= nil` is an initializer.
+// E0545: a declaration of an optional class type, `C?`, whose class has an
+// effective setter, with no initializer, among what this compilation
+// declared: it would start absent without the hook seeing it. Storage of a
+// type without `?` has no default at all (E0446, E0595, E0404), and a
+// deferred `last` binding has none either; `= nil` is an initializer.
 void Lowering::check_hooked_storage(SymbolId first) {
     for (SymbolId id = first; id < program_.symbols.size(); ++id) {
         const auto& item = program_.symbols[id];
@@ -237,10 +239,11 @@ void Lowering::check_hooked_storage(SymbolId first) {
         const auto& decl = *entries_[id].declaration;
         if (decl.kind != DeclKind::Binding || decl.initializer || decl.last || decl.name == "_" || !decl.type)
             continue;
-        if (item.type.kind != TypeKind::Object || item.type.symbol == no_symbol) continue;
-        const auto setter = effective_hook(program_, item.type.symbol, HookKind::Set);
+        const auto* payload = optional_payload(item.type);
+        if (!payload || payload->kind != TypeKind::Object || payload->symbol == no_symbol) continue;
+        const auto setter = effective_hook(program_, payload->symbol, HookKind::Set);
         if (setter == no_symbol) continue;
-        const auto& cls = symbol(item.type.symbol).name;
+        const auto& cls = symbol(payload->symbol).name;
         const auto at = name_span(id);
         auto error = Diagnostic(at, hook_text::quoted(cls) + " has a 'set' hook, so " + hook_text::quoted(decl.name) +
                                         " needs an initializer").with_code("E0545")
@@ -250,6 +253,6 @@ void Lowering::check_hooked_storage(SymbolId first) {
         if (const auto after = source_span(end.file, end.offset + end.length, 0))
             error.suggest("initialize it with nil, which the 'set' hook then admits when the declaration runs",
                           *after, " = nil", Applicability::MaybeIncorrect);
-        throw error.note("a default nil would be an admission the source does not show");
+        throw error.note("starting absent would be an admission the source does not show");
     }
 }

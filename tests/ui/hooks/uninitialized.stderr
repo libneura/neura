@@ -4,13 +4,13 @@ error[E0545]: 'Session' has a 'set' hook, so 'current' needs an initializer
 4 |     | set: value;
   |     ------------- the 'set' hook
 5 |
-6 |     export static let current: Session;
+6 |     export static let current: Session?;
   |                       ^^^^^^^ declared without an initializer
   |
-  = note: a default nil would be an admission the source does not show
+  = note: starting absent would be an admission the source does not show
 help: initialize it with nil, which the 'set' hook then admits when the declaration runs
   |
-6 |     export static let current: Session = nil;
-  |                                       ++++++
+6 |     export static let current: Session? = nil;
+  |                                        ++++++
 
 For more information about this error, try `neura explain E0545`.

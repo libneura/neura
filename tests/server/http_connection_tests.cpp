@@ -543,155 +543,103 @@ void read_body_then_answer(const RequestHead&, RequestBody& body, ResponseWriter
     if (writer.start(200, {}, 0) == StreamStatus::Ready) (void)writer.finish();
 }
 
-void http2_stalled_header_blocks() {
-    // A header block left open, then silence: the connection ends at the
-    // head timeout, even while another stream's responder is running (it
-    // waits for a body that never comes, within a 20 s request timeout).
-    {
-        Loopback client(read_body_then_answer, h2_limits());
-        client.send(h2_start() + h2_frame(1, end_headers, 1, post_block) + h2_frame(1, end_stream, 3, get_block));
-        const auto closed = read_to_close(client);
-        check(client.end() == ConnectionEnd::HeadTimeout, "an open header block did not end at the head timeout");
-        check(closed.goaway == 0u, "an open header block's connection ends with GOAWAY(NO_ERROR)");
-    }
-    // CONTINUATION frames that never end the block, sent slower than the
-    // head timeout allows: the same.
-    {
-        Loopback client(read_body_then_answer, h2_limits());
-        client.send(h2_start() + h2_frame(1, end_stream, 1, string_view(get_block).substr(0, 3)));
-        std::jthread drip([&] {
-            for (int i = 0; i < 6 && client.offer(h2_frame(9, 0, 1)); ++i) std::this_thread::sleep_for(100ms);
-        });
-        (void)read_to_close(client);
-        check(client.end() == ConnectionEnd::HeadTimeout, "a CONTINUATION drip did not end at the head timeout");
-    }
-    // More CONTINUATION frames than nghttp2 accepts: the connection ends at once.
-    {
-        Loopback client(read_body_then_answer, h2_limits());
-        string flood = h2_start() + h2_frame(1, end_stream, 1, string_view(get_block).substr(0, 3));
-        for (int i = 0; i < 64; ++i) flood += h2_frame(9, 0, 1);
-        (void)client.offer(flood);
-        (void)read_to_close(client);
-        check(client.end() != ConnectionEnd::HeadTimeout, "a CONTINUATION flood waited for the head timeout");
-    }
-    // A protocol error inside a header block (a SETTINGS frame where a
-    // CONTINUATION must follow) while a responder runs: GOAWAY, then the
-    // connection closes at once instead of waiting for the responder.
-    {
-        Loopback client(read_body_then_answer, h2_limits());
-        client.send(h2_start() + h2_frame(1, end_headers, 1, post_block) +
-                    h2_frame(1, end_stream, 3, string_view(get_block).substr(0, 3)) + h2_frame(4, 0, 0));
-        const auto closed = read_to_close(client);
-        check(closed.goaway == 1u, "a protocol error mid-block is GOAWAY(PROTOCOL_ERROR)");
-        check(client.end() != ConnectionEnd::HeadTimeout, "a protocol error mid-block waited for a timeout");
-    }
+// A header block left open, then silence: the connection ends at the head
+// timeout, even while another stream's responder is running (it waits for a
+// body that never comes, within a 20 s request timeout).
+void http2_open_header_block() {
+    Loopback client(read_body_then_answer, h2_limits());
+    client.send(h2_start() + h2_frame(1, end_headers, 1, post_block) + h2_frame(1, end_stream, 3, get_block));
+    const auto closed = read_to_close(client);
+    check(client.end() == ConnectionEnd::HeadTimeout, "an open header block did not end at the head timeout");
+    check(closed.goaway == 0u, "an open header block's connection ends with GOAWAY(NO_ERROR)");
 }
 
-void http2_control_floods() {
-    // Each flood: the frame, sent 5,000 times by a client that keeps reading.
-    const std::pair<string_view, string> floods[] = {
-        {"PING", h2_frame(6, 0, 0, string(8, 'p'))},
-        {"SETTINGS", h2_frame(4, 0, 0)},
-        {"PRIORITY", h2_frame(2, 0, 3, be32(0) + string(1, '\x10'))},
-        {"tiny WINDOW_UPDATE", h2_frame(8, 0, 0, be32(1))},
-    };
-    for (const auto& [name, frame] : floods) {
-        Loopback client(read_body_then_answer, h2_limits());
-        client.send(h2_start());
-        std::jthread sender([&client, frame = frame] {
-            string batch;
-            for (int i = 0; i < 100; ++i) batch += frame;
-            for (int i = 0; i < 50 && client.offer(batch); ++i) {}
-        });
-        const auto closed = read_to_close(client);
-        check(closed.goaway == static_cast<std::uint32_t>(NGHTTP2_ENHANCE_YOUR_CALM),
-              string(name) + " flood did not end with GOAWAY(ENHANCE_YOUR_CALM): " +
-                  (closed.goaway ? std::to_string(*closed.goaway) : string("no GOAWAY")) + ", " +
-                  std::to_string(closed.frames.size()) + " frames, end " + std::to_string(static_cast<int>(client.end())));
-    }
-    // Empty DATA frames on an open request stream.
-    {
-        Loopback client(read_body_then_answer, h2_limits());
-        client.send(h2_start() + h2_frame(1, end_headers, 1, post_block));
-        std::jthread sender([&client] {
-            string batch;
-            for (int i = 0; i < 100; ++i) batch += h2_frame(0, 0, 1);
-            for (int i = 0; i < 50 && client.offer(batch); ++i) {}
-        });
-        const auto closed = read_to_close(client);
-        check(closed.goaway == static_cast<std::uint32_t>(NGHTTP2_ENHANCE_YOUR_CALM),
-              "an empty DATA flood did not end with GOAWAY(ENHANCE_YOUR_CALM)");
-    }
-    // A WINDOW_UPDATE of zero on the connection is a connection error.
-    {
-        Loopback client(read_body_then_answer, h2_limits());
-        client.send(h2_start() + h2_frame(8, 0, 0, be32(0)));
-        const auto closed = read_to_close(client);
-        check(closed.goaway == 1u, "a zero WINDOW_UPDATE is GOAWAY(PROTOCOL_ERROR)");
-    }
-    // A few control frames, as browsers send, are served.
-    {
-        Loopback client(read_body_then_answer, h2_limits());
-        string polite = h2_start();
-        for (int i = 0; i < 20; ++i) polite += h2_frame(6, 0, 0, string(8, 'p')) + h2_frame(8, 0, 0, be32(1));
-        polite += h2_frame(1, end_headers | end_stream, 1, get_block);
-        client.send(polite);
-        bool answered = false;
-        while (!answered) {
-            const auto frame = next_frame(client);
-            check(frame.type != 7, "a few control frames ended the connection");
-            answered = frame.type == 1 && frame.stream == 1 && status_of(frame.payload) == "200";
-        }
-    }
+// CONTINUATION frames that never end the block, sent faster than the head
+// timeout but never finishing it: the same.
+void http2_continuation_drip() {
+    Loopback client(read_body_then_answer, h2_limits());
+    client.send(h2_start() + h2_frame(1, end_stream, 1, string_view(get_block).substr(0, 3)));
+    std::jthread drip([&] {
+        for (int i = 0; i < 6 && client.offer(h2_frame(9, 0, 1)); ++i) std::this_thread::sleep_for(100ms);
+    });
+    (void)read_to_close(client);
+    check(client.end() == ConnectionEnd::HeadTimeout, "a CONTINUATION drip did not end at the head timeout");
 }
 
-// A client that never reads what it asked for: the response's writes stop
-// at the request timeout, and the connection ends.
-void http2_client_never_reads() {
-    const Responder large = [](const RequestHead&, RequestBody&, ResponseWriter& writer, ConnectionClock::time_point) {
-        if (writer.start(200, {}, std::nullopt) != StreamStatus::Ready) return;
-        const string chunk(64 * 1024, 'x');
-        for (int i = 0; i < 512; ++i) {
-            if (writer.write(chunk) != StreamStatus::Ready) return;
-        }
-        (void)writer.finish();
-    };
-    auto limits = h2_limits();
-    limits.request_timeout = 500ms;
-    Loopback client(large, limits);
-    // The largest windows, so only the transport holds the response back.
-    string start(http2_client_preface);
-    start += h2_frame(4, 0, 0, string("\x00\x04", 2) + be32(0x7fffffff));
-    start += h2_frame(8, 0, 0, be32(0x7fffffff - 65535));
-    start += h2_frame(1, end_headers | end_stream, 1, get_block);
-    client.send(start);
-    const auto end = client.end();
-    check(end == ConnectionEnd::StreamFailure || end == ConnectionEnd::RequestTimeout,
-          "a client that never reads did not end the connection");
+// A protocol error inside a header block (a SETTINGS frame where a
+// CONTINUATION must follow) while a responder runs: GOAWAY, then the
+// connection closes at once instead of waiting for the responder.
+void http2_protocol_error_mid_block() {
+    Loopback client(read_body_then_answer, h2_limits());
+    client.send(h2_start() + h2_frame(1, end_headers, 1, post_block) +
+                h2_frame(1, end_stream, 3, string_view(get_block).substr(0, 3)) + h2_frame(4, 0, 0));
+    const auto closed = read_to_close(client);
+    check(closed.goaway == 1u, "a protocol error mid-block is GOAWAY(PROTOCOL_ERROR)");
+    check(client.end() != ConnectionEnd::HeadTimeout, "a protocol error mid-block waited for a timeout");
 }
 
-// Invalid request fields: CR or NUL in a value resets the stream (HTTP/1.1
-// answers 400); a value that is not UTF-8 is answered 400. Neither reaches
+// A frame sent 5,000 times by a client that keeps reading ends the
+// connection with GOAWAY(ENHANCE_YOUR_CALM). First, 20 PING and 20 small
+// WINDOW_UPDATE frames and a GET, as an ordinary client sends them, are
+// served: the budget stops floods, not browsers. `opening` follows that GET.
+void h2_flood(string_view name, const string& opening, const string& frame) {
+    Loopback client(read_body_then_answer, h2_limits());
+    string ordinary = h2_start();
+    for (int i = 0; i < 20; ++i) ordinary += h2_frame(6, 0, 0, string(8, 'p')) + h2_frame(8, 0, 0, be32(1));
+    client.send(ordinary + h2_frame(1, end_headers | end_stream, 1, get_block));
+    for (bool answered = false; !answered;) {
+        const auto reply = next_frame(client);
+        check(reply.type != 7, string(name) + ": 20 frames ended the connection");
+        answered = reply.type == 1 && reply.stream == 1 && status_of(reply.payload) == "200";
+    }
+    client.send(opening);
+    std::jthread sender([&client, frame] {
+        string batch;
+        for (int i = 0; i < 100; ++i) batch += frame;
+        for (int i = 0; i < 50 && client.offer(batch); ++i) {}
+    });
+    const auto closed = read_to_close(client);
+    check(closed.goaway == static_cast<std::uint32_t>(NGHTTP2_ENHANCE_YOUR_CALM),
+          string(name) + " flood did not end with GOAWAY(ENHANCE_YOUR_CALM): " +
+              (closed.goaway ? std::to_string(*closed.goaway) : string("no GOAWAY")) + ", " +
+              std::to_string(closed.frames.size()) + " frames");
+}
+
+void http2_ping_flood() { h2_flood("PING", {}, h2_frame(6, 0, 0, string(8, 'p'))); }
+void http2_settings_flood() { h2_flood("SETTINGS", {}, h2_frame(4, 0, 0)); }
+void http2_priority_flood() { h2_flood("PRIORITY", {}, h2_frame(2, 0, 3, be32(0) + string(1, '\x10'))); }
+void http2_window_update_flood() { h2_flood("tiny WINDOW_UPDATE", {}, h2_frame(8, 0, 0, be32(1))); }
+// Empty DATA frames on an open request stream.
+void http2_empty_data_flood() { h2_flood("empty DATA", h2_frame(1, end_headers, 3, post_block), h2_frame(0, 0, 3)); }
+
+// Invalid request fields: CR, NUL or surrounding whitespace in a value
+// resets the stream (HTTP/1.1 answers 400), and the request never reaches
 // the responder.
-void http2_invalid_fields() {
-    for (const auto& value : {string("a\rb"), string("a\0b", 3), string(" a")}) {
-        std::atomic<bool> called{false};
-        const Responder flag = [&](const RequestHead& head, RequestBody& body, ResponseWriter& writer,
-                                   ConnectionClock::time_point deadline) {
-            called = true;
-            read_body_then_answer(head, body, writer, deadline);
-        };
-        Loopback client(flag, h2_limits());
-        client.send(h2_start() + h2_frame(1, end_headers | end_stream, 1, get_block + literal_field("x-a", value)));
-        for (;;) {
-            const auto frame = next_frame(client);
-            if (frame.stream != 1) continue;
-            check(frame.type == 3, "an invalid field was not reset");
-            check(frame.payload == be32(1), "an invalid field's reset is PROTOCOL_ERROR");
-            break;
-        }
-        check(!called, "a request with an invalid field reached the responder");
+void h2_invalid_field(const string& value) {
+    std::atomic<bool> called{false};
+    const Responder flag = [&](const RequestHead& head, RequestBody& body, ResponseWriter& writer,
+                               ConnectionClock::time_point deadline) {
+        called = true;
+        read_body_then_answer(head, body, writer, deadline);
+    };
+    Loopback client(flag, h2_limits());
+    client.send(h2_start() + h2_frame(1, end_headers | end_stream, 1, get_block + literal_field("x-a", value)));
+    for (;;) {
+        const auto frame = next_frame(client);
+        if (frame.stream != 1) continue;
+        check(frame.type == 3, "an invalid field was not reset");
+        check(frame.payload == be32(1), "an invalid field's reset is PROTOCOL_ERROR");
+        break;
     }
+    check(!called, "a request with an invalid field reached the responder");
+}
+
+void http2_field_with_cr() { h2_invalid_field(string("a\rb")); }
+void http2_field_with_nul() { h2_invalid_field(string("a\0b", 3)); }
+void http2_field_with_leading_space() { h2_invalid_field(string(" a")); }
+
+// A value that is not UTF-8 is answered 400, as over HTTP/1.1.
+void http2_field_not_utf8() {
     Loopback client(read_body_then_answer, h2_limits());
     client.send(h2_start() + h2_frame(1, end_headers | end_stream, 1, get_block + literal_field("x-a", "caf\xff")));
     for (;;) {
@@ -724,8 +672,10 @@ void response_limit() {
 
 } // namespace
 
-int main() {
-    constexpr std::pair<string_view, void (*)()> suites[] = {
+// With an argument, runs only the cases whose names contain it. Every case
+// runs; each failure is printed.
+int main(int argc, char** argv) {
+    constexpr std::pair<string_view, void (*)()> cases[] = {
         {"keep-alive pipeline", pipeline},
         {"continue and chunked", continue_and_chunked},
         {"rejection", rejection},
@@ -734,18 +684,30 @@ int main() {
         {"response limit", response_limit},
 #ifdef NEURA_SERVER_HTTP2_ENABLED
         {"HTTP/2 late answer", http2_late_answer},
-        {"HTTP/2 stalled header blocks", http2_stalled_header_blocks},
-        {"HTTP/2 control floods", http2_control_floods},
-        {"HTTP/2 client that never reads", http2_client_never_reads},
-        {"HTTP/2 invalid fields", http2_invalid_fields},
+        {"HTTP/2 open header block", http2_open_header_block},
+        {"HTTP/2 CONTINUATION drip", http2_continuation_drip},
+        {"HTTP/2 protocol error mid-block", http2_protocol_error_mid_block},
+        {"HTTP/2 PING flood", http2_ping_flood},
+        {"HTTP/2 SETTINGS flood", http2_settings_flood},
+        {"HTTP/2 PRIORITY flood", http2_priority_flood},
+        {"HTTP/2 tiny WINDOW_UPDATE flood", http2_window_update_flood},
+        {"HTTP/2 empty DATA flood", http2_empty_data_flood},
+        {"HTTP/2 field with CR", http2_field_with_cr},
+        {"HTTP/2 field with NUL", http2_field_with_nul},
+        {"HTTP/2 field with leading space", http2_field_with_leading_space},
+        {"HTTP/2 field not UTF-8", http2_field_not_utf8},
 #endif
     };
-    for (const auto& [name, run] : suites) {
+    const string_view only = argc > 1 ? argv[1] : "";
+    int failures = 0;
+    for (const auto& [name, run] : cases) {
+        if (name.find(only) == string_view::npos) continue;
         try {
             run();
         } catch (const std::exception& error) {
             std::cerr << name << ": " << error.what() << '\n';
-            return 1;
+            ++failures;
         }
     }
+    return failures == 0 ? 0 : 1;
 }

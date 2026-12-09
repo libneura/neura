@@ -352,6 +352,21 @@ CATEGORIES = {
         # replaces, not a digit separator (1'000) nor a byte literal.
         spelling=r"(?<![\w'])'(?:\\u\{[0-9A-Fa-f]+\}|\\x[0-9A-Fa-f]{2}|\\[^\n]|[^'\\\n])'",
     ),
+    # The retired listed destructuring `let (a, b) = x, y;` (E0224), one
+    # value per name, becomes the multiple declaration `let a, b = x, y;`:
+    # the parentheses go, and a tuple annotation's elements are written
+    # after the names, one type for a run of names with the same element.
+    # Its own tests keep the old form.
+    "listed-destructuring": Category(
+        codes=("E0224",),
+        skip=HISTORY + ("tests/ui/bindings/retired-listed-destructuring*", "docs/diagnostics/E0224.md",
+                        "docs/lang/Neura0.3.1.md"),
+        prose=r"`[^`\n]*\b(?:let|const) \([^`\n)]*\)[^`\n=]*=[^`\n;]*,[^`\n]*`",
+        # From the '(' before the names to the end of the annotation, or to
+        # the ')' when there is none: the fix removes the parentheses and
+        # writes the types after the names.
+        spelling=r"(?:(?<=\blet )|(?<=\bconst ))\([^()=;]*\)(?:\s*:\s*\([^=;]*\))?",
+    ),
 }
 
 # Strings in tests that may hold Neura source, as (pattern, group, raw).

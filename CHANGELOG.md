@@ -362,6 +362,7 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 - `Std.Crypto.Pki.CrLite.parse` refuses a filter layer with no hash function or more than `MaxHashCount` (32).
 - `Sse.Client.EventSourceClient` clamps the reconnection time a `retry` field sets to `max_retry_millis` (new, `DefaultMaxRetryMillis` 5 minutes), so a server can no longer make the client wait up to 10^12 ms (about 31.7 years) before reconnecting.
 - `Rpc.ProtoWire.ProtoReader.read_message` follows embedded messages at most `DefaultMaxNesting` (100) deep, or the depth given to the new four-argument constructor; one deeper is a Parse error of kind `OutOfRange`, so a peer cannot lead a recursive decoder arbitrarily deep.
+- `Resilience.CircuitBreaker` stops its window counts at the largest int and computes the failure-rate test in 64 bits; a time window with more than 2^31 / threshold calls trapped (about 21.5 million at threshold 100).
 
 ### Known limitations
 

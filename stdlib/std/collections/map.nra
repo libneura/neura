@@ -1,37 +1,572 @@
-import * from Std.Collections.Iterable;
+import Std.Collections.Internal.HashCore as hash_core;
+import * from Std.Collections.Iterator;
+import * from Std.Collections.MutableMap;
 import Std.Core.Optional as optional;
 
-/// @brief A read-only association of keys to values (HashMap, TreeMap, IntMap,
-/// StringMap, OrdinalMap, ImmutableMap). Iteration yields [K, V] entries.
+/// @brief Insertion-ordered hash maps with built-in or caller-supplied key operations.
+/// The table indexes parallel key and value lists by entry number. Updating
+/// an existing value preserves its position and iterator validity. Removing
+/// and reinserting a key moves it to the end.
+///
+/// At most `max(size(), 7)` removed entries can remain reachable pending compaction.
+/// Iterators and member callbacks detect structural changes and trap with
+/// `collection modified during iteration`.
 /// @see [Std.Collections.Map](https://github.com/libneura/neura/wiki/Stdlib-Collections-Map)
 .Since("0.1.0")
 export let Map = module (
-    /// @brief Read-only associations that iterate as `[key, value]` tuples.
-    export let Map = interface<K, V>:Iterable<(K, V)> (
+    /// @brief A private token type that restricts construction to module factories.
+    let Seal = enum (Token);
+
+    /// @brief A mutable hash table that visits entries in insertion order.
+    .NotThreadSafe
+    export let Map = class<K, V> implements MutableMap<K, V> (
+        /// @brief Never replaced, so iterators can read its modification count.
+        last core: hash_core.HashCore;
+        /// @brief The keys indexed by dense entry number, including entries pending compaction.
+        let stored_keys: K[list] = new;
+        /// @brief The values indexed by the same dense entry numbers as their keys.
+        let stored_values: V[list] = new;
+        /// @brief The hash function for lookup and collection hashing.
+        last hash_of: func(K) -> uint32;
+        /// @brief The equality function used with the probe as its first argument.
+        last same: func(K, K) -> bool;
+        /// @brief Whether this instance's text conversion is running.
+        let printing: bool = false;
+
+        /// @brief Initializes a map over the empty table supplied by the module factory.
+        export let init = func(seal: Seal, table: hash_core.HashCore, hash: func(K) -> uint32, equal: func(K, K) -> bool) {
+            core = table;
+            hash_of = hash;
+            same = equal;
+        };
+
         /// @brief Returns the number of entries.
-        let size = func -> int;
-        /// @brief Reports whether an entry exists for `key`.
-        let contains_key = func(key: K) -> bool;
-        /// @brief Returns the associated value as `Some`, or `None` when the key is absent.
-        .NoDiscard
-        let get = func(key: K) -> optional.Optional<V>;
-        /// @brief Returns the associated value, or `fallback` when the key is absent.
-        let get_or = func(key: K, fallback: V) -> V;
-        /// @brief Returns the associated value. Traps with `no such element` when the key is absent.
-        let require = func(key: K) -> V;
-        /// @brief Copies the keys to a new built-in list in iteration order.
-        let keys = func -> K[list];
-        /// @brief Copies the values to a new built-in list in iteration order.
-        let values = func -> V[list];
-        /// @brief Copies the `[key, value]` tuples to a new built-in list in iteration order.
-        let entries = func -> (K, V)[list];
-        /// @brief Tests whether `value.equals(held_value)` is true for any entry.
-        let contains_value = func(value: V) -> bool;
-        /// @brief Calls `action` with the key and value of each entry in iteration order.
-        /// @pre The action leaves the map structure unchanged.
-        let for_each = func(action: func(K, V) -> void);
+        export let size = func -> int => core.count;
 
         /// @brief Returns true when there are no entries.
-        let is_empty = func -> bool => size() == 0;
+        export let is_empty = func -> bool => core.count == 0;
+
+        /// @brief Removes all entries, resets the table to its original size, and invalidates iterators.
+        export let clear = func {
+            core.reset();
+            stored_keys = new;
+            stored_values = new;
+        };
+
+        /// @brief Reports whether an entry exists for `key`.
+        export let contains_key = func(key: K) -> bool => find(key, spread(hash_of(key))) >= 0;
+
+        /// @brief Returns the associated value as `Some`, or `None` when the key is absent.
+        .NoDiscard
+        export let get = func(key: K) -> optional.Optional<V> {
+            last slot = find(key, spread(hash_of(key)));
+            if (slot < 0) {
+                return optional.Optional<V>.None;
+            }
+            return optional.Optional<V>.Some(stored_values[core.index[slot]]);
+        };
+
+        /// @brief Returns the associated value, or `fallback` when the key is absent.
+        export let get_or = func(key: K, fallback: V) -> V {
+            last slot = find(key, spread(hash_of(key)));
+            return if (slot < 0) fallback else stored_values[core.index[slot]];
+        };
+
+        /// @brief Returns the associated value. Traps with `no such element` when the key is absent.
+        export let require = func(key: K) -> V {
+            last slot = find(key, spread(hash_of(key)));
+            if (slot < 0) {
+                trap_with_message("no such element");
+            }
+            return stored_values[core.index[slot]];
+        };
+
+        /// @brief Stores the value for `key`. Replacing an existing value preserves the key and iterator validity.
+        export let set = func(key: K, value: V) {
+            last hash = spread(hash_of(key));
+            last slot = find(key, hash);
+            if (slot >= 0) {
+                stored_values[core.index[slot]] = value;
+                return;
+            }
+            insert(key, value, hash, -slot - 1);
+        };
+
+        /// @brief Stores the value for `key` and returns its previous value as `Some`, or `None` for a new key.
+        export let put = func(key: K, value: V) -> optional.Optional<V> {
+            last hash = spread(hash_of(key));
+            last slot = find(key, hash);
+            if (slot >= 0) {
+                last entry = core.index[slot];
+                last previous = stored_values[entry];
+                stored_values[entry] = value;
+                return optional.Optional<V>.Some(previous);
+            }
+            insert(key, value, hash, -slot - 1);
+            return optional.Optional<V>.None;
+        };
+
+        /// @brief Removes the entry for `key`. Returns true if an entry was present.
+        export let delete = func(key: K) -> bool {
+            last slot = find(key, spread(hash_of(key)));
+            if (slot < 0) {
+                return false;
+            }
+            release(slot);
+            return true;
+        };
+
+        /// @brief Removes the entry for `key` and returns its value as `Some`, or `None` when absent.
+        export let remove = func(key: K) -> optional.Optional<V> {
+            last slot = find(key, spread(hash_of(key)));
+            if (slot < 0) {
+                return optional.Optional<V>.None;
+            }
+            last value = stored_values[core.index[slot]];
+            release(slot);
+            return optional.Optional<V>.Some(value);
+        };
+
+        /// @brief Copies the keys to a new built-in list in insertion order.
+        export let keys = func -> K[list] {
+            last result: K[list] = new;
+            last live = core.live;
+            last length = live.length;
+            let entry = 0;
+            while (entry < length) {
+                if (live[entry]) {
+                    result.append(stored_keys[entry]);
+                }
+                entry += 1;
+            }
+            return result;
+        };
+
+        /// @brief Copies the values to a new built-in list in insertion order.
+        export let values = func -> V[list] {
+            last result: V[list] = new;
+            last live = core.live;
+            last length = live.length;
+            let entry = 0;
+            while (entry < length) {
+                if (live[entry]) {
+                    result.append(stored_values[entry]);
+                }
+                entry += 1;
+            }
+            return result;
+        };
+
+        /// @brief Copies the `[key, value]` tuples to a new built-in list in insertion order.
+        export let entries = func -> (K, V)[list] {
+            last result: (K, V)[list] = new;
+            last live = core.live;
+            last length = live.length;
+            let entry = 0;
+            while (entry < length) {
+                if (live[entry]) {
+                    last item: (K, V) = (stored_keys[entry], stored_values[entry]);
+                    result.append(item);
+                }
+                entry += 1;
+            }
+            return result;
+        };
+
+        /// @brief Returns a fail-fast iterator over `[key, value]` tuples in insertion order.
+        export let iterator = func -> Iterator<(K, V)> =>
+            new MapIterator<K, V>(core, stored_keys, stored_values);
+
+        /// @brief Sets each entry of `other` in its iteration order.
+        export let put_all = func(other: Map<K, V>) {
+            last items = other.entries();
+            last count = items.length;
+            let i = 0;
+            while (i < count) {
+                let (key, value) = items[i];
+                set(key, value);
+                i += 1;
+            }
+        };
+
+        /// @brief Calls `action` with the key and value of each entry in insertion order.
+        /// @pre The action leaves the map structure unchanged.
+        export let for_each = func(action: func(K, V) -> void) {
+            last expected = core.modifications;
+            let entry = 0;
+            while (entry < core.live.length) {
+                if (core.live[entry]) {
+                    action(stored_keys[entry], stored_values[entry]);
+                    if (core.modifications != expected) {
+                        trap_with_message("collection modified during iteration");
+                    }
+                }
+                entry += 1;
+            }
+        };
+
+        /// @brief Calls `drop` once per entry in insertion order, then removes the matches and compacts at most once.
+        /// @pre The predicate leaves the map structure unchanged.
+        /// @return The number of removed entries.
+        export let remove_if = func(drop: func(K, V) -> bool) -> int {
+            last expected = core.modifications;
+            last chosen: int[list] = new;
+            last length = core.live.length;
+            let entry = 0;
+            while (entry < length) {
+                if (core.live[entry]) {
+                    last removing = drop(stored_keys[entry], stored_values[entry]);
+                    if (core.modifications != expected) {
+                        trap_with_message("collection modified during iteration");
+                    }
+                    if (removing) {
+                        chosen.append(entry);
+                    }
+                }
+                entry += 1;
+            }
+            // From the highest entry down, so that trailing removals never
+            // renumber an entry still to be released.
+            let i = chosen.length - 1;
+            while (i >= 0) {
+                shorten(core.release(core.slot_of(chosen[i])));
+                i -= 1;
+            }
+            if (core.needs_compaction()) {
+                compact(core.table_size());
+            }
+            return chosen.length;
+        };
+
+        /// @brief Returns the associated value, or calls `make` once, stores its result, and returns it when absent.
+        /// @pre The factory leaves the map structure unchanged.
+        export let get_or_put = func(key: K, make: func() -> V) -> V {
+            last hash = spread(hash_of(key));
+            last slot = find(key, hash);
+            if (slot >= 0) {
+                return stored_values[core.index[slot]];
+            }
+            last expected = core.modifications;
+            last value = make();
+            if (core.modifications != expected) {
+                trap_with_message("collection modified during iteration");
+            }
+            insert(key, value, hash, -slot - 1);
+            return value;
+        };
+
+        /// @brief Stores and returns `value` when the key is absent. Otherwise stores and returns `combine(old, value)`.
+        /// @pre The combiner leaves the map structure unchanged.
+        export let merge = func(key: K, value: V, combine: func(V, V) -> V) -> V {
+            last hash = spread(hash_of(key));
+            last slot = find(key, hash);
+            if (slot < 0) {
+                insert(key, value, hash, -slot - 1);
+                return value;
+            }
+            last entry = core.index[slot];
+            last expected = core.modifications;
+            last combined = combine(stored_values[entry], value);
+            if (core.modifications != expected) {
+                trap_with_message("collection modified during iteration");
+            }
+            stored_values[entry] = combined;
+            return combined;
+        };
+
+        /// @brief Calls `f` with the key and its optional current value. Stores a `Some` result or removes the entry for `None`.
+        /// @pre The callback leaves the map structure unchanged.
+        /// @return The result of the callback.
+        export let compute = func(key: K, f: func(K, optional.Optional<V>) -> optional.Optional<V>) -> optional.Optional<V> {
+            last hash = spread(hash_of(key));
+            last slot = find(key, hash);
+            let current = optional.Optional<V>.None;
+            if (slot >= 0) {
+                current = optional.Optional<V>.Some(stored_values[core.index[slot]]);
+            }
+            last expected = core.modifications;
+            last outcome = f(key, current);
+            if (core.modifications != expected) {
+                trap_with_message("collection modified during iteration");
+            }
+            match (outcome) {
+                optional.Optional.Some(value) => {
+                    if (slot >= 0) {
+                        stored_values[core.index[slot]] = value;
+                    } else {
+                        insert(key, value, hash, -slot - 1);
+                    }
+                },
+                optional.Optional.None => {
+                    if (slot >= 0) {
+                        release(slot);
+                    }
+                },
+            }
+            return outcome;
+        };
+
+        /// @brief Tests whether `value.equals(held_value)` is true for any entry.
+        export let contains_value = func(value: V) -> bool {
+            last live = core.live;
+            last length = live.length;
+            let entry = 0;
+            while (entry < length) {
+                if (live[entry] && value === stored_values[entry]) {
+                    return true;
+                }
+                entry += 1;
+            }
+            return false;
+        };
+
+        /// @brief Compacts to the smallest table that holds the live entries and invalidates iterators.
+        export let trim = func {
+            compact(hash_core.table_size_for(core.count));
+        };
+
+        /// @brief Traps with "invalid state: ..." on a broken table invariant or when
+        /// a live key's hash differs from its cached hash.
+        export let validate = func {
+            core.validate();
+            last length = core.hashes.length;
+            if (stored_keys.length != length || stored_values.length != length) {
+                trap_with_message("invalid state: hash table owner lists");
+            }
+            let entry = 0;
+            while (entry < length) {
+                if (core.live[entry] && spread(hash_of(stored_keys[entry])) != core.hashes[entry]) {
+                    trap_with_message("invalid state: hash table cached hash");
+                }
+                entry += 1;
+            }
+        };
+
+        /// @brief Another Map with the same size in which, for each of its
+        /// entries, this map holds an equal value for the key.
+        export override let equals = func(other: class) -> bool {
+            if (other !is that: Map<K, V>) {
+                return false;
+            }
+            if (that.size() != core.count) {
+                return false;
+            }
+            last items = that.entries();
+            last count = items.length;
+            let i = 0;
+            while (i < count) {
+                let (key, value) = items[i];
+                last slot = find(key, spread(hash_of(key)));
+                if (slot < 0 || !(stored_values[core.index[slot]] === value)) {
+                    return false;
+                }
+                i += 1;
+            }
+            return true;
+        };
+
+        /// @brief The wrapping sum over entries of the key hash exclusive-or the
+        /// value hash.
+        export override let hash_code = func -> uint32 {
+            let total: uint64 = 0;
+            last live = core.live;
+            last length = live.length;
+            let entry = 0;
+            while (entry < length) {
+                if (live[entry]) {
+                    last mixed = hash_of(stored_keys[entry]) ^ stored_values[entry].hash_code();
+                    total = (total + (mixed as uint64)) & 4294967295;
+                }
+                entry += 1;
+            }
+            return total as uint32;
+        };
+
+        /// @brief Formats entries as `{k: v, k2: v2}` in iteration order. The map prints "(this collection)"
+        /// where its own text reaches it again.
+        export override let to_string = func -> string {
+            if (printing) {
+                return "(this collection)";
+            }
+            printing = true;
+            last parts: string[list] = new;
+            last live = core.live;
+            let entry = 0;
+            while (entry < live.length) {
+                if (live[entry]) {
+                    parts.append(stored_keys[entry].to_string() + ": " + stored_values[entry].to_string());
+                }
+                entry += 1;
+            }
+            printing = false;
+            return braced(parts);
+        };
+
+        /// @brief Returns the slot holding the key when present. Otherwise returns -1 minus the slot
+        /// a new entry takes (the first Tombstone passed, else the Empty slot
+        /// that ended the search).
+        let find = func(key: K, hash: uint32) -> int {
+            last slots = core.index;
+            last cached = core.hashes;
+            last mask = core.mask;
+            let slot = (hash & (mask as uint32)) as int;
+            let free = -1;
+            loop {
+                last entry = slots[slot];
+                if (entry == -1) {
+                    if (free < 0) {
+                        free = slot;
+                    }
+                    return -free - 1;
+                }
+                if (entry == -2) {
+                    if (free < 0) {
+                        free = slot;
+                    }
+                } else if (cached[entry] == hash && same(key, stored_keys[entry])) {
+                    return slot;
+                }
+                slot = (slot + 1) & mask;
+            }
+            return -1;
+        };
+
+        /// @brief Claims a slot and appends the corresponding owner data, compacting first when the table is full.
+        let insert = func(key: K, value: V, hash: uint32, slot: int) {
+            let target = slot;
+            if (core.is_full()) {
+                compact(core.grown_size());
+                target = core.free_slot(hash);
+            }
+            core.claim(target, hash);
+            stored_keys.append(key);
+            stored_values.append(value);
+        };
+
+        /// @brief Releases a slot, drops trailing dead entries, and compacts when required by the table.
+        let release = func(slot: int) {
+            shorten(core.release(slot));
+            if (core.needs_compaction()) {
+                compact(core.table_size());
+            }
+        };
+
+        /// @brief Drops owner entries above `length` after the core removed trailing
+        /// dead entries.
+        let shorten = func(length: int) {
+            while (stored_keys.length > length) {
+                last last_index = stored_keys.length - 1;
+                stored_keys.remove_at(last_index);
+                stored_values.remove_at(last_index);
+            }
+        };
+
+        /// @brief Rebuilds the index and owner storage in the current live entry order using cached hashes.
+        let compact = func(table_size: int) {
+            last order = core.live_entries();
+            stored_keys = reordered<K>(stored_keys, order);
+            stored_values = reordered<V>(stored_values, order);
+            core.rebuild(order, table_size);
+        };
     );
+
+    /// @brief A fail-fast traversal over live table entries in insertion order.
+    let MapIterator = class<K, V> implements Iterator<(K, V)> (
+        /// @brief The live table metadata, including its modification count.
+        last core: hash_core.HashCore;
+        /// @brief The key storage captured when the iterator was created.
+        last source_keys: K[list];
+        /// @brief The value storage captured when the iterator was created.
+        last source_values: V[list];
+        /// @brief The source version recorded when the iterator was created.
+        last expected: uint64;
+        /// @brief The dense entry position from which the next live entry search starts.
+        let position: int = 0;
+
+        /// @brief Captures the current entry storage and table version.
+        export let init = func(table: hash_core.HashCore, keys: K[list], values: V[list]) {
+            core = table;
+            source_keys = keys;
+            source_values = values;
+            expected = table.modifications;
+        };
+
+        /// @brief Reports whether another element remains. Traps with `collection modified during iteration` after a structural change.
+        export let has_next = func -> bool {
+            if (core.modifications != expected) {
+                trap_with_message("collection modified during iteration");
+            }
+            last live = core.live;
+            while (position < live.length && !live[position]) {
+                position += 1;
+            }
+            return position < live.length;
+        };
+
+        /// @brief Returns the next live `[key, value]` tuple and advances. Traps with `collection modified during iteration` after a structural change. Traps with `no such element` at exhaustion.
+        export let next = func -> (K, V) {
+            if (!has_next()) {
+                trap_with_message("no such element");
+            }
+            last item: (K, V) = (source_keys[position], source_values[position]);
+            position += 1;
+            return item;
+        };
+
+        /// @brief Names the iterator and its position.
+        export override let to_string = func -> string => "MapIterator(position " + position.to_string() + ")";
+    );
+
+    /// @brief Creates an empty map using `equals` and `hash_code` for its keys.
+    export let create = func<K, V> -> Map<K, V> =>
+        with_keys_and_capacity<K, V>(universal_hash<K>(), universal_same<K>(), 0);
+
+    /// @brief Creates an empty table sized for `capacity` entries.
+    /// Traps with `invalid argument: capacity` outside 0 through 2^29.
+    export let with_capacity = func<K, V>(capacity: int) -> Map<K, V> =>
+        with_keys_and_capacity<K, V>(universal_hash<K>(), universal_same<K>(), capacity);
+
+    /// @brief Creates an empty collection using the supplied hash and equality functions.
+    /// @pre Equality is an equivalence relation. Equal keys have equal hashes, and both results remain stable while stored.
+    export let with_keys = func<K, V>(hash: func(K) -> uint32, same: func(K, K) -> bool) -> Map<K, V> =>
+        with_keys_and_capacity<K, V>(hash, same, 0);
+
+    /// @brief Creates an empty collection sized for `capacity` entries using the supplied key operations.
+    /// Traps with `invalid argument: capacity` outside 0 through 2^29.
+    /// @param hash Returns a stable hash for a stored key.
+    /// @param same Compares keys by a stable equivalence relation.
+    /// @pre Equal keys have equal hashes.
+    export let with_keys_and_capacity = func<K, V>(hash: func(K) -> uint32, same: func(K, K) -> bool, capacity: int) -> Map<K, V> =>
+        new Map<K, V>(Seal.Token, hash_core.with_capacity(capacity), hash, same);
+
+    /// @brief Builds a callback that calls the built-in `hash_code` member.
+    let universal_hash = func<K> -> func(K) -> uint32 {
+        return func(key: K) -> uint32 => key.hash_code();
+    };
+
+    /// @brief Builds a callback that tests value equality.
+    let universal_same = func<K> -> func(K, K) -> bool {
+        return func(a: K, b: K) -> bool => a === b;
+    };
+
+    /// @brief Mixes the upper 16 hash bits into the lower 16 before the table masks them.
+    let spread = func(hash: uint32) -> uint32 => hash ^ (hash >> 16);
+
+    /// @brief Copies entries from `old` at the indices in `order`.
+    let reordered = func<T>(old: T[list], order: int[list]) -> T[list] {
+        last result: T[list] = new;
+        last count = order.length;
+        let i = 0;
+        while (i < count) {
+            result.append(old[order[i]]);
+            i += 1;
+        }
+        return result;
+    };
+
+    /// @brief `[a, b]` text of the parts with braces in place of the brackets.
+    let braced = func(parts: string[list]) -> string {
+        last text = parts.to_string();
+        return "{" + text.slice(1, text.byte_length - 1) + "}";
+    };
 );

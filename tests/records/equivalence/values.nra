@@ -3,7 +3,7 @@
 // formula checked against hand-computed constants, and the text, which does
 // not depend on the NAME and SMAP sections.
 import Std.Io.Console as console;
-import Std.Collections.HashMap as hash_map;
+import Std.Collections.Map as hash_map;
 import Std.Program as program;
 
 let P = record (x: int, y: int);

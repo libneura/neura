@@ -1,0 +1,37 @@
+import * from Std.Collections.Iterable;
+import Std.Core.Optional as optional;
+
+/// @brief A read-only association of keys to values (Map, TreeMap, IntMap,
+/// StringMap, OrdinalMap, ImmutableMap). Iteration yields [K, V] entries.
+/// @see [Std.Collections.MapView](https://github.com/libneura/neura/wiki/Stdlib-Collections-MapView)
+.Since("0.1.0")
+export let MapView = module (
+    /// @brief Read-only associations that iterate as `[key, value]` tuples.
+    export let MapView = interface<K, V>:Iterable<(K, V)> (
+        /// @brief Returns the number of entries.
+        let size = func -> int;
+        /// @brief Reports whether an entry exists for `key`.
+        let contains_key = func(key: K) -> bool;
+        /// @brief Returns the associated value as `Some`, or `None` when the key is absent.
+        .NoDiscard
+        let get = func(key: K) -> optional.Optional<V>;
+        /// @brief Returns the associated value, or `fallback` when the key is absent.
+        let get_or = func(key: K, fallback: V) -> V;
+        /// @brief Returns the associated value. Traps with `no such element` when the key is absent.
+        let require = func(key: K) -> V;
+        /// @brief Copies the keys to a new built-in list in iteration order.
+        let keys = func -> K[list];
+        /// @brief Copies the values to a new built-in list in iteration order.
+        let values = func -> V[list];
+        /// @brief Copies the `[key, value]` tuples to a new built-in list in iteration order.
+        let entries = func -> (K, V)[list];
+        /// @brief Tests whether `value.equals(held_value)` is true for any entry.
+        let contains_value = func(value: V) -> bool;
+        /// @brief Calls `action` with the key and value of each entry in iteration order.
+        /// @pre The action leaves the map structure unchanged.
+        let for_each = func(action: func(K, V) -> void);
+
+        /// @brief Returns true when there are no entries.
+        let is_empty = func -> bool => size() == 0;
+    );
+);

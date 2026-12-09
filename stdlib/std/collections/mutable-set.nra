@@ -1,10 +1,10 @@
 import * from Std.Collections.MutableCollection;
-import * from Std.Collections.Set;
+import * from Std.Collections.SetView;
 
 /// @brief Interface for mutable collections that reject duplicate elements.
 /// @see [Std.Collections.MutableSet](https://github.com/libneura/neura/wiki/Stdlib-Collections-MutableSet)
 .Since("0.1.0")
 export let MutableSet = module (
     /// @brief A collection of distinct elements that supports insertion and removal.
-    export let MutableSet = interface<T>:Set<T>, MutableCollection<T> ();
+    export let MutableSet = interface<T>:SetView<T>, MutableCollection<T> ();
 );

@@ -7,6 +7,7 @@
 #include "sql/sql_engine.hpp"
 #endif
 
+#include <algorithm>
 #include <stdexcept>
 
 namespace neura::server {
@@ -16,6 +17,19 @@ bool is_sql_call(std::span<const std::uint8_t> body) {
 }
 
 #ifdef NEURA_HAS_SQL
+
+namespace {
+
+// The bound on one value of a server pool: what one page of rows may hold
+// (page_bytes) and what one frame of the worker channel carries after its
+// header (worker_wire.hpp), whichever is less: 1,000,000 bytes with the
+// defaults. A longer value could never reach the worker, so it is not built.
+std::size_t server_value_bytes(const sql::PoolConfig& pool) {
+    return std::min({pool.page_bytes, worker::default_frame_bytes - worker::frame_header_bytes,
+                     sql::max_max_value_bytes});
+}
+
+} // namespace
 
 SqlHost::SqlHost(const std::vector<std::string>& pool_options, std::map<std::string, std::string, std::less<>>& config,
                  const std::filesystem::path& base) {
@@ -49,6 +63,10 @@ SqlHost::SqlHost(const std::vector<std::string>& pool_options, std::map<std::str
             problems += "\n  pool " + name + " has settings but no url (sql." + name + ".url or --sql-pool)";
             continue;
         }
+        // A value the worker cannot be sent is not built: one string or
+        // blob, and one statement's text, is bounded by what one page and
+        // one frame of the worker channel carry.
+        pool.max_value_bytes = server_value_bytes(pool);
         list.push_back(std::move(pool));
     }
     if (problems.empty()) {

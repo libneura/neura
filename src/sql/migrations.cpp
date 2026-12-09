@@ -7,6 +7,7 @@
 #include "util/sha256.hpp"
 
 #include <algorithm>
+#include <charconv>
 #include <cstdint>
 #include <ctime>
 #include <fstream>
@@ -224,6 +225,7 @@ LocalSql::LocalSql(const std::vector<std::string>& options) {
     std::vector<PoolConfig> pools;
     std::map<std::string, fs::path, std::less<>> directories;
     std::map<std::string, std::string, std::less<>> passwords;
+    std::map<std::string, std::size_t, std::less<>> value_bounds;
     for (const auto& option : options) {
         const auto equals = option.find('=');
         const auto dot = option.find('.');
@@ -240,7 +242,20 @@ LocalSql::LocalSql(const std::vector<std::string>& options) {
                 passwords[option.substr(0, dot)] = secret;
                 continue;
             }
-            throw std::runtime_error("--sql-pool " + option.substr(0, equals) + ": the settings are migrations and password_env");
+            if (setting == "max_value_bytes") {
+                std::size_t bound = 0;
+                const auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), bound);
+                if (error != std::errc{} || end != value.data() + value.size() || bound < min_max_value_bytes ||
+                    bound > max_max_value_bytes) {
+                    throw std::runtime_error("--sql-pool " + option.substr(0, equals) + " expects a number from " +
+                                             std::to_string(min_max_value_bytes) + " to " +
+                                             std::to_string(max_max_value_bytes));
+                }
+                value_bounds[option.substr(0, dot)] = bound;
+                continue;
+            }
+            throw std::runtime_error("--sql-pool " + option.substr(0, equals) +
+                                     ": the settings are migrations, password_env and max_value_bytes");
         }
         pools.push_back(parse_pool_option(option));
     }
@@ -253,6 +268,13 @@ LocalSql::LocalSql(const std::vector<std::string>& options) {
             pool.migrations = found->second;
             directories.erase(found);
         }
+        if (const auto found = value_bounds.find(pool.name); found != value_bounds.end()) {
+            pool.max_value_bytes = found->second;
+            value_bounds.erase(found);
+        }
+    }
+    if (!value_bounds.empty()) {
+        throw std::runtime_error("--sql-pool " + value_bounds.begin()->first + ".max_value_bytes names no pool");
     }
     if (!passwords.empty()) throw std::runtime_error("--sql-pool " + passwords.begin()->first + ".password_env names no pool");
     if (!directories.empty()) {

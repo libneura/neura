@@ -252,6 +252,13 @@ def probe_journey(args, port, label, host=None):
     check(status == 200 and body == b"1000", f"{label} a 1,000-byte parameter: {status} {body!r}")
     status, body = call(args, port, "GET", "/big?1100000")
     check(status == 200 and body == b"sql.too_large", f"{label} a parameter beyond the channel's frame: {status} {body!r}")
+    if host is not None and "sqlite" in label:
+        # A value the channel could not carry is not built in the host.
+        status, body = call(args, port, "GET", "/blob?1000000")
+        check(status == 200 and body == b"1000000", f"{label} a 1,000,000-byte value: {status} {body!r}")
+        for size in ("1000001", "999999999"):
+            status, body = call(args, port, "GET", f"/blob?{size}")
+            check(status == 200 and body == b"sql.too_large", f"{label} a {size}-byte value: {status} {body!r}")
     status, body = call(args, port, "GET", "/pool?main")
     check(status == 200, f"{label} pool lookup: {status} {body!r}")
     status, body = call(args, port, "GET", "/pool?other")

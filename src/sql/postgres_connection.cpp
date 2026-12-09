@@ -348,12 +348,15 @@ private:
 
 class PostgresConnection final : public Connection {
 public:
-    explicit PostgresConnection(PGconn* connection) : connection_(connection) {}
+    PostgresConnection(PGconn* connection, std::size_t max_value_bytes)
+        : connection_(connection), max_value_bytes_(max_value_bytes) {}
     ~PostgresConnection() override { PQfinish(connection_); }
 
     Status execute(std::string_view sql, const std::vector<Value>& parameters, const Wait& wait,
                    std::int64_t& affected) override {
-        if (auto status = send(sql, parameters, wait, false); !status.ok()) return status;
+        // Row by row even here: the rows of a query are dropped as they
+        // come instead of being held whole by libpq.
+        if (auto status = send(sql, parameters, wait, true); !status.ok()) return status;
         Status status;
         affected = 0;
         while (PGresult* result = next(wait, status)) {
@@ -610,6 +613,16 @@ private:
     Status send(std::string_view sql, const std::vector<Value>& parameters, const Wait& wait, bool rows) {
         if (wait.expired() || wait.cancel_requested()) return wait.interrupted();
         if (parameters.size() > 65535) return Status::failure(host_error::invalid_input, "more than 65,535 parameters");
+        if (sql.size() > max_value_bytes_) {
+            return Status::failure(host_error::too_large, "the statement is longer than the pool's bound of " +
+                                                              std::to_string(max_value_bytes_) + " bytes");
+        }
+        for (const auto& value : parameters) {
+            if (value.bytes.size() > max_value_bytes_) {
+                return Status::failure(host_error::too_large, "a parameter is longer than the pool's bound on one value, " +
+                                                                  std::to_string(max_value_bytes_) + " bytes");
+            }
+        }
         std::vector<Oid> types(parameters.size(), 0);
         std::vector<std::string> texts(parameters.size());
         std::vector<const char*> values(parameters.size(), nullptr);
@@ -671,6 +684,7 @@ private:
     }
 
     PGconn* connection_;
+    std::size_t max_value_bytes_;
     bool broken_ = false;
     bool open_cursor_ = false;
 };
@@ -697,6 +711,26 @@ Status PostgresCursor::fetch(std::size_t max, std::size_t budget, const Wait& wa
                         : channel_bytes(nvm::sql_kind::bytes, static_cast<std::size_t>(PQgetlength(pending_, 0, i)));
         }
         if (rows > 0 && bytes + size > budget) break;
+        if (size > budget) {
+            // One row larger than a page: refused before it is converted,
+            // and skipped, so a cursor goes on with the next row.
+            PQclear(pending_);
+            pending_ = nullptr;
+            Status status;
+            PGresult* result = connection_.next(wait, status);
+            if (!status.ok() || !result) {
+                if (result) PQclear(result);
+                done_ = true;
+            } else if (PQresultStatus(result) == PGRES_SINGLE_TUPLE) {
+                pending_ = result;
+            } else {
+                PQclear(result);
+                connection_.drain(wait);
+                done_ = true;
+            }
+            return Status::failure(host_error::too_large, "one row holds more than " + std::to_string(budget) +
+                                                              " bytes, more than the channel carries; a cursor skips the row");
+        }
         bytes += size;
         for (int i = 0; i < fields; ++i) {
             Value value;
@@ -815,7 +849,7 @@ Status open_postgres(const PoolConfig& config, const Wait& wait, std::unique_ptr
     // Server notices (such as "table does not exist, skipping") are not
     // errors; libpq would print them on standard error.
     PQsetNoticeProcessor(raw, [](void*, const char*) {}, nullptr);
-    connection = std::make_unique<PostgresConnection>(raw);
+    connection = std::make_unique<PostgresConnection>(raw, config.max_value_bytes);
     return Status::success();
 }
 

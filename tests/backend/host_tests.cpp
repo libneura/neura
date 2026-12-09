@@ -2162,11 +2162,8 @@ namespace {
 // no statement may reach, and calls by lease.
 class SqliteFilePool {
 public:
-    explicit SqliteFilePool(std::string_view name, bool memory = false)
-        : directory_(name),
-          engine_({sql::parse_pool_option(memory ? std::string("main=sqlite::memory:")
-                                                 : "main=sqlite:" + (directory_ / "inside.db"))}),
-          session_(engine_) {
+    explicit SqliteFilePool(std::string_view name, bool memory = false, std::size_t max_value_bytes = 0)
+        : directory_(name), engine_({config(directory_, memory, max_value_bytes)}), session_(engine_) {
         fs::create_directories(directory_.path() / "outside");
     }
 
@@ -2188,6 +2185,18 @@ public:
         check(session_.call(nvm::SqlOperation::Begin, {i64(lease)}).completion.success, "begin");
     }
     void set_deadline(sql::Clock::time_point deadline) { session_.set_deadline(deadline); }
+    nvm::SqlAnswer open_cursor(std::int64_t lease, std::string statement) {
+        return session_.call(nvm::SqlOperation::OpenCursor, arguments(lease, std::move(statement)));
+    }
+    nvm::SqlAnswer fetch(std::int64_t cursor, std::int32_t max) {
+        return session_.call(nvm::SqlOperation::Fetch, {i64(cursor), i32(max)});
+    }
+    // A query of one row (Query with a limit of 1).
+    nvm::SqlAnswer execute_query(std::int64_t lease, std::string statement) {
+        auto query = arguments(lease, std::move(statement));
+        query.push_back(i32(1));
+        return session_.call(nvm::SqlOperation::Query, query);
+    }
     // A statement with one text parameter, $1.
     nvm::SqlAnswer execute(std::int64_t lease, std::string statement, std::string parameter) {
         HostValue bits;
@@ -2225,6 +2234,12 @@ public:
     }
 
 private:
+    static sql::PoolConfig config(const TemporaryDirectory& directory, bool memory, std::size_t max_value_bytes) {
+        auto config = sql::parse_pool_option(memory ? std::string("main=sqlite::memory:")
+                                                    : "main=sqlite:" + (directory / "inside.db"));
+        if (max_value_bytes != 0) config.max_value_bytes = max_value_bytes;
+        return config;
+    }
     std::vector<HostValue> arguments(std::int64_t lease, std::string statement) {
         return {i64(lease), text(std::move(statement)), HostValue{}, HostValue{}, HostValue{}, HostValue{}};
     }
@@ -2550,6 +2565,177 @@ NEURA_TEST(host, sql_sqlite_session_state_is_not_lent_again) {
         check_equal(pool.number(lease, "SELECT count(*) FROM log"), std::int64_t{0}, change + ": no trigger fired");
         pool.release(lease);
         check_equal(pool.open_connections(), std::size_t{1}, change + ": the fresh connection is kept");
+    }
+}
+
+// One string or blob is bounded on every SQLite connection: a statement
+// that builds, binds or is longer than the pool's bound fails with TooLarge
+// and names the bound, and one at the bound works. 1,000,000 bytes is a
+// server pool's bound; a program's own pool has 16 MiB unless configured.
+NEURA_TEST(host, sql_sqlite_bounds_one_value) {
+    SqliteFilePool pool("sql-value-bound", false, 1'000'000);
+    const auto lease = pool.acquire();
+    check_equal(pool.number(lease, "SELECT length(randomblob(1000000))"), std::int64_t{1'000'000}, "at the bound");
+    const std::string grow = "WITH RECURSIVE n(i, s) AS (SELECT 1, 'x' UNION ALL SELECT i + 1, s || s FROM n "
+                             "WHERE i < 30) SELECT max(length(s)) FROM n";
+    for (const std::string& statement :
+         {std::string("SELECT length(randomblob(1000001))"), std::string("SELECT length(zeroblob(1000001))"),
+          std::string("SELECT length(printf('%*c', 1000001, 'x'))"), grow,
+          std::string("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 200000) "
+                      "SELECT length(group_concat(i)) FROM n"),
+          "SELECT 1 /*" + std::string(1'000'000, ' ') + "*/"}) {
+        const auto answer = pool.execute(lease, statement);
+        expect_error(answer.completion, host_error::too_large, statement.substr(0, 60));
+        check(answer.detail.find("1000000 bytes") != std::string::npos, "names the bound: " + answer.detail);
+    }
+    const auto bound = pool.execute(lease, "SELECT length($1)", std::string(1'000'001, 'x'));
+    expect_error(bound.completion, host_error::too_large, "a parameter above the bound");
+    check_equal(pool.number(lease, "SELECT 1"), std::int64_t{1}, "the connection is usable");
+    pool.release(lease);
+    check_equal(pool.open_connections(), std::size_t{1}, "and kept");
+
+    SqliteFilePool own("sql-value-bound-default");
+    const auto other = own.acquire();
+    check_equal(own.number(other, "SELECT length(zeroblob(16777216))"), std::int64_t{16'777'216}, "16 MiB by default");
+    expect_error(own.execute(other, "SELECT length(zeroblob(16777217))").completion, host_error::too_large,
+                 "one byte above 16 MiB");
+    own.release(other);
+}
+
+// The memory SQLite holds in the host is bounded as a whole: a statement
+// whose rows or sort would need more fails with TooLarge instead of
+// growing the host, and the connection stays usable.
+NEURA_TEST(host, sql_sqlite_memory_is_bounded) {
+    SqliteFilePool pool("sql-heap-bound", false, 1'000'000);
+    const auto lease = pool.acquire();
+    std::string wide = "SELECT randomblob(900000)";
+    for (int i = 1; i < 400; ++i) wide += ", randomblob(900000)";
+    for (const std::string& statement :
+         {wide, std::string("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1200) "
+                            "SELECT randomblob(900000) FROM n ORDER BY 1")}) {
+        const auto answer = pool.execute(lease, statement);
+        expect_error(answer.completion, host_error::too_large, statement.substr(0, 60));
+        check(answer.detail.find("memory") != std::string::npos, "names the reason: " + answer.detail);
+    }
+    check_equal(pool.number(lease, "SELECT 1"), std::int64_t{1}, "the connection is usable");
+    pool.release(lease);
+    check_equal(pool.open_connections(), std::size_t{1}, "and kept");
+}
+
+// A row larger than a page is refused before it is copied: a query fails
+// with TooLarge, and a cursor skips the row and goes on.
+NEURA_TEST(host, sql_sqlite_refuses_a_row_above_a_page) {
+    SqliteFilePool pool("sql-row-bound");
+    const auto lease = pool.acquire();
+    const auto answer = pool.execute_query(lease, "SELECT randomblob(600000), randomblob(600000)");
+    expect_error(answer.completion, host_error::too_large, "a row of 1.2 MB");
+    check(answer.detail.find("one row holds more than 1000000 bytes") != std::string::npos,
+          "refused as one row: " + answer.detail);
+    // A cursor over a small row, a row above a page and a small row reads
+    // the first, refuses the second, and goes on with the third.
+    const auto cursor = pool.open_cursor(lease, "SELECT 1, zeroblob(1) UNION ALL SELECT 2, zeroblob(1200000) "
+                                                "UNION ALL SELECT 3, zeroblob(1)");
+    check(cursor.completion.success, "open the cursor: " + cursor.detail);
+    const auto id = static_cast<std::int64_t>(cursor.completion.value.elements.at(0).bits);
+    check(pool.fetch(id, 1).completion.success, "the first row");
+    const auto big = pool.fetch(id, 1);
+    expect_error(big.completion, host_error::too_large, "the row above a page");
+    check(big.detail.find("a cursor skips the row") != std::string::npos, "skipped: " + big.detail);
+    const auto third = pool.fetch(id, 10);
+    check(third.completion.success, "the third row: " + third.detail);
+    check_equal(third.completion.value.elements.at(0).bytes.size(), std::size_t{2}, "one row of two values");
+    check_equal(third.completion.value.elements.back().bits, std::uint64_t{0}, "and no more rows");
+    pool.release(lease);
+}
+
+// The bound on a statement's text applies to each statement of a script, so
+// a migration of many short statements longer than the bound still runs, and
+// a value stored before the bound was lowered is refused, not truncated.
+NEURA_TEST(host, sql_sqlite_value_bound_keeps_scripts_and_refuses_stored_values) {
+    TemporaryDirectory directory("sql-value-bound-script");
+    const auto url = "main=sqlite:" + (directory / "stored.db");
+    {
+        const auto migrations = directory / "migrations";
+        fs::create_directories(migrations);
+        std::string script = "CREATE TABLE t (n INTEGER, b BLOB);\n";
+        for (int i = 0; i < 2000; ++i) script += "INSERT INTO t (n) VALUES (" + std::to_string(i) + ");\n";
+        check(script.size() > 2000, "the script is longer than the bound");
+        std::ofstream(migrations + "/0001_create.sql") << script;
+        sql::LocalSql local({url, "main.migrations=" + migrations, "main.max_value_bytes=2000"});
+        auto* exchange = local.exchange();
+        const auto lease = exchange->call(nvm::SqlOperation::Acquire, {text("main"), i64(0)});
+        check(lease.completion.success, "acquire after the migration: " + lease.detail);
+        (void)exchange->call(nvm::SqlOperation::Release, {lease.completion.value});
+    }
+    {
+        sql::LocalSql local({url});
+        auto* exchange = local.exchange();
+        const auto lease = exchange->call(nvm::SqlOperation::Acquire, {text("main"), i64(0)});
+        const auto stored = exchange->call(nvm::SqlOperation::Execute,
+                                           {lease.completion.value, text("UPDATE t SET b = zeroblob(5000) WHERE n = 0"),
+                                            HostValue{}, HostValue{}, HostValue{}, HostValue{}});
+        check(stored.completion.success, "store 5,000 bytes under the default bound: " + stored.detail);
+        (void)exchange->call(nvm::SqlOperation::Release, {lease.completion.value});
+    }
+    sql::LocalSql local({url, "main.max_value_bytes=1024"});
+    auto* exchange = local.exchange();
+    const auto lease = exchange->call(nvm::SqlOperation::Acquire, {text("main"), i64(0)});
+    const auto call = [&](const std::string& statement) {
+        return exchange->call(nvm::SqlOperation::Execute,
+                              {lease.completion.value, text(statement), HostValue{}, HostValue{}, HostValue{}, HostValue{}});
+    };
+    expect_error(call("SELECT b FROM t WHERE n = 0").completion, host_error::too_large, "reading the stored value");
+    check(call("SELECT count(*) FROM t WHERE n > 0").completion.success, "other rows are read");
+    check(call("VACUUM").completion.success, "a vacuum copies the stored value whole");
+    check(call("SELECT length(b) FROM t WHERE n = 0").completion.success, "its length is read without the value");
+    check(call("DELETE FROM t WHERE n = 0").completion.success, "the row can be deleted");
+    (void)exchange->call(nvm::SqlOperation::Release, {lease.completion.value});
+    sql::LocalSql again({url});
+    auto* other = again.exchange();
+    const auto reread = other->call(nvm::SqlOperation::Acquire, {text("main"), i64(0)});
+    check(other->call(nvm::SqlOperation::Execute, {reread.completion.value, text("SELECT count(*) FROM t"), HostValue{},
+                                                   HostValue{}, HostValue{}, HostValue{}})
+              .completion.success,
+          "the database is intact after the vacuum");
+    (void)other->call(nvm::SqlOperation::Release, {reread.completion.value});
+}
+
+// A program's own pool takes --sql-pool <name>.max_value_bytes from 1 to
+// 64 MiB, from 1 KiB.
+NEURA_TEST(host, sql_local_pool_value_bound_setting) {
+    TemporaryDirectory directory("sql-local-bound");
+    const auto url = "main=sqlite:" + (directory / "local.db");
+    {
+        sql::LocalSql local({url, "main.max_value_bytes=1024"});
+        auto* exchange = local.exchange();
+        const auto lease = exchange->call(nvm::SqlOperation::Acquire, {text("main"), i64(0)});
+        check(lease.completion.success, "acquire");
+        const auto answer = exchange->call(nvm::SqlOperation::Execute,
+                                           {lease.completion.value, text("SELECT length(zeroblob(1025))"), HostValue{},
+                                            HostValue{}, HostValue{}, HostValue{}});
+        expect_error(answer.completion, host_error::too_large, "above the configured bound");
+        (void)exchange->call(nvm::SqlOperation::Release, {lease.completion.value});
+    }
+    {
+        sql::LocalSql local({url, "main.max_value_bytes=1024"});
+        auto* exchange = local.exchange();
+        const auto lease = exchange->call(nvm::SqlOperation::Acquire, {text("main"), i64(0)});
+        check(lease.completion.success, "the least bound opens: " + lease.detail);
+        expect_error(exchange->call(nvm::SqlOperation::Execute, {lease.completion.value, text("SELECT zeroblob(1025)"), HostValue{},
+                                                                 HostValue{}, HostValue{}, HostValue{}})
+                         .completion,
+                     host_error::too_large, "one byte above the least bound");
+        (void)exchange->call(nvm::SqlOperation::Release, {lease.completion.value});
+    }
+    for (const std::string setting : {"main.max_value_bytes=1023", "main.max_value_bytes=67108865",
+                                      "main.max_value_bytes=x", "other.max_value_bytes=1024"}) {
+        bool refused = false;
+        try {
+            sql::LocalSql local({url, setting});
+        } catch (const std::exception&) {
+            refused = true;
+        }
+        check(refused, setting + " is refused");
     }
 }
 

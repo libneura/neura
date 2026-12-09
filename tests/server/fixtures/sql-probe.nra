@@ -10,6 +10,7 @@
 //   GET  /slow        a statement that does not end by itself (probe.db=postgresql: pg_sleep(60))
 //   GET  /pool?NAME   200 when the host has the pool NAME, 404 otherwise
 //   GET  /big?N       a statement with a text parameter of N bytes: its length, or the error's code
+//   GET  /blob?N      a statement that builds a blob of N bytes in the host: its length, or the error's code
 //   GET  /two         holds a connection and acquires a second: the second acquire's error code
 //   GET  /many        pages a cursor over 1,000 rows of 50 short text columns: the rows it read
 import Std.App as app;
@@ -127,8 +128,24 @@ let SqlProbe = module:program.Entry (
             }
             last statement = if (database == "postgresql") "SELECT x" + columns + " FROM generate_series(1, 1000) AS x"
                 else "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 1000) SELECT x"
-                    + columns + " FROM c";
+                + columns + " FROM c";
             return count_rows(pool, statement);
+        }
+        if (request.path == "/blob") {
+            last size = match (integers.parse(request.query)) {
+                Result.Ok(number) => number,
+                Result.Err(_) => 0,
+            };
+            return match (pool.query_one("SELECT length(zeroblob($1)) AS n", size as int64)) {
+                Result.Ok(row) => Result<app.Response>.Ok(app.text(200, match (row.int64("n")) {
+                    Result.Ok(count) => count.to_string(),
+                    Result.Err(problem) => errors.message(problem),
+                })),
+                Result.Err(problem) => Result<app.Response>.Ok(app.text(200, match (problem) {
+                    errors.Error.Custom(detail) => detail.code(),
+                    _ => errors.message(problem),
+                })),
+            };
         }
         if (request.path == "/big") {
             last size = match (integers.parse(request.query)) {

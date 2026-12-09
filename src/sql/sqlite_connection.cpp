@@ -17,6 +17,7 @@
 
 #include <cmath>
 #include <cstring>
+#include <mutex>
 
 namespace neura::sql {
 
@@ -337,7 +338,12 @@ public:
             if (wait.expired()) return wait.interrupted();
             return Status::failure(host_error::busy, std::move(message));
         case SQLITE_TOOBIG:
-            return Status::failure(host_error::too_large, std::move(message));
+            return Status::failure(host_error::too_large, std::move(message) + " (the pool's bound on one value is " +
+                                                              std::to_string(max_value_bytes_) + " bytes)");
+        case SQLITE_NOMEM:
+            return Status::failure(host_error::too_large,
+                                   "the statement needs more memory than SQLite may hold in this host (" +
+                                       std::to_string(sqlite_heap_bytes) + " bytes for every pool together)");
         case SQLITE_ERROR:
         case SQLITE_MISMATCH:
         case SQLITE_RANGE:
@@ -356,10 +362,18 @@ public:
         }
     }
 
-    // Refuses what reaches other files and marks session state from now on.
+    // Refuses what reaches other files and marks session state from now on,
+    // and bounds one value and one statement's text to `max_value_bytes`.
     // Called after the pool's own setup pragmas, which are not session state.
-    Status guard() {
+    Status guard(std::size_t max_value_bytes) {
         int value = 0;
+        max_value_bytes_ = max_value_bytes;
+        const auto bound = static_cast<int>(std::min<std::size_t>(max_value_bytes, max_max_value_bytes));
+        sqlite3_limit(db_, SQLITE_LIMIT_LENGTH, bound);
+        sqlite3_limit(db_, SQLITE_LIMIT_SQL_LENGTH, bound);
+        if (sqlite3_limit(db_, SQLITE_LIMIT_LENGTH, -1) != bound || sqlite3_limit(db_, SQLITE_LIMIT_SQL_LENGTH, -1) != bound) {
+            return Status::failure(host_error::other, "cannot bound the connection's values");
+        }
         sqlite3_limit(db_, SQLITE_LIMIT_ATTACHED, 0);
         if (sqlite3_db_config(db_, SQLITE_DBCONFIG_DEFENSIVE, 1, &value) != SQLITE_OK || value != 1 ||
             sqlite3_db_config(db_, SQLITE_DBCONFIG_TRUSTED_SCHEMA, 0, &value) != SQLITE_OK || value != 0 ||
@@ -478,6 +492,7 @@ private:
     sqlite3* db_;
     Watch watch_;
     int open_statements_ = 0;
+    std::size_t max_value_bytes_ = default_max_value_bytes;
     Guard guard_;
     // The statement, if any, that is a plain VACUUM (see step).
     sqlite3_stmt* plain_vacuum_ = nullptr;
@@ -523,6 +538,13 @@ Status SqliteCursor::fetch(std::size_t max, std::size_t budget, const Wait& wait
                         : channel_bytes(nvm::sql_kind::integer, 0);
         }
         if (rows > 0 && bytes + size > budget) break;
+        if (size > budget) {
+            // One row larger than a page: refused before it is copied, and
+            // skipped, so a cursor goes on with the next row.
+            pending_ = false;
+            return Status::failure(host_error::too_large, "one row holds more than " + std::to_string(budget) +
+                                                              " bytes, more than the channel carries; a cursor skips the row");
+        }
         bytes += size;
         for (int i = 0; i < columns; ++i) {
             Value value;
@@ -566,7 +588,34 @@ std::string sqlite_path(const PoolConfig& config) { return config.url.substr(7);
 
 } // namespace
 
+// SQLite's memory in this host is bounded as a whole (sqlite_heap_bytes):
+// SQLite counts its allocations only with its memory statistics on, which
+// the build leaves off by default, so they are turned on before SQLite is
+// first used. The bound is process-wide, the only form SQLite has: a
+// statement that would pass it fails with TooLarge, and while one holds much
+// of it, others may fail the same way. The soft limit makes the page caches
+// give memory back before the hard one is reached.
+// SQLite may already have been started without its statistics, in which
+// case the limit would have no effect: then no pool opens.
+static bool bound_sqlite_memory() {
+    static bool bounded = false;
+    static std::once_flag once;
+    std::call_once(once, [] {
+        (void)sqlite3_config(SQLITE_CONFIG_MEMSTATUS, 1);
+        if (sqlite3_initialize() != SQLITE_OK) return;
+        void* probe = sqlite3_malloc(64);
+        bounded = probe && sqlite3_memory_used() > 0;
+        sqlite3_free(probe);
+        sqlite3_hard_heap_limit64(static_cast<sqlite3_int64>(sqlite_heap_bytes));
+        sqlite3_soft_heap_limit64(static_cast<sqlite3_int64>(sqlite_heap_bytes / 2));
+    });
+    return bounded;
+}
+
 Status open_sqlite(const PoolConfig& config, const Wait& wait, std::unique_ptr<Connection>& connection) {
+    if (!bound_sqlite_memory()) {
+        return Status::failure(host_error::other, "pool " + config.name + ": SQLite's memory cannot be bounded");
+    }
     const auto path = sqlite_path(config);
     sqlite3* db = nullptr;
     const int flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX | SQLITE_OPEN_EXRESCODE;
@@ -585,7 +634,7 @@ Status open_sqlite(const PoolConfig& config, const Wait& wait, std::unique_ptr<C
         status.code = host_error::connection_refused;
         return status;
     }
-    if (auto status = opened->guard(); !status.ok()) {
+    if (auto status = opened->guard(config.max_value_bytes); !status.ok()) {
         status.code = host_error::connection_refused;
         return status;
     }

@@ -16,8 +16,9 @@ import Std.Time.SystemClock as system_clocks;
 /// as absent and is dropped when it is next read or written, and every write of a new key first drops up to two
 /// expired keys. The store keeps at most `max_keys` keys (`DefaultMaxKeys` unless given); a write of a new key to a
 /// full store drops the key that expires soonest, the oldest first among equals. For `GcraLimiter` a key expires
-/// when its limit no longer applies, so a key that a peer has limited is kept while other keys come and go, unless
-/// they fill the store with keys limited for longer. Keys are held in maps ordered by key and by expiry, so an
+/// when its limit no longer applies, so a key that a peer has limited is kept while other keys come and go. A limited
+/// key can still be dropped, and its limit then no longer applies, when other keys limited for longer fill the
+/// store. Keys are held in maps ordered by key and by expiry, so an
 /// operation costs one ordered-map lookup and update whatever keys were seen. Err only when the clock fails.
 /// @see [Std.Net.Resilience.InMemoryRateStore](https://github.com/libneura/neura/wiki/Stdlib-Net-Resilience-InMemoryRateStore)
 .Since("0.3.0")

@@ -348,6 +348,12 @@ stdlib-net-dns
 stdlib-net-dns-deadline
 stdlib-net-dns-doq-loopback
 stdlib-net-dtls-loopback
+stdlib-net-fuzz
+stdlib-net-fuzz-grpc
+stdlib-net-fuzz-h2
+stdlib-net-fuzz-multipart
+stdlib-net-fuzz-sse
+stdlib-net-fuzz-ws
 stdlib-net-http
 stdlib-net-http-app
 stdlib-net-http-cache
@@ -374,6 +380,7 @@ stdlib-net-sse
 stdlib-net-tcp-started
 stdlib-net-tls
 stdlib-net-tls-loopback
+stdlib-net-tls-policy
 stdlib-net-uri
 stdlib-net-ws
 stdlib-nil-warnings

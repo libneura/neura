@@ -200,6 +200,33 @@ let DiscoveryTests = module (
         }
     };
 
+    // An answer with more weight than an int holds: 32,769 records of weight 65,535 at one priority, which a DoH
+    // response can carry; and 20,000 distinct priorities. Each orders in O(n log n) and keeps every record.
+    export let test_srv_order_of_large_answers = func {
+        last host = name_of("t.example");
+        last heavy: srv.SrvTarget[list] = new;
+        for (let i = 0; i < 32769; i++) {
+            heavy.append(new srv.SrvTarget(1, 65535, i, host));
+        }
+        last ordered = srv.order_targets(heavy, random.seeded(3));
+        test.assert_equal<int>(32769, ordered.length);
+        last seen: bool[list] = new;
+        for (let i = 0; i < 32769; i++) {
+            seen.append(false);
+        }
+        for (let target in ordered) {
+            test.assert(!seen[target.port]);
+            seen[target.port] = true;
+        }
+        last spread: srv.SrvTarget[list] = new;
+        for (let i = 0; i < 20000; i++) {
+            spread.append(new srv.SrvTarget(20000 - i, i % 3, i, host));
+        }
+        last by_priority = srv.order_targets(spread, random.seeded(4));
+        test.assert_equal<int>(1, by_priority[0].priority);
+        test.assert_equal<int>(20000, by_priority[19999].priority);
+    };
+
     let srv_resolver = func(server: transports.MemoryTransport) -> resolvers.StubResolver {
         last list: resolvers.Upstream[list] = new;
         list.append(new resolvers.Upstream(server));

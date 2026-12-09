@@ -7,9 +7,45 @@ import Std.Core.Hash as hashing;
 import * from Std.Core.Result;
 import Std.Text.Strings as strings;
 import * from Std.Core.Unit;
+import * from Std.Core.Optional;
+import * from Std.Core.Ordering;
+import * from Std.Time.Instant;
+import Std.Crypto.Algorithm as algorithms;
+import Std.Crypto.Asymmetric.Ecdsa as ecdsa;
+import Std.Crypto.Asymmetric.Ed25519 as ed25519;
+import Std.Crypto.Asymmetric.Ed448 as ed448;
+import Std.Crypto.Core.CryptoPolicy as crypto_policy;
+import Std.Crypto.Pki.Oid as oid_values;
+import Std.Crypto.Pki.AlgorithmVerifier as algorithm_verifier;
+import Std.Crypto.Pki.Certificate as certs;
+import Std.Crypto.Pki.Der as der;
+import Std.Crypto.Pki.Oids as oids;
+import Std.Crypto.Pki.Pem as pem;
+import Std.Crypto.Pki.PrivateKeyInfo as private_keys;
+import Std.Crypto.Pki.PublicKeyInfo as public_keys;
+import Std.Crypto.Pki.SignatureVerifier as signatures;
 
 /// @brief Zero-downtime certificate rotation: a `CertificateBundle` (leaf chain, private key and CA trust bundle
 /// as PEM text) that `DynamicCertResolver` swaps atomically when a change check reports new material.
+///
+/// A bundle is accepted only when all of these checks pass, and a failed one is a Custom error with the code
+/// `tls.certificate` whose message names the check:
+/// - every block of the chain is a CERTIFICATE that parses as X.509 (DER, RFC 5280), and the chain holds one to
+///   16 certificates, leaf first; a longer chain is refused before it is decoded;
+/// - the key text holds exactly one block, a `PRIVATE KEY` (PKCS #8), `EC PRIVATE KEY` (SEC1) or
+///   `RSA PRIVATE KEY` (PKCS #1), which parses, and its public half equals the leaf's SubjectPublicKeyInfo: for
+///   EC (P-256, P-384, P-521, secp256k1), Ed25519 and Ed448 the public key is derived from the private scalar or
+///   seed and compared; for RSA the modulus and public exponent are compared and the private exponent and primes
+///   are not checked. An `ENCRYPTED PRIVATE KEY`, a key of another algorithm (RSA-PSS, X25519, ML-DSA, ...), a
+///   curve the crypto policy denies, and a key block that does not parse are refused;
+/// - each certificate is issued by the next one: its issuer name equals the next certificate's subject name and its
+///   signature verifies under the next certificate's public key. A signature algorithm that cannot be checked
+///   (unsupported or denied by the crypto policy) is refused, never accepted. The last certificate is not checked
+///   against `trust_pem`;
+/// - a non-empty trust bundle holds one to 512 CERTIFICATE blocks that all parse.
+/// `bundle` runs these checks, which need no clock. `create` and `reload` (so `poll`) also check that the leaf is
+/// valid at `Clock.now()` of the resolver's clock, notBefore and notAfter inclusive. The decoded key material is
+/// overwritten after each check, on every path.
 ///
 /// The resolver is driven by injected functions: a loader that reads the bundle (from files, a KMS or a test),
 /// a change detector (for example a comparison of file modification times or a KMS version), and a clock. `poll`
@@ -30,6 +66,11 @@ export let DynamicCertResolver = module (
     const BeginCertificate: string = "-----BEGIN CERTIFICATE-----";
     /// @brief The PEM end boundary of a certificate.
     const EndCertificate: string = "-----END CERTIFICATE-----";
+    /// @brief The longest chain a bundle may hold.
+    const MaxChainLength: int = 16;
+    /// @brief The most certificates a trust bundle may hold.
+    const MaxTrustAnchors: int = 512;
+    const MismatchText: string = "the private key does not match the public key of the leaf certificate";
 
     /// @brief A certificate chain, its private key and a CA trust bundle, as PEM text.
     .[Final, Immutable]
@@ -41,7 +82,7 @@ export let DynamicCertResolver = module (
         /// @brief The CA certificates trusted for peers (PEM); empty when none.
         export last trust_pem: string;
 
-        /// @brief Use `bundle`, which checks the PEM structure.
+        /// @brief Use `bundle`, which checks the bundle; this constructor checks nothing.
         export let init = func(chain: string, key: string, trust: string) {
             chain_pem = chain;
             private_key_pem = key;
@@ -132,12 +173,14 @@ export let DynamicCertResolver = module (
             return Result<bool>.Ok(replaced);
         };
 
-        /// @brief Loads and checks a bundle now and swaps it in. Ok(false) when it equals the current one.
+        /// @brief Loads a bundle, runs every check of the module documentation including the leaf's validity at the
+        /// clock, and swaps it in. Ok(false) when it equals the current one. A failed check returns the error
+        /// (code `tls.certificate` for a refused bundle) and keeps the current bundle and generation.
         .NoDiscard
         export let reload = func -> Result<bool> {
             last loaded = loader();
             last fresh = match (loaded) {
-                Result.Ok(candidate) => validate(candidate),
+                Result.Ok(candidate) => validate_now(candidate, clock),
                 Result.Err(problem) => Result<CertificateBundle>.Err(problem),
             };
             return match (fresh) {
@@ -181,12 +224,17 @@ export let DynamicCertResolver = module (
         };
     );
 
-    /// @brief A bundle from PEM text: the chain must hold at least one complete certificate block, the key a
-    /// `PRIVATE KEY` block, and a non-empty trust bundle at least one certificate block. Else a Custom error
-    /// with the code `tls.certificate`.
+    /// @brief A bundle from PEM text, after the checks that need no clock: the chain parses (one to 16
+    /// certificates), the key parses and matches the leaf, each certificate is issued by the next (name and
+    /// signature), and a non-empty trust bundle parses as certificates. The leaf's validity period is not checked
+    /// here (there is no clock): `create` and `reload` check it. A failed check is a Custom error with the code
+    /// `tls.certificate` whose message names it. See the module documentation for the key formats and algorithms.
     .NoDiscard
-    export let bundle = func(chain: string, key: string, trust: string) -> Result<CertificateBundle> =>
-        validate(new CertificateBundle(chain, key, trust));
+    export let bundle = func(chain: string, key: string, trust: string) -> Result<CertificateBundle> {
+        last candidate = new CertificateBundle(chain, key, trust);
+        inspect(candidate, Optional<Instant>.None)?;
+        return Result<CertificateBundle>.Ok(candidate);
+    };
 
     /// @brief A resolver whose first bundle comes from `loader` now. A negative interval traps with "invalid
     /// argument: interval". Err when the clock, the loader or the first bundle fails.
@@ -197,7 +245,7 @@ export let DynamicCertResolver = module (
             trap_with_message("invalid argument: interval");
         }
         last now = (clock.monotonic()?).to_nanos();
-        last first = validate(loader()?)?;
+        last first = validate_now(loader()?, clock)?;
         return Result<DynamicCertResolver>.Ok(new DynamicCertResolver(first, loader, changed, clock, check_interval,
             now));
     };
@@ -234,19 +282,366 @@ export let DynamicCertResolver = module (
         return true;
     };
 
-    /// @brief Checks the PEM structure of a bundle.
-    let validate = func(candidate: CertificateBundle) -> Result<CertificateBundle> {
-        if (count_certificates(candidate.chain_pem) < 1) {
-            return invalid("the chain holds no complete PEM certificate");
+    /// @brief Every check of a bundle, the leaf's validity period at `now` only when a reading is given; the leaf
+    /// of a bundle that passes. The cheap checks come before the key derivation and the signature checks.
+    let inspect = func(candidate: CertificateBundle, now: Optional<Instant>) -> Result<certs.Certificate> {
+        last chain = parse_certificates(candidate.chain_pem, "the chain", MaxChainLength)?;
+        match (now) {
+            Optional.Some(reading) => {
+                check_validity(chain[0], reading)?;
+            },
+            Optional.None => {},
         }
-        last key = candidate.private_key_pem;
-        last begin = strings.index_of(key, "-----BEGIN ");
-        if (begin < 0 || strings.index_of_from(key, "PRIVATE KEY-----", begin) < 0
-            || strings.index_of_from(key, "-----END ", begin) < 0) {
-            return invalid("the key is not a PEM private key");
+        if (candidate.trust_pem.byte_length > 0) {
+            parse_certificates(candidate.trust_pem, "the trust bundle", MaxTrustAnchors)?;
         }
-        return if (candidate.trust_pem.byte_length > 0 && count_certificates(candidate.trust_pem) < 1) invalid("the trust bundle holds no complete PEM certificate")
-            else Result<CertificateBundle>.Ok(candidate);
+        check_order(chain)?;
+        check_key(candidate.private_key_pem, chain[0].public_key)?;
+        return Result<certs.Certificate>.Ok(chain[0]);
+    };
+
+    /// @brief `inspect` with the leaf's validity period at the clock.
+    let validate_now = func(candidate: CertificateBundle, source: Clock) -> Result<CertificateBundle> {
+        last now = source.now()?;
+        inspect(candidate, Optional<Instant>.Some(now))?;
+        return Result<CertificateBundle>.Ok(candidate);
+    };
+
+    /// @brief Whether `now` lies in the leaf's validity period, both ends inclusive.
+    let check_validity = func(leaf: certs.Certificate, now: Instant) -> Result<Unit> {
+        if (now.compare_to(leaf.not_before) == Ordering.Less) {
+            return invalid<Unit>("the leaf certificate is not valid yet: notBefore is " + leaf.not_before.to_string()
+                + ", the clock reads " + now.to_string());
+        }
+        if (now.compare_to(leaf.not_after) == Ordering.Greater) {
+            return invalid<Unit>("the leaf certificate has expired: notAfter is " + leaf.not_after.to_string()
+                + ", the clock reads " + now.to_string());
+        }
+        return Result<Unit>.Ok(Unit.Value);
+    };
+
+    /// @brief The same failure with the cause's message appended, as a `tls.certificate` error.
+    let relabel = func<T>(outcome: Result<T>, what: string) -> Result<T> => match (outcome) {
+        Result.Ok(value) => Result<T>.Ok(value),
+        Result.Err(problem) => invalid<T>(what + ": " + errors.message(problem)),
+    };
+
+    /// @brief The certificates of PEM text, which holds only CERTIFICATE blocks, at least one and at most `limit`.
+    let parse_certificates = func(text: string, what: string, limit: int) -> Result<certs.Certificate[list]> {
+        if (count_certificates(text) > limit) {
+            return invalid<certs.Certificate[list]>(what + " holds more than " + limit.to_string() + " certificates");
+        }
+        last blocks = relabel<pem.PemBlock[list]>(pem.decode_all(text), what + " is not valid PEM")?;
+        if (blocks.length > limit) {
+            return invalid<certs.Certificate[list]>(what + " holds more than " + limit.to_string() + " PEM blocks");
+        }
+        last found: certs.Certificate[list] = new;
+        for (let block in blocks) {
+            if (block.label != "CERTIFICATE") {
+                return invalid<certs.Certificate[list]>(what + " holds a " + block.label
+                    + " block; only CERTIFICATE blocks are allowed");
+            }
+            found.append(relabel<certs.Certificate>(certs.parse(block.der), what + " holds certificate "
+                + (found.length + 1).to_string() + ", which does not parse as X.509")?);
+        }
+        if (found.length == 0) {
+            return invalid<certs.Certificate[list]>(what + " holds no PEM certificate");
+        }
+        return Result<certs.Certificate[list]>.Ok(found);
+    };
+
+    /// @brief Checks that each certificate is issued by the next: the issuer name is the next subject name and
+    /// the signature verifies under the next public key.
+    let check_order = func(chain: certs.Certificate[list]) -> Result<Unit> {
+        last verifier = new algorithm_verifier.AlgorithmVerifier();
+        for (let i in 0 .. chain.length - 1) {
+            last child = chain[i];
+            last parent = chain[i + 1];
+            last position = "certificate " + (i + 1).to_string() + " (" + child.subject.to_string() + ")";
+            if (!child.issuer.equals(parent.subject)) {
+                return invalid<Unit>("the chain is out of order: the issuer of " + position
+                    + " is not the subject of certificate " + (i + 2).to_string() + " (" + parent.subject.to_string()
+                    + ")");
+            }
+            last check = verifier.verify_signature(child.signature_algorithm, parent.public_key, child.tbs_bytes,
+                child.signature);
+            if (check == signatures.SignatureCheck.UnsupportedAlgorithm) {
+                return invalid<Unit>("the signature algorithm " + oids.name_of(child.signature_algorithm.oid.dotted)
+                    + " of " + position + " cannot be checked, so the chain is refused");
+            }
+            if (check != signatures.SignatureCheck.Valid) {
+                return invalid<Unit>("the chain is out of order: " + position + " is not signed by the key of "
+                    + "certificate " + (i + 2).to_string());
+            }
+        }
+        return Result<Unit>.Ok(Unit.Value);
+    };
+
+    /// @brief Parses the key and checks that its public half is the leaf's public key. The decoded key bytes are
+    /// overwritten before this returns.
+    let check_key = func(key_pem: string, leaf_key: public_keys.SubjectPublicKeyInfo) -> Result<Unit> {
+        last blocks = relabel<pem.PemBlock[list]>(pem.decode_all(key_pem), "the key is not valid PEM")?;
+        if (blocks.length != 1) {
+            for (let block in blocks) {
+                zero(block.der);
+            }
+            return invalid<Unit>("the key text must hold exactly one PEM private key block, not "
+                + blocks.length.to_string());
+        }
+        last block = blocks[0];
+        last outcome = check_key_block(block.label, block.der, leaf_key);
+        zero(block.der);
+        return outcome;
+    };
+
+    let check_key_block = func(label: string, encoded: uint8[list], leaf_key: public_keys.SubjectPublicKeyInfo)
+        -> Result<Unit> {
+        if (label == "PRIVATE KEY") {
+            last info = relabel<private_keys.PrivateKeyInfo>(private_keys.parse(encoded),
+                "the PRIVATE KEY block is not a PKCS #8 key")?;
+            last outcome = check_pkcs8(info, leaf_key);
+            info.wipe();
+            return outcome;
+        }
+        if (label == "EC PRIVATE KEY") {
+            return check_ec(encoded, "", leaf_key);
+        }
+        if (label == "RSA PRIVATE KEY") {
+            return check_rsa(encoded, leaf_key);
+        }
+        if (label == "ENCRYPTED PRIVATE KEY") {
+            return invalid<Unit>("the key is encrypted; a password-protected key is not supported");
+        }
+        return invalid<Unit>("the key block " + label + " is not supported; use PRIVATE KEY, EC PRIVATE KEY or "
+            + "RSA PRIVATE KEY");
+    };
+
+    let check_pkcs8 = func(info: private_keys.PrivateKeyInfo, leaf_key: public_keys.SubjectPublicKeyInfo)
+        -> Result<Unit> {
+        last algorithm = info.algorithm.oid.dotted;
+        last secret = info.private_key.expose();
+        if (algorithm == oids.EcPublicKey) {
+            last parameters = relabel<der.Element>(der.parse(info.algorithm.parameters),
+                "the EC key's curve parameters do not parse")?;
+            last curve = relabel<oid_values.Oid>(parameters.oid(), "the EC key does not name its curve")?;
+            return check_ec(secret, curve.dotted, leaf_key);
+        }
+        if (algorithm == oids.RsaEncryption) {
+            return check_rsa(secret, leaf_key);
+        }
+        if (algorithm == oids.Ed25519) {
+            return check_edwards(secret, false, leaf_key);
+        }
+        if (algorithm == oids.Ed448) {
+            return check_edwards(secret, true, leaf_key);
+        }
+        return invalid<Unit>("the private key algorithm " + oids.name_of(algorithm) + " is not supported");
+    };
+
+    /// @brief An ECPrivateKey (RFC 5915): the scalar is expanded to the public point, which must be the leaf's.
+    /// `curve_oid` is the curve the PKCS #8 wrapper names, or empty for a bare SEC1 key.
+    let check_ec = func(encoded: uint8[list], curve_oid: string, leaf_key: public_keys.SubjectPublicKeyInfo)
+        -> Result<Unit> {
+        last top = relabel<der.Element>(der.parse(encoded), "the EC private key does not parse")?;
+        if (!top.is_universal(der.TagSequence)) {
+            return invalid<Unit>("the EC private key is not a SEQUENCE");
+        }
+        last fields = top.reader();
+        last version_element = relabel<der.Element>(fields.next_universal(der.TagInteger, "version"),
+            "the EC private key does not parse")?;
+        last version = relabel<int64>(version_element.small_integer(1), "the EC private key does not parse")?;
+        if (version != 1) {
+            return invalid<Unit>("the EC private key has version " + version.to_string() + ", not 1");
+        }
+        last scalar_element = relabel<der.Element>(fields.next_universal(der.TagOctetString, "privateKey"),
+            "the EC private key does not parse")?;
+        let curve_name = curve_oid;
+        last named = relabel<Optional<der.Element>>(fields.optional_context(0), "the EC private key does not parse")?;
+        match (named) {
+            Optional.Some(wrapper) => {
+                last inner = relabel<der.Element>(wrapper.explicit_inner(), "the EC private key does not parse")?;
+                last stated = relabel<oid_values.Oid>(inner.oid(), "the EC private key's curve does not parse")?;
+                if (curve_name != "" && curve_name != stated.dotted) {
+                    return invalid<Unit>("the EC private key names another curve than its PKCS #8 wrapper");
+                }
+                curve_name = stated.dotted;
+            },
+            Optional.None => {},
+        }
+        if (curve_name == "") {
+            return invalid<Unit>("the EC private key does not name its curve");
+        }
+        last curve = curve_for(curve_name);
+        match (curve) {
+            Optional.None => {
+                return invalid<Unit>("the EC curve " + oids.name_of(curve_name) + " is not supported");
+            },
+            Optional.Some(_) => {},
+        }
+        last chosen = must_curve(curve);
+        if (!crypto_policy.allows(ecdsa.algorithm_of(chosen))) {
+            return invalid<Unit>("the crypto policy denies the EC curve " + oids.name_of(curve_name));
+        }
+        if (leaf_key.key_algorithm != public_keys.KeyAlgorithm.Ec || leaf_key.parameter_set != curve_label(chosen)) {
+            return invalid<Unit>(MismatchText);
+        }
+        last length = ecdsa.scalar_length(chosen);
+        last raw = relabel<uint8[list]>(scalar_element.octet_string(), "the EC private key does not parse")?;
+        if (raw.length > length) {
+            zero(raw);
+            return invalid<Unit>("the EC private key is longer than the curve's scalar");
+        }
+        // Some writers drop leading zeros of the scalar; restore them.
+        last scalar: uint8[list] = new;
+        for (let i in 0 .. length - raw.length) {
+            scalar.append(0);
+        }
+        for (let byte in raw) {
+            scalar.append(byte);
+        }
+        zero(raw);
+        last parsed = relabel<ecdsa.EcPrivateKey>(ecdsa.parse_private_key(chosen, scalar),
+            "the EC private key is not a valid scalar for the curve");
+        zero(scalar);
+        last private_key = parsed?;
+        last derived = private_key.public_key_bytes();
+        private_key.wipe();
+        if (!same_bytes(derived, leaf_key.key)) {
+            return invalid<Unit>(MismatchText);
+        }
+        return Result<Unit>.Ok(Unit.Value);
+    };
+
+    /// @brief An Ed25519 or Ed448 key (RFC 8410): the seed is expanded to the public key, which must be the leaf's.
+    let check_edwards = func(wrapped: uint8[list], is_448: bool, leaf_key: public_keys.SubjectPublicKeyInfo)
+        -> Result<Unit> {
+        last name = if (is_448) "Ed448" else "Ed25519";
+        last seed_length = if (is_448) 57 else 32;
+        if (!crypto_policy.allows(if (is_448) algorithms.Algorithm.Ed448 else algorithms.Algorithm.Ed25519)) {
+            return invalid<Unit>("the crypto policy denies " + name + " keys");
+        }
+        last expected = if (is_448) public_keys.KeyAlgorithm.Ed448 else public_keys.KeyAlgorithm.Ed25519;
+        if (leaf_key.key_algorithm != expected) {
+            return invalid<Unit>(MismatchText);
+        }
+        last inner = relabel<der.Element>(der.parse(wrapped), "the " + name + " private key does not parse")?;
+        last seed = relabel<uint8[list]>(inner.octet_string(), "the " + name + " private key does not parse")?;
+        if (seed.length != seed_length) {
+            zero(seed);
+            return invalid<Unit>("the " + name + " private key must hold a " + seed_length.to_string() + "-byte seed");
+        }
+        last derived: uint8[list];
+        if (is_448) {
+            last private_key = new ed448.Ed448PrivateKey(seed);
+            derived = private_key.public_key_bytes();
+            private_key.wipe();
+        } else {
+            last private_key = new ed25519.Ed25519PrivateKey(seed);
+            derived = private_key.public_key_bytes();
+            private_key.wipe();
+        }
+        zero(seed);
+        if (!same_bytes(derived, leaf_key.key)) {
+            return invalid<Unit>(MismatchText);
+        }
+        return Result<Unit>.Ok(Unit.Value);
+    };
+
+    /// @brief An RSAPrivateKey (PKCS #1): its modulus and public exponent must be the leaf's. The private
+    /// exponent and primes are not examined.
+    let check_rsa = func(encoded: uint8[list], leaf_key: public_keys.SubjectPublicKeyInfo) -> Result<Unit> {
+        last top = relabel<der.Element>(der.parse(encoded), "the RSA private key does not parse")?;
+        if (!top.is_universal(der.TagSequence)) {
+            return invalid<Unit>("the RSA private key is not a SEQUENCE");
+        }
+        last fields = top.reader();
+        last version_element = relabel<der.Element>(fields.next_universal(der.TagInteger, "version"),
+            "the RSA private key does not parse")?;
+        last version = relabel<int64>(version_element.small_integer(1), "the RSA private key does not parse")?;
+        if (version != 0 && version != 1) {
+            return invalid<Unit>("the RSA private key has an unknown version");
+        }
+        last modulus_element = relabel<der.Element>(fields.next_universal(der.TagInteger, "modulus"),
+            "the RSA private key does not parse")?;
+        last modulus = relabel<uint8[list]>(modulus_element.integer(), "the RSA private key does not parse")?;
+        last exponent_element = relabel<der.Element>(fields.next_universal(der.TagInteger, "publicExponent"),
+            "the RSA private key does not parse")?;
+        last exponent = relabel<uint8[list]>(exponent_element.integer(), "the RSA private key does not parse")?;
+        if (leaf_key.key_algorithm != public_keys.KeyAlgorithm.Rsa
+            || !same_magnitude(modulus, leaf_key.rsa_modulus) || !same_magnitude(exponent, leaf_key.rsa_exponent)) {
+            return invalid<Unit>(MismatchText);
+        }
+        return Result<Unit>.Ok(Unit.Value);
+    };
+
+    let curve_for = func(dotted: string) -> Optional<ecdsa.Curve> {
+        if (dotted == oids.Prime256v1) {
+            return Optional<ecdsa.Curve>.Some(ecdsa.Curve.P256);
+        }
+        if (dotted == oids.Secp384r1) {
+            return Optional<ecdsa.Curve>.Some(ecdsa.Curve.P384);
+        }
+        if (dotted == oids.Secp521r1) {
+            return Optional<ecdsa.Curve>.Some(ecdsa.Curve.P521);
+        }
+        if (dotted == oids.Secp256k1) {
+            return Optional<ecdsa.Curve>.Some(ecdsa.Curve.Secp256k1);
+        }
+        return Optional<ecdsa.Curve>.None;
+    };
+
+    /// @brief The curve of an `Optional` that `curve_for` already showed to hold one.
+    let must_curve = func(found: Optional<ecdsa.Curve>) -> ecdsa.Curve => match (found) {
+        Optional.Some(curve) => curve,
+        Optional.None => ecdsa.Curve.P256,
+    };
+
+    /// @brief The `parameter_set` that a SubjectPublicKeyInfo gives the curve.
+    let curve_label = func(curve: ecdsa.Curve) -> string => match (curve) {
+        ecdsa.Curve.P256 => "P-256",
+        ecdsa.Curve.P384 => "P-384",
+        ecdsa.Curve.P521 => "P-521",
+        ecdsa.Curve.Secp256k1 => "secp256k1",
+    };
+
+    let same_bytes = func(left: uint8[list], right: uint8[list]) -> bool {
+        if (left.length != right.length) {
+            return false;
+        }
+        for (let i in 0 .. left.length) {
+            if (left[i] != right[i]) {
+                return false;
+            }
+        }
+        return true;
+    };
+
+    /// @brief Whether two unsigned big-endian numbers are equal, ignoring leading zero bytes.
+    let same_magnitude = func(left: uint8[list], right: uint8[list]) -> bool {
+        let skip_left = 0;
+        while (skip_left < left.length && left[skip_left] == 0) {
+            skip_left++;
+        }
+        let skip_right = 0;
+        while (skip_right < right.length && right[skip_right] == 0) {
+            skip_right++;
+        }
+        if (left.length - skip_left != right.length - skip_right) {
+            return false;
+        }
+        for (let i in 0 .. left.length - skip_left) {
+            if (left[skip_left + i] != right[skip_right + i]) {
+                return false;
+            }
+        }
+        return true;
+    };
+
+    /// @brief Overwrites decoded key material.
+    let zero = func(bytes: uint8[list]) {
+        for (let i in 0 .. bytes.length) {
+            bytes[i] = 0;
+        }
     };
 
     /// @brief The number of complete BEGIN/END CERTIFICATE blocks.
@@ -270,6 +665,5 @@ export let DynamicCertResolver = module (
     };
 
     /// @brief A `tls.certificate` failure.
-    let invalid = func(text: string) -> Result<CertificateBundle> =>
-        Result<CertificateBundle>.Err(errors.custom("tls.certificate", text));
+    let invalid = func<T>(text: string) -> Result<T> => Result<T>.Err(errors.custom("tls.certificate", text));
 );

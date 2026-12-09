@@ -14,8 +14,9 @@ import Std.Net.Resilience.TokenBucket as buckets;
 /// The limiter keeps at most `max_keys` buckets (`DefaultMaxKeys` unless given). A request for a key without a
 /// bucket first drops up to two buckets that have been full for a whole refill period, which answer as a new
 /// bucket would; then, while the limiter is full, it drops the bucket that is full again soonest, the oldest first
-/// among equals. A key that a peer has limited is therefore kept while other keys come and go, unless they fill
-/// the limiter with buckets that need longer to refill. The buckets are held in maps ordered by key and by refill
+/// among equals. A key that a peer has limited is therefore kept while other keys come and go. A limited key can
+/// still be dropped, and its limit then no longer applies, when other keys whose buckets need longer to refill
+/// fill the limiter. The buckets are held in maps ordered by key and by refill
 /// time, so a request costs one ordered-map lookup and update whatever keys were seen. `forget` drops one bucket,
 /// `clear` drops all.
 /// @see [Std.Net.Resilience.TokenBucketLimiter](https://github.com/libneura/neura/wiki/Stdlib-Net-Resilience-TokenBucketLimiter)

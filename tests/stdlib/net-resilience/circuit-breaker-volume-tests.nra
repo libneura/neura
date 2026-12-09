@@ -1,0 +1,24 @@
+// test-options: --max-steps 4000000000
+import Std.Net.Resilience.CircuitBreaker as breakers;
+import Std.Time.Duration as duration;
+import Std.Time.FixedClock as fixed_clock;
+import Std.Time.Instant as instant;
+import Std.Test as test;
+import Std.Core.Unit as unit;
+
+// A window past 2^31 / 100 calls: at threshold 100 the failure-rate test multiplies the call count by 100, which
+// must not overflow, and the counts keep going.
+let CircuitBreakerVolumeTests = module (
+    export let test_a_large_window_does_not_overflow = func {
+        last clock = fixed_clock.of(instant.of_epoch_seconds(0, 0));
+        last breaker = breakers.time_based(1, duration.of_seconds(1000), 100, 1, duration.of_seconds(1), 1, clock);
+        last calls = 21474837;
+        for (let i = 0; i < calls; i++) {
+            test.assert_ok<unit.Unit>(breaker.record_success());
+        }
+        test.assert_equal<int>(calls, test.assert_ok<int>(breaker.window_calls()));
+        test.assert(breaker.state() == breakers.CircuitState.Closed);
+        test.assert_ok<unit.Unit>(breaker.record_failure());
+        test.assert_equal<int>(1, test.assert_ok<int>(breaker.window_failures()));
+    };
+);

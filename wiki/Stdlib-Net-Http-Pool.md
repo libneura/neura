@@ -60,25 +60,25 @@ The following public declarations are taken from the module source; each links t
   The decision after attempt `attempt` ended with `outcome`; `now` resolves an HTTP-date `Retry-After`. Tagged `.NoDiscard`.
 - **Pool.RetryPolicy** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/pool.nra#L256)
   The text "RetryPolicy(N attempts)".
-- **Pool** · [`export let retry_after = func(response: http.Response, now: clocks.Clock) -> Optional<durations.Duration>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/pool.nra#L262)
-  The wait a `Retry-After` field asks for: delay-seconds, or an HTTP-date minus the clock's now (zero when past); None when absent or invalid (RFC 9110 section 10.2.3). Tagged `.NoDiscard`.
-- **Pool** · [`export let PooledClient = class implements services.Service<http.ClientRequest, http.Response>, http.Transport`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/pool.nra#L306)
+- **Pool** · [`export let retry_after = func(response: http.Response, now: clocks.Clock) -> Optional<durations.Duration>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/pool.nra#L263)
+  The wait a `Retry-After` field asks for: delay-seconds, or an HTTP-date minus the clock's now (zero when past, and `Duration.Max` for a date further ahead than a Duration holds); None when absent or invalid (RFC 9110 section 10.2.3). Tagged `.NoDiscard`.
+- **Pool** · [`export let PooledClient = class implements services.Service<http.ClientRequest, http.Response>, http.Transport`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/pool.nra#L307)
   A client that limits exchanges per origin and retries by a policy, over a transport; a `Std.Net.Service<ClientRequest, Response>` and itself a `Transport`. Tagged `.Final`, `.NotThreadSafe`.
-- **Pool.PooledClient** · [`export last limits: HostLimits`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/pool.nra#L310)
+- **Pool.PooledClient** · [`export last limits: HostLimits`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/pool.nra#L311)
   The per-origin limits.
-- **Pool.PooledClient** · [`export last policy: RetryPolicy`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/pool.nra#L312)
+- **Pool.PooledClient** · [`export last policy: RetryPolicy`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/pool.nra#L313)
   The retry policy.
-- **Pool.PooledClient** · [`export let init = func(carrier: http.Transport, origin_limits: HostLimits, retries: RetryPolicy, time: clocks.Clock)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/pool.nra#L319)
+- **Pool.PooledClient** · [`export let init = func(carrier: http.Transport, origin_limits: HostLimits, retries: RetryPolicy, time: clocks.Clock)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/pool.nra#L320)
   A pooled client.
-- **Pool.PooledClient** · [`export let send = func(request: http.ClientRequest) -> Result<http.Response>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/pool.nra#L329)
+- **Pool.PooledClient** · [`export let send = func(request: http.ClientRequest) -> Result<http.Response>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/pool.nra#L330)
   Sends `request`: fails with "http.pool.busy" when its origin is at its limit; otherwise attempts until the policy stops, sleeping between attempts, and returns the last outcome. Tagged `.NoDiscard`.
-- **Pool.PooledClient** · [`export let fetch = func(request: http.ClientRequest) -> Result<http.Response>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/pool.nra#L366)
+- **Pool.PooledClient** · [`export let fetch = func(request: http.ClientRequest) -> Result<http.Response>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/pool.nra#L367)
   `send`, as a transport.
-- **Pool.PooledClient** · [`export let call = func(request: http.ClientRequest) -> Result<http.Response>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/pool.nra#L369)
+- **Pool.PooledClient** · [`export let call = func(request: http.ClientRequest) -> Result<http.Response>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/pool.nra#L370)
   `send`, as a service.
-- **Pool.PooledClient** · [`export let attempts = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/pool.nra#L372)
+- **Pool.PooledClient** · [`export let attempts = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/pool.nra#L373)
   The number of attempts the last `send` made.
-- **Pool.PooledClient** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/pool.nra#L375)
+- **Pool.PooledClient** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/pool.nra#L376)
   The text "PooledClient".
 <!-- END SOURCE API -->
 

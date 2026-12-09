@@ -257,7 +257,8 @@ export let Pool = module (
     );
 
     /// @brief The wait a `Retry-After` field asks for: delay-seconds, or an HTTP-date minus the clock's now (zero
-    /// when past); None when absent or invalid (RFC 9110 section 10.2.3).
+    /// when past, and `Duration.Max` for a date further ahead than a Duration holds); None when absent or invalid
+    /// (RFC 9110 section 10.2.3).
     .NoDiscard
     export let retry_after = func(response: http.Response, now: clocks.Clock) -> Optional<durations.Duration> {
         last field = response.headers.get("Retry-After");
@@ -292,7 +293,7 @@ export let Pool = module (
 
     /// @brief The wait until the HTTP-date `text`, zero when past; None when invalid.
     let until = func(text: string, current: instants.Instant) -> Optional<durations.Duration> => match (dates.parse(text, current)) {
-        Result.Ok(when) => Optional<durations.Duration>.Some(non_negative(when.duration_since(current))),
+        Result.Ok(when) => Optional<durations.Duration>.Some(non_negative(when.saturating_duration_since(current))),
         Result.Err(_) => Optional<durations.Duration>.None,
     };
 

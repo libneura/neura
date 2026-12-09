@@ -10,7 +10,9 @@
 #include "nvm/driver.hpp"
 #include "nvm/dtls_internal.hpp"
 #include "nvm/tls_internal.hpp"
+#ifdef NEURA_NVM_TLS
 #include "nvm/tls_material.hpp"
+#endif
 #include "nvm/generation_internal.hpp"
 #include "nvm/secret_services.hpp"
 #include "nvm/sql_services.hpp"
@@ -712,6 +714,7 @@ NEURA_TEST(host, file_prefixes_refuse_a_link_swapped_in_after_the_check) {
                  "a link out of the prefix is refused");
 }
 
+#ifdef NEURA_NVM_TLS
 // Credential files for TLS are opened through the same check.
 NEURA_TEST(host, tls_credential_files_refuse_a_link_swapped_in_after_the_check) {
     for (const bool swap_last : {false, true}) {
@@ -733,6 +736,7 @@ NEURA_TEST(host, tls_credential_files_refuse_a_link_swapped_in_after_the_check) 
                 "a credential file inside is read");
     check_equal(inside, std::string("inside"), "its bytes");
 }
+#endif
 
 // Std.Fs.Fs.remove_tree never descends into a link, also when a directory it
 // is about to enter is replaced by one, with or without prefixes.
@@ -831,6 +835,20 @@ NEURA_TEST(host, socket_services_report_error_codes) {
     check(!neura::nvm::provider::numeric_shorthand("::ffff:127.0.0.1"), "mapped");
     check(!neura::nvm::provider::numeric_shorthand("fe80::1%lo"), "zoned");
     check(!neura::nvm::provider::numeric_shorthand("localhost"), "a name");
+    // A timeout near INT64_MAX is no practical limit: the deadline stops at
+    // the clock's last point instead of wrapping into the past.
+    {
+        using Clock = std::chrono::steady_clock;
+        const auto now = Clock::now();
+        check(neura::nvm::provider::steady_deadline(now, INT64_MAX) == Clock::time_point::max(), "far deadline");
+        check(neura::nvm::provider::steady_deadline(now, 0) == now, "zero deadline");
+        check(neura::nvm::provider::steady_deadline(now, 5) == now + std::chrono::nanoseconds(5), "near deadline");
+        for (int round = 0; round < 20; ++round) {
+            const auto far = host.call("neura.net.connect", {text("127.0.0.1"), listening_port.value, i64(INT64_MAX)});
+            expect_ok(far, "connect with the largest timeout");
+            expect_ok(host.call("neura.net.close", {far.value}), "close the far connection");
+        }
+    }
     expect_error(host.call("neura.net.listen", {text("127.0.0.1"), i32(-1)}), host_error::invalid_input, "port -1");
 
     // The peer closed: the stream ends, and writes soon fail with a reset.
@@ -2144,8 +2162,10 @@ namespace {
 // no statement may reach, and calls by lease.
 class SqliteFilePool {
 public:
-    explicit SqliteFilePool(std::string_view name)
-        : directory_(name), engine_({sql::parse_pool_option("main=sqlite:" + (directory_ / "inside.db"))}),
+    explicit SqliteFilePool(std::string_view name, bool memory = false)
+        : directory_(name),
+          engine_({sql::parse_pool_option(memory ? std::string("main=sqlite::memory:")
+                                                 : "main=sqlite:" + (directory_ / "inside.db"))}),
           session_(engine_) {
         fs::create_directories(directory_.path() / "outside");
     }
@@ -2163,6 +2183,21 @@ public:
     }
     nvm::SqlAnswer execute(std::int64_t lease, std::string statement) {
         return session_.call(nvm::SqlOperation::Execute, arguments(lease, std::move(statement)));
+    }
+    void begin(std::int64_t lease) {
+        check(session_.call(nvm::SqlOperation::Begin, {i64(lease)}).completion.success, "begin");
+    }
+    void set_deadline(sql::Clock::time_point deadline) { session_.set_deadline(deadline); }
+    // A statement with one text parameter, $1.
+    nvm::SqlAnswer execute(std::int64_t lease, std::string statement, std::string parameter) {
+        HostValue bits;
+        bits.elements.push_back(HostValue{0, {}, {}});
+        HostValue texts;
+        texts.elements.push_back(text(std::move(parameter)));
+        return session_.call(nvm::SqlOperation::Execute,
+                             {i64(lease), text(std::move(statement)),
+                              HostValue{0, std::string(1, static_cast<char>(nvm::sql_kind::text)), {}},
+                              std::move(bits), std::move(texts), HostValue{}});
     }
     void run(std::int64_t lease, const std::string& statement) {
         const auto answer = execute(lease, statement);
@@ -2259,6 +2294,97 @@ NEURA_TEST(host, sql_postgres_weaker_tls_needs_a_named_loopback_host) {
     }
 }
 
+#ifndef _WIN32
+// Connection parameters come from the URL only. With PGHOSTADDR naming
+// another address and PGSSLMODE, PGPORT and PGOPTIONS set, a pool whose URL
+// names a loopback listener the test owns connects to that listener, and
+// the engine has removed the variables.
+NEURA_TEST(host, sql_postgres_ignores_the_environment) {
+    if (!sql::postgres_available()) {
+        std::cout << "  (no PostgreSQL provider in this build)\n";
+        return;
+    }
+    const int listener = ::socket(AF_INET, SOCK_STREAM, 0);
+    sockaddr_in address{};
+    address.sin_family = AF_INET;
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    socklen_t length = sizeof address;
+    check(listener >= 0 && ::bind(listener, reinterpret_cast<sockaddr*>(&address), sizeof address) == 0 &&
+              ::listen(listener, 4) == 0 &&
+              ::getsockname(listener, reinterpret_cast<sockaddr*>(&address), &length) == 0,
+          "a loopback listener");
+    const auto port = std::to_string(ntohs(address.sin_port));
+    std::atomic<int> accepted{0};
+    std::atomic<bool> done{false};
+    std::thread server([&] {
+        while (!done.load()) {
+            pollfd ready{listener, POLLIN, 0};
+            if (::poll(&ready, 1, 50) != 1) continue;
+            const int client = ::accept(listener, nullptr, nullptr);
+            if (client < 0) continue;
+            ++accepted;
+            char startup[512];
+            (void)::recv(client, startup, sizeof startup, 0);
+            ::close(client);
+        }
+    });
+    // Stops the listener and restores the environment however the test ends.
+    struct Cleanup {
+        std::atomic<bool>& done;
+        std::thread& server;
+        int listener;
+        ~Cleanup() {
+            done = true;
+            server.join();
+            ::close(listener);
+            for (const auto* name :
+                 {"PGHOSTADDR", "PGSSLMODE", "PGPORT", "PGOPTIONS", "PGCONNECT_TIMEOUT", "PGPASSWORD"}) {
+                ::unsetenv(name);
+            }
+        }
+    } cleanup{done, server, listener};
+    const std::array<std::pair<const char*, const char*>, 5> poisoned{{{"PGHOSTADDR", "192.0.2.1"},
+                                                                        {"PGSSLMODE", "require"},
+                                                                        {"PGPORT", "1"},
+                                                                        {"PGOPTIONS", "-c search_path=elsewhere"},
+                                                                        {"PGCONNECT_TIMEOUT", "2"}}};
+    for (const auto& [name, value] : poisoned) ::setenv(name, value, 1);
+    {
+        sql::Engine engine(
+            {sql::parse_pool_option("main=postgresql://u@127.0.0.1:" + port + "/db?sslmode=disable")});
+        sql::Session session(engine);
+        const auto answer = session.call(nvm::SqlOperation::Acquire, {text("main"), i64(5'000'000'000)});
+        check(accepted.load() >= 1, "the connection reached the loopback listener: " + answer.detail);
+        check(!answer.completion.success, "the listener speaks no PostgreSQL");
+        check(answer.detail.find("192.0.2.1") == std::string::npos, "not 192.0.2.1: " + answer.detail);
+        for (const auto& [name, value] : poisoned) {
+            check(std::getenv(name) == nullptr, std::string(name) + " was removed");
+        }
+        // A variable set after the engine was built is not read either.
+        const int reached = accepted.load();
+        ::setenv("PGHOSTADDR", "192.0.2.1", 1);
+        const auto again = session.call(nvm::SqlOperation::Acquire, {text("main"), i64(5'000'000'000)});
+        expect_error(again.completion, host_error::connection_refused, "a variable that came back");
+        check(again.detail.find("environment variable") != std::string::npos, "names the reason: " + again.detail);
+        check_equal(accepted.load(), reached, "no connection was attempted");
+    }
+    // password_env is read when the pool is configured, before the variables
+    // are removed, so it may name PGPASSWORD. The local pools check their
+    // connection at once, which the listener refuses; that failure is not
+    // the variable's.
+    ::setenv("PGPASSWORD", "from-the-environment", 1);
+    std::string problem;
+    try {
+        sql::LocalSql local({"main=postgresql://u@127.0.0.1:" + port + "/db?sslmode=disable",
+                             "main.password_env=PGPASSWORD"});
+    } catch (const std::exception& error) {
+        problem = error.what();
+    }
+    check(problem.find("not set") == std::string::npos, "PGPASSWORD was read: " + problem);
+    check(std::getenv("PGPASSWORD") == nullptr, "PGPASSWORD was read, then removed");
+}
+#endif
+
 // A pooled SQLite connection reaches no file but its pool's database, so the
 // sql group grants nothing the fs capability withholds. Each refusal is
 // PermissionDenied without the path, and creates nothing.
@@ -2291,14 +2417,58 @@ NEURA_TEST(host, sql_sqlite_refuses_detach) {
 }
 
 // SQLite runs VACUUM INTO, and VACUUM itself, as an ATTACH of the target.
+// VACUUM INTO is refused however it is written, and so is ATTACH of the
+// transient '' that plain VACUUM attaches.
 NEURA_TEST(host, sql_sqlite_refuses_vacuum_into) {
     SqliteFilePool pool("sql-vacuum");
     const auto lease = pool.acquire();
     pool.run(lease, "CREATE TABLE t(a)");
-    pool.refused(lease, "VACUUM INTO '" + pool.outside("vacuumed.db") + "'");
-    pool.refused(lease, "VACUUM main INTO '" + pool.outside("vacuumed.db") + "'");
-    pool.refused(lease, "VACUUM");
-    check(!fs::exists(pool.outside("vacuumed.db")), "no file was written");
+    const auto target = pool.outside("vacuumed.db");
+    for (const std::string& statement :
+         {"VACUUM INTO '" + target + "'", "VACUUM main INTO '" + target + "'", "vacuum Main into '" + target + "'",
+          "/* plain */ VACUUM -- x\n INTO '" + target + "'", "VACUUM \"main\" INTO '" + target + "'",
+          std::string("VACUUM INTO ''"), std::string("ATTACH '' AS x"), std::string("ATTACH DATABASE '' AS vacuum_x"),
+          "VACUUM; ATTACH '" + target + "' AS x"}) {
+        if (statement.find("; ATTACH") != std::string::npos) {
+            const auto answer = pool.execute(lease, statement);
+            check(!answer.completion.success, statement + ": refused");
+        } else {
+            pool.refused(lease, statement);
+        }
+    }
+    for (const std::string& parameter : {target, std::string()}) {
+        const auto prepared = pool.execute(lease, "VACUUM INTO $1", parameter);
+        expect_error(prepared.completion, host_error::permission_denied, "VACUUM INTO $1 with '" + parameter + "'");
+        const auto attach = pool.execute(lease, "ATTACH $1 AS x", parameter);
+        expect_error(attach.completion, host_error::permission_denied, "ATTACH $1 with '" + parameter + "'");
+    }
+    check(!fs::exists(target), "no file was written");
+    pool.release(lease);
+}
+
+// Plain VACUUM, with or without the schema name, rebuilds the pool's own
+// database: the freed pages are given back, the connection stays in the
+// pool, and ATTACH is refused again afterwards.
+NEURA_TEST(host, sql_sqlite_plain_vacuum_shrinks_the_database) {
+    SqliteFilePool pool("sql-vacuum-plain");
+    auto lease = pool.acquire();
+    pool.run(lease, "CREATE TABLE t(a)");
+    for (const std::string statement : {"VACUUM", "vacuum main", "/* c */ VaCuUm \"main\" -- c", "VACUUM;"}) {
+        pool.run(lease, "INSERT INTO t WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 2000) "
+                        "SELECT zeroblob(1000) FROM n");
+        pool.run(lease, "DELETE FROM t");
+        const auto before = pool.number(lease, "PRAGMA page_count");
+        check(pool.number(lease, "PRAGMA freelist_count") > 400, statement + ": pages were freed");
+        pool.run(lease, statement);
+        const auto after = pool.number(lease, "PRAGMA page_count");
+        check(after < before / 10, statement + ": " + std::to_string(before) + " pages became " + std::to_string(after));
+        check_equal(pool.number(lease, "PRAGMA freelist_count"), std::int64_t{0}, statement + ": no free page");
+        pool.refused(lease, "ATTACH '' AS x");
+        pool.refused(lease, "VACUUM INTO '" + pool.outside("after.db") + "'");
+        pool.release(lease);
+        check_equal(pool.open_connections(), std::size_t{1}, statement + ": the connection is kept");
+        lease = pool.acquire();
+    }
     pool.release(lease);
 }
 
@@ -2381,6 +2551,55 @@ NEURA_TEST(host, sql_sqlite_session_state_is_not_lent_again) {
         pool.release(lease);
         check_equal(pool.open_connections(), std::size_t{1}, change + ": the fresh connection is kept");
     }
+}
+
+// A sqlite::memory: pool has one connection, and its database lives as long
+// as that connection: a statement that would leave session state is refused
+// with Unsupported, naming the reason, and the data stays. Plain VACUUM works.
+NEURA_TEST(host, sql_sqlite_memory_pool_keeps_its_database) {
+    SqliteFilePool pool("sql-memory", true);
+    auto lease = pool.acquire();
+    pool.run(lease, "CREATE TABLE t(a)");
+    pool.run(lease, "INSERT INTO t VALUES (1)");
+    pool.release(lease);
+    for (const std::string change : {"PRAGMA foreign_keys = OFF", "PRAGMA main.cache_size = 10",
+                                     "CREATE TEMP TABLE scratch(a)", "CREATE TABLE temp.scratch(a)",
+                                     "CREATE TEMP VIEW v AS SELECT 1",
+                                     "CREATE TEMP TRIGGER spy AFTER INSERT ON main.t BEGIN SELECT 1; END"}) {
+        lease = pool.acquire();
+        const auto answer = pool.execute(lease, change);
+        expect_error(answer.completion, host_error::unsupported, change);
+        check(answer.detail.find("sqlite::memory:") != std::string::npos &&
+                  answer.detail.find("session state") != std::string::npos,
+              change + ": the detail names the reason: " + answer.detail);
+        pool.release(lease);
+        check_equal(pool.open_connections(), std::size_t{1}, change + ": the connection is kept");
+        lease = pool.acquire();
+        check_equal(pool.number(lease, "SELECT count(*) FROM t"), std::int64_t{1}, change + ": the data is there");
+        check_equal(pool.number(lease, "PRAGMA foreign_keys"), std::int64_t{1}, change + ": foreign keys on");
+        pool.release(lease);
+    }
+    // A lease released inside a transaction after its deadline has passed:
+    // the transaction is rolled back and the connection kept.
+    lease = pool.acquire();
+    pool.begin(lease);
+    pool.run(lease, "INSERT INTO t VALUES (2)");
+    pool.set_deadline(sql::Clock::now() - std::chrono::seconds(1));
+    pool.release(lease);
+    pool.set_deadline(sql::Clock::time_point::max());
+    check_equal(pool.open_connections(), std::size_t{1}, "a late release keeps the connection");
+    lease = pool.acquire();
+    check_equal(pool.number(lease, "SELECT count(*) FROM t"), std::int64_t{1}, "rolled back, and the data is there");
+    pool.release(lease);
+    lease = pool.acquire();
+    pool.run(lease, "PRAGMA table_info(t)");
+    pool.run(lease, "VACUUM");
+    pool.refused(lease, "ATTACH '' AS x");
+    pool.release(lease);
+    lease = pool.acquire();
+    check_equal(pool.number(lease, "SELECT count(*) FROM t"), std::int64_t{1}, "VACUUM kept the data");
+    pool.release(lease);
+    check_equal(pool.open_connections(), std::size_t{1}, "one connection throughout");
 }
 #endif
 

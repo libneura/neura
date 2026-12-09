@@ -15,8 +15,48 @@
 // - Both sides report the peer's address; a client's session ticket resumes
 //   a later connection on both sides, and tickets that are not a session, are
 //   truncated or name another ALPN protocol are refused.
+// - Held handshakes: floods of silent clients (OpenSSL clients driven here
+//   until they have sent their Initial after the server's Retry, then never
+//   again) hold at most 8 handshakes per source and 64 in all, each freed
+//   at the handshake timeout without an accept call, and an honest client is
+//   still accepted within that timeout plus a margin.
+// - Stream release: thousands of sequential streams, each released by both
+//   sides once done, leave no stream held and memory within a bound that
+//   separates them from unreleased streams; a released stream
+//   answers NotFound, pending operations included; at the open-stream limit
+//   (4 here, through connect version 2 and listen version 3) open_stream
+//   answers StreamLimit and accept_stream waits, quietly, until a release,
+//   or, blocking, answers StreamLimit at once.
+// - The stream lifetime limit: past it a connection's open_stream and
+//   accept_stream answer StreamLifetime, pending accepts included, and the
+//   peer, given no more stream credit, finds its opens refused once its
+//   credit is spent; limits out of their bounds are refused at the call.
+// - Lowered handshake limits (listen version 3) hold that many handshakes.
+// Winsock before anything that may include windows.h, in the order of
+// src/platform/windows.hpp.
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include <mswsock.h>
+#include <windows.h>
+#else
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#endif
+
 #include "nvm/provider_internal.hpp"
 #include "nvm/driver.hpp"
+
+#include <openssl/err.h>
+#include <openssl/quic.h>
+#include <openssl/ssl.h>
 
 #ifdef NDEBUG
 #undef NDEBUG
@@ -25,8 +65,11 @@
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
+#include <cstdio>
 #include <iostream>
 #include <map>
+#include <memory>
 #include <utility>
 #include <vector>
 #include <string>
@@ -170,9 +213,72 @@ std::string openssl_command(const std::string& openssl, const std::string& argum
 #endif
 }
 
+// The process's resident memory in bytes, where it is read (Linux); 0
+// elsewhere.
+std::int64_t resident_bytes() {
+#ifdef __linux__
+    std::ifstream statm("/proc/self/statm");
+    std::int64_t size = 0;
+    std::int64_t resident = 0;
+    if (statm >> size >> resident) return resident * 4096;
+#endif
+    return 0;
+}
+
 std::int64_t first_int(const HostCompletion& completion) {
     assert(completion.success);
     return as_int64(completion.value.elements.at(0));
+}
+
+// An OpenSSL QUIC client from `local` (a numeric IPv4 address) to
+// 127.0.0.1:`port`, which only the caller drives (SSL_connect), so it goes
+// silent when the caller stops. Null when `local` cannot be bound (macOS has
+// only 127.0.0.1 by default).
+struct SilentClient {
+    SSL_CTX* context = nullptr;
+    SSL* ssl = nullptr;
+    int socket = -1;
+    SilentClient() = default;
+    SilentClient(const SilentClient&) = delete;
+    SilentClient& operator=(const SilentClient&) = delete;
+    ~SilentClient() {
+        if (ssl) SSL_free(ssl);
+        if (context) SSL_CTX_free(context);
+        if (socket >= 0) BIO_closesocket(socket);
+    }
+};
+
+std::unique_ptr<BIO_ADDR, decltype(&BIO_ADDR_free)> ipv4_address(const char* host, int port) {
+    std::unique_ptr<BIO_ADDR, decltype(&BIO_ADDR_free)> address(BIO_ADDR_new(), BIO_ADDR_free);
+    in_addr raw{};
+    if (!address || ::inet_pton(AF_INET, host, &raw) != 1 ||
+        BIO_ADDR_rawmake(address.get(), AF_INET, &raw, sizeof raw, htons(static_cast<std::uint16_t>(port))) != 1) {
+        address.reset();
+    }
+    return address;
+}
+
+std::unique_ptr<SilentClient> silent_client(const char* local, int port) {
+    auto client = std::make_unique<SilentClient>();
+    const auto from = ipv4_address(local, 0);
+    const auto to = ipv4_address("127.0.0.1", port);
+    assert(from && to);
+    client->socket = BIO_socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP, BIO_SOCK_NONBLOCK);
+    assert(client->socket >= 0);
+    if (BIO_bind(client->socket, from.get(), 0) != 1) return nullptr;
+    client->context = SSL_CTX_new(OSSL_QUIC_client_method());
+    client->ssl = client->context ? SSL_new(client->context) : nullptr;
+    BIO* datagram = client->ssl ? BIO_new_dgram(client->socket, BIO_NOCLOSE) : nullptr;
+    assert(datagram);
+    SSL_set_bio(client->ssl, datagram, datagram);
+    static const unsigned char alpn[] = {5, 's', 'p', 'i', 'k', 'e'};
+    assert(SSL_set_alpn_protos(client->ssl, alpn, sizeof alpn) == 0);
+    assert(SSL_set_tlsext_host_name(client->ssl, "localhost") == 1);
+    assert(SSL_set1_initial_peer_addr(client->ssl, to.get()) == 1);
+    assert(SSL_set_blocking_mode(client->ssl, 0) == 1);
+    // No idle timeout from this side either.
+    assert(SSL_set_feature_request_uint(client->ssl, SSL_VALUE_QUIC_IDLE_TIMEOUT, 0) == 1);
+    return client;
 }
 
 } // namespace
@@ -513,7 +619,42 @@ int main(int argc, char** argv) {
         const auto refused_accept = f.start("accept", {number(endpoint), number(seconds)});
         const auto anonymous = connect_with(30 * seconds, "", "");
         expect_code(f.take(refused_accept), host_error::timed_out, "accept of a client without a certificate");
-        static_cast<void>(f.take(anonymous));
+        // TLS 1.3 lets the client complete before the server checks its
+        // certificate. Once the server's refusal arrives, opening a stream
+        // reports the closed connection with its transport code, 0x100 plus
+        // the TLS alert (certificate_required, 116), never Busy.
+        const auto anonymous_answer = f.take(anonymous);
+        if (anonymous_answer.success) {
+            const auto refused_client = first_int(anonymous_answer);
+            HostCompletion opened_after = f.now("open_stream@2", {number(refused_client), scalar(1)});
+            for (int tries = 0; opened_after.success && as_int32(opened_after.value.elements.at(1)) == 0 && tries < 200;
+                 ++tries) {
+                static_cast<void>(f.wakeups(10));
+                opened_after = f.now("open_stream@2", {number(refused_client), scalar(1)});
+            }
+            if (!opened_after.success || as_int64(opened_after.value.elements.at(0)) != -1 ||
+                as_int32(opened_after.value.elements.at(1)) != 3 ||
+                as_int64(opened_after.value.elements.at(2)) != 0x100 + 116) {
+                std::cerr << "open_stream v2 after the refusal: success=" << opened_after.success;
+                if (opened_after.success) {
+                    std::cerr << " stream=" << as_int64(opened_after.value.elements.at(0))
+                              << " ending=" << as_int32(opened_after.value.elements.at(1))
+                              << " code=" << as_int64(opened_after.value.elements.at(2));
+                } else {
+                    std::cerr << " error=" << opened_after.value.bits;
+                }
+                std::cerr << '\n';
+                return 1;
+            }
+            expect_code(f.now("open_stream", {number(refused_client), scalar(1)}), host_error::connection_reset,
+                        "open_stream v1 on a connection the server refused");
+            assert(f.now("close", {number(refused_client), number(0), text(""), number(seconds / 10)}).success);
+        } else {
+            std::cout << "  (the refusal reached the client's connect: error " << anonymous_answer.value.bits << ")\n";
+            assert(anonymous_answer.value.bits == host_error::connection_reset);
+        }
+        std::cout << "PASS a client the server refused for want of a certificate sees the closed connection and its "
+                     "TLS alert, not Busy\n";
         // With one that chains to the client CA, it is accepted.
         const auto accepting = f.start("accept", {number(endpoint), number(10 * seconds)});
         const auto mutual = connect_with(300'000'000, client_cert, client_key);
@@ -621,13 +762,54 @@ int main(int argc, char** argv) {
         std::cout << "PASS a connection with the session ticket resumes on both sides\n";
         assert(f.now("close", {number(as_int64(second_client.elements.at(0))), number(0), text(""),
                                number(2 * seconds)}).success);
-        // Bytes that are not a session, a truncated session, and a session
-        // whose ALPN protocol is not offered are refused before any socket.
+        // Bytes that are not a session and a truncated session are refused
+        // before any socket.
         expect_code(f.take(connect_with("not a session", {"spike"})), host_error::invalid_input, "garbage ticket");
         expect_code(f.take(connect_with(ticket.substr(0, ticket.size() / 2), {"spike"})), host_error::invalid_input,
                     "truncated ticket");
-        expect_code(f.take(connect_with(ticket, {"other"})), host_error::invalid_input, "ticket for another ALPN");
-        std::cout << "PASS tickets that are not a session, are cut short, or name another ALPN are refused\n";
+        std::cout << "PASS tickets that are not a session or are cut short are refused\n";
+        // A ticket is offered only to a connect with the same name, CA bundle,
+        // client certificate and ALPN list as the handshake that issued it;
+        // any other connect runs a full handshake, which verifies the server
+        // under its own configuration.
+        const auto unresumed = [&](std::uint64_t connecting, const char* what) {
+            const auto [other_client, other_server] = established(connecting);
+            if (as_bool(other_client.elements.at(2)) || as_bool(other_server.elements.at(2))) {
+                std::cerr << "FAIL resumed: " << what << "\n";
+                std::exit(1);
+            }
+            assert(f.now("close", {number(as_int64(other_client.elements.at(0))), number(0), text(""),
+                                   number(2 * seconds)}).success);
+        };
+        unresumed(connect_with(ticket, {"spike", "other"}), "another ALPN list");
+        const auto both = (dir / "both.pem").string();
+        {
+            std::ofstream out(both, std::ios::binary);
+            out << std::ifstream(cert, std::ios::binary).rdbuf() << std::ifstream(client_cert, std::ios::binary).rdbuf();
+        }
+        unresumed(f.start("connect", {text("127.0.0.1"), int32_value(port), number(10 * seconds), text("localhost"),
+                                      texts({"spike"}), text(both), number(30 * seconds),
+                                      int32_value(1200), text(""), text(""), text(ticket)}),
+                  "another CA bundle");
+        {
+            // The same ticket under a name the server's certificate does not
+            // carry (a relabelled ticket): the full handshake refuses it.
+            const auto accepting = f.start("accept", {number(endpoint), number(2 * seconds)});
+            expect_code(f.take(f.start("connect", {text("127.0.0.1"), int32_value(port), number(10 * seconds),
+                                                   text("wrong.test"), texts({"spike"}), text(cert),
+                                                   number(30 * seconds), int32_value(1200), text(""), text(""),
+                                                   text(ticket)})),
+                        host_error::permission_denied, "ticket offered under another server name");
+            static_cast<void>(f.take(accepting));
+        }
+        // The honest connect still resumes.
+        {
+            const auto [again_client, again_server] = established(connect_with(ticket, {"spike"}));
+            assert(as_bool(again_client.elements.at(2)) && as_bool(again_server.elements.at(2)));
+            assert(f.now("close", {number(as_int64(again_client.elements.at(0))), number(0), text(""),
+                                   number(2 * seconds)}).success);
+        }
+        std::cout << "PASS a ticket resumes only under its own name, CA bundle and ALPN list\n";
         assert(f.now("close", {number(endpoint), number(0), text(""), number(2 * seconds)}).success);
 
         // A server that cannot use the ticket (a new endpoint, so new ticket
@@ -696,6 +878,463 @@ int main(int argc, char** argv) {
             assert(f.now("close", {number(mutated), number(0), text(""), number(2 * seconds)}).success);
         }
         std::cout << "PASS tickets with a flipped byte are refused or used, never more\n";
+    }
+    {
+        // Stream release, and the open-stream limit, 4 on both sides.
+        Fixture f;
+        const auto listened = f.now("listen@3", {text("127.0.0.1"), int32_value(0), text(cert), text(key),
+                                                 texts({"spike"}), number(30 * seconds), int32_value(1200), text(""),
+                                                 number(0), number(64), number(8), number(4), number(100'000)});
+        assert(listened.success);
+        const auto endpoint = as_int64(listened.value.elements.at(0));
+        const auto port = as_int32(listened.value.elements.at(1));
+        const auto accepting = f.start("accept", {number(endpoint), number(10 * seconds)});
+        const auto client = first_int(f.take(f.start("connect@2", {text("127.0.0.1"), int32_value(port),
+                                                                   number(10 * seconds), text("localhost"),
+                                                                   texts({"spike"}), text(cert), number(30 * seconds),
+                                                                   int32_value(1200), text(""), text(""), text(""),
+                                                                   number(4), number(100'000)})));
+        const auto server = first_int(f.take(accepting));
+        const auto held = [&](std::int64_t connection) { return quic_streams_for_testing(f.tables, connection); };
+        const auto release = [&](std::int64_t connection, std::int64_t stream) {
+            return f.now("stream_release", {number(connection), number(stream)});
+        };
+        // One stream: the client writes "x" with FIN and releases it once
+        // acknowledged; the server reads it to the FIN and releases it.
+        const auto one_stream = [&] {
+            const auto opened = f.now("open_stream", {number(client), scalar(1)});
+            assert(opened.success);
+            const auto stream = as_int64(opened.value);
+            const auto written = f.take(f.start("stream_write", {number(client), number(stream), text("x"),
+                                                                 scalar(1), number(10 * seconds)}));
+            assert(written.success);
+            assert(release(client, stream).success);
+            const auto arrived = f.take(f.start("accept_stream", {number(server), number(10 * seconds)}));
+            assert(arrived.success && as_int64(arrived.value.elements.at(0)) == stream);
+            const auto read = f.take(f.start("stream_read@2", {number(server), number(stream), int32_value(16),
+                                                               number(10 * seconds), scalar(1)}));
+            assert(read.success && read.value.elements.at(0).bytes == "x" && as_int32(read.value.elements.at(1)) == 4);
+            assert(release(server, stream).success);
+            return stream;
+        };
+        for (int i = 0; i < 200; ++i) static_cast<void>(one_stream());
+        const auto before = resident_bytes();
+        const auto started = std::chrono::steady_clock::now();
+        constexpr int many = 5000;
+        for (int i = 0; i < many; ++i) {
+            static_cast<void>(one_stream());
+            assert(held(client) == 0 && held(server) == 0);
+        }
+        const auto grew = resident_bytes() - before;
+        std::cout << "  (" << many << " more streams in "
+                  << std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started)
+                         .count()
+                  << " ms: resident memory grew " << grew / 1024 << " KiB; streams held: client " << held(client)
+                  << ", server " << held(server) << ")\n";
+#if !defined(__SANITIZE_ADDRESS__)
+#if defined(__has_feature)
+#if !__has_feature(address_sanitizer)
+#define NEURA_TEST_RSS_BOUND
+#endif
+#else
+#define NEURA_TEST_RSS_BOUND
+#endif
+#endif
+#ifdef NEURA_TEST_RSS_BOUND
+        // Unreleased, the same 5,000 streams grew it by about 27 MiB. Released,
+        // OpenSSL 4.1 still keeps about 0.3 KiB of each (a stream with a
+        // receive side is collected only after an acknowledged STOP_SENDING),
+        // which this bound allows; it separates release from no release.
+        assert(grew < 4 * 1024 * 1024);
+#endif
+        std::cout << "PASS " << many << " sequential streams released by both sides leave none held, memory within 4 MiB\n";
+
+        // Use after release: NotFound (Closed in the library), also for a
+        // second release and for an operation pending at the release; a
+        // number the connection never held stays InvalidInput.
+        const auto released = one_stream();
+        expect_code(release(server, released), host_error::not_found, "a second release");
+        expect_code(f.take(f.start("stream_read", {number(server), number(released), int32_value(16),
+                                                   number(seconds)})),
+                    host_error::not_found, "a read of a released stream");
+        expect_code(f.take(f.start("stream_write", {number(client), number(released), text("z"), scalar(0),
+                                                    number(seconds)})),
+                    host_error::not_found, "a write to a released stream");
+        expect_code(f.take(f.start("stream_read", {number(server), number(released + 400), int32_value(16),
+                                                   number(seconds)})),
+                    host_error::invalid_input, "a read of a stream never held");
+        const auto opened = f.now("open_stream", {number(client), scalar(1)});
+        assert(opened.success);
+        const auto pending_stream = as_int64(opened.value);
+        assert(f.take(f.start("stream_write", {number(client), number(pending_stream), text("p"), scalar(0),
+                                               number(10 * seconds)})).success);
+        assert(as_int64(f.take(f.start("accept_stream", {number(server), number(10 * seconds)})).value.elements.at(0))
+               == pending_stream);
+        assert(f.take(f.start("stream_read", {number(server), number(pending_stream), int32_value(16),
+                                              number(10 * seconds)})).success);
+        const auto orphan = f.start("stream_read", {number(server), number(pending_stream), int32_value(16),
+                                                    number(10 * seconds)});
+        for (auto& answer : f.pending.poll()) f.done.emplace(answer.sequence, answer.completion);
+        assert(!f.done.contains(orphan));
+        assert(release(server, pending_stream).success);
+        expect_code(f.take(orphan), host_error::not_found, "a read pending when its stream was released");
+        assert(release(client, pending_stream).success);
+        std::cout << "PASS a released stream answers NotFound, also to a read pending at its release\n";
+
+        // The open-stream limit, 4 on both sides.
+        std::vector<std::int64_t> mine;
+        for (int i = 0; i < 4; ++i) {
+            const auto next = f.now("open_stream", {number(client), scalar(1)});
+            assert(next.success);
+            mine.push_back(as_int64(next.value));
+            assert(f.take(f.start("stream_write", {number(client), number(mine.back()), text("q"), scalar(0),
+                                                   number(10 * seconds)})).success);
+        }
+        expect_code(f.now("open_stream", {number(client), scalar(1)}), host_error::stream_limit,
+                    "open_stream at the open-stream limit");
+        // A fifth stream, sent after the client released one of its own.
+        assert(release(client, mine.front()).success);
+        const auto fifth_open = f.now("open_stream", {number(client), scalar(1)});
+        assert(fifth_open.success);
+        const auto fifth = as_int64(fifth_open.value);
+        assert(f.take(f.start("stream_write", {number(client), number(fifth), text("5"), scalar(0),
+                                               number(10 * seconds)})).success);
+        std::vector<std::int64_t> theirs;
+        for (int i = 0; i < 4; ++i) {
+            const auto next = f.take(f.start("accept_stream", {number(server), number(10 * seconds)}));
+            assert(next.success);
+            theirs.push_back(as_int64(next.value.elements.at(0)));
+        }
+        assert(held(server) == 4);
+        // A blocking accept_stream (no tasks) cannot wait for a release.
+        const auto blocked_from = std::chrono::steady_clock::now();
+        expect_code(f.now("accept_stream", {number(server), number(0)}), host_error::stream_limit,
+                    "a blocking accept_stream at the open-stream limit");
+        assert(std::chrono::steady_clock::now() - blocked_from < std::chrono::seconds(1));
+        const auto waiting = f.start("accept_stream", {number(server), number(10 * seconds)});
+        const auto quiet = f.wakeups(300);
+        std::cout << "  (accept_stream at the limit with a stream queued: " << quiet << " wakeups in 300 ms)\n";
+        assert(quiet < 40 && !f.done.contains(waiting) && held(server) == 4);
+        assert(release(server, theirs.front()).success);
+        const auto taken = f.take(waiting);
+        assert(taken.success && as_int64(taken.value.elements.at(0)) == fifth && held(server) == 4);
+        std::cout << "PASS at the open-stream limit open_stream answers StreamLimit and accept_stream waits for a "
+                     "release\n";
+        assert(f.now("close", {number(client), number(0), text(""), number(seconds)}).success);
+        assert(f.now("close", {number(endpoint), number(0), text(""), number(seconds)}).success);
+    }
+    {
+        // The stream lifetime limit: 6 on the server's side of the first
+        // connection, 2 on the client's side of the second.
+        Fixture f;
+        const auto listen_args = [&](std::int64_t total, std::int64_t per_source, std::int64_t open,
+                                     std::int64_t lifetime) {
+            return std::vector<HostValue>{text("127.0.0.1"), int32_value(0), text(cert), text(key), texts({"spike"}),
+                                          number(30 * seconds), int32_value(1200), text(""), number(0),
+                                          number(total), number(per_source), number(open), number(lifetime)};
+        };
+        const auto listened = f.now("listen@3", listen_args(64, 8, 1024, 6));
+        assert(listened.success);
+        const auto endpoint = as_int64(listened.value.elements.at(0));
+        const auto port = as_int32(listened.value.elements.at(1));
+        const auto connect_args = [&](std::int64_t open, std::int64_t lifetime) {
+            return std::vector<HostValue>{text("127.0.0.1"), int32_value(port), number(10 * seconds),
+                                          text("localhost"), texts({"spike"}), text(cert), number(30 * seconds),
+                                          int32_value(1200), text(""), text(""), text(""), number(open),
+                                          number(lifetime)};
+        };
+        // Limits out of their bounds are refused before any socket.
+        for (const auto& [open, lifetime] : std::vector<std::pair<std::int64_t, std::int64_t>>{
+                 {0, 10}, {65'537, 10}, {4, 0}, {4, (std::int64_t{1} << 60) + 1}}) {
+            expect_code(f.now("connect@2", connect_args(open, lifetime)), host_error::invalid_input,
+                        "connect with a stream limit out of bounds");
+        }
+        for (const auto& [total, per_source] : std::vector<std::pair<std::int64_t, std::int64_t>>{
+                 {0, 1}, {1'025, 8}, {64, 0}, {8, 9}}) {
+            expect_code(f.now("listen@3", listen_args(total, per_source, 1024, 6)), host_error::invalid_input,
+                        "listen with a handshake limit out of bounds");
+        }
+        expect_code(f.now("listen@3", listen_args(64, 8, 1024, 0)), host_error::invalid_input,
+                    "listen with a stream lifetime limit out of bounds");
+        std::cout << "PASS stream and handshake limits out of their bounds are refused\n";
+
+        const auto accepting = f.start("accept", {number(endpoint), number(10 * seconds)});
+        const auto client = first_int(f.take(f.start("connect", {text("127.0.0.1"), int32_value(port),
+                                                                 number(10 * seconds), text("localhost"),
+                                                                 texts({"spike"}), text(cert), number(30 * seconds),
+                                                                 int32_value(1200), text(""), text(""), text("")})));
+        const auto server = first_int(f.take(accepting));
+        const auto open_and_write = [&](std::int64_t connection) {
+            const auto opened = f.now("open_stream", {number(connection), scalar(1)});
+            if (!opened.success) return std::pair{opened, std::int64_t{-1}};
+            const auto stream = as_int64(opened.value);
+            assert(f.take(f.start("stream_write", {number(connection), number(stream), text("a"), scalar(0),
+                                                   number(10 * seconds)})).success);
+            return std::pair{opened, stream};
+        };
+        // The server takes 6 of the client's streams, releasing each, so its
+        // open-stream limit is never near.
+        for (int i = 0; i < 6; ++i) {
+            const auto [opened, stream] = open_and_write(client);
+            assert(opened.success);
+            const auto taken = f.take(f.start("accept_stream", {number(server), number(10 * seconds)}));
+            assert(taken.success && as_int64(taken.value.elements.at(0)) == stream);
+            assert(f.now("stream_release", {number(server), number(stream)}).success);
+        }
+        // A seventh arrives; the server's accept refuses it at once, started
+        // or blocking, and its own open is refused too.
+        const auto [seventh_open, seventh] = open_and_write(client);
+        assert(seventh_open.success);
+        const auto refused_from = std::chrono::steady_clock::now();
+        expect_code(f.take(f.start("accept_stream", {number(server), number(10 * seconds)})),
+                    host_error::stream_lifetime, "an accept_stream past the stream lifetime limit");
+        expect_code(f.now("accept_stream", {number(server), number(0)}), host_error::stream_lifetime,
+                    "a blocking accept_stream past the stream lifetime limit");
+        assert(std::chrono::steady_clock::now() - refused_from < std::chrono::seconds(1));
+        expect_code(f.now("open_stream", {number(server), scalar(1)}), host_error::stream_lifetime,
+                    "open_stream past the stream lifetime limit, counting accepted streams");
+        assert(quic_streams_for_testing(f.tables, server) == 0);
+        std::cout << "PASS past the server's stream lifetime limit its accept_stream and open_stream answer "
+                     "StreamLifetime\n";
+
+        // What the client observes: its seventh stream is never answered
+        // (no data, no reset), and since the server takes no more of its
+        // streams it grants no more stream credit, so the client's opens
+        // stop at the peer's stream limit, Busy.
+        const auto unanswered = f.start("stream_read", {number(client), number(seventh), int32_value(16),
+                                                        number(10 * seconds)});
+        static_cast<void>(f.wakeups(300));
+        assert(!f.done.contains(unanswered));
+        f.pending.cancel(unanswered);
+        expect_code(f.take(unanswered), host_error::cancelled, "the read of an unanswered stream");
+        int more = 0;
+        for (;;) {
+            const auto [opened, stream] = open_and_write(client);
+            if (!opened.success) {
+                expect_code(opened, host_error::busy, "the client's open once the server withholds credit");
+                break;
+            }
+            ++more;
+            assert(more < 1'000 && "the server kept granting stream credit");
+        }
+        // Still refused after the server's acknowledgments had time to grant
+        // credit, had it granted any.
+        for (int i = 0; i < 10; ++i) {
+            f.background->run();
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        }
+        expect_code(f.now("open_stream", {number(client), scalar(1)}), host_error::busy,
+                    "the client's open after a pause");
+        std::cout << "  (the client opened " << more << " more streams past the seventh before its opens were "
+                  << "refused)\n";
+        std::cout << "PASS the peer of a connection past its stream lifetime limit gets no reply on its new streams "
+                     "and no more stream credit\n";
+        assert(f.now("close", {number(client), number(0), text(""), number(seconds)}).success);
+
+        // A client with lifetime limit 2: an accept_stream pending when its
+        // own opens spend the limit completes at once.
+        const auto second_accepting = f.start("accept", {number(endpoint), number(10 * seconds)});
+        const auto limited = first_int(f.take(f.start("connect@2", connect_args(1024, 2))));
+        static_cast<void>(f.take(second_accepting));
+        const auto parked = f.start("accept_stream", {number(limited), number(10 * seconds)});
+        for (auto& answer : f.pending.poll()) f.done.emplace(answer.sequence, answer.completion);
+        assert(!f.done.contains(parked));
+        for (int i = 0; i < 2; ++i) {
+            const auto opened = f.now("open_stream", {number(limited), scalar(i == 0 ? 1 : 0)});
+            assert(opened.success);
+            assert(f.now("stream_release", {number(limited), number(as_int64(opened.value))}).success);
+        }
+        expect_code(f.now("open_stream", {number(limited), scalar(1)}), host_error::stream_lifetime,
+                    "a client's open_stream past its stream lifetime limit");
+        expect_code(f.take(parked), host_error::stream_lifetime,
+                    "an accept_stream pending when the connection's opens spent its lifetime");
+        std::cout << "PASS a client's own opens spend its stream lifetime limit, and a pending accept_stream then "
+                     "answers StreamLifetime\n";
+        assert(f.now("close", {number(limited), number(0), text(""), number(seconds)}).success);
+        assert(f.now("close", {number(endpoint), number(0), text(""), number(seconds)}).success);
+    }
+    {
+        // Held handshakes (listen version 2, handshake timeout 2 s, idle
+        // timeout 0 on both sides). Silent clients are OpenSSL clients driven
+        // twice: their Initial, then their Initial after the server's Retry,
+        // which makes the server hold their handshake; then never again.
+        Fixture f;
+        const auto handshake = 2 * seconds;
+        const auto listened = f.now("listen@2", {text("127.0.0.1"), int32_value(0), text(cert), text(key),
+                                                 texts({"spike"}), number(0), int32_value(1200), text(""),
+                                                 number(handshake)});
+        assert(listened.success);
+        const auto endpoint = as_int64(listened.value.elements.at(0));
+        const auto port = as_int32(listened.value.elements.at(1));
+        const auto held = [&] { return quic_handshakes_for_testing(f.tables, endpoint); };
+        const auto pump = [&](int milliseconds) {
+            const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(milliseconds);
+            while (std::chrono::steady_clock::now() < end) {
+                f.background->run();
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
+        };
+        // Starts `count` silent clients, each from local[i % local.size()];
+        // empty when an address cannot be bound.
+        const auto flood = [&](std::vector<std::string> local, int count) {
+            const auto started = std::chrono::steady_clock::now();
+            std::vector<std::unique_ptr<SilentClient>> clients;
+            for (int i = 0; i < count; ++i) {
+                auto client = silent_client(local[static_cast<std::size_t>(i) % local.size()].c_str(), port);
+                if (!client) return std::vector<std::unique_ptr<SilentClient>>{};
+                clients.push_back(std::move(client));
+            }
+            // Sixteen at a time: a burst of all their Initials would overflow
+            // the server socket's receive buffer, which holds about 46.
+            for (std::size_t first = 0; first < clients.size(); first += 16) {
+                for (int round = 0; round < 2; ++round) {
+                    for (std::size_t at = first; at < std::min(first + 16, clients.size()); ++at) {
+                        ERR_clear_error();
+                        static_cast<void>(SSL_connect(clients[at]->ssl));
+                    }
+                    pump(20);
+                }
+            }
+            // The first handshakes held must not have expired yet.
+            assert(std::chrono::steady_clock::now() - started < std::chrono::nanoseconds(handshake) &&
+                   "the flood outlasted the handshake timeout");
+            return clients;
+        };
+        // An honest client: connects (idle timeout 0, each attempt within
+        // `limit`) while an accept is pending, again after each failure,
+        // until the accept completes; answers the milliseconds that took.
+        const auto honest = [&](std::int64_t limit) {
+            const auto started = std::chrono::steady_clock::now();
+            const auto accepting = f.start("accept", {number(endpoint), number(10 * seconds)});
+            std::int64_t client = -1;
+            int attempts = 0;
+            while (!f.done.contains(accepting)) {
+                ++attempts;
+                const auto connecting = f.start("connect", {text("127.0.0.1"), int32_value(port), number(limit),
+                                                            text("localhost"), texts({"spike"}), text(cert), number(0),
+                                                            int32_value(1200), text(""), text(""), text("")});
+                const auto answer = f.take(connecting);
+                if (answer.success) {
+                    client = first_int(answer);
+                    break;
+                }
+                for (auto& done : f.pending.poll()) f.done.emplace(done.sequence, done.completion);
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            }
+            const auto accepted = f.take(accepting);
+            const auto waited = std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now() - started).count();
+            if (!accepted.success) {
+                std::cerr << "the honest client was not accepted: error " << accepted.value.bits << " after " << waited
+                          << " ms and " << attempts << " connects\n";
+                std::exit(1);
+            }
+            assert(f.now("close", {number(first_int(accepted)), number(0), text(""), number(seconds / 10)}).success);
+            if (client >= 0) assert(f.now("close", {number(client), number(0), text(""), number(seconds / 10)}).success);
+            std::cout << "  (honest client accepted after " << waited << " ms, " << attempts << " connect(s))\n";
+            return waited;
+        };
+        // The bound every honest client meets: the handshake timeout plus a
+        // margin for a loaded machine.
+        const std::int64_t within_ms = handshake / 1'000'000 + 4'000;
+        const auto expired = [&] {
+            // Without an accept call: the background work wakes at the
+            // deadline and frees every held handshake, without spinning.
+            const auto quiet = f.wakeups(static_cast<int>(handshake / 1'000'000) + 500);
+            std::cout << "  (" << quiet << " driver wakeups until the deadline passed)\n";
+            assert(held() == 0 && quiet < 60);
+        };
+        // From another loopback address where it can be bound: one source
+        // holds 8 handshakes at most, and the rest of its flood is refused.
+        for (const int count : {66, 200}) {
+            auto clients = flood({"127.0.0.2"}, count);
+            if (clients.empty()) {
+                std::cout << "  (127.0.0.2 cannot be bound here: the flood of " << count << " from another address "
+                          << "is skipped)\n";
+                break;
+            }
+            std::cout << "  (" << count << " silent clients from 127.0.0.2: " << held() << " handshakes held)\n";
+            assert(held() == 8);
+            assert(honest(10 * seconds) < within_ms);
+            expired();
+            std::cout << "PASS " << count << " silent clients from one other address hold 8 handshakes, and an "
+                         "honest client is accepted\n";
+        }
+        // From the honest client's own address: the deadline frees the source.
+        {
+            auto clients = flood({"127.0.0.1"}, 66);
+            std::cout << "  (66 silent clients from 127.0.0.1: " << held() << " handshakes held)\n";
+            assert(held() == 8);
+            assert(honest(seconds / 2) < within_ms);
+            expired();
+            std::cout << "PASS 66 silent clients from the honest client's address are freed at the handshake "
+                         "timeout, and the honest client is then accepted\n";
+        }
+        // From 66 addresses, where they can be bound: 64 held in all.
+        {
+            std::vector<std::string> sources;
+            for (int last = 10; last < 76; ++last) sources.push_back("127.0.0." + std::to_string(last));
+            auto clients = flood(sources, 66);
+            if (clients.empty()) {
+                std::cout << "  (127.0.0.10 to .75 cannot be bound here: the total limit is not checked)\n";
+            } else {
+                std::cout << "  (66 silent clients from 66 addresses: " << held() << " handshakes held)\n";
+                assert(held() == 64);
+                assert(honest(10 * seconds) < within_ms);
+                expired();
+                std::cout << "PASS 66 silent clients from 66 addresses hold 64 handshakes, and an honest client "
+                             "is accepted once they expire\n";
+            }
+        }
+        assert(f.now("close", {number(endpoint), number(0), text(""), number(seconds)}).success);
+
+        // Lowered handshake limits (listen version 3): 4 in total, 2 per
+        // source.
+        const auto lowered = f.now("listen@3", {text("127.0.0.1"), int32_value(0), text(cert), text(key),
+                                                texts({"spike"}), number(0), int32_value(1200), text(""),
+                                                number(handshake), number(4), number(2), number(1024),
+                                                number(100'000)});
+        assert(lowered.success);
+        const auto small = as_int64(lowered.value.elements.at(0));
+        const auto small_port = as_int32(lowered.value.elements.at(1));
+        const auto small_held = [&] { return quic_handshakes_for_testing(f.tables, small); };
+        const auto small_flood = [&](std::vector<std::string> local, int count) {
+            std::vector<std::unique_ptr<SilentClient>> clients;
+            for (int i = 0; i < count; ++i) {
+                auto client = silent_client(local[static_cast<std::size_t>(i) % local.size()].c_str(), small_port);
+                if (!client) return std::vector<std::unique_ptr<SilentClient>>{};
+                clients.push_back(std::move(client));
+            }
+            for (int round = 0; round < 2; ++round) {
+                for (auto& client : clients) {
+                    ERR_clear_error();
+                    static_cast<void>(SSL_connect(client->ssl));
+                }
+                pump(20);
+            }
+            return clients;
+        };
+        {
+            auto clients = small_flood({"127.0.0.1"}, 10);
+            std::cout << "  (10 silent clients from 127.0.0.1, limits 4 and 2: " << small_held() << " held)\n";
+            assert(small_held() == 2);
+        }
+        pump(static_cast<int>(handshake / 1'000'000) + 300);
+        assert(small_held() == 0);
+        {
+            std::vector<std::string> sources;
+            for (int last = 10; last < 20; ++last) sources.push_back("127.0.0." + std::to_string(last));
+            auto clients = small_flood(sources, 10);
+            if (clients.empty()) {
+                std::cout << "  (127.0.0.10 to .19 cannot be bound here: the lowered total is not checked)\n";
+            } else {
+                std::cout << "  (10 silent clients from 10 addresses, limits 4 and 2: " << small_held() << " held)\n";
+                assert(small_held() == 4);
+            }
+        }
+        std::cout << "PASS lowered handshake limits, 4 in total and 2 per source, hold 2 from one source and 4 in "
+                     "all\n";
+        assert(f.now("close", {number(small), number(0), text(""), number(seconds)}).success);
     }
     fs::remove_all(dir);
     return 0;

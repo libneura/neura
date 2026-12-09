@@ -15,6 +15,7 @@ import * from Std.Net.Core.SocketAddr;
 import Std.Net.Quic.StreamId as stream_ids;
 import Std.Net.Quic.SessionTicket as tickets;
 import Std.Net.Socket.Internal.Support as support;
+import Std.Net.Tls.TlsConfig as tls;
 import * from Std.Core.Unit;
 
 /// @brief A QUIC connection (RFC 9000) over the pinned OpenSSL 4.1 QUIC stack, as an immutable handle that any
@@ -30,7 +31,10 @@ import * from Std.Core.Unit;
 ///
 /// A client resumes an earlier session with the ticket `session_ticket` gave it, without 0-RTT early data. A ticket
 /// is a credential: a resumption sends no certificate, so the server's authenticated identity (its certificate and
-/// the name verified) is the one from the handshake that issued the ticket. Store tickets with the same protection
+/// the name verified) is the one from the handshake that issued the ticket. The host offers a ticket only to a
+/// connection with the same server name (its SNI), CA bundle, client certificate and ALPN list as that handshake,
+/// which the ticket records; any other connection runs a full handshake. The record is not authenticated: it guards
+/// against using a ticket under another configuration, not against a program that edits the bytes. Store tickets with the same protection
 /// as private keys and load them only from storage the program trusts; a recorded trace, which holds every host
 /// answer, holds their bytes too. Limited by the pinned QUIC stack (typed `Unsupported`): RFC 9221 datagrams (`send`, `receive`, and a
 /// configuration with `max_datagram_frame_size` above 0), application-directed migration (`migrate`), 0-RTT
@@ -62,11 +66,16 @@ export let QuicConnection = module (
         last resumed_session: bool;
         /// @brief The server name a client verified; empty on the server side.
         last name: string;
+        /// @brief The configuration's open-stream limit, which the provider enforces; for its error.
+        last open_limit: int64;
+        /// @brief The configuration's stream lifetime limit, which the provider enforces; for its error.
+        last lifetime_limit: int64;
 
         /// @brief Use `connect` or `QuicEndpoint.accept`: only the library holds the seal and the provider's ID.
         .Internal
         export let init = func(seal: host.Seal, connection: int64, address: string, is_client: bool, protocol: string,
-            default_timeout: int64, peer_address: SocketAddr, resumed: bool, server_name: string) {
+            default_timeout: int64, peer_address: SocketAddr, resumed: bool, server_name: string, open_streams: int64,
+            lifetime: int64) {
             id = connection;
             label = address;
             client = is_client;
@@ -75,6 +84,8 @@ export let QuicConnection = module (
             peer = peer_address;
             resumed_session = resumed;
             name = server_name;
+            open_limit = open_streams;
+            lifetime_limit = lifetime;
         };
 
         /// @brief The peer's address: on a client, the server address the connection reached (the resolved one
@@ -95,23 +106,32 @@ export let QuicConnection = module (
         export let timeout = func -> Duration => of_nanos(timeout_nanos);
 
         /// @brief Opens a stream of this side, bidirectional or send-only, without waiting. Fails with
-        /// `quic.busy` at the peer's stream limit.
+        /// `quic.busy` at the peer's stream limit; with `quic.stream_limit`, which names the limit, while this
+        /// connection holds `QuicConfig.max_open_streams` (1,024) streams that are not closed (`QuicStream.close`,
+        /// `close_stream`); with `quic.stream_lifetime` once it has taken `QuicConfig.stream_lifetime` (100,000)
+        /// streams over its life, opened and accepted, when the program must open a new connection for more; and
+        /// with `quic.connection_closed` once the connection has ended, as a read does: a server that refused this
+        /// client's certificate after the client's handshake completed is reported here with its TLS alert.
         .[NoDiscard, Since("0.3.1")]
         export let open = func(bidirectional: bool) -> Result<QuicStream> {
-            return match (host.open_stream(id, bidirectional)) {
-                host.StreamOutcome.Ok(stream) => Result<QuicStream>.Ok(new QuicStream(host.Seal.Library, id, stream, true,
-                    timeout_nanos, label)),
-                host.StreamOutcome.Error(code) => Result<QuicStream>.Err(
-                    host.error_of(code, "QUIC stream open failed", label)),
+            return match (host.open_stream_or_ending(id, bidirectional)) {
+                host.OpenedOutcome.Ok(opened) => opened_stream(opened),
+                host.OpenedOutcome.Error(code) => Result<QuicStream>.Err(stream_error(code, true)),
             };
         };
 
-        /// @brief Waits for the next stream the peer opens, with the default timeout or `timeout`.
+        /// @brief Waits for the next stream the peer opens, with the default timeout or `timeout`. While this
+        /// connection holds its open-stream limit of streams that are not closed it waits for a close, or, in a
+        /// program without tasks (where nothing else could close one), fails at once with `quic.stream_limit`. Once
+        /// the connection has taken its stream lifetime limit of streams it fails at once with
+        /// `quic.stream_lifetime`, also when it is waiting as the limit is reached; the peer's further streams are
+        /// left unanswered, and the peer is granted no more.
         .[NoDiscard, Since("0.3.1")]
         export let accept = func -> Result<QuicStream> => accept_within(timeout_nanos)
             or func(timeout: Duration) -> Result<QuicStream> => accept_within(support.timeout_nanos(timeout));
 
-        /// @brief As `open`, returning the stream ID (`MultiplexedTransport`).
+        /// @brief As `open`, returning the stream ID (`MultiplexedTransport`). Close the stream with `close_stream`
+        /// once done with it.
         .NoDiscard
         export let open_stream = func(bidirectional: bool) -> Result<int64> {
             last stream = open(bidirectional)?;
@@ -139,6 +159,11 @@ export let QuicConnection = module (
             return unless (stream_ids.may_receive(stream, client)) Result<Optional<uint8[list]>>.Err(state_error(stream, "is send-only for this side"));
             return handle(stream).read(65536);
         };
+
+        /// @brief Closes `stream` (`QuicStream.close`), for a program that holds stream IDs: the provider holds a
+        /// stream until it is closed, at most the open-stream limit per connection.
+        .[NoDiscard, Since("0.3.1")]
+        export let close_stream = func(stream: int64) -> Result<Unit> => handle(stream).close();
 
         /// @brief Finishes this side of `stream` (a STREAM frame with FIN).
         .NoDiscard
@@ -205,8 +230,33 @@ export let QuicConnection = module (
             return match (host.accept_stream(id, nanos)) {
                 host.AcceptedOutcome.Ok(accepted) => Result<QuicStream>.Ok(accepted_stream(accepted)),
                 host.AcceptedOutcome.Error(code) => Result<QuicStream>.Err(
-                    host.error_of(code, "QUIC stream accept failed", label)),
+                    stream_error(code, false)),
             };
+        };
+
+        /// @brief The error of a failed stream open or accept: the provider's codes for this side's stream limits
+        /// (26 and 27) name them, and Busy (17) of an open is the peer's stream limit.
+        let stream_error = func(code: uint32, opening: bool) -> errors.Error {
+            last message = if (opening) "QUIC stream open failed" else "QUIC stream accept failed";
+            if (code == 26) {
+                return errors.custom("quic.stream_limit", message + ": the connection holds "
+                    + open_limit.to_string() + " open streams, its limit; close streams or raise the limit");
+            }
+            if (code == 27) {
+                return errors.custom("quic.stream_lifetime", message + ": the connection has taken "
+                    + lifetime_limit.to_string() + " streams, its stream lifetime limit; open a new connection for "
+                    + "more streams");
+            }
+            if (code == 17 && opening) {
+                return errors.custom("quic.busy", message + ": the peer's stream limit is reached");
+            }
+            return host.error_of(code, message, label);
+        };
+
+        let opened_stream = func(opened: (int64, int, int64)) -> Result<QuicStream> {
+            let (stream, ending, code) = opened;
+            return if (ending != 0) Result<QuicStream>.Err(host.connection_ended(ending, code))
+                else Result<QuicStream>.Ok(new QuicStream(host.Seal.Library, id, stream, true, timeout_nanos, label));
         };
 
         let accepted_stream = func(accepted: (int64, bool)) -> QuicStream {
@@ -243,7 +293,7 @@ export let QuicConnection = module (
         /// @brief The error of a failed stream accept, as `accept` returns it; for `Std.Net.Quic.QuicPending`.
         .[Hidden, Internal]
         export let stream_accept_failed = func(code: uint32) -> Result<QuicStream> =>
-            Result<QuicStream>.Err(host.error_of(code, "QUIC stream accept failed", label));
+            Result<QuicStream>.Err(stream_error(code, false));
     );
 
     /// @brief Opens a QUIC connection to `address`, or to `host_name` and `port`, with a client configuration: its
@@ -262,9 +312,11 @@ export let QuicConnection = module (
     /// timeout waits without limit at every address. Later waiting operations use the configuration's
     /// `read_timeout`. With a ticket from `session_ticket` the handshake
     /// resumes that session when the server accepts it (`resumed()`), and falls back to a full handshake when it
-    /// does not; a ticket issued for another server name fails with `quic.ticket`. 0-RTT bytes, or a
+    /// does not or when the ticket was issued under another server name, CA bundle, client certificate or ALPN
+    /// list; a ticket whose label names another server fails with `quic.ticket`. 0-RTT bytes, or a
     /// configuration the pinned stack cannot honour (see the module documentation), fail with `Unsupported`
-    /// before any host call.
+    /// before any host call. A server configuration traps with "invalid argument: a QUIC
+    /// connection needs a client configuration".
     .NoDiscard
     export let connect = func(address: SocketAddr, config: QuicConfig, ticket: Optional<SessionTicket>,
         early_bytes: uint8[list]) -> Result<QuicConnection> {
@@ -351,11 +403,13 @@ export let QuicConnection = module (
         }
         last text = address.to_string();
         last tls_config = config.tls_config;
-        return match (host.connect(address.host_text(), address.port, nanos, server_name, tls_config.alpn(),
+        return match (host.connect_limited(address.host_text(), address.port, nanos, server_name, tls_config.alpn(),
             tls_config.ca_file, support.timeout_nanos(config.idle_timeout), config.max_datagram_size as int,
-            tls_config.certificate_file, tls_config.key_file, resume)) {
+            tls_config.certificate_file, tls_config.key_file, resume, config.max_open_streams,
+            config.stream_lifetime)) {
             host.ConnectionOutcome.Ok(opened) => connection_of(host.Seal.Library, opened, text, true,
-                support.timeout_nanos(config.read_timeout), server_name),
+                support.timeout_nanos(config.read_timeout), server_name, config.max_open_streams,
+                config.stream_lifetime),
             host.ConnectionOutcome.Error(code) => Result<QuicConnection>.Err(
                 host.error_of(code, "QUIC connect failed", text)),
         };
@@ -365,6 +419,11 @@ export let QuicConnection = module (
     /// the server name that will be verified.
     let check_before_host = func(config: QuicConfig, server_name: string, ticket: Optional<SessionTicket>,
         early_bytes: uint8[list]) -> Result<Unit> {
+        // A server configuration's client-CA file would be ignored by a client: refused, as `bind` refuses a client
+        // configuration.
+        if (config.tls_config.role != tls.TlsRole.Client) {
+            trap_with_message("invalid argument: a QUIC connection needs a client configuration");
+        }
         check_limits(config)?;
         if (early_bytes.length > 0) {
             return Result<Unit>.Err(limited("0-RTT early data"));
@@ -395,16 +454,18 @@ export let QuicConnection = module (
     };
 
     /// @brief A connection handle from the host's [ID, ALPN, resumed, peer address, peer port]. Library use:
-    /// `QuicEndpoint.accept` builds its connections with it. `label` names the connection in errors, and
-    /// `server_name` is the name a client verified (empty for a server).
+    /// `QuicEndpoint.accept` builds its connections with it. `label` names the connection in errors,
+    /// `server_name` is the name a client verified (empty for a server), and the two limits are those the provider
+    /// enforces on the connection, which its errors name.
     .[Internal, Since("0.3.1")]
     export let connection_of = func(seal: host.Seal, opened: (int64, string, bool, string, int), label: string,
-        is_client: bool, nanos: int64, server_name: string) -> Result<QuicConnection> {
+        is_client: bool, nanos: int64, server_name: string, open_streams: int64, lifetime: int64)
+        -> Result<QuicConnection> {
         let (id, protocol, resumed, peer_host, peer_port) = opened;
         match (ips.parse(peer_host)) {
             Result.Ok(ip) => {
                 return Result<QuicConnection>.Ok(new QuicConnection(seal, id, label, is_client, protocol, nanos,
-                    new SocketAddr(ip, peer_port), resumed, server_name));
+                    new SocketAddr(ip, peer_port), resumed, server_name, open_streams, lifetime));
             },
             Result.Err(_) => {
                 // No handle will hold the connection, so it is closed here and never leaks.

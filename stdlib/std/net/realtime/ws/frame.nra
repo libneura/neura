@@ -204,8 +204,8 @@ export let Frame = module (
     /// `receiver` is the role of the endpoint that reads: a server requires every frame to be masked and a
     /// client requires none to be (RFC 6455 section 5.1). `max_frame_size` bounds a frame's payload; a larger
     /// length fails with status 1009 as soon as the header is read, before the payload arrives. `allowed_rsv`
-    /// is a bit set of the reserved bits an extension negotiated (4 for RSV1, 2 for RSV2, 1 for RSV3); any other
-    /// reserved bit fails. After a failure the decoder stays failed. The buffered bytes are read through an
+    /// is a bit set of the reserved bits an extension negotiated (4 for RSV1, 2 for RSV2, 1 for RSV3) on data
+    /// frames; any other reserved bit, and any on a control frame (RFC 7692 section 6.1), fails with 1002. After a failure the decoder stays failed. The buffered bytes are read through an
     /// offset and compacted once the consumed prefix is at least half the buffer.
     .[Final, NotThreadSafe]
     export let FrameDecoder = class (
@@ -266,6 +266,10 @@ export let Frame = module (
             }
             if ((code >= 3 && code <= 7) || code >= 11) {
                 return fail("reserved opcode " + code.to_string(), close_status.ProtocolError);
+            }
+            if (code >= 8 && rsv != 0) {
+                // No extension defines reserved bits on a control frame (RFC 7692 section 6.1).
+                return fail("reserved bits set on a control frame", close_status.ProtocolError);
             }
             if (code >= 8 && (!fin || short_length > MaxControlPayload)) {
                 return fail("a control frame must be final and at most 125 bytes", close_status.ProtocolError);

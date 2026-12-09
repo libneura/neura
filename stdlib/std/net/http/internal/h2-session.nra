@@ -3,6 +3,7 @@ import * from Std.Core.Error;
 import Std.Net.Http.Internal.Hpack as hpack;
 import * from Std.Core.Optional;
 import * from Std.Core.Result;
+import Std.Net.Http.Internal.RequestTarget as targets;
 import Std.Text.Strings as strings;
 import * from Std.Net.Transport;
 import * from Std.Core.Unit;
@@ -38,9 +39,11 @@ import * from Std.Core.Unit;
 /// still decoded, so the HPACK table stays in step, and their DATA still counts against the connection window,
 /// which is refilled. The session remembers the last `RecentResets` streams it reset, or four times its stream
 /// limit if that is more; late DATA on an older one counts in octets, one control frame per 16,384 and at least
-/// one per frame of 1,024 octets or more. A frame on a closed stream
-/// it no longer remembers is still not a connection error: a client discards it after decoding its header block,
-/// and a server answers it with RST_STREAM STREAM_CLOSED.
+/// one per frame of 1,024 octets or more, or per frame a server answers with RST_STREAM. A late header block, a HEADERS on any other closed stream and DATA
+/// without content on one each count as a control frame too. DATA or HEADERS after the peer's END_STREAM on a
+/// stream is a connection error STREAM_CLOSED (section 5.1), as it is on the last streams that closed so, as many as
+/// the reset record holds. A frame on a closed stream it no longer remembers is not a connection error: a client
+/// discards it after decoding its header block, and a server answers it with RST_STREAM STREAM_CLOSED.
 ///
 /// A connection error sends GOAWAY with the error's code and the last stream it processed, closes the
 /// transport, and fails with the Custom error whose code is the HTTP/2 error name (`PROTOCOL_ERROR`,
@@ -100,6 +103,8 @@ export let H2Session = module (
     export const FrameSizeError: int = 6;
     export const RefusedStream: int = 7;
     export const Cancel: int = 8;
+    /// @brief The kind of the no-op frame a read that reset a stalled stream yields; no frame type has it.
+    const StallMarker: int = -1;
     export const CompressionError: int = 9;
     export const EnhanceYourCalm: int = 11;
 
@@ -111,6 +116,9 @@ export let H2Session = module (
     export const NotProcessedCode: string = "http.NotProcessed";
     /// @brief The code of the Custom error of a body past its limit.
     export const BodyLimitCode: string = "http.body_limit";
+    /// @brief The code of the Custom error of a stream reset with CANCEL because the peer let it stall: its body or
+    /// the window this end waited for did not come within the connection's timeout.
+    export const StalledCode: string = "http.h2_stalled";
 
     /// @brief The name of an HTTP/2 error code, "UNKNOWN_ERROR" for an unassigned one.
     .Pure
@@ -206,6 +214,8 @@ export let H2Session = module (
         export let data: uint8[list] = new;
         /// @brief The whole body received so far, taken or not.
         export let received: int64 = 0;
+        /// @brief The DATA octets this end has sent on the stream.
+        export let sent: int64 = 0;
         /// @brief The largest body the stream buffers.
         export let max_body: int = 0;
         /// @brief Whether END_STREAM arrived.
@@ -217,7 +227,10 @@ export let H2Session = module (
         export let incremental: bool = false;
         /// @brief Whether the peer reset the stream.
         export let reset_by_peer: bool = false;
-        /// @brief The error code of the peer's RST_STREAM, or -1.
+        /// @brief Whether the program bounds the stream's reads itself, with a read timeout or a deadline: a guard's
+        /// body-idle timeout then leaves the stream alone.
+        export let own_wait: bool = false;
+        /// @brief The error code of the peer's RST_STREAM, or -1; a code of 2^31 or more reads as INTERNAL_ERROR.
         export let reset_code: int = -1;
         /// @brief Whether the stream was granted the initial 65,535 octets because this end's lower stream window
         /// was not acknowledged yet; the acknowledgment then lowers its window as the peer lowers it.
@@ -259,6 +272,11 @@ export let H2Session = module (
     export let TransportGuard = interface (
         /// @brief Prepares the next read, with `open_streams` streams open on the connection.
         let before_read = func(open_streams: int) -> Result<Unit>;
+        /// @brief Called after each read, whatever its outcome, to put back what `before_read` changed.
+        let after_read = func;
+        /// @brief The stream whose stall limit passed, 0 when none: before a read (`timed_out` false), one that
+        /// passed already; after a read that timed out, the stream whose limit the read waited for. Asking clears it.
+        let stalled_stream = func(timed_out: bool) -> int;
         /// @brief Prepares the next write.
         let before_write = func;
     );
@@ -325,6 +343,8 @@ export let H2Session = module (
         /// @brief For each, the DATA octets the peer may still have in flight: the stream's receive window at the
         /// reset. Late DATA within it is not counted as a control frame.
         let reset_allowance: int64[list] = new;
+        /// @brief The peer's streams that ended with its END_STREAM and were then dropped, at most `record_limit()`.
+        let recent_ends: int[list] = new;
         /// @brief Body octets buffered and not yet taken, over all streams.
         export let buffered: int64 = 0;
         /// @brief Whether the peer's first SETTINGS arrived.
@@ -342,6 +362,12 @@ export let H2Session = module (
         let settings_acked: bool = false;
         /// @brief The stream whose header block CONTINUATION frames are completing, 0 when none.
         let block_stream: int = 0;
+        /// @brief Header blocks of the peer that took more than one frame, so far.
+        export let header_blocks: int = 0;
+        /// @brief WINDOW_UPDATEs that raised the window `send_data` waited for, so far.
+        export let window_raises: int = 0;
+        /// @brief Whether a read just reset a stalled stream, which `read_frame` reports as a no-op frame.
+        let stalled_now: bool = false;
         let block: uint8[list] = new;
         let block_end_stream: bool = false;
 
@@ -410,7 +436,9 @@ export let H2Session = module (
                     return Result<bool>.Ok(false);
                 },
                 Optional.Some(frame) => {
-                    process(frame)?;
+                    if (frame.kind != StallMarker) {
+                        process(frame)?;
+                    }
                     return Result<bool>.Ok(true);
                 },
             }
@@ -466,6 +494,13 @@ export let H2Session = module (
         /// @brief Sends a header block (HEADERS and CONTINUATION) on `stream`, ending it when `end_stream`.
         .NoDiscard
         export let send_fields = func(stream: Stream, fields: (string, string)[list], end_stream: bool) -> Result<Unit> {
+            if (stream.state == StreamState.Closed) {
+                // A stream this end or the peer reset: no frame but PRIORITY may follow (section 5.1).
+                return Result<Unit>.Err(match (stream.failure) {
+                    Optional.Some(problem) => problem,
+                    Optional.None => custom(ClosedCode, "stream " + stream.id.to_string() + " is closed"),
+                });
+            }
             let size: int64 = 0;
             for (let field in fields) {
                 let (name, value) = field;
@@ -543,6 +578,7 @@ export let H2Session = module (
                 progress(room);
                 send_window -= room;
                 stream.send_window -= room;
+                stream.sent += room;
                 if (last_piece) {
                     close_local(stream);
                     return bytes.ok();
@@ -581,6 +617,16 @@ export let H2Session = module (
 
         /// @brief Drops a stream this end has finished with, and the body it still buffers.
         export let drop = func(stream: Stream) {
+            if (stream.ended && !stream.reset_by_peer && !recently_reset(stream.id) && !recently_ended(stream.id)) {
+                recent_ends.append(stream.id);
+                if (recent_ends.length > record_limit()) {
+                    last kept_ids: int[list] = new;
+                    for (let i = recent_ends.length - record_limit(); i < recent_ends.length; i++) {
+                        kept_ids.append(recent_ends[i]);
+                    }
+                    recent_ends = kept_ids;
+                }
+            }
             buffered -= stream.data.length as int64;
             stream.data = new;
             stream.state = StreamState.Closed;
@@ -745,6 +791,22 @@ export let H2Session = module (
             return false;
         };
 
+        /// @brief Whether stream `id` recently closed after the peer's END_STREAM.
+        let recently_ended = func(id: int) -> bool {
+            for (let other in recent_ends) {
+                if (other == id) {
+                    return true;
+                }
+            }
+            return false;
+        };
+
+        /// @brief Whether the peer's header block is incomplete: its HEADERS came without END_HEADERS.
+        export let in_header_block = func -> bool => block_stream != 0;
+
+        /// @brief The stream `send_data` waits for window on, or 0.
+        export let window_wait_stream = func -> int => if (blocked) blocked_stream else 0;
+
         /// @brief "H2Session(client|server, N streams)".
         export override let to_string = func -> string => "H2Session(" + (if (server) "server" else "client") + ", "
             + streams.length.to_string() + " streams)";
@@ -759,14 +821,34 @@ export let H2Session = module (
             match (guard) {
                 Optional.Some(asked) => {
                     asked.before_read(streams.length)?;
+                    if (stall(asked.stalled_stream(false))) {
+                        return Result<bool>.Ok(true);
+                    }
                 },
                 Optional.None => {},
             }
-            match (wire.receive()) {
+            last outcome = wire.receive();
+            match (guard) {
+                Optional.Some(asked) => {
+                    asked.after_read();
+                },
+                Optional.None => {},
+            }
+            match (outcome) {
                 Result.Ok(got) => {
                     received = got;
                 },
                 Result.Err(problem) => {
+                    if (is_wait_failure(problem)) {
+                        match (guard) {
+                            Optional.Some(asked) => {
+                                if (stall(asked.stalled_stream(true))) {
+                                    return Result<bool>.Ok(true);
+                                }
+                            },
+                            Optional.None => {},
+                        }
+                    }
                     // A client that sent GOAWAY and closed may have its system answer this end's late frames with a
                     // reset, which some systems report in place of the end of its data: it ended the connection.
                     if (server && goaway_last >= 0 && is_reset(problem)) {
@@ -790,6 +872,34 @@ export let H2Session = module (
             }
         };
 
+        /// @brief Resets the stream `id`, when it is open, with CANCEL because the peer let it stall, and fails it with
+        /// `StalledCode`; whether it did.
+        let stall = func(id: int) -> bool {
+            return unless (id != 0) false;
+            match (find(id)) {
+                Optional.Some(stream) => {
+                    if (stream.state == StreamState.Closed) {
+                        return false;
+                    }
+                    stream.failure = Optional<Error>.Some(custom(StalledCode,
+                        "the peer let stream " + id.to_string() + " stall"));
+                    reset(stream, Cancel);
+                    stalled_now = true;
+                    return true;
+                },
+                Optional.None => {
+                    return false;
+                },
+            }
+        };
+
+        /// @brief A no-op frame: a read reset a stalled stream, and the operation that waited looks at its streams
+        /// again.
+        let stall_marker = func -> Result<Optional<Frame>> {
+            stalled_now = false;
+            return Result<Optional<Frame>>.Ok(Optional<Frame>.Some(new Frame(StallMarker, 0, 0, new)));
+        };
+
         /// @brief The next frame, or `None` at the end of the peer's data between frames.
         let read_frame = func -> Result<Optional<Frame>> {
             while (input.length - input_at < 9) {
@@ -800,6 +910,7 @@ export let H2Session = module (
                     return Result<Optional<Frame>>.Err(
                         abort(ProtocolError, custom(ClosedCode, "the peer closed inside a frame")));
                 }
+                return unless (!stalled_now) stall_marker();
             }
             last length = ((input[input_at] as int) << 16) | ((input[input_at + 1] as int) << 8)
                 | (input[input_at + 2] as int);
@@ -812,6 +923,7 @@ export let H2Session = module (
                     return Result<Optional<Frame>>.Err(
                         abort(ProtocolError, custom(ClosedCode, "the peer closed inside a frame")));
                 }
+                return unless (!stalled_now) stall_marker();
             }
             last kind = input[input_at + 3] as int;
             last flags = input[input_at + 4] as int;
@@ -844,7 +956,9 @@ export let H2Session = module (
                 // Progress only when it raises the window that was the limit.
                 last raises_limit = blocked && ((frame.stream == 0 && blocked_on_connection)
                     || (frame.stream == blocked_stream && blocked_on_stream));
-                if (!raises_limit) {
+                if (raises_limit) {
+                    window_raises++;
+                } else {
                     count_control()?;
                 }
             } else if (frame.kind != Data) {
@@ -940,7 +1054,12 @@ export let H2Session = module (
             if (recently_reset(frame.stream)) {
                 // Late DATA on a stream this end reset (section 5.1): discarded, and a control frame only past the
                 // window the peer had when the stream was reset.
-                return if (past_allowance(frame.stream, length)) count_control() else bytes.ok();
+                // Empty DATA there is a control frame too.
+                last past = past_allowance(frame.stream, length);
+                return if (past || body.length == 0) count_control() else bytes.ok();
+            }
+            if (recently_ended(frame.stream)) {
+                return Result<Unit>.Err(fail_connection(StreamClosed, "DATA after END_STREAM"));
             }
             match (find(frame.stream)) {
                 Optional.None => {
@@ -959,6 +1078,10 @@ export let H2Session = module (
                         units = evicted_octets / 16384;
                         evicted_octets = evicted_octets % 16384;
                     }
+                    if (body.length == 0 || (server && units == 0)) {
+                        // Empty DATA, and on a server each frame it answers with RST_STREAM, is a unit too.
+                        units++;
+                    }
                     for (let i: int64 = 0; i < units; i++) {
                         count_control()?;
                     }
@@ -972,9 +1095,11 @@ export let H2Session = module (
                     if (!stream.has_fields) {
                         return stream_error(frame.stream, ProtocolError, "DATA before HEADERS");
                     }
-                    if (stream.state == StreamState.HalfClosedRemote || stream.ended
-                        || (stream.state == StreamState.Closed && !stream.reset_by_peer)) {
-                        return stream_error(frame.stream, StreamClosed, "DATA after END_STREAM");
+                    if (stream.state == StreamState.HalfClosedRemote || stream.ended) {
+                        return Result<Unit>.Err(fail_connection(StreamClosed, "DATA after END_STREAM"));
+                    }
+                    if (stream.state == StreamState.Closed && !stream.reset_by_peer) {
+                        return stream_error(frame.stream, StreamClosed, "DATA on a closed stream");
                     }
                     if (length > stream.receive_window) {
                         return stream_error(frame.stream, FlowControlError, "DATA beyond the stream window");
@@ -1050,6 +1175,7 @@ export let H2Session = module (
             block_frames = 0;
             if ((frame.flags & 4) == 0) {
                 block_stream = frame.stream;
+                header_blocks++;
                 return check_block_size();
             }
             return on_block(frame.stream);
@@ -1105,8 +1231,12 @@ export let H2Session = module (
                 },
             }
             if (recently_reset(id)) {
-                // A late header block on a stream this end reset: decoded above, discarded (section 5.1).
-                return bytes.ok();
+                // A late header block on a stream this end reset: decoded above, discarded (section 5.1), and a
+                // control frame.
+                return count_control();
+            }
+            if (recently_ended(id)) {
+                return Result<Unit>.Err(fail_connection(StreamClosed, "HEADERS after END_STREAM"));
             }
             match (find(id)) {
                 Optional.Some(stream) => {
@@ -1122,11 +1252,13 @@ export let H2Session = module (
             }
             if (!server && id % 2 == 1 && id < next_local) {
                 // A stream this end opened and finished, or reset longer ago than the record reaches: decoded
-                // above, discarded.
-                return bytes.ok();
+                // above, discarded, and a control frame.
+                return count_control();
             }
             if (server && id % 2 == 1 && id <= highest_peer) {
-                // A stream the client opened earlier and that is closed now: a stream error (sections 5.1, 5.4.2).
+                // A stream the client opened earlier and that is closed now: a stream error (sections 5.1, 5.4.2),
+                // and a control frame.
+                count_control()?;
                 return stream_error(id, StreamClosed, "HEADERS on a closed stream");
             }
             // A new stream: only a client opens one, with an odd identifier above every earlier one.
@@ -1176,7 +1308,7 @@ export let H2Session = module (
         /// @brief A header block on an open stream: a response's (a client), or trailers.
         let on_more_fields = func(stream: Stream, fields: (string, string)[list]) -> Result<Unit> {
             if (stream.ended || stream.state == StreamState.HalfClosedRemote) {
-                return stream_error(stream.id, StreamClosed, "HEADERS after END_STREAM");
+                return Result<Unit>.Err(fail_connection(StreamClosed, "HEADERS after END_STREAM"));
             }
             if (stream.has_fields) {
                 if (!block_end_stream) {
@@ -1380,8 +1512,12 @@ export let H2Session = module (
             if (idle(frame.stream)) {
                 return Result<Unit>.Err(fail_connection(ProtocolError, "RST_STREAM on an idle stream"));
             }
-            last code = ((frame.payload[0] as int) << 24) | ((frame.payload[1] as int) << 16)
+            let code = ((frame.payload[0] as int) << 24) | ((frame.payload[1] as int) << 16)
                 | ((frame.payload[2] as int) << 8) | (frame.payload[3] as int);
+            if (code < 0) {
+                // A code of 2^31 or more does not fit an int: unknown codes may be read as INTERNAL_ERROR (section 7).
+                code = InternalError;
+            }
             match (find(frame.stream)) {
                 Optional.Some(stream) => {
                     stream.reset_by_peer = true;
@@ -1489,6 +1625,10 @@ export let H2Session = module (
 
     /// @brief Why `fields` is a malformed request, response or trailer section (RFC 9113 section 8.2 and 8.3), or "".
     /// A response's first field is `:status`.
+    ///
+    /// A request's `:path` is origin form of visible ASCII without a fragment, or `*` for OPTIONS only; its
+    /// `:authority` and `host` are a host and port without userinfo, at most one `host`, which names the same
+    /// authority (compared without regard to ASCII case) when both are present (section 8.3.1).
     .NoDiscard
     export let check_fields = func(fields: (string, string)[list], request: bool, trailers: bool) -> string {
         let regular = false;
@@ -1496,7 +1636,11 @@ export let H2Session = module (
         let method_seen = false;
         let scheme = false;
         let path = false;
+        let path_value = "";
         let authority = false;
+        let authority_value = "";
+        let hosts = 0;
+        let host_value = "";
         let status = false;
         for (let field in fields) {
             let (name, value) = field;
@@ -1527,8 +1671,10 @@ export let H2Session = module (
                         return "an empty :path";
                     }
                     path = true;
+                    path_value = value;
                 } else if (request && name == ":authority" && !authority) {
                     authority = true;
+                    authority_value = value;
                 } else if (!request && name == ":status" && !status) {
                     if (value.byte_length != 3 || value.byte_at(0) < b'1' || value.byte_at(0) > b'5'
                         || value.byte_at(1) < b'0' || value.byte_at(1) > b'9' || value.byte_at(2) < b'0'
@@ -1558,6 +1704,10 @@ export let H2Session = module (
             if (name == "te" && value != "trailers") {
                 return "te other than trailers";
             }
+            if (name == "host") {
+                hosts++;
+                host_value = value;
+            }
         }
         if (trailers) {
             return "";
@@ -1569,7 +1719,36 @@ export let H2Session = module (
             if (method == "CONNECT") {
                 return "CONNECT is not supported";
             }
-            return if (scheme && path) "" else "no :scheme or :path";
+            if (!scheme || !path) {
+                return "no :scheme or :path";
+            }
+            if (path_value == "*") {
+                return if (method == "OPTIONS") "" else "a :path of * outside OPTIONS";
+            }
+            if (path_value.byte_at(0) != b'/') {
+                return "a :path that is not origin form";
+            }
+            for (let i = 0; i < path_value.byte_length; i++) {
+                last b = path_value.byte_at(i);
+                if (b <= 32 || b >= 127 || b == b'#') {
+                    return "a :path with a byte outside visible ASCII or a fragment";
+                }
+            }
+            if (authority && !targets.is_host_value(authority_value)) {
+                return "an :authority that is not a host and port, such as one with userinfo";
+            }
+            if (hosts > 1) {
+                return "more than one host field";
+            }
+            if (hosts == 1) {
+                if (!targets.is_host_value(host_value)) {
+                    return "a host field that is not a host and port";
+                }
+                if (authority && !strings.equals_ignore_ascii_case(host_value, authority_value)) {
+                    return "a host field that differs from :authority";
+                }
+            }
+            return "";
         }
         return if (status) "" else "no :status";
     };

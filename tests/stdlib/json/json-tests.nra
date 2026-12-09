@@ -621,5 +621,15 @@ let JsonTests = module (
         test.assert_none<json.JsonValue>(map.get("c"));
         test.assert_equal<string[list]>(new(["a", "b"]), map.keys());
         test.assert_equal_int32(0, json.index(new).size());
+        // Ordered by name, not by member order or hash code: "Aa" and "BB" have the same hash code.
+        let colliding: (string, json.JsonValue)[list] = new([
+            ("BB", json.number_of_int64(1)), ("Aa", json.number_of_int64(2)), ("AaBB", json.number_of_int64(3)),
+            ("BBAa", json.number_of_int64(4))
+        ]);
+        let ordered = json.index(colliding);
+        test.assert_equal<string[list]>(new(["Aa", "AaBB", "BB", "BBAa"]), ordered.keys());
+        let (least, _) = ordered.first();
+        test.assert_equal_string("Aa", least);
+        test.assert(json.equals(json.number_of_int64(4), test.assert_some<json.JsonValue>(ordered.get("BBAa"))));
     };
 );

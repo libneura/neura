@@ -111,6 +111,10 @@ if (val) {
 
 `val` is `nil`, so `!val` is true, the first body prints `nil`, and the second body does not run. After `val` is assigned an instance, `if (val)` runs and `if (!val)` does not. A comparison such as `val == nil` remains an ordinary `bool`.
 
+### Never-absent types
+
+A class or interface type is never absent, and `T?` is its optional ([Optional types](Types.md#optional-types)). A `match` arm may be the `nil` pattern, and an arm that matches the present case narrows its subject. A derived JSON codec omits an absent `T?` field and reads a missing member or `null` as `nil`, and a `T??` field writes its present-but-absent value as `null` ([Deriving a JSON codec](Types.md#deriving-a-json-codec)). A C import maps a pointer to `MemorySegment?`, absent for the null pointer, and a pointer declared `_Nonnull` to `MemorySegment` ([C imports](ForeignInterop.md#c-imports)).
+
 ### Nil defaults on generic optionals
 
 A parameter whose type mentions a type parameter may default to the literal `nil` when its type is optional, such as `Node<T>?` or `T?`. Other defaults on types that depend on a type parameter are `E0226`. See [Default values](CoreLanguage.md#default-values).

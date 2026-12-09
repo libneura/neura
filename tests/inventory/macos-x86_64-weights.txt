@@ -194,6 +194,7 @@ nir-link 16
 ui-ownership 16
 app-html-typed 15
 stdlib-sql 15
+stdlib-crypto-fuzz 15
 stdlib-local-date-time 14
 app-ui-retained 14
 expressions-returned-conditionals 14

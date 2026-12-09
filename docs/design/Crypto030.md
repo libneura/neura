@@ -27,7 +27,7 @@ Neura has interfaces with type parameters but no value parameters, and a class c
 
 ## Tiers
 
-"KAT" means known-answer tests that compare every output byte. "Logic" means the algorithm is real but rests on host data or a property the runtime does not give. "Stub" means the member traps with `unsupported: ...` and carries `@stub`.
+"KAT" means known-answer tests that compare every output byte. "Logic" means the algorithm is real but rests on host data or a property the runtime does not give. "Stub" means the member carries `@stub` and returns `Err(Io(Unsupported))` naming what is missing (every stub of `Std.Crypto` does; only the `WebTransport` session members and `Ws.ExtendedConnect.connect_http3`, outside this library, trap with `unsupported: ...`).
 
 | Item (spec section) | Tier | Vectors and notes | Status |
 | --- | --- | --- | --- |
@@ -39,7 +39,7 @@ Neura has interfaces with type parameters but no value parameters, and a class c
 | OS entropy (`getrandom` and the platform equivalents) (2.2) | logic over host data | allowed and denied capability tests | implemented over the existing `neura.entropy.fill` service |
 | Hardware entropy RDSEED/RNDR and fusion with OS entropy (2.2) | logic over host data | Exact length or documented provider refusal, capability denial, request limit, record/replay and restricted-policy rejection. | implemented over native `neura.entropy.hardware`. The Modern policy allows the raw source. |
 | ChaCha20-DRBG over a seed, reseeding (2.2) | logic | no standard vectors exist for this construction; an independent Python reference (`gen-drbg.py`) over hashlib and `cryptography`'s ChaCha20 (11 outputs over 3 seeds, with reseeds) | implemented |
-| Fork and VM-clone detection with immediate reseed (2.2) | stub (`fork_generation`, used by `fork_safe`) | The host process-generation service detects forked children. VM snapshot restores require a host signal. | stub. The reseed logic is implemented. |
+| Fork and VM-clone detection with immediate reseed (2.2) | logic over host data | `neura.process.generation` observes fork on POSIX, VMClock and vmgenid on Linux guests that expose them, and the Windows guest generation driver; a replayed trace whose generation changes checks that `fork_safe` reseeds before its next output | implemented (0.3.1). A machine without a usable guest driver cannot report VM restores. |
 | SHA-224, SHA-256, SHA-384, SHA-512, SHA-512/256 (2.3) | KAT | Python `hashlib`: 26 messages per digest around every block and padding boundary; streaming in pieces | implemented; `Sha256` shares the kernel of `Std.Digest.Sha256` |
 | SHA3-224/256/384/512, SHAKE128/256 (2.3) | KAT | `hashlib`, including lengths rate - 1, rate and rate + 1 for every rate; multi-block squeeze | implemented |
 | XOFs as readers (2.3) | logic | `squeeze`, `read` and `reader()` give one stream | implemented |
@@ -58,16 +58,16 @@ Neura has interfaces with type parameters but no value parameters, and a class c
 | scrypt (2.8) | KAT | `hashlib.scrypt`: 5 cases, including RFC 7914's ("", "", 16, 1, 1, 64), r = 3, p = 3 | implemented |
 | Argon2id (2.8) | KAT | RFC 9106 section 5.3 (32 KiB, t = 3, p = 4, with secret and associated data) and 6 `openssl kdf ARGON2ID` cases: m 8 to 40, t 1 to 3, p 1 to 3, tags 4 to 100 bytes | implemented |
 | Balloon hashing (2.8) | logic | no standard vectors exist; an independent Python reference from the paper's Algorithm 1 (`balloon_reference.py`), 5 cases over SHA-256, SHA-512 and SHA3-256 | implemented |
-| PHC strings, `needs_rehash`, password hashing and verification (2.8) | logic | round trips, 11 rejections, verification against an `openssl` tag | implemented |
+| PHC strings, `needs_rehash`, password hashing and verification (2.8) | logic | round trips, rejections of malformed and non-canonical strings, verification against an `openssl` tag; hostile costs refused under a step limit far below one hash (`password-limits-tests.nra`) | implemented; costs are checked against `VerifyLimits` before any hashing |
 | Calibration to a target latency (2.8) | logic over host data | a deterministic test clock | implemented over a caller-supplied `Std.Time` clock |
-| AES-128/192/256 block, `AesBlock` (2.5) | KAT | `cryptography` ECB: the FIPS 197 Appendix C plaintext and a pattern block, encrypted and decrypted | implemented |
-| AES-GCM with 96-bit nonces (2.5) | KAT | `cryptography`: 18 cases, all three key sizes, 0 to 100 bytes, with and without associated data | implemented |
+| AES-128/192/256 block, `AesBlock` (2.5) | KAT | `cryptography` ECB: the FIPS 197 Appendix C plaintext and a pattern block, encrypted and decrypted | implemented; table-based: S-box lookups are indexed by key and data bytes, and the runtime gives no constant-time guarantee. Every AES mode below, AES-CMAC and FF1 inherit this. Against an attacker on the same machine use ChaCha20-Poly1305 or XChaCha20-Poly1305, which have no table lookup or branch on secret data in source |
+| AES-GCM with 96-bit nonces (2.5) | KAT | `cryptography`: 18 cases, all three key sizes, 0 to 100 bytes, with and without associated data | implemented; its AES is table-based, without a constant-time guarantee (see `AesBlock`); GHASH has no table lookup on secret data |
 | AES-GCM-SIV (2.5) | KAT | all 50 vectors of RFC 8452 Appendix C, including the counter-wrap tests, and 8 `cryptography` cases | implemented |
 | AES-SIV deterministic AEAD (2.5) | KAT | RFC 5297 A.1 and A.2 and 12 `cryptography` cases: 32-, 48- and 64-byte keys, 0 to 3 associated-data items | implemented |
 | ChaCha20, XChaCha20, HChaCha20 (2.5) | KAT | `cryptography`, including a counter near 2^32; draft-irtf-cfrg-xchacha-03 sections 2.2.1 and A.3.2.1 | implemented |
 | ChaCha20-Poly1305 (2.5) | KAT | `cryptography`: 6 cases | implemented |
 | XChaCha20-Poly1305 (2.5) | KAT | draft-irtf-cfrg-xchacha-03 A.3.1, and 6 cases computed with `cryptography`'s ChaCha20 for HChaCha20 and its ChaCha20-Poly1305 | implemented |
-| STREAM online AEAD, `OnlineCipher` (2.5) | logic | no standard vectors exist for this nonce layout; an independent Python reference (`gen-stream.py`) over `cryptography`'s GCM, GCM-SIV, ChaCha20-Poly1305 and XChaCha20-Poly1305; truncated, reordered, appended and altered streams are rejected | implemented |
+| STREAM online AEAD, `OnlineCipher` (2.5) | logic | no standard vectors exist for this nonce layout; an independent Python reference (`gen-stream.py`) over `cryptography`'s GCM, GCM-SIV, ChaCha20-Poly1305 and XChaCha20-Poly1305, and over its HKDF for the keyed form (0.3.1); truncated, reordered, appended and altered streams, and changed, cut or unknown keyed headers, are rejected | implemented |
 | FF1 (2.5) | KAT | all 9 NIST FF1 samples (AES-128/192/256, radix 10 and 36, with and without a tweak); radix 2 and 65536 round trips | implemented |
 | Raw ECB and CBC modes (2.5) | not exposed | | by design |
 
@@ -77,7 +77,7 @@ Neura has interfaces with type parameters but no value parameters, and a class c
 | --- | --- | --- | --- |
 | X25519, X448, Ed25519 and Ed448 (2.6) | KAT | RFC 7748 and RFC 8032, independent cryptography and PyNaCl, and Wycheproof negative cases. | implemented |
 | ECDSA and ECDH (2.6) | KAT | RFC 6979, OpenSSL deterministic signatures, and Wycheproof malformed, wrong-curve and boundary cases. | implemented |
-| RSA and HPKE (2.6) | KAT | Independently checked RSA-PSS, RSA-OAEP, PKCS #1 v1.5 and keygen, and official RFC 9180 HPKE vectors. | implemented |
+| RSA and HPKE (2.6) | KAT | Independently checked RSA-PSS, RSA-OAEP, PKCS #1 v1.5 and keygen, and official RFC 9180 HPKE vectors; a fresh blinding factor per private operation (seen through the generator's draws) | implemented; every RSA private operation is blinded (0.3.1) and checked with the public exponent before release; the runtime gives no constant-time guarantee |
 | ML-KEM, ML-DSA and SLH-DSA (2.7) | KAT | Selected NIST ACVP vectors for all parameter sets. ML-KEM adds public input modulus checks and implicit-rejection tests. Long SLH-DSA signing sets run a representative selection. | implemented |
 | TLS X25519MLKEM768 and X-Wing (2.7) | KAT | OpenSSL 3.5.7 with independent component tests, plus X-Wing draft -11 Appendix C. TLS rejects all-zero DH contributions. | implemented |
 | Composite ML-DSA-65 and Ed25519 (2.7) | KAT | Official -19 signatures with and without context, seed-derived public key, and independent deterministic component signatures. | implemented |
@@ -105,6 +105,7 @@ Verification runs in Neura and shares the asymmetric and post-quantum primitives
 | RSA PKCS #1 v1.5 and PSS, ECDSA, Ed25519, Ed448, pure ML-DSA and SLH-DSA signature dispatch (2.9) | KAT | Certificates produced and independently verified with OpenSSL 3.5.7 and Python cryptography 43. Covers key mismatches, altered signatures, RSA-PSS salt restrictions and a separate MGF1 digest. | implemented |
 | HashML-DSA SHA-512 and composite ML-DSA-65 with Ed25519 (2.9) | KAT | NIST ACVP and OpenSSL HashML-DSA, plus official composite -19 raw and X.509 vectors. | implemented |
 | Default verification for certificate paths, CSRs, OCSP and CT (2.9) | logic + KAT | Independent RSA-PSS, ECDSA, and Ed25519 fixtures through the public entry points. | implemented |
+| Bounded work on hostile PKI input (0.3.1) | logic | `gen-pki-hostile.py` builds certificates and OCSP responses with `cryptography` and hand-written DER: 8192- and 16384-bit issuer keys, 33-bit exponents, issuers that fail cheap checks, issuer loops, a policy-mapping chain that grows the policy tree to its cap, validity dates in the wrong time type, and OCSP responses with critical or malformed extensions or no nextUpdate. Tests count verifier calls and budget units and run under a fixed step limit; RSA exponents are at most 33 bits, CRLite layers use at most 32 hash functions, OIDs have at most 128 arcs of at most 20 bytes, and the policy tree stops at its node and work caps. | implemented |
 
 ### Token
 
@@ -126,7 +127,7 @@ JOSE verification keys bind the caller's choice of algorithm and key family. The
 
 Biscuit ordinary attenuation emits checks. Verification accepts ordinary signed blocks with scoped facts and rules. Third-party blocks require Datalog v3.2 or later and the version 1 previous-signature transcript. The legacy request-key and signature layouts are outside this profile. The wire revocation accessor returns exact raw signatures. Use the stable accessor and synthesized Datalog facts for representation-independent P-256 revocation. The root key ID is metadata and the caller selects the trusted root.
 
-Biscuit regex uses Neura's Pike machine with 128-byte patterns and 1,024-byte subjects. Its character classes and word boundaries use ASCII semantics. Rust-specific regex features including Unicode properties and inline flags are outside this profile. Each authorization supports 16 explicitly supplied callback names and at most 1,024 invocations. Typed operands and results are copied, with up to 32 collection items and eight levels of nesting. Unregistered names fail closed even in lazy expressions.
+Biscuit regex uses Neura's Pike machine with 128-byte patterns and 1,024-byte subjects. A pattern compiles to at most 512 instructions (the general limit is 10,000) and is compiled once per authorization. A match is charged one unit of the 100,000-unit authorization budget per four (subject bytes + 1) x instructions machine steps, multiplied by 1 + capture slots / 16, before it runs; a pattern that does not compile is parsed once, so a single match of the largest pattern against the longest subject exceeds the budget. Comparisons, set operations, and text operations are likewise charged by operand size. Its character classes and word boundaries use ASCII semantics. Rust-specific regex features including Unicode properties and inline flags are outside this profile. Each authorization supports 16 explicitly supplied callback names and at most 1,024 invocations. Typed operands and results are copied, with up to 32 collection items and eight levels of nesting. Unregistered names fail closed even in lazy expressions.
 
 ### Enclave
 
@@ -168,8 +169,6 @@ The following public entries need a runtime service or a binding to a service. T
 
 | Stub | Host operation needed |
 | --- | --- |
-| `Entropy.fork_generation` (used by `ChaCha20Drbg.fork_safe`) | A runtime adapter that detects VM snapshot restores as well as forked children. The current `neura.process.generation` service detects a change of process ID after fork. |
-| `Secret<T>.lock` | The host services accept dedicated byte buffers. They have no adapter for an arbitrary generic Neura value. |
 | `Pkcs11.open`, `Tpm.open`, `CloudKms.open` | Host providers for token sessions, TPM commands, or authenticated KMS communications. They must hold credentials and private keys outside the circuit, issue opaque scoped handles, and implement the versioned lookup and authenticated wrap contracts. |
 | `Nitro.request_attestation`, `SevSnp.request_report`, `Dcap.request_quote` | Nitro Secure Module, AMD guest report, or Intel SGX/TDX quote host operation. The application passes explicit challenge bytes and the provider returns the device's signed evidence. Offline verification consumes only the report, collateral, and the caller's trust and time inputs. |
 
@@ -184,7 +183,7 @@ Secret-bearing classes use fixed displays. Secret byte and key containers use id
 3. A failed AEAD `open` returns an error and never releases plaintext, including for input shorter than the tag.
 4. A key, nonce or parameter of the wrong size traps with an `invalid argument:` message, because it is a programming error. A wrong tag, a malformed PHC string or a refused entropy request is a `Result` error, because it depends on data.
 5. Primitives work inside spawned tasks. The policy lives in an `AtomicInt64`, and every constant table is built per object, because arrays are not transferable (`E0601` otherwise).
-6. A stub traps with `unsupported: ...` instead of returning something that looks like a result. The default paths (`SecretBytes` construction, a seeded `ChaCha20Drbg`, `Entropy.os_bytes`) never reach a stub.
+6. A stub returns `Err(Io(Unsupported))` instead of something that looks like a result. The default paths (`SecretBytes` construction, a seeded `ChaCha20Drbg`, `Entropy.os_bytes`) never reach a stub.
 
 ## Order of work and gate
 
@@ -203,7 +202,7 @@ Nothing changes for existing programs. `Std.Digest.Sha256` keeps its API, and `S
 5. Only Argon2id is offered, not Argon2d or Argon2i. `needs_rehash` asks for a rehash on any parameter difference, not only on an upgrade. PHC strings cover argon2id and scrypt, not passlib's PBKDF2 form.
 6. Calibration takes a `Clock` and tunes memory before passes, as RFC 9106, section 4 recommends. It stops at 10 passes.
 7. AES-GCM takes only 96-bit nonces. AES-SIV used as an `AeadCipher` puts its associated data and nonce in the item vector `[data, nonce]`, and it reports a nonce length of 0, meaning any length.
-8. STREAM's segment nonce (prefix ‖ big-endian `uint32` counter ‖ last-segment byte) and its prefix length (the AEAD's nonce length less 5) are defined here, as Tink's nonce-prefix segmented AEAD does. No standard fixes them.
+8. STREAM's segment nonce (prefix ‖ big-endian `uint32` counter ‖ last-segment byte) and its prefix length (the AEAD's nonce length less 5) are defined here, as Tink's nonce-prefix segmented AEAD does. No standard fixes them. The keyed form's header (version 1 ‖ 32-byte salt) and its HKDF-SHA256 derivation (salt, info "Neura STREAM v1 " followed by the AEAD's `Algorithm` name, output as long as the caller's key, all-zero prefix) are defined here too, after Tink's AES-GCM-HKDF streaming AEAD, which also derives a key per stream from a random salt in a header. A random explicit prefix is safe only with a long nonce (XChaCha20-Poly1305's 19-byte prefix); with a 12-byte nonce its 7 bytes allow about 5,800 streams per key under SP 800-38D's 2⁻³² bound.
 9. FF1 uses the minimum domain of SP 800-38G Revision 1 (radix^minlen ≥ 10^6). Its text forms return `Result`, and misuse of the numeral API traps.
 10. Neither RFC 5297 nor `cryptography` provides an empty-plaintext AES-SIV case, so there is none here. The empty-plaintext GCM-SIV cases come from RFC 8452.
 11. `ChaCha20Drbg`'s construction (SHA-256 seeding and reseeding with fixed labels, fast key erasure over ChaCha20 with a zero nonce) is defined here, not taken from a standard. FIPS 140-3 approves only the SP 800-90A generators, so `Fips140_3` and `Cnsa2_0` deny it.
@@ -212,3 +211,5 @@ Nothing changes for existing programs. `Std.Digest.Sha256` keeps its API, and `S
 14. The constant-time helpers are functions over `uint32` and byte lists, not the specification's `CtEq`, `CtSelect` and `CtLess` value types.
 15. The library adds contracts and modules the specification does not name: the `Algorithm` enum, `ExtendableOutput` (the XOF contract), `Mac.Authenticator`, `Core.SecretKey<Alg>`, `Core.Secret<T>` with an eraser function, and `Kdf.PasswordHash`.
 16. `SecretBytes` and the key classes keep identity `equals` and `hash_code`. Contents are compared only with `ct_equals`.
+17. Every RSA private-key operation (OAEP decryption, PSS signing, JWS RSA signing, JWE RSA-OAEP-256 unwrapping, the RFC 9474 server) goes through one internal path, `RsaBlinding.apply`: base blinding with a fresh factor r drawn per operation (from the caller's `ChaCha20Drbg` when one was given, else from `Entropy.os_bytes`; JWS's `sign_rsa_with_factor` and the RFC 9474 `sign_with_factor` take it explicitly for known-answer tests), the CRT exponentiation with its check y^e = x, unblinding, and a second public check before the result leaves. Before 0.3.1 OAEP decryption and PSS signing skipped the blinding. The only unblinded private exponentiation left is the load-time self-check of a parsed or generated key on the public constant 2. Blinding removes the input's correlation with the exponentiation; it is not a timing guarantee, which the runtime does not give.
+18. A primitive object may keep hash state between operations (the four Keccak sponges of an ML-KEM engine; the SHAKE256 sponge, SHA-512 state and reused SHA-2 inputs of an SLH-DSA engine). Since 0.3.1 each private operation (key generation, encapsulation, decapsulation, signing) clears that state when it ends, since a finished sponge holds its last output. The engines belong to the primitive object, not to the key, so a key's `wipe` or `lock` could not reach them. ML-DSA's engine keeps no such state: its sponges are made per call.

@@ -8,6 +8,7 @@ import Std.Crypto.Random.ChaCha20Drbg as drbg;
 import Std.Crypto.Random.Entropy as entropy;
 import Std.Core.Error as error;
 import Std.Crypto.Asymmetric.Rsa as rsa;
+import Std.Crypto.Internal.RsaBlinding as blinding;
 import Std.Crypto.Internal.RsaCore as rsa_core;
 
 /// @brief RSAES-OAEP encryption of RFC 8017, section 7.1, with MGF1 over the same hash (Stdlib.md section
@@ -18,7 +19,11 @@ import Std.Crypto.Internal.RsaCore as rsa_core;
 /// `Entropy.os_bytes`; `encrypt_with_seed` takes it directly for known-answer tests. Decryption has a single
 /// failure, `Custom` code `crypto.decryption`, whatever went wrong (a value not below n, a failed private
 /// check, a bad label hash, padding or leading byte), and its padding check is branch-free in source, so the
-/// failure reason does not show in its steps (Manger's attack). The runtime does not guarantee constant time.
+/// failure reason does not show in its steps (Manger's attack). Since 0.3.1 the private operation is blinded:
+/// the ciphertext is multiplied by r^e for a fresh random r (from the object's generator, or else from
+/// `Entropy.os_bytes`) before the CRT exponentiation and the result by r^-1 after it, and the result is checked
+/// with the public exponent before it is used. An entropy failure is returned as it is, before the ciphertext
+/// is read. The runtime does not guarantee constant time.
 /// @see [Std.Crypto.Asymmetric.RsaOaep](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Asymmetric-RsaOaep)
 .Since("0.3.0")
 export let RsaOaep = module (
@@ -85,31 +90,43 @@ export let RsaOaep = module (
             }
         };
 
-        /// @brief The message, or `Custom` code `crypto.decryption` for any decryption failure. A wiped key traps.
+        /// @brief The message, or `Custom` code `crypto.decryption` for any decryption failure, or the entropy
+        /// source's error when no blinding factor could be drawn. A wiped key traps.
         .NoDiscard
         export let decrypt = func(key: rsa.RsaPrivateKey, ciphertext: uint8[list], label: uint8[list])
             -> Result<uint8[list]> {
             last core = key.core;
             core.require_live();
             last public_core = core.public_core;
+            // The blinding factor is drawn first, so an entropy failure does not depend on the ciphertext.
+            let factor = blinding.sample_factor(public_core, random_bytes)?;
             last failure = Result<uint8[list]>.Err(error.custom("crypto.decryption", "decryption failed"));
             if (ciphertext.length != public_core.k || public_core.k < 2 * asym_hash.output_length(hash) + 2) {
+                blinding.wipe_limbs(factor);
                 return failure;
             }
             last c = rsa_core.os2ip_below(public_core, ciphertext);
             if (c.length == 0) {
+                blinding.wipe_limbs(factor);
                 return failure;
             }
-            last m = core.apply(c);
-            if (m.length == 0) {
+            last encoded = match (blinding.apply(core, c, factor)) {
+                Result.Ok(bytes) => bytes,
+                Result.Err(_) => new,
+            };
+            if (encoded.length == 0) {
                 return failure;
             }
-            last decoded = rsa_core.oaep_decode(hash, rsa_core.i2osp(public_core, m), label);
+            last decoded = rsa_core.oaep_decode(hash, encoded, label);
             if (decoded.length == 0) {
                 return failure;
             }
             return Result<uint8[list]>.Ok(decoded[0]);
         };
+
+        /// @brief Bytes from the object's generator, or else from `Entropy.os_bytes`.
+        let random_bytes = func(count: int) -> Result<uint8[list]> =>
+            if (has_generator) Result<uint8[list]>.Ok(generator.fill(count)) else entropy.os_bytes(count);
 
         export override let to_string = func -> string => "RsaOaep(<redacted>)";
     );

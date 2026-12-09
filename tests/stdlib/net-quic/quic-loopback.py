@@ -35,7 +35,13 @@ replays it with every capability denied, and checks the trace:
 10. checks 8 and 9 hold in tiers 0, 1, 2, 2 with the JIT and NEURA_TIER3=off
    with the JIT (on Windows, which has no JIT, those two run tier 2 with the
    JIT automatic), each recorded and replayed in the same setting, and check 8
-   under the shadow oracle (NEURA_TIER_CHECK=2).
+   under the shadow oracle (NEURA_TIER_CHECK=2);
+11. peer verification refuses (loopback/peer-verification.nra): a client
+   that trusts another CA or expects another server name gets
+   PermissionDenied and the server accepts nothing; a server that requires a
+   client certificate accepts no connection from a client without one (whose
+   own handshake may complete first) and no stream from it reaches the
+   server, while a client with a certificate from that CA is served.
 """
 
 import argparse
@@ -281,6 +287,44 @@ def tiers(neura, root, program):
     assert shadow.stdout == expected, ("shadow", shadow.stdout, shadow.stderr)
 
 
+def peer_verification(neura, openssl, root, cert, key):
+    """Check 11: what a QUIC handshake refuses, with certificates made here."""
+    def make(*arguments):
+        run([str(openssl), *arguments])
+    other_key, other = root / "other.key", root / "other.pem"
+    ca_key, ca = root / "client-ca.key", root / "client-ca.pem"
+    client_key, client_request, client = root / "client.key", root / "client.csr", root / "client.pem"
+    extensions = root / "client.ext"
+    curve = ["-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes"]
+    make("req", "-x509", *curve, "-days", "2", "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost",
+         "-keyout", str(other_key), "-out", str(other))
+    make("req", "-x509", *curve, "-days", "2", "-subj", "/CN=client CA", "-addext", "basicConstraints=critical,CA:TRUE",
+         "-addext", "keyUsage=critical,keyCertSign", "-keyout", str(ca_key), "-out", str(ca))
+    make("req", *curve, "-subj", "/CN=client", "-keyout", str(client_key), "-out", str(client_request))
+    extensions.write_text("extendedKeyUsage=clientAuth\nbasicConstraints=CA:FALSE\n")
+    make("x509", "-req", "-in", str(client_request), "-CA", str(ca), "-CAkey", str(ca_key), "-days", "2",
+         "-extfile", str(extensions), "-out", str(client))
+    here = pathlib.Path(__file__).parent / "loopback"
+    image = root / "peer-verification.nvr"
+    run([str(neura), "build", str(here / "peer-verification.nra"), "-o", str(image)])
+    out = run([str(neura), "run", "--allow-net", "--allow-fs", str(image), "--", str(cert), str(key), str(other),
+               str(ca), str(client), str(client_key)])
+    lines = out.splitlines()
+    assert len(lines) == 10, out
+    assert lines[0:2] == ["control, trusted and named: connected, reply 2 bytes", "  server: stream read 2 bytes"], out
+    # Another CA, here one whose certificate also names localhost, and another name.
+    assert lines[2:6] == ["untrusted CA: refused, PermissionDenied", "  server: no connection, TimedOut",
+                          "wrong server name: refused, PermissionDenied", "  server: no connection, TimedOut"], out
+    # TLS 1.3 lets the client finish before the server checks its (missing)
+    # certificate, so the client may see its connection fail only afterwards;
+    # what matters is that the server never accepts it and nothing is served.
+    assert lines[6].startswith("no client certificate: ") and "reply 2 bytes" not in lines[6], out
+    assert lines[7] == "  server: no connection, TimedOut", out
+    assert lines[8:10] == ["client certificate from the CA: connected, reply 2 bytes",
+                           "  server: stream read 2 bytes"], out
+    return lines[6]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--neura", type=pathlib.Path, required=True)
@@ -329,6 +373,9 @@ def main():
         assert replayed == resume_expected, replayed
         print("PASS session tickets resume, by address and by name, both sides report the peer, and the replay "
               "reproduces it", flush=True)
+        refused = peer_verification(args.neura, args.openssl, root, cert, key)
+        print(f"PASS peer verification: another CA and another name are refused, and a server requiring a client "
+              f"certificate serves none without one ({refused!r}) but serves one from its CA", flush=True)
         size = 300000
         for mode, expected in (("close", "client closed"), ("exit", "client ends without closing")):
             client, server = no_tasks(args.neura, root, cert, key, mode, size)

@@ -2610,6 +2610,16 @@ NEURA_TEST(host, application_services_check_order_and_limits) {
     expect_ok(call("neura.app.log", {i32(2), text("note"), flat({"a", "b"})}), "log");
     check_equal(exchange.logged, std::string("note"), "logged message");
     expect_error(call("neura.app.log", {i32(9), text("x"), flat({})}), host_error::invalid_input, "log level");
+    // A field cannot reuse a key of the record itself, which a log pipeline
+    // would read in its place.
+    for (const auto* reserved : {"time_ms", "level", "request_id", "message", "truncated"}) {
+        exchange.logged.clear();
+        expect_error(call("neura.app.log", {i32(2), text("forged"), flat({"ok", "1", reserved, "x"})}),
+                     host_error::invalid_input, std::string("a field named ") + reserved);
+        check(exchange.logged.empty(), std::string("nothing logged for ") + reserved);
+    }
+    expect_ok(call("neura.app.log", {i32(2), text("note"), flat({"Level", "x", "levels", "y"})}),
+              "names that only resemble a reserved key");
     expect_ok(call("neura.app.metric", {text("orders_total"), i32(1), i64(3)}), "counter");
     expect_ok(call("neura.app.metric", {text("queue:depth"), i32(2), i64(-4)}), "gauge");
     expect_error(call("neura.app.metric", {text("9lives"), i32(1), i64(1)}), host_error::invalid_input, "metric name");

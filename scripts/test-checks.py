@@ -1269,6 +1269,27 @@ def migrate_reading() -> None:
          str(["int[list]", "(int, string)[list]", "Map<string, int[list]>[list]", "T[][list]", "int[list]", None,
               None, "f.Box<T>[list]"]))
 
+    # list-suffix-text.py rewrites `[list]` in text the compiler does not
+    # read: `->` is an arrow, and a suffix with no element is left alone, so
+    # every line ends (a function type in parentheses once looped).
+    text = load_script("list-suffix-text")
+    same("list-suffix-text: elements, nesting, arrows and suffixes left alone", str([text.convert(line) for line in (
+        "let x: int[list] = new;", "(int, string)[list]", "Map<string, int[list]>[list]", "T[][list]",
+        "int[list][list][]", "(func() -> int)[list]", "(func(int) -> (int, bool))[list]", "f.Box<T>[list]",
+        "Base$k[list]", "let a = [list];", "f(x)[list]", ") [list]", "Map<f(x)[list], int>[list]")]),
+         str([("let x: List<int> = new;", 0), ("List<(int, string)>", 0), ("List<Map<string, List<int>>>", 0),
+              ("List<T[]>", 0), ("List<List<int>>[]", 0), ("List<(func() -> int)>", 0),
+              ("List<(func(int) -> (int, bool))>", 0), ("List<f.Box<T>>", 0), ("List<Base$k>", 0),
+              ("let a = [list];", 1), ("f(x)[list]", 1), (") [list]", 1), ("List<Map<f(x)[list], int>>", 1)]))
+    with tempfile.TemporaryDirectory() as directory:
+        sample = Path(directory) / "sample.py"
+        sample.write_text("a = '(func() -> int)[list]'\nb = 'int[list]'\nc = 'f(x)[list]'\n", encoding="utf-8")
+        result = subprocess.run([sys.executable, str(SCRIPTS / "list-suffix-text.py"), f"{sample}:1,3"],
+                                capture_output=True, text=True, timeout=60)
+        same("list-suffix-text: only the lines given, and a suffix left alone is reported",
+             str((result.returncode, sample.read_text(encoding="utf-8"), result.stdout.count("left 1"))),
+             str((1, "a = 'List<(func() -> int)>'\nb = 'int[list]'\nc = 'f(x)[list]'\n", 1)))
+
     # A re-blessed expectation that no source edit reached is kept only where
     # each changed line is the old one with the printed tag form replaced.
     printed = module.CATEGORIES["tags"].printed

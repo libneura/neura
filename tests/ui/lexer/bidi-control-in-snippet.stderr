@@ -1,0 +1,12 @@
+error[E0261]: character literal holds more than one character
+ --> $DIR/bidi-control-in-snippet.nra:4:9
+  |
+4 | let a = '\u{202E}\u{202E}';
+  |         ^^^^^^^^^^^^^^^^^^ a character literal holds one character
+  |
+help: use double quotes for a string
+  |
+4 | let a = "\u{202E}\u{202E}";
+  |         ~~~~~~~~~~~~~~~~~~
+
+For more information about this error, try `neura explain E0261`.

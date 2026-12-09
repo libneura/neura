@@ -1131,7 +1131,26 @@ std::vector<std::string> Converter::word_names(const std::string& name, const Ir
         names.push_back(name + layout.suffixes[i]);
         // A `char` word is a uint32 in the image; the marker lets the
         // debugger show it as a character (docs/runtime/NVR.md, Names).
-        if (i < layout.words.size() && layout.words[i].kind == TypeKind::Char) names.back() += nvr::char_name_marker;
+        if (i >= layout.words.size()) continue;
+        if (layout.words[i].kind == TypeKind::Char) names.back() += nvr::char_name_marker;
+        // An array or list of characters, nested or not.
+        // A single word may be stored as its handle: the binding's type says
+        // what it holds.
+        const auto* element = layout.suffixes.size() == 1 ? &type : &layout.words[i];
+        const auto* const word = element;
+        while ((element->kind == TypeKind::Array || element->kind == TypeKind::List) && !element->arguments.empty())
+            element = &element->arguments.front();
+        if (element == word) continue;
+        if (element->kind == TypeKind::Char) {
+            names.back() += nvr::char_elements_marker;
+        } else if (inline_value(*element)) {
+            // A tuple element: the positions of its char words.
+            std::string positions;
+            const auto& words = value_layout(*element, Span{}).words;
+            for (std::size_t w = 0; w < words.size(); ++w)
+                if (words[w].kind == TypeKind::Char) positions += (positions.empty() ? "" : ",") + std::to_string(w);
+            if (!positions.empty()) names.back() += std::string(nvr::char_elements_marker) + "@" + positions;
+        }
     }
     return names;
 }
@@ -1967,7 +1986,9 @@ void Converter::names() {
     // A NAME section that marks a char word declares NVR 1.15, so a tool
     // from before the marker does not read it as part of the name.
     const auto marked = [](const std::vector<std::string>& list) {
-        return std::ranges::any_of(list, [](const std::string& name) { return name.ends_with(nvr::char_name_marker); });
+        return std::ranges::any_of(list, [](const std::string& name) {
+            return name.ends_with(nvr::char_name_marker) || name.find(nvr::char_elements_marker) != std::string::npos;
+        });
     };
     if (marked(names.globals) || std::ranges::any_of(names.fields, marked) || std::ranges::any_of(names.slots, marked))
         image_.minor_version = std::max(image_.minor_version, nvr::char_names_minor_version);

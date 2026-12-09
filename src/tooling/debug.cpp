@@ -99,17 +99,50 @@ bool changed_since_compilation(const fs::path& path, const SourceFile& compiled)
     return util::normalize_crlf(read_text(path)) != compiled.text();
 }
 
-// A character's display: the character in quotes when it is printable, and
-// its code point. The value is a Unicode scalar value (lowering lets no
-// other value be a `char`); any other word shows as its code point alone.
+// Whether a character shows escaped: the controls, the code points that
+// reorder or join the text around them (bidi controls, zero-width and
+// format characters, variation selectors, tags), the combining marks of the
+// common blocks, which would join the quote, the separators, private use
+// and noncharacters.
+bool escaped_character(std::uint32_t code) {
+    struct Range { std::uint32_t first, last; };
+    static constexpr Range ranges[] = {
+        {0x0000, 0x001F}, {0x007F, 0x00A0}, {0x00AD, 0x00AD}, {0x0300, 0x036F}, {0x061C, 0x061C},
+        {0x1AB0, 0x1AFF}, {0x180B, 0x180F}, {0x1DC0, 0x1DFF}, {0x200B, 0x200F}, {0x2028, 0x202E},
+        {0x2060, 0x206F}, {0x20D0, 0x20FF}, {0xD800, 0xF8FF}, {0xFDD0, 0xFDEF}, {0xFE00, 0xFE0F},
+        {0xFE20, 0xFE2F}, {0xFEFF, 0xFEFF}, {0xFFF9, 0xFFFB}, {0xE0000, 0xE007F}, {0xE0100, 0xE01EF},
+        {0xF0000, 0x10FFFF},
+    };
+    if ((code & 0xFFFE) == 0xFFFE) return true;
+    return std::ranges::any_of(ranges, [&](const Range& r) { return code >= r.first && code <= r.last; });
+}
+
+// A character's display: the character in quotes, as a literal writes it,
+// and its code point. A character that `escaped_character` names is its
+// escape, `'\u{202E}' U+202E`, so that the display cannot reorder or hide
+// text. The value is a Unicode scalar value (lowering lets no other value be
+// a `char`); any other word shows as its code point alone.
 std::string character_text(std::uint32_t code) {
     char point[16];
     std::snprintf(point, sizeof point, "U+%04X", static_cast<unsigned>(code));
     if (code > 0x10FFFF || (code >= 0xD800 && code <= 0xDFFF)) return std::string(point) + " <not a scalar value>";
-    if (code < 0x20 || code == 0x7F || (code >= 0x80 && code < 0xA0)) return point;
     std::string text = "\'";
-    if (code == '\'' || code == '\\') text += '\\';
-    if (code < 0x80) {
+    if (code == '\'' || code == '\\') {
+        text += '\\';
+        text += static_cast<char>(code);
+    } else if (code == '\n') {
+        text += "\\n";
+    } else if (code == '\t') {
+        text += "\\t";
+    } else if (code == '\r') {
+        text += "\\r";
+    } else if (code == 0) {
+        text += "\\0";
+    } else if (escaped_character(code)) {
+        char escape[16];
+        std::snprintf(escape, sizeof escape, "\\u{%X}", static_cast<unsigned>(code));
+        text += escape;
+    } else if (code < 0x80) {
         text += static_cast<char>(code);
     } else if (code < 0x800) {
         text += static_cast<char>(0xC0 | (code >> 6));
@@ -276,12 +309,27 @@ struct InspectedValue {
     // A `char`: a uint32 code point whose word the NAME section marks, or a
     // character literal of an expression. It shows as the character.
     bool character = false;
+    // An array or list whose elements, nested or not, are `char` ("*"), or
+    // tuples whose words at these positions are ("0,2"); empty otherwise.
+    std::string characters{};
 };
 
 using DebugWords = std::span<const nvm::DebugValue>;
 using WordNames = std::span<const std::string>;
 constexpr std::string_view any_marker = ".$any.tag";
 constexpr std::string_view char_marker = nvr::char_name_marker;
+constexpr std::string_view chars_marker = nvr::char_elements_marker;
+
+// Where a word's name has the marker of a collection of characters, and
+// what it marks: "*" for characters, or the char words of a tuple.
+std::optional<std::pair<std::size_t, std::string>> characters_marked(std::string_view name) {
+    const auto at = name.find(chars_marker);
+    if (at == std::string_view::npos || at == 0) return std::nullopt;
+    const auto rest = name.substr(at + chars_marker.size());
+    if (rest.empty()) return std::pair{at, std::string("*")};
+    if (rest.size() < 2 || rest.front() != '@') return std::nullopt;
+    return std::pair{at, std::string(rest.substr(1))};
+}
 
 // The character a code point names, as an InspectedValue of type char.
 InspectedValue character_value(nvm::DebugValue raw) {
@@ -305,6 +353,8 @@ private:
         enum class Kind { Locals, Globals, Children } kind = Kind::Locals;
         FrameRef frame{};
         nvm::DebugValue value;
+        // The value is an array or list of characters (InspectedValue).
+        std::string characters{};
     };
     enum class Step { Continue, Into, Over, Out };
 
@@ -402,6 +452,60 @@ private:
     template <typename TypeAt, typename Visit>
     void bindings(WordNames names, std::size_t size, TypeAt type_at, Visit visit) const;
     InspectedValue inspect(DebugWords words, WordNames names, std::size_t width = 0) const;
+    // A tuple element of an array or list, which the runtime shows as the
+    // text of its words, `(112, 2)`: the words that NAME marks as `char`
+    // show as characters. Only a tuple of numbers is read back, whose text
+    // splits at its commas.
+    nvm::DebugValue tuple_with_characters(nvm::DebugValue raw, std::string_view positions) const {
+        const auto layout = image_->types[raw.type].reference;
+        if (layout >= image_->layouts.size()) return raw;
+        const auto& fields = image_->layouts[layout].fields;
+        std::vector<bool> marks(fields.size());
+        for (std::string_view rest = positions; !rest.empty();) {
+            const auto comma = rest.find(',');
+            const auto part = rest.substr(0, comma);
+            std::size_t position = 0;
+            const auto [end, error] = std::from_chars(part.data(), part.data() + part.size(), position);
+            if (error != std::errc{} || end != part.data() + part.size() || position >= marks.size()) return raw;
+            marks[position] = true;
+            rest = comma == std::string_view::npos ? std::string_view{} : rest.substr(comma + 1);
+        }
+        const bool numbers = std::ranges::all_of(fields, [&](std::uint32_t field) {
+            if (field >= image_->types.size()) return false;
+            const auto kind = image_->types[field].kind;
+            return kind == nvr::TypeKind::Unsigned || kind == nvr::TypeKind::Signed || kind == nvr::TypeKind::Bool;
+        });
+        std::string_view text = raw.text;
+        if (!numbers || !text.starts_with('(') || !text.ends_with(')')) return raw;
+        text = text.substr(1, text.size() - 2);
+        std::string shown = "(";
+        for (std::size_t c = 0; c < fields.size(); ++c) {
+            const auto comma = text.find(", ");
+            const auto part = text.substr(0, comma);
+            std::uint32_t code = 0;
+            const auto [end, error] = std::from_chars(part.data(), part.data() + part.size(), code);
+            const bool marked = marks[c] && error == std::errc{} && end == part.data() + part.size();
+            shown += (c ? ", " : "") + (marked ? character_text(code) : std::string(part));
+            if (comma == std::string_view::npos) {
+                if (c + 1 != fields.size()) return raw;
+                break;
+            }
+            text = text.substr(comma + 2);
+        }
+        raw.text = shown + ")";
+        return raw;
+    }
+    // An element of an array or list: a character when the collection's
+    // elements are, and a nested array or list of characters in turn.
+    InspectedValue element(const nvm::DebugValue& raw, const std::string& characters) const {
+        if (characters.empty() || !raw.initialized || !image_ || raw.type >= image_->types.size()) return {raw};
+        const auto& type = image_->types[raw.type];
+        if (type.kind == nvr::TypeKind::Aggregate) return {characters == "*" ? raw : tuple_with_characters(raw, characters)};
+        if (characters == "*" && type.kind == nvr::TypeKind::Unsigned && type.width == 32) return character_value(raw);
+        InspectedValue result{raw};
+        if (type.kind == nvr::TypeKind::Array || type.kind == nvr::TypeKind::List) result.characters = characters;
+        return result;
+    }
     Json variable(std::string name, const InspectedValue& value);
     Json variables(const Json& arguments);
     Json evaluate(const Json& arguments);
@@ -601,6 +705,7 @@ void Adapter::bindings(WordNames names, std::size_t size, TypeAt type_at, Visit 
         const auto width = any_width(tail, size - i, [&](std::size_t offset) { return type_at(i + offset); });
         if (width) name.remove_suffix(any_marker.size());
         else if (name.ends_with(char_marker) && name.size() > char_marker.size()) name.remove_suffix(char_marker.size());
+        else if (const auto marked = characters_marked(name)) name = name.substr(0, marked->first);
         visit(i, name, width);
         i += width ? width : 1;
     }
@@ -613,10 +718,12 @@ InspectedValue Adapter::inspect(DebugWords words, WordNames names, std::size_t w
             image_ && image_->minor_version >= nvr::char_names_minor_version && words[0].type < image_->types.size() &&
             image_->types[words[0].type].kind == nvr::TypeKind::Unsigned && image_->types[words[0].type].width == 32)
             return character_value(words[0]);
-        if (words.size() >= 2 && names.size() >= 2) {
-            return {policy_value(words[0], &words[1], names[0], names[1])};
-        }
-        return {words[0]};
+        InspectedValue result{words.size() >= 2 && names.size() >= 2 ? policy_value(words[0], &words[1], names[0], names[1])
+                                                                     : words[0]};
+        if (const auto marked = names.empty() ? std::nullopt : characters_marked(names[0]);
+            marked && image_ && image_->minor_version >= nvr::char_names_minor_version)
+            result.characters = marked->second;
+        return result;
     }
     if (!std::ranges::all_of(words.first(width), &nvm::DebugValue::initialized)) {
         return {{nvr::absent, 0, false, "<uninitialized>", 0}, true};
@@ -666,7 +773,7 @@ Json Adapter::variable(std::string name, const InspectedValue& inspected) {
     int reference = 0;
     if (value.initialized && value.children != 0) {
         reference = reference_sequence_++;
-        variables_.emplace(reference, Variables{Variables::Kind::Children, {}, value});
+        variables_.emplace(reference, Variables{Variables::Kind::Children, {}, value, inspected.characters});
     }
     Json result{{"name", std::move(name)}, {"value", value.text}, {"type", inspected.any ? "any" : inspected.character ? "char" : type_name(value)},
                 {"variablesReference", reference},
@@ -1340,7 +1447,10 @@ Json Adapter::variables(const Json& arguments) {
                             : "[" + std::to_string(index_offset + i) + "]";
             }
             const auto tail = i < names.size() ? names.subspan(i) : WordNames{};
-            result.push_back(variable(std::move(displayed), inspect(raw.subspan(i), tail, width)));
+            auto inspected = inspect(raw.subspan(i), tail, width);
+            if (reference.kind == Variables::Kind::Children && name.empty())
+                inspected = element(raw[i], reference.characters);
+            result.push_back(variable(std::move(displayed), inspected));
         });
     };
     if (reference.kind == Variables::Kind::Locals) {
@@ -1523,6 +1633,11 @@ InspectedValue Adapter::expression(std::string_view text, const FrameRef& select
             // the storage behind it is not the field's value.
             auto found = std::ranges::find(names, field);
             if (found == names.end()) found = std::ranges::find(names, field + std::string(char_marker));
+            if (found == names.end())
+                found = std::ranges::find_if(names, [&](const std::string& name) {
+                    const auto marked = characters_marked(name);
+                    return marked && std::string_view(name).substr(0, marked->first) == field;
+                });
             const bool marked = found == names.end();
             if (marked) found = std::ranges::find(names, field + std::string(any_marker));
             const auto index = static_cast<std::size_t>(found - names.begin());
@@ -1823,7 +1938,7 @@ InspectedValue Adapter::expression(std::string_view text, const FrameRef& select
                     const auto index = integer_index(index_value, result.raw.children);
                     const auto values = adapter.execution_->debug_children(result.raw.type, result.raw.bits, static_cast<std::size_t>(index), 1);
                     if (values.empty() || !values.front().initialized) throw std::runtime_error("element is not initialized");
-                    result = {values.front()};
+                    result = adapter.element(values.front(), result.characters);
                 } else break;
             }
             --depth;
@@ -1890,6 +2005,17 @@ InspectedValue Adapter::expression(std::string_view text, const FrameRef& select
             // this remains precise for uint64 even on hosts with 64-bit
             // long double. Boolean equality is handled separately.
             bool equal = false, less = false;
+            // A char compares only with a char, as in the language: no
+            // integer stands for a character (docs/lang/Types.md, Characters).
+            if (left.character != right.character) {
+                const auto named = [&](const InspectedValue& value) {
+                    return value.character ? std::string("char") : adapter.type_name(value.raw);
+                };
+                throw std::runtime_error("'" + std::string(op) + "' compares a char only with a char, not " +
+                                         named(left) + " with " + named(right) +
+                                         "; write a character literal, or read the code point with 'as uint32' in "
+                                         "the program");
+            }
             if ((left.raw.text == "true" || left.raw.text == "false") && (right.raw.text == "true" || right.raw.text == "false")) {
                 equal = truth(left) == truth(right); less = !truth(left) && truth(right);
             } else {

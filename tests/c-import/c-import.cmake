@@ -213,6 +213,18 @@ foreach(line IN ITEMS "export let strlen = func(text: c_segment.MemorySegment) -
         message(FATAL_ERROR "c-bindings nullability.h lacks '${line}':\n${qualified_stdout}")
     endif()
 endforeach()
+# A _Nonnull pointer argument is tested by the import itself, whatever
+# segments the library can make: address 0 traps before the call.
+foreach(line IN ITEMS "export let strlen = func(text: c_segment.MemorySegment) -> uint64 {\n        return c_value.as_uint64(neura_call_strlen().invoke(neura_present(text)));"
+        "or func(text: string) -> uint64 {\n        return c_value.as_uint64(neura_call_strlen().invoke(text));"
+        "neura_call_qsort().invoke(neura_present(base), count, width, neura_present(compare));"
+        "let neura_segment: c_segment.MemorySegment? = if (segment.address() == 0) nil else segment;")
+    string(FIND "${qualified_stdout}" "${line}" found)
+    if(found EQUAL -1)
+        message(FATAL_ERROR "c-bindings nullability.h does not test a _Nonnull argument: lacks '${line}':\n"
+                            "${qualified_stdout}")
+    endif()
+endforeach()
 
 file(WRITE "${TEST_DIR}/reserved.nra"
      "import c(\"reserved-names.h\") as r;\nimport Std.DynamicForeign.MemorySegment as m;\n"
@@ -296,6 +308,27 @@ if(NOT CMAKE_HOST_WIN32)
         endif()
     endforeach()
 endif()
+# A segment at address 0 passed where the C function declares _Nonnull
+# traps instead of reaching C: at the call (nil class reference), or earlier
+# where the library refuses to make such a segment (null segment).
+file(WRITE "${TEST_DIR}/null-argument.nra"
+     "import Std.Io.Console as console;\nimport Std.Program as program;\n"
+     "import Std.DynamicForeign.MemorySegment as segments;\nimport c(\"nullability.h\") as nullable;\n"
+     "export let Main = module : program.Entry (\n"
+     "    export override let main = func(args: string[]) -> program.ExitCode {\n"
+     "        let below = segments.of_address(-8) as segments.MemorySegment;\n"
+     "        console.print_line(\"before\");\n"
+     "        console.print_line(nullable.strlen(below.reinterpret(8).as_slice_from(8)).to_string());\n"
+     "        return program.ExitCode.Ok;\n    };\n);\n")
+expect_ok(null_argument_build build null-argument.nra -o null-argument.nvr)
+foreach(tier 0 1 2)
+    neura(null_argument run --tier=${tier} --allow-native null-argument.nvr)
+    if(NOT null_argument_stdout STREQUAL "before\n" OR
+       NOT null_argument_stderr MATCHES "trap: (nil class reference|explicit program failure \\(trap reason 3\\): invalid argument: null segment)")
+        message(FATAL_ERROR "a segment at address 0 should trap before reaching a _Nonnull parameter at tier ${tier}:"
+                            " status ${null_argument_status}\n${null_argument_stdout}${null_argument_stderr}")
+    endif()
+endforeach()
 execute_process(COMMAND "${CMAKE_COMMAND}" -E env NEURA_LIBCLANG=/no/such/libclang.so "${NEURA}" check c-import.nra
                 WORKING_DIRECTORY "${TEST_DIR}" RESULT_VARIABLE status ERROR_VARIABLE stderr)
 if(status STREQUAL "0" OR NOT stderr MATCHES "C imports need libclang")

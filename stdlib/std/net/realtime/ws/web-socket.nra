@@ -11,7 +11,7 @@ import Std.Net.Realtime.Ws.Heartbeat as heartbeat;
 import * from Std.Net.Realtime.Ws.Message;
 import * from Std.Core.Optional;
 import Std.Net.Realtime.Ws.PermessageDeflate as permessage;
-import * from Std.Random.Random;
+import * from Std.Random.RandomSource;
 import * from Std.Core.Result;
 import Std.Text.Strings as strings;
 import Std.Net.TcpStream as tcp;
@@ -26,17 +26,16 @@ import * from Std.Core.Unit;
 /// happened elsewhere (an HTTP/2 or HTTP/3 extended CONNECT stream, RFC 8441 and RFC 9220). `StreamTransport`
 /// adapts read and write functions, such as those of a `Std.Net.TcpStream`, to a byte transport.
 ///
-/// `receive` returns the next whole data message. Control frames are handled inside it: a ping is answered with
-/// a pong carrying the same payload, a pong is noted, and a close frame is answered with a close frame (the
-/// closing handshake, section 7.1.5) after which `receive` returns `None`. A protocol violation fails the
-/// connection: the endpoint sends a close frame with the matching status (1002, 1007, 1009), closes the
-/// transport, and `receive` returns the `ProtocolFailure`. The end of the byte stream without a close frame is a
-/// failure with status 1006, which is never sent. `send` fragments a message into frames of at most
-/// `max_fragment_size` bytes; frames a client sends are masked with fresh keys from the `Random`, which must be
-/// `Random.secure()` in production (RFC 6455 section 5.3: a key an intermediary can predict defeats the masking;
-/// a seeded generator, or one from `from_entropy`, makes every key predictable, so use one only in tests). `close` sends
-/// a close frame with status 1000, reads until the peer's close frame arrives (discarding data), and closes the
-/// transport.
+/// `receive` returns the next whole data message. Control frames are handled inside it: a ping is answered with a pong
+/// carrying the same payload, a pong is noted, and a close frame is answered with a close frame (the closing
+/// handshake, section 7.1.5) after which `receive` returns `None`. A protocol violation fails the connection: the
+/// endpoint sends a close frame with the matching status (1002, 1007, 1009), closes the transport, and `receive`
+/// returns the `ProtocolFailure`. The end of the byte stream without a close frame is a failure with status 1006,
+/// which is never sent. `send` fragments a message into frames of at most `max_fragment_size` bytes; frames a client
+/// sends are masked with fresh keys from the `RandomSource`, which must be `SecureRandom.create()` in production (RFC
+/// 6455 section 5.3: a key an intermediary can predict defeats the masking; a seeded `Random`, or one from
+/// `Random.from_entropy`, makes every key predictable, so use one only in tests). `close` sends a close frame with
+/// status 1000, reads until the peer's close frame arrives (discarding data), and closes the transport.
 ///
 /// The one extension is permessage-deflate (RFC 7692), when `WebSocketOptions.permessage_deflate` is set. A
 /// client offers it with the request's extension offer (`PermessageDeflate.ClientOffer`) and checks the
@@ -158,7 +157,7 @@ export let WebSocket = module (
         /// @brief Which end this is.
         export last role: frames.Role;
         /// @brief The source of masking keys.
-        last random: Random;
+        last random: RandomSource;
         /// @brief The size limits.
         last options: WebSocketOptions;
         /// @brief Decodes received bytes into frames.
@@ -194,7 +193,7 @@ export let WebSocket = module (
 
         /// @brief A connection whose handshake is done; `leftover` holds bytes read past the handshake, and
         /// `extension` the agreed permessage-deflate parameters, if any (none in the form without it).
-        export let init = func(bytes: Transport<uint8[list], uint8[list]>, endpoint: frames.Role, masks: Random,
+        export let init = func(bytes: Transport<uint8[list], uint8[list]>, endpoint: frames.Role, masks: RandomSource,
             limits: WebSocketOptions, agreed: Optional<string>, leftover: uint8[list]) {
             transport = bytes;
             role = endpoint;
@@ -206,7 +205,7 @@ export let WebSocket = module (
             assembler = new MessageAssembler(limits.max_message_size);
             decoder = new frames.FrameDecoder(endpoint, limits.max_frame_size, 0);
             decoder.push(leftover);
-        } or func(bytes: Transport<uint8[list], uint8[list]>, endpoint: frames.Role, masks: Random,
+        } or func(bytes: Transport<uint8[list], uint8[list]>, endpoint: frames.Role, masks: RandomSource,
             limits: WebSocketOptions, agreed: Optional<string>, leftover: uint8[list],
             deflate_params: Optional<permessage.DeflateParams>) {
             transport = bytes;
@@ -539,10 +538,10 @@ export let WebSocket = module (
     /// @brief Wraps a transport whose opening handshake already happened (for instance an HTTP/2 or HTTP/3
     /// stream opened by extended CONNECT), with the permessage-deflate parameters that handshake agreed, if any.
     .NoDiscard
-    export let over_upgraded = func(bytes: Transport<uint8[list], uint8[list]>, role: frames.Role, random: Random,
+    export let over_upgraded = func(bytes: Transport<uint8[list], uint8[list]>, role: frames.Role, random: RandomSource,
         options: WebSocketOptions, protocol: Optional<string>) -> WebSocket =>
             new WebSocket(bytes, role, random, options, protocol, new)
-        or func(bytes: Transport<uint8[list], uint8[list]>, role: frames.Role, random: Random,
+        or func(bytes: Transport<uint8[list], uint8[list]>, role: frames.Role, random: RandomSource,
             options: WebSocketOptions, protocol: Optional<string>, deflate_params: Optional<permessage.DeflateParams>)
         -> WebSocket => new WebSocket(bytes, role, random, options, protocol, new, deflate_params);
 
@@ -554,7 +553,7 @@ export let WebSocket = module (
     /// closed.
     .NoDiscard
     export let connect = func(bytes: Transport<uint8[list], uint8[list]>, request: handshake.ClientRequest,
-        random: Random, options: WebSocketOptions) -> Result<WebSocket> {
+        random: RandomSource, options: WebSocketOptions) -> Result<WebSocket> {
         last sent = bytes.send(strings.to_bytes(request.to_text()));
         match (sent) {
             Result.Err(problem) => {
@@ -609,7 +608,7 @@ export let WebSocket = module (
     /// (426 and Sec-WebSocket-Version for a wrong version), the transport is closed, and the validation error
     /// is returned.
     .NoDiscard
-    export let accept = func(bytes: Transport<uint8[list], uint8[list]>, supported: string[list], random: Random,
+    export let accept = func(bytes: Transport<uint8[list], uint8[list]>, supported: string[list], random: RandomSource,
         options: WebSocketOptions) -> Result<WebSocket> {
         last read = read_head(bytes);
         match (read) {

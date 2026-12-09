@@ -3,17 +3,15 @@ import Std.Core.Internal.HostError as host_error;
 import Std.Math.Math as maths;
 import * from Std.Core.Result;
 import Std.Core.UInt64 as uint64s;
-import * from Std.Core.Optional;
-import Std.Crypto.Random.ChaCha20Drbg as drbgs;
+import * from Std.Random.RandomSource;
 
-/// @brief A pseudo-random generator: xoshiro256** over four uint64 words (Stdlib.md section 12.2), or, from
-/// `secure()`, the library's ChaCha20 DRBG seeded from the operating system.
+/// @brief A pseudo-random generator: xoshiro256** over four uint64 words (Stdlib.md section 12.2).
 ///
 /// Every wrapping operation follows the uint64 recipes of section 7.2. The same seed gives the same results
-/// from every member on every runtime. `seeded` and `from_entropy` give xoshiro256**, which is not suitable for
-/// secrets or for any value a peer must not predict: four consecutive outputs reveal its whole state, and with it
-/// every earlier and later output. `secure()` gives a cryptographic generator with the same members; use it for
-/// protocol values such as DNS query IDs, WebSocket masking keys and trace IDs.
+/// from every member on every runtime, and no member makes a host request, so a `Random` works inside a
+/// parallel map and anywhere else host requests are refused. It is not suitable for secrets or for any value a
+/// peer must not predict: four consecutive outputs reveal its whole state, and with it every earlier and later
+/// output. For those, pass `Std.Random.SecureRandom.create()` where a `RandomSource` is taken.
 /// @see [Std.Random.Random](https://github.com/libneura/neura/wiki/Stdlib-Random-Random)
 .Since("0.1.0")
 export let Random = module (
@@ -22,7 +20,7 @@ export let Random = module (
 
     /// @brief A deterministic xoshiro256** generator with an optional cached normal sample.
     .[Final, NotThreadSafe]
-    export let Random = class (
+    export let Random = class implements RandomSource (
         /// @brief The first word of the xoshiro256** state.
         let s0: uint64;
         /// @brief The second word of the xoshiro256** state.
@@ -31,10 +29,6 @@ export let Random = module (
         let s2: uint64;
         /// @brief The fourth word of the xoshiro256** state.
         let s3: uint64;
-        /// @brief Whether the output comes from `drbg` instead of the xoshiro256** state.
-        let backed: bool = false;
-        /// @brief The cryptographic source of a generator from `secure()`.
-        let drbg: Optional<drbgs.ChaCha20Drbg> = Optional<drbgs.ChaCha20Drbg>.None;
         /// @brief The second value of the last accepted Gaussian pair.
         let has_spare: bool = false;
         /// @brief The cached normal sample when a second value is available.
@@ -46,22 +40,10 @@ export let Random = module (
             s1 = b;
             s2 = c;
             s3 = d;
-        }
-        /// @brief A generator whose every output comes from `source`.
-        or func(seal: Seal, source: drbgs.ChaCha20Drbg) {
-            s0 = 0;
-            s1 = 0;
-            s2 = 0;
-            s3 = 0;
-            backed = true;
-            drbg = Optional<drbgs.ChaCha20Drbg>.Some(source);
         };
 
         /// @brief One step: rotate_left(s1 * 5, 7) * 9, then the state transition.
         export let next_uint64 = func -> uint64 {
-            if (backed) {
-                return little_endian(secure_bytes(8), 0);
-            }
             last output = times9(rotate(times5(s1), 7));
             last t = s1 << 17;
             s2 ^= s0;
@@ -134,9 +116,6 @@ export let Random = module (
             if (count < 0) {
                 trap_with_message("invalid argument: negative count");
             }
-            if (backed) {
-                return secure_bytes(count);
-            }
             last bytes: uint8[list] = new;
             while (bytes.length < count) {
                 let word = next_uint64();
@@ -186,18 +165,6 @@ export let Random = module (
             }
         };
 
-        /// @brief `count` bytes of the DRBG of a generator from `secure()`.
-        let secure_bytes = func(count: int) -> uint8[list] {
-            match (drbg) {
-                Optional.Some(source) => {
-                    return source.fill(count);
-                },
-                Optional.None => {
-                },
-            }
-            trap_with_message("invalid state: no secure source");
-        };
-
         /// @brief Names the generator; the state is never shown.
         export override let to_string = func -> string => "Random";
     );
@@ -217,21 +184,6 @@ export let Random = module (
         return new(Seal.Token, a, b, c, d);
     };
 
-    /// @brief A cryptographic generator with the members of every `Random`: its output comes from the library's
-    /// ChaCha20 DRBG (`Std.Crypto.Random.ChaCha20Drbg.fork_safe`), seeded with 32 bytes (256 bits) from the
-    /// operating system, which reseeds from the operating system after a fork or a VM clone. Use it for every
-    /// value a peer sees and must not predict, such as DNS query IDs, WebSocket masking keys, trace and span IDs,
-    /// and version 4 UUIDs. Its output cannot be reproduced; tests use `seeded`.
-    ///
-    /// Needs the entropy capability, here and for every later output. A denied or failed request is an Io error
-    /// (CapabilityDenied when denied); nothing falls back to a non-cryptographic generator. A crypto policy that
-    /// forbids `ChaCha20Drbg` traps, as the DRBG does.
-    .[NoDiscard, Since("0.3.1")]
-    export let secure = func -> Result<Random> {
-        last source = drbgs.fork_safe()?;
-        return Result<Random>.Ok(new Random(Seal.Token, source));
-    };
-
     /// @brief Carries the provider's entropy bytes or error code.
     let FillOutcome = enum (Ok(uint8[list]), Error(uint32));
     /// @brief Requests the specified byte count from the entropy provider.
@@ -240,8 +192,8 @@ export let Random = module (
     /// @brief A xoshiro256** generator whose four state words are 32 bytes from neura.entropy.fill, each read as a
     /// little-endian uint64 (all zero, which xoshiro256** cannot leave, is InvalidData). Each run gets other
     /// output, but the generator is not cryptographic and not suitable for secrets or for values a peer must not
-    /// predict: four consecutive outputs reveal its state. Use `secure()` for those. Needs the entropy capability; a
-    /// denied or failed request is an Io error (CapabilityDenied when denied).
+    /// predict: four consecutive outputs reveal its state. Use `SecureRandom.create()` for those. Needs the entropy
+    /// capability; a denied or failed request is an Io error (CapabilityDenied when denied).
     .NoDiscard
     export let from_entropy = func -> Result<Random> => match (fill_entropy(32)) {
         FillOutcome.Ok(bytes) => seeded_from(bytes),

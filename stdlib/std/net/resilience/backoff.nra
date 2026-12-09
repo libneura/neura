@@ -1,11 +1,11 @@
 import Std.Time.Duration as durations;
-import Std.Random.Random as randoms;
+import * from Std.Random.RandomSource;
 
 /// @brief Exponential backoff with optional jitter, drawn from an injected random source.
 ///
-/// A peer sees when each retry arrives, so with jitter it sees output of the generator: pass `Random.secure()` in
+/// A peer sees when each retry arrives, so with jitter it sees output of the generator: pass `SecureRandom.create()` in
 /// production when that generator also draws values a peer must not predict, or give the backoff a generator of
-/// its own. A seeded generator makes the delays predictable; use it in tests.
+/// its own. A seeded `Random` makes the delays predictable; use it in tests.
 ///
 /// For attempt `n` (the first retry is attempt 1) the ceiling is `c = min(cap, base * 2^(n - 1))` nanoseconds. With
 /// `u = next_float64()` uniform in [0, 1) from the injected generator, the delay is (following "Exponential Backoff
@@ -35,12 +35,12 @@ export let Backoff = module (
         /// @brief The jitter mode.
         last jitter: Jitter;
         /// @brief The random source.
-        last random: randoms.Random;
+        last random: RandomSource;
 
         /// @brief Backoff from `initial` doubling up to `maximum`. Traps with "invalid argument: <name>" unless
         /// `initial` is positive and `maximum` is at least `initial`.
         export let init = func(initial: durations.Duration, maximum: durations.Duration, spread: Jitter,
-            source: randoms.Random) {
+            source: RandomSource) {
             if (initial.to_nanos() <= 0) {
                 trap_with_message("invalid argument: initial");
             }
@@ -88,5 +88,5 @@ export let Backoff = module (
     /// @brief Exponential backoff with jitter.
     .NoDiscard
     export let exponential = func(initial: durations.Duration, maximum: durations.Duration, jitter: Jitter,
-        random: randoms.Random) -> Backoff => new Backoff(initial, maximum, jitter, random);
+        random: RandomSource) -> Backoff => new Backoff(initial, maximum, jitter, random);
 );

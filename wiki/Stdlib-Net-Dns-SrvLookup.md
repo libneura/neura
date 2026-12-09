@@ -38,7 +38,7 @@ The following public declarations are taken from the module source; each links t
   Text such as "10 60 5060 sip.example.com.".
 - **SrvLookup** · [`export let SrvLookup = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/srv-lookup.nra#L67)
   SRV lookups through a resolver. Tagged `.Final`, `.NotThreadSafe`.
-- **SrvLookup.SrvLookup** · [`export let init = func(stub: resolvers.StubResolver, source: Random)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/srv-lookup.nra#L74)
+- **SrvLookup.SrvLookup** · [`export let init = func(stub: resolvers.StubResolver, source: RandomSource)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/srv-lookup.nra#L74)
   A lookup over `stub` choosing with `source`.
 - **SrvLookup.SrvLookup** · [`export let lookup = func(service: string, proto: string, domain: string) -> Result<SrvTarget[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/srv-lookup.nra#L82)
   The ordered targets of `_service._proto.domain`; empty when the service is not available (no records, a name error, or the single target "."). Tagged `.NoDiscard`.
@@ -50,7 +50,7 @@ The following public declarations are taken from the module source; each links t
   The owner name "_service._proto.domain." (underscores added when missing). Tagged `.NoDiscard`.
 - **SrvLookup** · [`export let targets_from = func(records: messages.ResourceRecord[list]) -> SrvTarget[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/srv-lookup.nra#L127)
   The SRV targets among records. Tagged `.NoDiscard`.
-- **SrvLookup** · [`export let order_targets = func(targets: SrvTarget[list], source: Random) -> SrvTarget[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/srv-lookup.nra#L143)
+- **SrvLookup** · [`export let order_targets = func(targets: SrvTarget[list], source: RandomSource) -> SrvTarget[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/srv-lookup.nra#L143)
   Orders targets by priority, and within a priority by RFC 2782 weighted random selection. Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 

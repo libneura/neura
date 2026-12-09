@@ -4,7 +4,7 @@ import Std.Net.Realtime.Ws.Frame as frames;
 import Std.Net.Http.H2 as h2;
 import Std.Net.Realtime.Ws.Handshake as handshake;
 import * from Std.Core.Optional;
-import * from Std.Random.Random;
+import * from Std.Random.RandomSource;
 import * from Std.Core.Result;
 import Std.Text.Strings as strings;
 import Std.Net.Realtime.Ws.WebSocket as ws;
@@ -12,8 +12,8 @@ import Std.Net.Realtime.Ws.WebSocket as ws;
 /// @brief Bootstrapping WebSockets with the extended CONNECT method over HTTP/2 (RFC 8441) and HTTP/3
 /// (RFC 9220).
 ///
-/// The `Random` each function takes masks the frames the client sends: pass `Random.secure()` in production; a
-/// seeded generator makes the masking keys predictable (see `WebSocket`).
+/// The `RandomSource` each function takes masks the frames the client sends: pass `SecureRandom.create()` in
+/// production; a seeded `Random` makes the masking keys predictable (see `WebSocket`).
 ///
 /// The request is `:method CONNECT` with `:protocol websocket`, `:scheme` (`https` for wss, `http` for ws),
 /// `:path` and `:authority`, plus `sec-websocket-version: 13` and the optional `sec-websocket-protocol`,
@@ -173,7 +173,7 @@ export let ExtendedConnect = module (
     /// and when the WebSocket closes. Needs the net capability, and the clock for TLS.
     .[NoDiscard, Since("0.3.1")]
     export let connect_http2 = func(secure: bool, authority: string, path: string, protocols: string[list],
-        random: Random, options: ws.WebSocketOptions) -> Result<ws.WebSocket> {
+        random: RandomSource, options: ws.WebSocketOptions) -> Result<ws.WebSocket> {
         last client = if (secure) h2.connect_client(authority, new h2.H2Settings())?
             else h2.connect_cleartext(authority, duration.of_seconds(30), new h2.H2Settings())?;
         match (open_on(client, path, protocols, random, options, true)) {
@@ -191,11 +191,11 @@ export let ExtendedConnect = module (
     /// `ws.handshake`, sending nothing, when the server's SETTINGS did not allow extended CONNECT. The caller keeps
     /// the connection: it stays open on failure and when the WebSocket closes.
     .[NoDiscard, Since("0.3.1")]
-    export let connect_http2_on = func(client: h2.H2Client, path: string, protocols: string[list], random: Random,
+    export let connect_http2_on = func(client: h2.H2Client, path: string, protocols: string[list], random: RandomSource,
         options: ws.WebSocketOptions) -> Result<ws.WebSocket> => open_on(client, path, protocols, random, options, false);
 
     /// @brief The extended CONNECT; when `owns`, the WebSocket's close also closes `client`.
-    let open_on = func(client: h2.H2Client, path: string, protocols: string[list], random: Random,
+    let open_on = func(client: h2.H2Client, path: string, protocols: string[list], random: RandomSource,
         options: ws.WebSocketOptions, owns: bool) -> Result<ws.WebSocket> {
         client.await_settings()?;
         if (!client.extended_connect()) {
@@ -239,7 +239,7 @@ export let ExtendedConnect = module (
     /// extended CONNECT.
     /// @stub no HTTP/3 or QUIC transport in the runtime
     .NoDiscard
-    export let connect_http3 = func(authority: string, path: string, protocols: string[list], random: Random,
+    export let connect_http3 = func(authority: string, path: string, protocols: string[list], random: RandomSource,
         options: ws.WebSocketOptions) -> Result<ws.WebSocket> {
         trap_with_message("unsupported: Std.Net.Realtime.Ws.ExtendedConnect.connect_http3 is not implemented in Neura 0.3.1 (no HTTP/3 or QUIC transport in the runtime)");
     };

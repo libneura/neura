@@ -2,7 +2,7 @@ import * from Std.Core.Comparable;
 import * from Std.Core.Error;
 import Std.Core.Hash as hashing;
 import * from Std.Core.Ordering;
-import * from Std.Random.Random;
+import * from Std.Random.RandomSource;
 import * from Std.Core.Result;
 
 /// @brief An immutable 128-bit identifier (Stdlib.md section 12.2), held as its first and last 8 bytes in
@@ -83,11 +83,11 @@ export let Uuid = module (
     /// @brief A version 4 identifier from 16 bytes of random.fill_bytes, with the version bits set to 0100 and
     /// the variant bits to 10.
     ///
-    /// Pass `Random.secure()` for an identifier others must not guess or predict (RFC 9562 section 6.9); a seeded
-    /// generator, or one from `from_entropy`, makes it predictable from the seed or from other output of the same
+    /// Pass `SecureRandom.create()` for an identifier others must not guess or predict (RFC 9562 section 6.9); a seeded
+    /// `Random`, or one from `Random.from_entropy`, makes it predictable from the seed or from other output of the same
     /// generator.
     .ThreadSafe
-    export let random = func(source: Random) -> Uuid {
+    export let random = func(source: RandomSource) -> Uuid {
         last bytes = source.fill_bytes(16);
         bytes[6] = (bytes[6] & 15) | 64;
         bytes[8] = (bytes[8] & 63) | 128;

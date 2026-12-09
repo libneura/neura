@@ -1,6 +1,6 @@
 // What an observer of one program sees: two traceparent headers, then the IDs of five DNS queries and one version
 // 4 UUID, all drawn from one Random. prediction.py recovers the generator's state from the headers and predicts
-// the rest. The argument picks the generator: `entropy` (Random.from_entropy) or `secure` (Random.secure).
+// the rest. The argument picks the generator: `entropy` (Random.from_entropy) or `secure` (SecureRandom.create).
 import Std.Io.Console as console;
 import Std.Program as program;
 import * from Std.Core.Result;
@@ -13,22 +13,35 @@ import Std.Net.Dns.ResolvConf as resolv_confs;
 import Std.Net.Dns.StubResolver as resolvers;
 import Std.Net.Mesh.TraceParent as parents;
 import Std.Random.Random as randoms;
+import * from Std.Random.RandomSource;
+import Std.Random.SecureRandom as secure_randoms;
 import Std.Random.Uuid as uuids;
 import Std.Time.FixedClock as fixed_clock;
 import Std.Time.Instant as instant;
 
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        last made = if (args[0] == "secure") randoms.secure() else randoms.from_entropy();
-        let source = randoms.seeded(0);
-        match (made) {
-            Result.Ok(generator) => {
-                source = generator;
-            },
-            Result.Err(problem) => {
-                console.print_line("error " + errors.message(problem));
-                return program.ExitCode.Failure;
-            },
+        let source: RandomSource = randoms.seeded(0);
+        if (args[0] == "secure") {
+            match (secure_randoms.create()) {
+                Result.Ok(generator) => {
+                    source = generator;
+                },
+                Result.Err(problem) => {
+                    console.print_line("error " + errors.message(problem));
+                    return program.ExitCode.Failure;
+                },
+            }
+        } else {
+            match (randoms.from_entropy()) {
+                Result.Ok(generator) => {
+                    source = generator;
+                },
+                Result.Err(problem) => {
+                    console.print_line("error " + errors.message(problem));
+                    return program.ExitCode.Failure;
+                },
+            }
         }
         console.print_line("traceparent " + parents.start(source, true).to_header());
         console.print_line("traceparent " + parents.start(source, true).to_header());

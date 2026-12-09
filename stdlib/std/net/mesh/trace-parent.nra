@@ -1,7 +1,7 @@
 import Std.Core.Error as errors;
 import Std.Core.Hash as hashing;
 import * from Std.Core.Result;
-import * from Std.Random.Random;
+import * from Std.Random.RandomSource;
 
 /// @brief The W3C Trace Context `traceparent` header: version, 16-byte trace id, 8-byte parent id and trace flags.
 ///
@@ -164,7 +164,7 @@ export let TraceParent = module (
 
     /// @brief `count` random bytes from `random` that are not all zero (drawn again in the rare all-zero case).
     .NoDiscard
-    export let random_id = func(random: Random, count: int) -> uint8[list] {
+    export let random_id = func(random: RandomSource, count: int) -> uint8[list] {
         while (true) {
             last bytes = random.fill_bytes(count);
             return unless (all_zero(bytes)) bytes;
@@ -175,11 +175,11 @@ export let TraceParent = module (
     /// @brief A new trace: a random trace id (with the random-trace-id flag set), a random parent id, and the
     /// sampled flag set to `sample`.
     ///
-    /// The IDs go to every peer the header reaches: pass `Random.secure()` in production. A seeded generator, or
-    /// one from `from_entropy`, makes them predictable, and from them every other value the same generator gives,
-    /// such as DNS query IDs or WebSocket masking keys; use it only in tests.
+    /// The IDs go to every peer the header reaches: pass `SecureRandom.create()` in production. A seeded `Random`, or
+    /// one from `Random.from_entropy`, makes them predictable, and from them every other value the same generator
+    /// gives, such as DNS query IDs or WebSocket masking keys; use it only in tests.
     .NoDiscard
-    export let start = func(random: Random, sample: bool) -> TraceParent {
+    export let start = func(random: RandomSource, sample: bool) -> TraceParent {
         last trace = random_id(random, TraceIdBytes);
         last parent = random_id(random, ParentIdBytes);
         return new TraceParent(0, trace, parent, RandomTraceIdFlag + (if (sample) SampledFlag else 0));

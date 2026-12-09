@@ -3,7 +3,7 @@ import Std.Time.Duration as durations;
 import Std.Core.Error as errors;
 import Std.Net.Resilience.LoadBalancer as balancers;
 import Std.Math.Math as maths;
-import Std.Random.Random as randoms;
+import * from Std.Random.RandomSource;
 import * from Std.Core.Result;
 import * from Std.Core.Unit;
 
@@ -11,8 +11,8 @@ import * from Std.Core.Unit;
 /// `PeakEwma`: power of two choices over a cost that combines a latency estimate with pending requests.
 ///
 /// The draws show in which endpoint each request reaches, which others can observe: a generator that also gives values
-/// a peer must not predict, such as DNS query IDs or WebSocket masks, must be `Random.secure()`, or give this one a
-/// generator of its own. A seeded generator makes the choices predictable; use it in tests.
+/// a peer must not predict, such as DNS query IDs or WebSocket masks, must be `SecureRandom.create()`, or give this
+/// one a generator of its own. A seeded `Random` makes the choices predictable; use it in tests.
 ///
 /// Each endpoint keeps a latency estimate `rtt` in nanoseconds, starting at `default_rtt`, and the monotonic time
 /// `stamp` of its last update. Observing a latency `x` at time `now` (the injected clock's monotonic reading) does:
@@ -42,7 +42,7 @@ export let PeakEwma = module (
         /// @brief The decay time constant in nanoseconds.
         last tau: float64;
         /// @brief The random source.
-        last random: randoms.Random;
+        last random: RandomSource;
         /// @brief The monotonic clock.
         last clock: Clock;
 
@@ -50,7 +50,7 @@ export let PeakEwma = module (
         /// reading at construction (zero if the clock fails then). Traps with "invalid argument: <name>" unless
         /// `decay` is positive and `default_rtt` is not negative.
         export let init = func(targets: Endpoint[list], decay: durations.Duration, default_rtt: durations.Duration,
-            source: randoms.Random, time: Clock) {
+            source: RandomSource, time: Clock) {
             if (decay.to_nanos() <= 0) {
                 trap_with_message("invalid argument: decay");
             }
@@ -156,6 +156,6 @@ export let PeakEwma = module (
     /// `default_rtt`.
     .NoDiscard
     export let of = func<Endpoint>(endpoints: Endpoint[list], tau: durations.Duration, default_rtt: durations.Duration,
-        random: randoms.Random, clock: Clock) -> PeakEwma<Endpoint> =>
+        random: RandomSource, clock: Clock) -> PeakEwma<Endpoint> =>
             new PeakEwma<Endpoint>(endpoints, tau, default_rtt, random, clock);
 );

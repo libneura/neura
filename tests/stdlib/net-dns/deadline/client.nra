@@ -1,5 +1,6 @@
-// One DNS exchange with a one-second limit against the peer that deadline.py runs: `udp`, `tcp` or `dot`, then the
-// port, and for `dot` the CA file the peer's certificate is in. Prints the outcome: "answer <id>" or the error kind.
+// One DNS exchange with a one-second limit against the peer that deadline.py runs: `udp`, `tcp`, `dot` or `doh`, then
+// the port, and for `dot` the CA file the peer's certificate is in. Prints the outcome: "answer <id>" or the error
+// kind.
 import Std.Io.Console as console;
 import Std.Program as program;
 import Std.Core.Error as errors;
@@ -9,7 +10,9 @@ import Std.Net.Core.SocketAddr as socket_addrs;
 import Std.Net.Dns.DnsTransport as transports;
 import Std.Net.Dns.Message as messages;
 import Std.Net.Dns.Name as names;
+import Std.Net.Dns.DohTransport as doh;
 import Std.Net.Dns.DotTransport as dot;
+import Std.Net.Http as http;
 import Std.Time.SystemClock as system_clock;
 import Std.Net.Dns.TcpDnsTransport as tcp_dns;
 import Std.Net.Tls.TlsConfig as tls_config;
@@ -28,6 +31,10 @@ let App = module:program.Entry (
         let transport: transports.DnsTransport = new tcp_dns.TcpDnsTransport(server, limit);
         if (args[0] == "udp") {
             transport = new udp_dns.UdpDnsTransport(server, limit);
+        }
+        if (args[0] == "doh") {
+            transport = new doh.DohTransport(new http.Client(), "http://127.0.0.1:" + args[1] + "/dns-query", false,
+                limit);
         }
         if (args[0] == "dot") {
             last settings = tls_config.builder();

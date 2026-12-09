@@ -22,7 +22,7 @@ The following public declarations are taken from the module source; each links t
   How the delay is spread below its ceiling.
 - **Backoff** · [`export let Backoff = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/backoff.nra#L30)
   Exponential backoff with jitter. Tagged `.Final`, `.NotThreadSafe`.
-- **Backoff.Backoff** · [`export let init = func(initial: durations.Duration, maximum: durations.Duration, spread: Jitter, source: randoms.Random)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/backoff.nra#L42)
+- **Backoff.Backoff** · [`export let init = func(initial: durations.Duration, maximum: durations.Duration, spread: Jitter, source: RandomSource)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/backoff.nra#L42)
   Backoff from `initial` doubling up to `maximum`. Traps with "invalid argument: <name>" unless `initial` is positive and `maximum` is at least `initial`.
 - **Backoff.Backoff** · [`export let ceiling = func(attempt: int) -> durations.Duration`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/backoff.nra#L58)
   The ceiling `min(cap, base * 2^(attempt - 1))`; `attempt` must be at least 1, else the call traps with "invalid argument: attempt".
@@ -30,7 +30,7 @@ The following public declarations are taken from the module source; each links t
   The delay before retry `attempt`, drawing one random value for `Full` and `Equal` jitter.
 - **Backoff.Backoff** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/backoff.nra#L80)
   Text such as "Backoff(PT0.1S to PT10S, Full jitter)".
-- **Backoff** · [`export let exponential = func(initial: durations.Duration, maximum: durations.Duration, jitter: Jitter, random: randoms.Random) -> Backoff`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/backoff.nra#L90)
+- **Backoff** · [`export let exponential = func(initial: durations.Duration, maximum: durations.Duration, jitter: Jitter, random: RandomSource) -> Backoff`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/backoff.nra#L90)
   Exponential backoff with jitter. Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 

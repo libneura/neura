@@ -14,7 +14,7 @@ the UUID.
 
 1. Random.from_entropy(): the prediction matches. This checks that the
    attack works, and is what the documentation says of that generator.
-2. Random.secure(): the prediction does not match, nor can the state be
+2. SecureRandom.create(): the prediction does not match, nor can the state be
    recovered as xoshiro256**'s.
 """
 
@@ -144,7 +144,7 @@ def main():
                       f"prediction {'matches' if matched else 'does not match'}")
                 if matched != predictable:
                     failures.append(f"{mode}: expected the prediction to {'match' if predictable else 'fail'}")
-        # Without the entropy capability secure() fails; it never falls back.
+        # Without the entropy capability SecureRandom.create() fails; it never falls back.
         result = subprocess.run([args.neura, "run", "--deny-all", str(image), "--", "secure"], capture_output=True,
                                 text=True, timeout=120)
         print("secure, entropy denied:", result.stdout.strip())

@@ -11,6 +11,10 @@ keeps it busy without ever answering it:
    one byte every 0.1 s, which would take SECONDS in all.
 3. DoT: as TCP, over TLS (one record per byte), with a certificate made by
    the `openssl` command; skipped when there is none.
+4. DoH: the peer accepts an HTTP POST and sends a 200 response with the
+   answer one byte every 0.1 s, head and body alike. The deadline here is the
+   one `neura.http.fetch` enforces in the host over the whole fetch, so it
+   holds with the clock capability denied too.
 
 The result is a count, not a time: how many datagrams or bytes the peer had
 sent when the client's exchange ended. With one deadline the exchange ends
@@ -78,6 +82,40 @@ def tcp_peer(listener, seconds, counter, stop, context=None):
             time.sleep(INTERVAL)
 
 
+def doh_peer(listener, seconds, counter, stop):
+    connection, _ = listener.accept()
+    with connection:
+        received = b""
+        while b"\r\n\r\n" not in received:
+            chunk = connection.recv(4096)
+            if not chunk:
+                return
+            received += chunk
+        head, _, body = received.partition(b"\r\n\r\n")
+        length = 0
+        for line in head.split(b"\r\n")[1:]:
+            name, _, value = line.partition(b":")
+            if name.strip().lower() == b"content-length":
+                length = int(value.strip())
+        while len(body) < length:
+            chunk = connection.recv(4096)
+            if not chunk:
+                return
+            body += chunk
+        response = (b"HTTP/1.1 200 OK\r\nContent-Type: application/dns-message\r\nContent-Length: "
+                    + str(len(ANSWER)).encode() + b"\r\n\r\n" + ANSWER)
+        steps = min(len(response), int(seconds / INTERVAL))
+        for index in range(steps):
+            if stop.is_set():
+                break
+            try:
+                connection.sendall(response[index:index + 1])
+            except OSError:
+                break
+            counter[0] += 1
+            time.sleep(INTERVAL)
+
+
 def run(neura, image, mode, seconds, clock=True, tls=None):
     if mode == "udp":
         sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -92,12 +130,16 @@ def run(neura, image, mode, seconds, clock=True, tls=None):
     stop = threading.Event()
     if mode == "udp":
         peer = threading.Thread(target=udp_peer, args=(sock, seconds, counter, stop))
+    elif mode == "doh":
+        peer = threading.Thread(target=doh_peer, args=(sock, seconds, counter, stop))
     else:
         context = tls[0] if mode == "dot" else None
         peer = threading.Thread(target=tcp_peer, args=(sock, seconds, counter, stop, context))
     peer.start()
     grants = ["--deny-all", "--allow-net"] + (["--allow-clock"] if clock else [])
     extra = []
+    if mode == "doh":
+        grants.append("--allow-http-client")
     if mode == "dot":
         grants.append("--allow-fs")
         extra = [str(tls[1])]
@@ -119,7 +161,7 @@ def main():
     with tempfile.TemporaryDirectory() as scratch:
         image = pathlib.Path(scratch) / "client.nvr"
         subprocess.run([args.neura, "build", str(HERE / "client.nra"), "-o", str(image)], check=True)
-        modes = ["udp", "tcp"]
+        modes = ["udp", "tcp", "doh"]
         tls = None
         openssl = shutil.which("openssl")
         if openssl:
@@ -149,11 +191,13 @@ def main():
             if counts[1] > 2 * max(counts[0], 1):
                 failures.append(f"{mode}: the wait grew with the peer: {counts}")
             # Without the clock capability each wait gets the whole limit, and an exchange waits at most
-            # WAITS_WITHOUT_CLOCK times.
+            # WAITS_WITHOUT_CLOCK times. The host's fetch deadline does not need the capability, so DoH keeps
+            # the bound of the runs above.
             result, sent = run(args.neura, image, mode, 6.0, clock=False, tls=tls)
             output = result.stdout.strip()
             print(f"{mode} peer for 6 s, clock denied: {output!r}, the peer sent {sent}")
-            if output != "error TimedOut" or sent > WAITS_WITHOUT_CLOCK + 1:
+            bound = int(6.0 / INTERVAL) // 3 if mode == "doh" else WAITS_WITHOUT_CLOCK + 1
+            if output != "error TimedOut" or sent > bound:
                 failures.append(f"{mode}, clock denied: {output!r} after {sent} peer steps")
     for failure in failures:
         print("FAIL:", failure)

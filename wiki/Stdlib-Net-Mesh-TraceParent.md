@@ -64,10 +64,10 @@ The following public declarations are taken from the module source; each links t
   The version-00 header value.
 - **TraceParent** · [`export let parse = func(text: string) -> Result<TraceParent>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-parent.nra#L127)
   Parses a `traceparent` value by the rules described for the module. Tagged `.NoDiscard`.
-- **TraceParent** · [`export let random_id = func(random: Random, count: int) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-parent.nra#L167)
+- **TraceParent** · [`export let random_id = func(random: RandomSource, count: int) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-parent.nra#L167)
   `count` random bytes from `random` that are not all zero (drawn again in the rare all-zero case). Tagged `.NoDiscard`.
-- **TraceParent** · [`export let start = func(random: Random, sample: bool) -> TraceParent`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-parent.nra#L182)
-  A new trace: a random trace id (with the random-trace-id flag set), a random parent id, and the sampled flag set to `sample`. The IDs go to every peer the header reaches: pass `Random.secure()` in production. A seeded generator, or one from `from_entropy`, makes them predictable, and from them every other value the same generator gives, such as DNS query IDs or WebSocket masking keys; use it only in tests. Tagged `.NoDiscard`.
+- **TraceParent** · [`export let start = func(random: RandomSource, sample: bool) -> TraceParent`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-parent.nra#L182)
+  A new trace: a random trace id (with the random-trace-id flag set), a random parent id, and the sampled flag set to `sample`. The IDs go to every peer the header reaches: pass `SecureRandom.create()` in production. A seeded `Random`, or one from `Random.from_entropy`, makes them predictable, and from them every other value the same generator gives, such as DNS query IDs or WebSocket masking keys; use it only in tests. Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 
 ## Detailed contracts

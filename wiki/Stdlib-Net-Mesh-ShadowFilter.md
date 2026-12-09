@@ -22,7 +22,7 @@ The following public declarations are taken from the module source; each links t
   The rate that mirrors every request, in basis points.
 - **ShadowFilter** · [`export let ShadowFilter = class<Req, Resp> implements SimpleFilter<Req, Resp>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/shadow-filter.nra#L51)
   Mirrors requests to a channel that a shadow worker drains; never waits. Tagged `.Final`, `.NotThreadSafe`.
-- **ShadowFilter.ShadowFilter** · [`export let init = func(queue: channels.Sender<Req>, basis_points: int, source: Random)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/shadow-filter.nra#L65)
+- **ShadowFilter.ShadowFilter** · [`export let init = func(queue: channels.Sender<Req>, basis_points: int, source: RandomSource)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/shadow-filter.nra#L65)
   A filter mirroring `basis_points` of 10000 requests to `queue`. A rate outside 0 to 10000 traps with "invalid argument: basis_points".
 - **ShadowFilter.ShadowFilter** · [`export let apply = func(request: Req, next: Service<Req, Resp>) -> Result<Resp>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/shadow-filter.nra#L73)
   Offers the request to the channel when selected, then calls `next` and returns its answer.
@@ -34,7 +34,7 @@ The following public declarations are taken from the module source; each links t
   Text such as "ShadowFilter(500 bp, 3 mirrored, 1 dropped)".
 - **ShadowFilter** · [`export let ConcurrentShadowFilter = class<Req, Resp> implements SimpleFilter<Req, Resp>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/shadow-filter.nra#L105)
   Mirrors requests to a shadow task that runs beside the primary call; returns after both. Tagged `.Final`, `.NotThreadSafe`.
-- **ShadowFilter.ConcurrentShadowFilter** · [`export let init = func(target: func(Req) -> Result<Resp>, basis_points: int, source: Random)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/shadow-filter.nra#L119)
+- **ShadowFilter.ConcurrentShadowFilter** · [`export let init = func(target: func(Req) -> Result<Resp>, basis_points: int, source: RandomSource)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/shadow-filter.nra#L119)
   A filter mirroring `basis_points` of 10000 requests to `target`. A rate outside 0 to 10000 traps with "invalid argument: basis_points".
 - **ShadowFilter.ConcurrentShadowFilter** · [`export let apply = func(request: Req, next: Service<Req, Resp>) -> Result<Resp>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/shadow-filter.nra#L128)
   When selected, spawns the shadow call, calls `next` in this task, waits for the shadow, and returns the primary answer; otherwise just calls `next`.
@@ -60,9 +60,9 @@ The following public declarations are taken from the module source; each links t
   Text such as "WorkerReport(3 handled, 1 failed)".
 - **ShadowFilter** · [`export let run_worker = func<Req, Resp>(queue: channels.Receiver<Req>, shadow: func(Req) -> Result<Resp>) -> WorkerReport`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/shadow-filter.nra#L196)
   Calls `shadow` for each request received from `queue`, in order, until the channel is closed (or this task is cancelled); run it with `spawn` in the scope that serves requests. Tagged `.NoDiscard`.
-- **ShadowFilter** · [`export let of_percent = func<Req, Resp>(queue: channels.Sender<Req>, percent: int, random: Random) -> ShadowFilter<Req, Resp>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/shadow-filter.nra#L225)
+- **ShadowFilter** · [`export let of_percent = func<Req, Resp>(queue: channels.Sender<Req>, percent: int, random: RandomSource) -> ShadowFilter<Req, Resp>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/shadow-filter.nra#L225)
   A non-blocking filter mirroring `percent` % (0 to 100) of requests to `queue`. Tagged `.NoDiscard`.
-- **ShadowFilter** · [`export let concurrent_percent = func<Req, Resp>(shadow: func(Req) -> Result<Resp>, percent: int, random: Random) -> ConcurrentShadowFilter<Req, Resp>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/shadow-filter.nra#L235)
+- **ShadowFilter** · [`export let concurrent_percent = func<Req, Resp>(shadow: func(Req) -> Result<Resp>, percent: int, random: RandomSource) -> ConcurrentShadowFilter<Req, Resp>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/shadow-filter.nra#L235)
   A concurrent filter mirroring `percent` % (0 to 100) of requests to `shadow`. Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 

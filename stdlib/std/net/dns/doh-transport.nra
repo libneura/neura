@@ -5,6 +5,7 @@ import Std.Net.Dns.Message as messages;
 import * from Std.Core.Result;
 import Std.Text.Strings as strings;
 import Std.Net.Dns.DnsTransport as transports;
+import Std.Time.Duration as durations;
 
 /// @brief DNS over HTTPS (RFC 8484) over `Std.Net.Http.Client`.
 ///
@@ -14,6 +15,12 @@ import Std.Net.Dns.DnsTransport as transports;
 /// content type (section 4.2) and decode as a DNS message; its ID is then set back to the query's own ID so the
 /// resolver's matching works. It can use an injected `Std.Net.Http.Transport` or the client's default
 /// `neura.http.fetch` transport. The default needs the HTTP client capability and HTTPS support in the host.
+///
+/// Each request carries one deadline for the whole exchange (`ClientRequest.set_deadline`): `limit` when one is
+/// given, otherwise none, which `neura.http.fetch` reads as 30 seconds. The default transport enforces it in the
+/// host over name resolution, connect, TLS, the request, redirects and the complete response, so a server that
+/// sends its answer a byte at a time cannot extend the wait; the exchange fails with TimedOut. An injected
+/// transport receives the deadline on the request and is responsible for keeping it.
 /// @see [Std.Net.Dns.DohTransport](https://github.com/libneura/neura/wiki/Stdlib-Net-Dns-DohTransport)
 .Since("0.3.0")
 export let DohTransport = module (
@@ -30,12 +37,24 @@ export let DohTransport = module (
         export last url: string;
         /// @brief Whether GET is used instead of POST.
         export last use_get: bool;
+        /// @brief The deadline of each exchange; zero leaves the transport's default (30 seconds for the host's).
+        .Since("0.3.1")
+        export last limit: durations.Duration;
 
         /// @brief A transport over `carrier` to `endpoint`, with GET when `get` is true.
         export let init = func(carrier: http.Client, endpoint: string, get: bool) {
             client = carrier;
             url = endpoint;
             use_get = get;
+            limit = durations.of_nanos(0);
+        }
+        /// @brief As the other form, with `budget` as the deadline of each exchange (a negative one traps with
+        /// "invalid argument: negative deadline" at the first exchange).
+        or func(carrier: http.Client, endpoint: string, get: bool, budget: durations.Duration) {
+            client = carrier;
+            url = endpoint;
+            use_get = get;
+            limit = budget;
         };
 
         /// @brief A stream transport (HTTP responses are never truncated for size).
@@ -44,6 +63,9 @@ export let DohTransport = module (
         /// @brief One DoH exchange.
         export let exchange = func(query: messages.Message) -> Result<messages.Message> {
             last request = if (use_get) get_request(url, query)? else post_request(url, query)?;
+            if (limit.to_nanos() != 0) {
+                request.set_deadline(limit);
+            }
             last response = decode_response(client.send(request)?)?;
             response.header.id = query.header.id;
             return Result<messages.Message>.Ok(response);

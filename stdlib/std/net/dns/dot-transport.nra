@@ -18,7 +18,9 @@ import Std.Time.SystemClock as system_clock;
 /// server (`set_server_name`) so the certificate is checked against it; RFC 7858 itself names no ALPN token, so
 /// none is set here. After the handshake, whose limit is the configuration's, the query and the response share
 /// one limit (`limit`, `DefaultLimit` unless given; `DnsTransport.ExchangeDeadline`), so a server that sends its
-/// answer a byte at a time cannot extend the wait.
+/// answer a byte at a time cannot extend the wait. An exchange therefore takes at most the handshake timeout plus
+/// `limit` (the connect waits under the handshake timeout too); with the clock capability denied, `limit` is
+/// replaced by at most 32 waits of `limit` each, as `ExchangeDeadline` describes.
 /// @see [Std.Net.Dns.DotTransport](https://github.com/libneura/neura/wiki/Stdlib-Net-Dns-DotTransport)
 .Since("0.3.0")
 export let DotTransport = module (

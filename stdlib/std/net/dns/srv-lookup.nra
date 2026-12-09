@@ -3,17 +3,17 @@ import Std.Core.Hash as hashing;
 import Std.Net.Core.IpAddr as ips;
 import Std.Net.Dns.Message as messages;
 import Std.Net.Dns.Name as names;
-import * from Std.Random.Random;
+import * from Std.Random.RandomSource;
 import * from Std.Core.Result;
 import * from Std.Net.Core.SocketAddr;
 import Std.Net.Dns.StubResolver as resolvers;
 
 /// @brief SRV service discovery (RFC 2782) over a `StubResolver`, with target ordering by priority and weighted
-/// random selection from an injected `Random`.
+/// random selection from an injected `RandomSource`.
 ///
-/// The draws show in the order in which targets are tried, which others can observe: a generator that also gives values
-/// a peer must not predict, such as DNS query IDs or WebSocket masks, must be `Random.secure()`, or give this one a
-/// generator of its own. A seeded generator makes the order predictable; use it in tests.
+/// The draws show in the order in which targets are tried, which others can observe: a generator that also gives
+/// values a peer must not predict, such as DNS query IDs or WebSocket masks, must be `SecureRandom.create()`, or give
+/// this one a generator of its own. A seeded `Random` makes the order predictable; use it in tests.
 ///
 /// `order_targets` follows the "Weight" paragraph of RFC 2782 literally: lowest priority first; within one
 /// priority, repeatedly place the zero-weight records first, sum the weights, pick a uniform number from 0 to the
@@ -68,10 +68,10 @@ export let SrvLookup = module (
         /// @brief The resolver.
         last resolver: resolvers.StubResolver;
         /// @brief The source for weighted selection.
-        last random: Random;
+        last random: RandomSource;
 
         /// @brief A lookup over `stub` choosing with `source`.
-        export let init = func(stub: resolvers.StubResolver, source: Random) {
+        export let init = func(stub: resolvers.StubResolver, source: RandomSource) {
             resolver = stub;
             random = source;
         };
@@ -140,7 +140,7 @@ export let SrvLookup = module (
 
     /// @brief Orders targets by priority, and within a priority by RFC 2782 weighted random selection.
     .NoDiscard
-    export let order_targets = func(targets: SrvTarget[list], source: Random) -> SrvTarget[list] {
+    export let order_targets = func(targets: SrvTarget[list], source: RandomSource) -> SrvTarget[list] {
         last out: SrvTarget[list] = new;
         last priorities: int[list] = new;
         for (let target in targets) {

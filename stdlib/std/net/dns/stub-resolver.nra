@@ -5,7 +5,7 @@ import Std.Net.Core.IpAddr as ips;
 import Std.Net.Dns.Message as messages;
 import Std.Net.Dns.Name as names;
 import * from Std.Core.Optional;
-import * from Std.Random.Random;
+import * from Std.Random.RandomSource;
 import Std.Net.Dns.ResolvConf as resolv_confs;
 import * from Std.Core.Result;
 import Std.Text.Strings as strings;
@@ -27,14 +27,14 @@ import Std.Net.Dns.UdpDnsTransport as udp_dns;
 ///   fewer dots is tried with each search domain first, then as is. The next candidate is tried after a name
 ///   error or a no-data answer; the first answer with records wins; otherwise the first no-data answer, else the
 ///   last name error, is returned.
-/// - **Network.** Each query gets a fresh random 16-bit ID (from the injected `Random`) and, with `edns0`, an OPT
-///   record offering 1232 bytes. The ID is half of what an off-path attacker must guess to forge an answer (RFC
-///   5452): pass `Random.secure()` in production. A seeded generator, or one from `from_entropy`, makes the IDs
-///   predictable, from the seed or from other output of the same generator; use it only in tests. A response must have QR set, the query's ID and exactly the query's question;
-///   anything else counts as a failed try. SERVFAIL, REFUSED, NOTIMP and FORMERR move on to the next server. A
-///   truncated (TC) datagram response is retried over the server's stream transport (RFC 1035 section
-///   4.2.2); without one the exchange fails with `dns.truncated`. The servers are tried in order, `attempts`
-///   rounds; with `rotate` each query starts one server further on.
+/// - **Network.** Each query gets a fresh random 16-bit ID (from the injected `RandomSource`) and, with `edns0`, an
+///   OPT record offering 1232 bytes. The ID is half of what an off-path attacker must guess to forge an answer (RFC
+///   5452): pass `SecureRandom.create()` in production. A seeded `Random`, or one from `Random.from_entropy`, makes
+///   the IDs predictable, from the seed or from other output of the same generator; use it only in tests. A response
+///   must have QR set, the query's ID and exactly the query's question; anything else counts as a failed try.
+///   SERVFAIL, REFUSED, NOTIMP and FORMERR move on to the next server. A truncated (TC) datagram response is retried
+///   over the server's stream transport (RFC 1035 section 4.2.2); without one the exchange fails with `dns.truncated`.
+///   The servers are tried in order, `attempts` rounds; with `rotate` each query starts one server further on.
 /// - **CNAME chasing.** An answer holding a CNAME for the name asked is followed, first inside the same response
 ///   and then with a new query, at most `MaxCnameChain` links; a loop or a longer chain fails with
 ///   `dns.cname_chain`.
@@ -171,13 +171,13 @@ export let StubResolver = module (
         /// @brief The split-horizon routes.
         last routes: Route[list] = new;
         /// @brief The source of query IDs.
-        last ids: Random;
+        last ids: RandomSource;
         /// @brief The rotation counter.
         let rotation: int = 0;
 
         /// @brief A resolver. With no servers every network lookup fails with `dns.no_servers`.
         export let init = func(settings: resolv_confs.ResolvConf, table: hosts_files.HostsFile, store: caches.DnsCache,
-            upstreams: Upstream[list], random: Random) {
+            upstreams: Upstream[list], random: RandomSource) {
             config = settings;
             hosts = table;
             cache = store;
@@ -541,7 +541,8 @@ export let StubResolver = module (
     /// @brief A resolver whose servers come from `settings` through `upstreams_for`.
     .NoDiscard
     export let from_config = func(settings: resolv_confs.ResolvConf, table: hosts_files.HostsFile, store: caches.DnsCache,
-        random: Random) -> StubResolver => new StubResolver(settings, table, store, upstreams_for(settings), random);
+        random: RandomSource) -> StubResolver =>
+            new StubResolver(settings, table, store, upstreams_for(settings), random);
 
     /// @brief Checks that a response answers a query: QR set, the same ID and the same single question. Err
     /// (Custom `dns.mismatch`) otherwise.

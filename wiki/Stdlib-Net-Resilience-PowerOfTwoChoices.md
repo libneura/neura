@@ -20,7 +20,7 @@ The following public declarations are taken from the module source; each links t
 
 - **PowerOfTwoChoices** · [`export let PowerOfTwoChoices = class<Endpoint> implements balancers.LoadBalancer<Endpoint>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/power-of-two-choices.nra#L24)
   Least pending of two random endpoints. Tagged `.Final`, `.NotThreadSafe`.
-- **PowerOfTwoChoices.PowerOfTwoChoices** · [`export let init = func(targets: Endpoint[list], source: randoms.Random)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/power-of-two-choices.nra#L33)
+- **PowerOfTwoChoices.PowerOfTwoChoices** · [`export let init = func(targets: Endpoint[list], source: RandomSource)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/power-of-two-choices.nra#L33)
   A balancer over a copy of `targets` drawing from `source`.
 - **PowerOfTwoChoices.PowerOfTwoChoices** · [`export let pick = func -> Result<balancers.Selection<Endpoint>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/power-of-two-choices.nra#L42)
   The less loaded of two random distinct endpoints.
@@ -32,7 +32,7 @@ The following public declarations are taken from the module source; each links t
   The pending requests of endpoint `index`.
 - **PowerOfTwoChoices.PowerOfTwoChoices** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/power-of-two-choices.nra#L77)
   Text such as "PowerOfTwoChoices(3 endpoints)".
-- **PowerOfTwoChoices** · [`export let of = func<Endpoint>(endpoints: Endpoint[list], random: randoms.Random) -> PowerOfTwoChoices<Endpoint>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/power-of-two-choices.nra#L83)
+- **PowerOfTwoChoices** · [`export let of = func<Endpoint>(endpoints: Endpoint[list], random: RandomSource) -> PowerOfTwoChoices<Endpoint>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/power-of-two-choices.nra#L83)
   A P2C balancer over a copy of `endpoints`. Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 

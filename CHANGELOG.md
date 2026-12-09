@@ -19,7 +19,7 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 
 ### Added
 
-- `Std.Random.Random.secure()` returns a `Random` with the same members whose output comes from the library's ChaCha20 DRBG (`Std.Crypto.Random.ChaCha20Drbg.fork_safe`), seeded with 256 bits from the operating system; it fails with the entropy capability's error and never falls back. `Std.Net.Core.IpAddr` gains `unmapped`, `is_unspecified`, `is_private`, `is_link_local`, `is_multicast` and `is_documentation`. [Standard library](docs/lang/Stdlib.md)
+- `Std.Random.RandomSource`, the interface of `next_uint64`, `next_int_below`, `next_float64` and `fill_bytes`, which `Random` implements, and `Std.Random.SecureRandom`, which implements it over the library's ChaCha20 DRBG (`Std.Crypto.Random.ChaCha20Drbg.fork_safe`), seeded with 256 bits from the operating system: `SecureRandom.create()` fails with the entropy capability's error and never falls back. `Random` stays a pure generator that makes no host request. `Std.Net.Core.IpAddr` gains `unmapped`, `is_unspecified`, `is_private`, `is_link_local`, `is_multicast` and `is_documentation`. [Standard library](docs/lang/Stdlib.md)
 - `UdpDnsTransport` and `TcpDnsTransport` take an optional `Std.Time.Clock`, and `DotTransport` an optional limit and clock. [Std.Net.Dns](docs/lang/Stdlib.md)
 - The negated type test `x !is T`, and `if (x !is name: T)` with the narrowing of `is not`; `!is` is one operator, and `x ! is T` is E0201 with a fix that removes the space.
 - The `if` expression `if (c) a else b`, wherever an expression stands but at the start of a statement; an arm extends as far right as it can, `else if` nests to the right, and `return if (c) a else b;` returns its value. An arm that begins with `{` is E0289.
@@ -103,7 +103,7 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 
 ### Changed
 
-- `Random.from_entropy()` requests 32 bytes and seeds all four words of the state (it requested 8); all-zero bytes are `InvalidData`. Values from a seeded generator or from `from_entropy` are predictable from other output of the same generator: the documentation of every network API that takes a `Random` (DNS query IDs, WebSocket masking keys and handshake keys, trace and span IDs, retry jitter, version 4 UUIDs) says to pass `Random.secure()` in production. [Standard library](docs/lang/Stdlib.md)
+- `Random.from_entropy()` requests 32 bytes and seeds all four words of the state (it requested 8); all-zero bytes are `InvalidData`. Values from a seeded generator or from `from_entropy` are predictable from other output of the same generator: the network APIs that took a `Random` (DNS query IDs and SRV selection, WebSocket masking keys and handshake keys, trace and span IDs, retry jitter, load balancer and shadow choice, version 4 UUIDs) take a `RandomSource`, so a seeded `Random` still works, and their documentation says to pass `SecureRandom.create()` in production. [Standard library](docs/lang/Stdlib.md)
 - The time limit of a `UdpDnsTransport` or `TcpDnsTransport` covers the whole exchange rather than each receive or read; `DotTransport` has a 30-second limit by default. A DNS answer's TTL with the top bit set reads as 0 (RFC 2181 section 8), and an SOA MINIMUM likewise for negative caching. `DnsCache.negative_ttl` takes the queried name and counts only an SOA whose owner is that name or an ancestor of it. [Std.Net.Dns](docs/lang/Stdlib.md)
 - The range tests of `Ipv6Addr` (`is_loopback`, `is_unspecified`, `is_multicast`, `is_link_local`, `is_documentation`) and `IpAddr.is_loopback` look through an IPv4-mapped address to the IPv4 address it maps: `::ffff:127.0.0.1` is loopback. The runtime's address services read only the forms `inet_pton` accepts as numeric addresses; other text such as `127.1` or `0x7f.0.0.1` is a host name, which no name service answers (`NotFound`). [Host services](docs/runtime/NVM.md#host-services)
 - `Idna.to_unicode` checks the labels it decodes as `to_ascii` does and returns its error for one that fails. [Standard library](docs/lang/Stdlib.md)
@@ -307,9 +307,9 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 ### Security
 
 - The Unix-domain socket services check a pathname socket's path with the file grant before the path is used, as the file services do; abstract names need only the network grant.
-- `Random.secure()` gives values that other output does not predict; the documentation of every library API that takes a `Random` and sends what it draws to a peer (DNS query IDs, WebSocket masks and keys, trace identifiers, jitter, UUIDs, endpoint and target choice) says to pass it in production.
+- `SecureRandom` gives values that other output does not predict; every library API that sends what it draws to a peer (DNS query IDs, WebSocket masks and keys, trace identifiers, jitter, UUIDs, endpoint and target choice) takes it, and its documentation says to pass it in production.
 - The stub resolver caches a negative answer for a name only from the servers that serve that name, and only with an SOA of an enclosing zone.
-- A DNS exchange over UDP, TCP or TLS has one deadline for the whole exchange.
+- A DNS exchange over UDP, TCP or TLS has one deadline for the whole exchange. `DohTransport` takes an optional deadline for each exchange, which the host's fetch enforces over the whole request and response.
 - The address services and the library's address parser agree on which text is a numeric address, and the address range tests apply to IPv4-mapped addresses.
 - `Idna.to_unicode` returns only names that pass the IDNA validity checks.
 - eBPF attachment paths are checked with the file grant and the number of attachments per program is bounded.

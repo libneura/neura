@@ -44,7 +44,7 @@ let AcmeTests = module (
             "f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEU", "x_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5a0")));
     };
 
-    // SRV-14: the members are validated, so text cannot shape the hashed JSON (the audit's collision pair), and
+    // the members are validated, so text cannot shape the hashed JSON (a known collision pair), and
     // RSA integers are minimal and EC coordinates have the curve's length.
     export let test_thumbprints_refuse_unvalidated_members = func {
         assert_code("acme.key", acme.ec_thumbprint("P-256", "X\",\"y\":\"Y", "Z"));
@@ -93,7 +93,7 @@ let AcmeTests = module (
         test.assert_equal_string("acme-tls/1", acme.AcmeTlsAlpn);
     };
 
-    // SRV-15: RFC 8555 section 8.4 puts the record of a wildcard identifier at the base domain, and the name
+    // RFC 8555 section 8.4 puts the record of a wildcard identifier at the base domain, and the name
     // must be a host name.
     export let test_dns01_record_name_strips_wildcard_and_validates = func {
         test.assert_equal_string("_acme-challenge.example.com", test.assert_ok<string>(acme.dns01_record_name("*.example.com")));
@@ -418,7 +418,7 @@ let AcmeTests = module (
 
     let csr_bytes = func -> uint8[list] => test.assert_ok<uint8[list]>(base64.decode_url_unpadded(vectors.Csr));
 
-    // SRV-13: the order the server creates must hold exactly the requested identifiers; a requested name
+    // the order the server creates must hold exactly the requested identifiers; a requested name
     // must be a host name.
     export let test_new_order_compares_identifiers = func {
         last wrong: string[list][list] = new([new(["other.example"]), new(["example.test"]), new(["example.test",
@@ -438,6 +438,11 @@ let AcmeTests = module (
         // A 1 MiB order body of junk is refused promptly.
         ca.route("/order", 201, "/order/1", strings.repeat("junk line\n", 104857));
         assert_code("acme.order", stub_client(ca).new_order(two_names()));
+        // So is deep nesting: no trap and no unbounded work, whatever the server sends.
+        for (let body in [strings.repeat("[", 1048576), strings.repeat("{\"a\":", 200000), strings.repeat("\"\\u0000", 100000)]) {
+            ca.route("/order", 201, "/order/1", body);
+            assert_code("acme.order", stub_client(ca).new_order(two_names()));
+        }
         ca.route_bytes("/order", 201, "/order/1", new([123, 255, 125]));
         assert_code("acme.response", stub_client(ca).new_order(two_names()));
         // ASCII case is ignored.
@@ -455,7 +460,7 @@ let AcmeTests = module (
         test.assert_equal<int>(0, fresh.seen.length);
     };
 
-    // SRV-13: finalize requires an order this client placed whose status is ready.
+    // finalize requires an order this client placed whose status is ready.
     export let test_finalize_requires_a_ready_order = func {
         last ca = ordered_authority();
         last client = stub_client(ca);
@@ -483,7 +488,7 @@ let AcmeTests = module (
         test.assert_equal_string(Leaf + Intermediate + Root, test.assert_ok<string>(retrying.download_certificate(order)));
     };
 
-    // SRV-13: an authorization must be listed by an order this client placed and be for one of its identifiers.
+    // an authorization must be listed by an order this client placed and be for one of its identifiers.
     export let test_authorizations_belong_to_the_order = func {
         last ca = ordered_authority();
         last client = stub_client(ca);
@@ -543,7 +548,7 @@ let AcmeTests = module (
         return client;
     };
 
-    // SRV-7: the leaf carries the request's key and exactly the order's names, each certificate is issued and
+    // the leaf carries the request's key and exactly the order's names, each certificate is issued and
     // signed by the next, and only the certificate blocks come back.
     export let test_download_checks_the_chain = func {
         last ca = ordered_authority();
@@ -628,7 +633,7 @@ let AcmeTests = module (
     let signer_client = func(ca: ScriptedAuthority, thumbprint: string, signer: acme.AccountSigner) -> acme.AcmeClient =>
         new acme.AcmeClient(Origin + "/directory", thumbprint, ca, signer, Origin + "/account/1");
 
-    // SRV-16: raw JOSE signatures have the algorithm's length (RFC 7518 section 3.4 and RFC 8017 section 8.2.1)
+    // raw JOSE signatures have the algorithm's length (RFC 7518 section 3.4 and RFC 8017 section 8.2.1)
     // and RSA members are minimal; a wrong one is refused before anything is sent.
     export let test_signature_lengths_and_minimal_rsa_members = func {
         last p384 = "{\"kty\":\"EC\",\"crv\":\"P-384\",\"x\":\"" + X384 + "\",\"y\":\"" + Y384 + "\"}";
@@ -676,7 +681,7 @@ let AcmeTests = module (
     };
 
     // The client never follows a redirect and refuses a body above 1 MiB (checked_response); the client reads
-    // no Retry-After. These held before the audit fixes too.
+    // no Retry-After. These held in 0.3.0 too.
     export let test_redirects_and_oversized_bodies_are_refused = func {
         last ca = ordered_authority();
         last client = stub_client(ca);

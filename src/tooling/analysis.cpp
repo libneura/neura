@@ -1937,7 +1937,9 @@ Json AnalysisSession::semantic_tokens(const EditorDocument &doc) const {
 // `else` after an `if` that has none yet. A list whose items are not
 // statements or values, such as parameters, enum variants, a `match` or
 // `select` body or a `with` body, gets no words.
-static std::vector<std::string_view> completion_words(const std::vector<const Token *> &preceding) {
+// `broken` says that a string left open, which the lexer ends at the line's
+// end, stands before the word: the word begins a new statement.
+static std::vector<std::string_view> completion_words(const std::vector<const Token *> &preceding, bool broken) {
     const auto text = [&](std::size_t index) -> std::string_view { return preceding[index]->text; };
     const auto opener = [](std::string_view t) { return t == "(" || t == "[" || t == "{"; };
     const auto closer = [](std::string_view t) { return t == ")" || t == "]" || t == "}"; };
@@ -2050,11 +2052,11 @@ static std::vector<std::string_view> completion_words(const std::vector<const To
         "defer", "using", "new", "with", "typeof", "nameof"};
     // After a value: `else` when an `if` before it, in the same statement,
     // has none yet.
-    const bool after_value = (previous_kind == TokenKind::Identifier && previous != "yield") ||
-                             previous_kind == TokenKind::Integer ||
-                             previous_kind == TokenKind::Float || previous_kind == TokenKind::String ||
-                             previous == ")" || previous == "]" || previous == "}" || previous == "true" ||
-                             previous == "false" || previous == "nil";
+    const bool after_value = !broken && ((previous_kind == TokenKind::Identifier && previous != "yield") ||
+                                         previous_kind == TokenKind::Integer || previous_kind == TokenKind::Float ||
+                                         previous_kind == TokenKind::String || previous == ")" || previous == "]" ||
+                                         previous == "}" || previous == "true" || previous == "false" ||
+                                         previous == "nil");
     if (after_value) {
         std::size_t ifs = 0, elses = 0;
         for (std::size_t i = count; i-- > 0;) {
@@ -2073,7 +2075,7 @@ static std::vector<std::string_view> completion_words(const std::vector<const To
         if (ifs > elses) add("else");
         if (previous != "}" || (!file_level && statements == Block::None && !members)) return words;
     }
-    const bool start = !count || previous == ";" || previous == "}" || (previous == "{" && statements != Block::None) ||
+    const bool start = broken || !count || previous == ";" || previous == "}" || (previous == "{" && statements != Block::None) ||
                        (previous == "(" && members) || (previous == "{" && file_level);
     if (start) {
         if (file_level || members) {
@@ -3212,7 +3214,21 @@ Json AnalysisSession::completion(const EditorDocument &doc, std::size_t offset, 
         // The words that may be written here (completion_words). Retired
         // words, such as `not` and `promote`, are never offered: they are
         // E0277 and E0275.
-        for (const auto word : completion_words(preceding)) add(std::string(word), 14);
+        // A string left open is no token: the lexer reports it and reads on
+        // at the next line. A quote between the last token and the word,
+        // outside a line comment, is one.
+        bool broken = false;
+        {
+            const auto from = preceding.empty() ? 0 : preceding.back()->span.offset + preceding.back()->span.length;
+            bool comment = false;
+            for (auto at = from; at < start && !broken; ++at) {
+                const char c = doc.source[at];
+                if (c == '\n' || c == '\r') comment = false;
+                else if (!comment && c == '/' && at + 1 < start && doc.source[at + 1] == '/') comment = true;
+                else if (!comment && c == '"') broken = true;
+            }
+        }
+        for (const auto word : completion_words(preceding, broken)) add(std::string(word), 14);
     }
     return Json{{"isIncomplete", false}, {"items", items}};
 }

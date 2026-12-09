@@ -56,8 +56,10 @@ endfunction()
 
 # name, expected status, and a pattern the standard error of a run must
 # match (empty: standard error must be empty).
-set(fixtures counter cancel deadlock trap)
+set(fixtures counter multiple cancel deadlock trap)
 set(status_counter 0)
+# Synchronized methods that assign several of the receiver's fields at once.
+set(status_multiple 0)
 set(status_cancel 0)
 # Two monitors that call each other: the deadlock report shows both guards.
 set(status_deadlock 134)

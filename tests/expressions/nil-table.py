@@ -273,6 +273,20 @@ let Open = class (
     };
 );
 let Bare = class ( export let count: int; );
+let Pair = class (
+    export let left: Box;
+    export let right: Box;
+    export let init = func(a: Box, b: Box) {
+        left, right = a, b;
+    };
+);
+let Registry = class ( export let seen: Published = nil; );
+let Published = class (
+    export let count: int;
+    export let init = func(registry: Registry) {
+        registry.seen, count = instance, 1;
+    };
+);
 let Checked = class (
     export let item: Box;
     export let init = func(ok: bool) {
@@ -291,6 +305,11 @@ assert re.search(r'^  init %\d+ r3 dispatch-on-instance at "[^"]*":\d+:', constr
 checked = next(line for line in constructors.splitlines() if '"Checked"' in line)
 assert " unassigned=" not in checked, checked
 assert re.search(r'^  class %\d+ "Bare" open no-init unassigned=%\d+:"count":value', constructors, re.MULTILINE), constructors
+# A multiple assignment assigns the receiver's fields, and stores `instance`,
+# as single assignments do (CoreLanguage.md, Multiple assignment).
+pair = next(line for line in constructors.splitlines() if '"Pair"' in line)
+assert " unassigned=" not in pair, pair
+assert re.search(r'^  init %\d+ r2 instance-stored at "[^"]*":\d+:', constructors, re.MULTILINE), constructors
 
 # The listing is unchanged by the option, and two runs give the same bytes.
 with tempfile.TemporaryDirectory(prefix="neura-nil-table-") as temporary:

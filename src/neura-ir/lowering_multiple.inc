@@ -168,6 +168,28 @@ std::optional<std::string> place_key(const IrNode& place) {
 
 } // namespace
 
+// An operand of a place, or a value, that has the same value and no effect
+// whenever it is evaluated: the receiver of a method, a literal, a module, or
+// a `const` local. It is not saved in phase (1) or (2) but evaluated at the
+// store, so that a field of the receiver stays a field access on the
+// receiver, which the analyses of shared classes (task_analysis, monitors)
+// and of constructors (law_core, nil_table) look for.
+bool Lowering::fixed_operand(const IrNode& operand) const {
+    switch (operand.op) {
+    case IrOp::Receiver:
+    case IrOp::Integer:
+    case IrOp::Float:
+    case IrOp::String:
+    case IrOp::Boolean:
+        return true;
+    case IrOp::Load:
+        return operand.operands.empty() && operand.symbol != no_symbol &&
+               symbol(operand.symbol).kind == SymbolKind::Local && symbol(operand.symbol).constant;
+    default:
+        return operand.type.kind == TypeKind::Module;
+    }
+}
+
 // `a, b = x, y;` and `a, b = pair;`, in three phases. (1) Each place, left to
 // right: its receivers and indices are evaluated and kept, so that an
 // element place keeps its collection and its index, never an element's
@@ -216,7 +238,8 @@ IrNode Lowering::multiple_assignment(const Statement& stmt, Context& context) {
             destination.operands.clear();
         } else if (destination.op == IrOp::Index || destination.op == IrOp::Field) {
             for (auto& operand : destination.operands)
-                operand = save_temporary(std::move(operand), result.body, context, "$place");
+                if (!fixed_operand(operand))
+                    operand = save_temporary(std::move(operand), result.body, context, "$place");
         }
         destinations[index] = std::move(destination);
     }
@@ -237,7 +260,11 @@ IrNode Lowering::multiple_assignment(const Statement& stmt, Context& context) {
                                                       "' is declared here with type " + describe(destination.type)};
             auto source = value(expr, context, &destination.type);
             require_scope_local(destination, source.type, source.span, context);
-            sources[index] = save_temporary(std::move(source), result.body, context, "$value");
+            // A value that is the same whenever it is evaluated, such as
+            // `instance` in a constructor, is evaluated at its store, where
+            // the analyses see it stored (nil_table's instance-stored).
+            sources[index] = fixed_operand(source) ? std::move(source)
+                                                   : save_temporary(std::move(source), result.body, context, "$value");
         }
     } else {
         const auto& expr = stmt.expressions[places];

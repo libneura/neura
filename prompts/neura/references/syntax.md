@@ -726,10 +726,10 @@ let LogEntry = class (
 );
 
 let entry: class = new LogEntry();       // any instance fits `class`
-let missing: LogEntry = nil;             // nil: absent class/interface reference
+let missing: LogEntry? = nil;            // nil: the absent value of an optional, T?
 
 let use = func {
-    if (entry is LogEntry) {             // runtime type test; nil gives false
+    if (entry is LogEntry) {             // runtime type test
         let exact = entry as LogEntry;   // checked cast; traps if incompatible
         exact.message = "ready";
     }
@@ -739,8 +739,8 @@ let use = func {
 };
 ```
 
-- `nil` exists only for class and interface types (and type parameters bounded by them). For other values use `Std.Core.Optional<T>`.
-- Field access, method calls, or `destroy` on `nil` trap (status 139).
+- Every type is never absent; `T?` (the same type as `Std.Core.Optional<T>`) adds absence, and `nil` is its absent value. A `T` lifts to `T?` where one is expected.
+- A member of a `C?` is read through `?.`, a test that narrows it (`if (x != nil)`, `if (x)`), or `as C`, which traps when it is absent (status 139).
 - Every class has `equals(other: class) -> bool`, `hash_code() -> uint32`, and `to_string() -> string`; the defaults use identity and a name such as `Shapes.Circle#3`.
 
 ## Object casts

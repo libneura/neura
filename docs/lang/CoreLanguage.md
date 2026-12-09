@@ -381,20 +381,11 @@ let length = func(first: Node?) -> int32 {
 
 Only optional class and interface references are conditions this way ([E0403](../diagnostics/E0403.md)). A class type without `?` is never absent, so it is not a condition. An integer, a string, an array, and an optional of any other type, `int?` or a record's, is not either; test it with `!= nil`.
 
-The compiler records a non-nil fact for a local, parameter, or immutable global binding when every path to that read proves the binding non-nil. A nil test can establish the fact in a branch, in the right operand of a short-circuit condition, or in a match arm. The fact also holds after an early exit when every path that continues established it. Assigning to the binding ends the narrowing. Field reads, mutable globals, closure fields, and reads that can call a class getter do not establish a fact about later reads. `neura emit-ir` reports proven reads under `non_nil_uses`, with their source spans. Optimized builds can omit a separate nil check for a field or method receiver when the executable code establishes the proof. A nil receiver still traps if it reaches a checked operation.
+A test narrows as [Narrowing](Types.md#narrowing) states: an optional local or parameter, and a `last` or `const` field read through a path no call can change, has its payload type where the test proves it present. Optimized builds can omit a separate nil check for a field or method receiver when the executable code establishes the proof.
 
 ### Nil-access and nil-argument warnings
 
-The compiler distinguishes known non-nil values, values that may be nil, and values whose state is unknown. It reports a warning only when the analysis has evidence that a nil value can reach the use.
-
-A parameter with a `nil` default may be nil. Any other parameter promises a non-nil reference. A field or module binding with a written `nil` initializer may be nil, and one with another initializer promises a non-nil reference. A field or module binding without a written initializer is unknown. Locals follow the values assigned along each path. A join is possibly nil if either path may supply nil, then unknown if either path remains unknown, and otherwise non-nil.
-
-A function result's nil state is inferred from its returns and recorded in NeuraIR. The result of a bodyless function, a call through a function value, or a collection element read is unknown. A reference coalesced with a non-nil fallback is non-nil. With an Optional on the left, a present nil payload still yields nil.
-
-- [`nil-access`](../diagnostics/W0006.md) reports a dereference through a receiver that may be nil. Use `?.` to keep absence in the result, or narrow the receiver with a condition. Copy a rereadable field to a local with an `if` initializer before testing it.
-- [`nil-argument`](../diagnostics/W0007.md) reports a possibly nil value passed to a parameter or assigned to a field or module binding that promises a non-nil reference.
-
-A nil test can establish a non-nil fact for an eligible binding. The compiler uses that fact for warnings and the runtime checks the reference when it is dereferenced.
+A class or interface type is never absent, and a reference that may be absent is a `C?` ([Optional types](Types.md#optional-types)). A member read through a `C?` is [E0592](../diagnostics/E0592.md), and `nil` or a `C?` where a type without `?` is expected is [E0425](../diagnostics/E0425.md) or [E0403](../diagnostics/E0403.md), so the warnings [`nil-access`](../diagnostics/W0006.md) and [`nil-argument`](../diagnostics/W0007.md) have no case left in a program that type-checks and are no longer reported. Their `-W` options are still accepted.
 
 ### Function values and closures
 
@@ -992,7 +983,7 @@ let Circle = class : Shape ( );
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let shape: Shape = new Circle();
-        let none: Shape = nil;
+        let none: Shape? = nil;
         let held: any = 7 as int64;
         console.print_line(typeof(shape).name + " " + typeof(none).kind.to_string() + " " + typeof(held).name);
         console.print_line(typeof(int32[]).name + " " + typeof([1, 2]).kind.to_string());

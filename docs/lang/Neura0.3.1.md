@@ -64,9 +64,9 @@ if (let (valid, text) = string.from_utf8(bytes); valid) {
 
 ## Nil conditions
 
-A condition is a `bool`, or a class or interface reference. A reference is true when it refers to an instance and false when it is `nil`. `if (!val)` is the nil check: its body runs when `val` is `nil`, the same way `if (!pointer)` runs when `pointer` is `NULL` in C. `if (val)` runs only when `val` refers to an instance.
+A condition is a `bool`, or an optional class or interface reference, `C?` ([Optional types](Types.md#optional-types)). An optional reference is true when it is present and false when it is absent. `if (!val)` is the absence test: its body runs when `val` is `nil`, the same way `if (!pointer)` runs when `pointer` is `NULL` in C. `if (val)` runs only when `val` is present. A class type without `?` is never absent, so it is not a condition (E0403).
 
-A nil condition narrows like a type test. Inside the body of `if (val)`, `val` is known to be non-nil. The same holds in the `else` body of `if (!val)`, and in the code after such an `if` when its body always leaves through `return`, `break`, `continue`, or a trap. Lowering records the proven use and its span in NeuraIR 1.16. A proven reference can use either ordinary member access or `?.` without a warning. Optimized builds can omit the separate receiver nil test after proving the use again in the final program. Pass `--no-nil-check-elision` to keep that test for comparison.
+A nil condition narrows as `val != nil` does: inside the body of `if (val)`, `val` has the type `C`. The same holds in the `else` body of `if (!val)`, and in the code after such an `if` when its body always leaves through `return`, `break`, `continue`, or a trap. Optimized builds can omit the separate receiver nil test after proving the use again in the final program. Pass `--no-nil-check-elision` to keep that test for comparison.
 
 <!-- example: check -->
 ```neura
@@ -74,23 +74,17 @@ let Entry = class (
     export last message = "ready";
 );
 
-let message_or_empty = func(val: Entry) -> string {
+let message_or_empty = func(val: Entry?) -> string {
     if (!val) {
         return "";
     }
-    return val.message;  // val is non-nil here
+    return val.message;  // val is an Entry here
 };
 ```
 
-Narrowing applies to a local, a parameter, or an immutable global binding that cannot change between the test and the use. A field, a reassignable module binding, a closure field, or a read that can invoke a class getter does not establish a fact about later reads. Assigning to the narrowed binding ends the narrowing. When execution can reach a read from more than one branch, each path must establish that the binding is non-nil.
+Narrowing applies to a local or a parameter, and to a `last` or `const` field read through a path that no call can change ([Narrowing](Types.md#narrowing)). A `let` field, a reassignable module binding, a closure field, or a read that can invoke an accessor is not narrowed: test a local copy, for example `if (let value = self.field; value) { ... }`. Assigning to the narrowed binding ends the narrowing. When execution can reach a read from more than one branch, each path must establish that the binding is present.
 
-`nil-access` warns when there is evidence of a nil value at a dereference. The diagnostic names the declaration or inferred return that can yield nil. Use `?.` when the result should be optional, or test the reference first. For a field, test a local copy, for example `if (let value = self.field; value) { ... }`.
-
-A parameter without a nil default and a field or module binding with a written non-nil initializer promise a non-nil reference. An override or interface implementation inherits a literal `nil` default and callers may omit that argument through either static type. Other defaults must still be repeated. The umbrella class declares `equals(other: class = nil)`, so its overrides accept nil even without a written default. `nil-argument` warns if a value that may be nil is passed or stored in one of these declarations. The compiler also tracks assignments to locals and summarizes results of calls with a fixed implementation. A virtual or interface result is unknown unless the receiver’s static class is final or the method cannot be overridden. A value with an unknown nil state produces neither warning. [Nil warnings](CoreLanguage.md#nil-access-and-nil-argument-warnings) describes the declaration and coalescing rules.
-
-Numbers, strings, enums, and other values that cannot be `nil` are still not conditions. `and` and `or` still require `bool`. A reference becomes a `bool` through `!` or a comparison, and that `bool` can then be combined with `and` or `or`.
-
-`Error` is a payload enum and cannot be `nil`. The test applies to a reference, such as a missing log entry:
+Numbers, strings, enums, and optionals of other types are still not conditions; test them with `!= nil`. `and` and `or` still require `bool`. A reference becomes a `bool` through `!` or a comparison, and that `bool` can then be combined with `and` or `or`.
 
 <!-- example: check -->
 ```neura
@@ -104,7 +98,7 @@ let LogEntry = class (
     };
 );
 
-let val: LogEntry = nil;
+let val: LogEntry? = nil;
 
 if (!val) {
     console.println("nil");
@@ -115,11 +109,11 @@ if (val) {
 }
 ```
 
-`val` is `nil`, so `!val` is true, the first body prints `nil`, and the second body does not run. After `val` is assigned an instance, `if (val)` runs and `if (!val)` does not. A comparison such as `val == nil` remains an ordinary `bool`. A number, a string, an enum, and a `bool` keep the condition rules they already have.
+`val` is `nil`, so `!val` is true, the first body prints `nil`, and the second body does not run. After `val` is assigned an instance, `if (val)` runs and `if (!val)` does not. A comparison such as `val == nil` remains an ordinary `bool`.
 
-### Nil defaults on generic references
+### Nil defaults on generic optionals
 
-A parameter of an applied class or interface type such as `Node<T>` may default to the literal `nil`. A bare type parameter such as `T` still takes no default. Other defaults on types that depend on a type parameter are `E0226`. See [Default values](CoreLanguage.md#default-values).
+A parameter whose type mentions a type parameter may default to the literal `nil` when its type is optional, such as `Node<T>?` or `T?`. Other defaults on types that depend on a type parameter are `E0226`. See [Default values](CoreLanguage.md#default-values).
 
 ## Dot tags
 
@@ -769,7 +763,7 @@ import * from Std.Core.Pointer;
 
 let Node = class (
     export let value: int64 = 0;
-    export let parent: WeakPointer<Node> = nil;
+    export let parent: WeakPointer<Node>? = nil;
 
     export let init = func(initial: int64) {
         value = initial;
@@ -1238,7 +1232,7 @@ let Point = class (
 
 let Node = class (
     export let value: int64 = 0;
-    export let parent: WeakPointer<Node> = nil;
+    export let parent: WeakPointer<Node>? = nil;
     export let children: SharedPointer<Node>[list] = new;
 
     export let init = func(initial: int64) {
@@ -1356,10 +1350,10 @@ let App = module:program.Entry (
             let alias = root.clone();
 
             let parent_ref = child.with_read(
-                func(node: Node) -> WeakPointer<Node> => node.parent
+                func(node: Node) -> WeakPointer<Node>? => node.parent
             );
 
-            let upgraded = parent_ref.upgrade();
+            let upgraded = (parent_ref as WeakPointer<Node>).upgrade();
 
             match (upgraded) {
                 optional.Optional.Some(parent) => {

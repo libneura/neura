@@ -362,7 +362,7 @@ if (entry is LogEntry) {
 - A class or interface type is never absent; its optional `C?` may be, and `nil` is its absent value ([Optional types](#optional-types)). An instance field without an initializer starts uninitialized. Use `= nil` to initialize an optional field to absence.
 - `==` and `!=` compare references by identity. Use `is` to test a reference against a class or interface. A checked reference cast with `as` traps for an incompatible instance; on an optional `C?`, `is` and `as` follow [Casts and optionals](#casts-and-optionals).
 - An absent `C?` has no heap allocation and tracing skips it. Its members are read through `?.`, a test or `as` ([E0592](../diagnostics/E0592.md)).
-- `class` supplies `equals(other: class = nil) -> bool`, `hash_code() -> uint32`, and `to_string() -> string`. A class can override those signatures. The defaults use identity and a qualified class name with an identity number, such as `Acme.Shapes.Circle#3`. The runtime assigns that number at first use by default hashing or formatting. An equality override inherits the nil default. It must agree with its hash and return false for nil.
+- `class` supplies `equals(other: class) -> bool`, `hash_code() -> uint32`, and `to_string() -> string`. A class can override those signatures. The defaults use identity and a qualified class name with an identity number, such as `Acme.Shapes.Circle#3`. The runtime assigns that number at first use by default hashing or formatting. An equality override must agree with its hash. `other` is never absent: `a === b` with an optional operand calls `equals` only when both are present.
 - The built-in value members of scalars, tuples, arrays, and lists use value semantics. Generic and aggregate value operations treat nil as a distinct value with hash zero and text `nil`. A tuple's text is written as the source writes a tuple, `(1, a)`, and `(7,)` for one element; an array's and a list's in brackets, `[1, 2]`. `typeof` and reflection name a tuple type the same way, `(int32, string)` and `(int32,)`. A direct method call on a nil class reference follows the receiver trap rule.
 
 ### Optional types
@@ -729,7 +729,7 @@ Lowering generates three members, ordinary exported methods with bodies:
 
 | Member | Result |
 | --- | --- |
-| `equals(other: class) -> bool` | False when `other` is nil or not this record type; otherwise the fields compared in declaration order with the value equality of each field's type, stopping at the first unequal pair. A nil record field equals only nil. |
+| `equals(other: class) -> bool` | False when `other` is nil or not this record type; otherwise the fields compared in declaration order with the value equality of each field's type, stopping at the first unequal pair. An absent optional field equals only an absent one. |
 | `hash_code() -> uint32` | Start with 1; for each field in declaration order, 31 times the hash plus the field's hash, wrapping. A nil record field hashes to 0. |
 | `to_string() -> string` | The qualified name, `(`, each field as `name: text` separated by `, `, `)`, such as `App.User(id: 7, name: Ada)`. A nil record field prints `nil`. |
 

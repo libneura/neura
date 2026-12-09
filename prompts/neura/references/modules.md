@@ -87,7 +87,7 @@ import * from Std.Core.Result;
 
 let zero: Duration = Zero;                        // was duration.Zero
 let wait = of_seconds(3);                         // was duration.of_seconds(3)
-let current_clock: Clock = nil;                   // was clock.Clock
+let current_clock: Clock? = nil;                  // was clock.Clock
 let maybe: Optional<int> = Optional<int>.None;    // was optional.Optional<int>.None
 let present = is_some<int>(maybe);                // was optional.is_some<int>(...)
 ```

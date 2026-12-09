@@ -636,9 +636,11 @@ IrNode Lowering::optional_cast(const Expr& expr, IrNode source, const IrType& ta
     const auto* from = optional_payload(source_type);
     const auto* to = optional_payload(target);
     const auto refuse = [&](const std::string& label) {
-        return Diagnostic(expr.span, (test ? "cannot test " + describe(source_type) + " for "
-                                           : "cannot convert " + describe(source_type) + " to ") + describe(target))
-            .with_code(test ? "E0415" : "E0403").label(label);
+        if (test)
+            return Diagnostic(expr.span, "cannot test " + describe(source_type) + " for " + describe(target))
+                .with_code("E0415").label(label);
+        return Diagnostic(expr.span, "cannot convert " + describe(source_type) + " to " + describe(target))
+            .with_code("E0403").label(label);
     };
     const auto constant = [&](bool value) {
         auto item = node(IrOp::Boolean, expr.span, bool_type);

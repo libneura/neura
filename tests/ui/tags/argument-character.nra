@@ -1,0 +1,6 @@
+// A character literal given to a tag's string parameter is named a
+// character (E0905), and the string of that character is suggested.
+.Since('a')
+let count = func() -> int32 {
+    return 1;
+};

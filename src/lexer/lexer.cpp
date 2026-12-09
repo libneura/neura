@@ -625,6 +625,25 @@ private:
                       "'a' or " + prefix + "'\\n'"));
             throw Skipped{};
         }
+        // Invalid UTF-8 inside the literal is one E0102 at its first bad
+        // byte, and the literal is skipped whole: no error per byte, and none
+        // for the literal's length.
+        if (const auto bad = first_invalid_utf8(content); bad != std::string_view::npos) {
+            auto invalid = quote;
+            invalid.offset += 1 + bad;
+            invalid.column += 1 + bad;
+            invalid.length = 1;
+            advance();
+            while (offset_ < end) {
+                ++offset_;
+                ++column_;
+            }
+            advance();
+            report(Diagnostic(std::move(invalid), "invalid UTF-8").with_code("E0102")
+                .label("this byte does not begin a valid UTF-8 sequence")
+                .note("Neura source files are UTF-8 text"));
+            throw Skipped{};
+        }
         if (content.empty()) {
             // Three quotes in a row most likely mean a quote character.
             if (peek(2) == '\'') {

@@ -1816,6 +1816,8 @@ Json AnalysisSession::semantic_tokens(const EditorDocument &doc) const {
         }
         int type = -1;
         if (t.kind == TokenKind::Keyword) type = 14;
+        // A character literal is a `char`, its own token type (30).
+        else if (is_character_literal(t)) type = 30;
         else if (t.kind == TokenKind::Integer || t.kind == TokenKind::Float) type = 18;
         else if (t.kind == TokenKind::String) type = 17;
         if (type >= 0)
@@ -1833,7 +1835,7 @@ Json AnalysisSession::semantic_tokens(const EditorDocument &doc) const {
             break;
         case TokenKind::Integer:
         case TokenKind::Float:
-            type = 18;
+            type = is_character_literal(t) ? 30 : 18;
             break;
         case TokenKind::String:
             type = 17;

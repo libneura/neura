@@ -148,8 +148,9 @@ std::string type_name(char type) {
     }
 }
 
-std::string_view literal_kind(TagArgumentSyntax::Kind kind) {
-    switch (kind) {
+std::string_view literal_kind(const TagArgumentSyntax& argument) {
+    if (argument.character) return "a character";
+    switch (argument.kind) {
     case TagArgumentSyntax::Kind::String: return "a string";
     case TagArgumentSyntax::Kind::Integer: return "an integer";
     case TagArgumentSyntax::Kind::Float: return "a floating-point number";
@@ -173,12 +174,17 @@ IrAttributeValue argument_value(const TagInfo& tag, const TagParameter& paramete
         auto error = Diagnostic(argument.span, "." + std::string(tag.name) + " expects " +
                                                    article(type_name(parameter.type)) + " for " +
                                                    in_quotes(parameter.name) + ", found " +
-                                                   std::string(literal_kind(argument.kind)))
+                                                   std::string(literal_kind(argument)))
             .with_code("E0905").label("expected " + article(type_name(parameter.type)));
         if (parameter.type == 't' && argument.kind != Kind::String && argument.kind != Kind::List) {
-            if (const auto text = source_text(argument.span))
-                error.suggest("write it as a string", argument.span, "\"" + *text + "\"",
+            if (const auto text = source_text(argument.span)) {
+                // A character literal `'a'` is the string `"a"` between
+                // other quotes, unless it holds one.
+                const bool quoted = argument.character && text->size() >= 2 && text->find('"') == std::string::npos;
+                error.suggest("write it as a string", argument.span,
+                              quoted ? "\"" + text->substr(1, text->size() - 2) + "\"" : "\"" + *text + "\"",
                               Applicability::MaybeIncorrect);
+            }
         }
         error.help("the signature is ." + tag_signature(tag));
         return error;
@@ -216,7 +222,7 @@ IrAttributeValue argument_value(const TagInfo& tag, const TagParameter& paramete
     }
     case 'i':
     case 'x':
-        if (argument.kind == Kind::Integer) {
+        if (argument.kind == Kind::Integer && !argument.character) {
             std::int64_t value = 0;
             const auto& text = argument.text;
             const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);

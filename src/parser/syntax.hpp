@@ -49,6 +49,9 @@ struct TagArgumentSyntax {
     std::string text;
     // The items of a list, which are not lists themselves.
     std::vector<TagArgumentSyntax> items{};
+    // A character literal: an Integer whose text is its code point, which
+    // no integer parameter accepts.
+    bool character{};
 };
 
 // One tag written before a declaration. A group gives one TagSyntax per

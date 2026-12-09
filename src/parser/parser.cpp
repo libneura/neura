@@ -1263,9 +1263,12 @@ private:
                     .label("write this tag argument without a suffix");
             result.kind = token.kind == TokenKind::Integer ? TagArgumentSyntax::Kind::Integer
                                                            : TagArgumentSyntax::Kind::Float;
-            result.text = is_character_literal(token) || is_byte_literal(token)
-                              ? std::to_string(decode_character_literal(token.text))
-                              : numeric_literal_text(token);
+            // A character literal is a `char`, its text the code point
+            // (decoded as a scalar value); a byte literal is its byte.
+            result.character = is_character_literal(token);
+            result.text = result.character        ? std::to_string(decode_scalar_literal(token.text))
+                          : is_byte_literal(token) ? std::to_string(decode_character_literal(token.text))
+                                                   : numeric_literal_text(token);
             advance();
             if (negative) result.text = "-" + result.text;
         } else if (!negative && (at("true") || at("false"))) {

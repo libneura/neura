@@ -277,9 +277,9 @@ std::vector<Sequence> recorded() {
 // Calls a hostile worker would choose, run with --large-values: values of
 // 999,999,999 bytes built inside the host, and a sort of as many rows of
 // 900,000 bytes. The server pool's bound on one value (1,000,000 bytes)
-// refuses the first. The sort is held to the host's bound on SQLite's
-// memory: near its soft limit SQLite writes sorted runs to temporary files,
-// and the session's deadline ends the statement. The fuzz host sets that
+// refuses the first. The sort stays in memory (SQLITE_TEMP_STORE=3) under
+// the host's bound on SQLite's memory and fails there, or at the session's
+// deadline. The fuzz host sets that
 // bound to 32 MiB (sql.memory_bytes), below the 64 MiB this fuzzer reports,
 // so the two agree.
 std::vector<Sequence> directed() {

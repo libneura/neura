@@ -60,6 +60,19 @@ bool equal_ascii_case(const char* text, std::string_view name) {
 }
 
 // Pragmas that take an argument and only read: they leave no session state.
+// Pragmas whose setting reaches past the connection: SQLite's memory bounds
+// are the whole process's, so lowering them would starve every other pool
+// and raising them would undo the host's bound; mmap_size maps the database
+// file outside SQLite's counted memory; threads starts host threads for
+// sorts; temp_store has no effect in this build (SQLITE_TEMP_STORE=3) and is
+// refused so that nothing suggests otherwise. Reading them is allowed.
+bool process_pragma(const char* name) {
+    for (const std::string_view setting : {"hard_heap_limit", "soft_heap_limit", "mmap_size", "threads", "temp_store"}) {
+        if (equal_ascii_case(name, setting)) return true;
+    }
+    return false;
+}
+
 bool reading_pragma(const char* name) {
     for (const std::string_view reader : {"table_info", "table_xinfo", "table_list", "index_info", "index_xinfo",
                                           "index_list", "foreign_key_list", "foreign_key_check", "integrity_check",
@@ -120,6 +133,7 @@ int authorize(void* context, int action, const char* first, const char* second, 
             equal_ascii_case(first, "lock_proxy_file")) {
             return SQLITE_DENY;
         }
+        if (second != nullptr && process_pragma(first)) return SQLITE_DENY;
         if (second != nullptr && !reading_pragma(first)) return session_state();
         return SQLITE_OK;
     case SQLITE_CREATE_TEMP_INDEX:

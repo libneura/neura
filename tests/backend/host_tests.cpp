@@ -23,6 +23,7 @@
 #ifdef NEURA_HAS_SQL
 #include "sql/sql_engine.hpp"
 #include "sql/sql_providers.hpp"
+#include <sqlite3.h>
 #endif
 
 #include <algorithm>
@@ -2548,6 +2549,7 @@ NEURA_TEST(host, sql_sqlite_session_state_is_not_lent_again) {
     pool.release(lease);
     for (const std::string change : {"PRAGMA foreign_keys = OFF", "PRAGMA recursive_triggers = 1",
                                      "PRAGMA main.cache_size = 10", "PRAGMA query_only(1)",
+                                     "PRAGMA locking_mode = EXCLUSIVE", "PRAGMA journal_mode = DELETE",
                                      "CREATE TEMP TABLE scratch(a)", "CREATE TEMPORARY TABLE scratch(a)",
                                      "CREATE TABLE temp.scratch(a)", "CREATE TEMP VIEW v AS SELECT 1",
                                      "CREATE TEMP TRIGGER spy AFTER INSERT ON main.t BEGIN "
@@ -2666,6 +2668,88 @@ NEURA_TEST(host, sql_sqlite_memory_bound_is_a_setting) {
         refused = std::string(error.what()).find("--sql-memory-bytes") != std::string::npos;
     }
     check(refused, "--sql-memory-bytes below its range is refused by name");
+}
+
+// SQLite keeps temporary storage in memory (SQLITE_TEMP_STORE=3): a sort
+// too large for the bound on SQLite's memory is TooLarge instead of spilling
+// to a temporary file, and the same sort runs under a larger bound. A VFS
+// in front of the default one counts the files SQLite opens without a name
+// or as temporary storage: none. (Listing the temporary directory would see
+// nothing either way: on Linux SQLite opens them unlinked.)
+namespace {
+sqlite3_vfs* counted_base = nullptr;
+std::atomic<int> temporary_opens{0};
+int counting_open(sqlite3_vfs*, const char* name, sqlite3_file* file, int flags, int* out) {
+    constexpr int temporary = SQLITE_OPEN_TEMP_DB | SQLITE_OPEN_TEMP_JOURNAL | SQLITE_OPEN_TRANSIENT_DB |
+                              SQLITE_OPEN_SUBJOURNAL;
+    if (name == nullptr || (flags & temporary) != 0) ++temporary_opens;
+    return counted_base->xOpen(counted_base, name, file, flags, out);
+}
+} // namespace
+
+NEURA_TEST(host, sql_sqlite_sorts_stay_in_memory) {
+    static sqlite3_vfs counting{};
+    sql::set_memory_bytes(sql::default_memory_bytes); // starts SQLite
+    counted_base = sqlite3_vfs_find(nullptr);
+    counting = *counted_base;
+    counting.zName = "neura-counting";
+    counting.xOpen = counting_open;
+    check(sqlite3_vfs_register(&counting, 1) == SQLITE_OK, "register the counting VFS");
+    struct Restore {
+        ~Restore() {
+            sql::set_memory_bytes(sql::default_memory_bytes);
+            sqlite3_vfs_unregister(&counting);
+            sqlite3_vfs_register(counted_base, 1);
+        }
+    } restore;
+    temporary_opens = 0;
+    SqliteFilePool pool("sql-sort-memory", false, 1'000'000);
+    const auto lease = pool.acquire();
+    const std::string sort = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 60) "
+                             "SELECT randomblob(900000) AS b FROM n ORDER BY b";
+    sql::set_memory_bytes(16u << 20);
+    const auto refused = pool.execute(lease, sort);
+    expect_error(refused.completion, host_error::too_large, "a 54 MB sort under a bound of 16 MiB");
+    check(refused.detail.find("memory") != std::string::npos, "names the reason: " + refused.detail);
+    sql::set_memory_bytes(sql::default_memory_bytes);
+    check(pool.execute(lease, sort).completion.success, "the same sort under 256 MiB");
+    const std::string small = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 200000) "
+                              "SELECT randomblob(100) AS b FROM n ORDER BY b";
+    check(pool.execute(lease, small).completion.success, "a sort of 200,000 short rows");
+    pool.release(lease);
+    check_equal(temporary_opens.load(), 0, "no temporary file was opened");
+    check_equal(pool.open_connections(), std::size_t{1}, "the connection is kept");
+}
+
+// Pragmas whose setting reaches past the connection are refused: the
+// process's memory bounds, which other pools share, mmap_size, threads and
+// temp_store. Reading them works. Functions and modules that reach files
+// are not in the build.
+NEURA_TEST(host, sql_sqlite_refuses_process_pragmas) {
+    SqliteFilePool pool("sql-process-pragmas");
+    SqliteFilePool other("sql-process-pragmas-other");
+    const auto lease = pool.acquire();
+    const auto before = pool.number(lease, "PRAGMA hard_heap_limit");
+    for (const std::string statement :
+         {"PRAGMA hard_heap_limit = 1", "PRAGMA hard_heap_limit(1)", "PRAGMA main.soft_heap_limit = 1",
+          "PRAGMA hard_heap_limit = 0", "PRAGMA mmap_size = 1073741824", "PRAGMA threads = 8",
+          "PRAGMA temp_store = FILE", "PRAGMA temp_store = 1"}) {
+        pool.refused(lease, statement);
+    }
+    check_equal(pool.number(lease, "PRAGMA hard_heap_limit"), before, "the bound is unchanged");
+    check(pool.number(lease, "PRAGMA soft_heap_limit") > 0, "the soft limit reads");
+    check_equal(pool.number(lease, "PRAGMA temp_store"), std::int64_t{0}, "temp_store reads");
+    for (const std::string statement :
+         {"SELECT readfile('x')", "SELECT writefile('x', 'y')", "SELECT edit('x')", "SELECT fts3_tokenizer('simple')",
+          "CREATE VIRTUAL TABLE v USING fts5(x)", "CREATE VIRTUAL TABLE v USING fts4(x)",
+          "CREATE VIRTUAL TABLE v USING sqlite_dbpage", "SELECT * FROM sqlite_dbpage"}) {
+        check(!pool.execute(lease, statement).completion.success, statement + " is not in the build");
+    }
+    pool.release(lease);
+    check_equal(pool.open_connections(), std::size_t{1}, "refusals leave the connection in the pool");
+    const auto next = other.acquire();
+    check_equal(other.number(next, "SELECT 1"), std::int64_t{1}, "another pool works");
+    other.release(next);
 }
 
 // A row larger than a page is refused before it is copied: a query fails

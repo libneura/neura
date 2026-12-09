@@ -725,8 +725,11 @@ if(NEURA_ENABLE_SQL AND NOT EMSCRIPTEN)
     # Upstream C, compiled without the project's warnings.
     add_library(neura_sqlite3 STATIC "${neura_sqlite_source}")
     target_include_directories(neura_sqlite3 SYSTEM PUBLIC "${neura_sqlite_dir}/sqlite-amalgamation-3540100")
+    # SQLITE_TEMP_STORE=3: temporary tables, indexes, sorts and statement
+    # journals stay in memory, under the host's bound on SQLite's memory, and
+    # no statement writes a temporary file (PRAGMA temp_store is ignored).
     target_compile_definitions(neura_sqlite3 PRIVATE SQLITE_THREADSAFE=1 SQLITE_OMIT_LOAD_EXTENSION SQLITE_DQS=0
-        SQLITE_DEFAULT_MEMSTATUS=0 SQLITE_LIKE_DOESNT_MATCH_BLOBS)
+        SQLITE_DEFAULT_MEMSTATUS=0 SQLITE_LIKE_DOESNT_MATCH_BLOBS SQLITE_TEMP_STORE=3)
     set_target_properties(neura_sqlite3 PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
     if(NOT MSVC)
         target_compile_options(neura_sqlite3 PRIVATE -w)
@@ -2435,7 +2438,8 @@ if(BUILD_TESTING AND NEURA_SDK)
     target_link_libraries(neura_backend_tests PRIVATE neura_compiler neura_nvm neura_decompiler neura_runner)
     if(TARGET neura_sql)
         # The SQL engine's lease checks (host.sql_*); NEURA_HAS_SQL comes with it.
-        target_link_libraries(neura_backend_tests PRIVATE neura_sql)
+        # SQLite itself for a VFS that counts temporary files.
+        target_link_libraries(neura_backend_tests PRIVATE neura_sql neura_sqlite3)
     endif()
     target_include_directories(neura_backend_tests PRIVATE tests)
     neura_target_defaults(neura_backend_tests)

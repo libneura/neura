@@ -194,6 +194,7 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 - Breaking: the browser DOM host does not run a UI root inside a form. `neura.ui.root.open` answers error 3 for a form or an element inside one, and a commit is refused (error 4) while the root has a form ancestor. The host checks when the root opens and at each commit, so a page that moves a live root into a form has its commits refused from the next one on; nothing already applied is taken back. Mount the root outside the page's forms. [Browser host](hosts/web/README.md#dom-adapter)
 - An SVG presentation attribute (`fill`, `stroke`, `clip-path`, `mask` and the rest) references only its own document: its value holds no quote and no backslash, and calls only the colour, transform, filter and math functions the template rules list and `url(#name)`; anything else, such as `image-set(` or `var(`, is `E1007`, in the template checker and in the browser DOM host. A presentation value takes no `var(...)`; colour an SVG from a stylesheet rule or with `currentColor`. An SVG `href` (on `use` and the gradients) follows the URL rule instead. [HTML templates](docs/design/Html030.md)
 - The template checker and the browser DOM host split a `srcset` into candidates as HTML's "parse a srcset attribute" does, so each URL a browser takes from it is checked: a `(` in a descriptor holds the text up to the first `)`, commas included. [HTML templates](docs/design/Html030.md)
+- `DynamicCertResolver` refuses an encrypted key, a key of another algorithm (such as RSA-PSS or X25519) and a key text with more than one block, which it accepted before; see Security.
 
 ### Removed
 
@@ -298,6 +299,7 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 ### Security
 
 - `TlsConfigBuilder.build_server` refuses a CA file with a `tls.config` error that names `set_client_ca_file`: a server reads only the client-CA file, so a server built with `set_ca_file` asked for no client certificate. `QuicConnection.connect` with a server configuration traps with "invalid argument: a QUIC connection needs a client configuration", as `QuicEndpoint.bind` does with a client one.
+- `DynamicCertResolver` accepts a bundle only when every certificate and the key parse, the key matches the leaf (its public key is derived and compared: EC P-256, P-384, P-521 and secp256k1, Ed25519, Ed448, and RSA by modulus and exponent; PKCS #8, SEC1 and PKCS #1 forms), each certificate is issued by the next (names and signatures), the chain holds at most 16 certificates, and the leaf is valid at the resolver's clock; otherwise it keeps the current bundle and returns a `tls.certificate` error that names the check. It checked only the PEM markers, so a rotation to junk, a mismatched key or an expired certificate replaced a working bundle.
 
 ### Known limitations
 

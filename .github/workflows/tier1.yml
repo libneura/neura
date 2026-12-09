@@ -694,7 +694,7 @@ jobs:
         run: >
           ctest --test-dir build-windows-msvc-tls --parallel 6 --no-tests=error
           --output-on-failure --output-junit ctest-junit.xml
-          -R "^(tls-material|stdlib-net-tls|stdlib-net-tls-loopback|stdlib-net-dtls-loopback|server-http-tls|server-http-listeners|server-host|server-host-h2c|hpack-codec|stdlib-net-http-h2-loopback|stdlib-net-http-h2-interop|stdlib-net-http-native-fetch|stdlib-net-http-proto|stdlib-net-http-proto-hpack|stdlib-net-rpc|stdlib-net-quic-loopback|host-quic-provider|stdlib-net-dns-doq-loopback|host-windows-secret-memory)$"
+          -R "^(tls-material|stdlib-net-tls|stdlib-net-tls-loopback|stdlib-net-tls-policy|stdlib-net-dtls-loopback|server-http-tls|server-http-listeners|server-host|server-host-h2c|hpack-codec|stdlib-net-http-h2-loopback|stdlib-net-http-h2-interop|stdlib-net-http-native-fetch|stdlib-net-http-proto|stdlib-net-http-proto-hpack|stdlib-net-rpc|stdlib-net-quic-loopback|host-quic-provider|stdlib-net-dns-doq-loopback|host-windows-secret-memory)$"
       # stdlib-net-dtls-loopback cannot type to OpenSSL's s_server and s_client
       # on Windows (they read a piped standard input before they look at the
       # socket). It checks the handshake and the answer with standard input at

@@ -1,5 +1,7 @@
 import Std.Core.Error as errors;
 import Std.Core.Hash as hashing;
+import Std.Core.Ordering as ordering;
+import Std.Collections.Sorting as sorting;
 import Std.Net.Core.IpAddr as ips;
 import Std.Net.Dns.Message as messages;
 import Std.Net.Dns.Name as names;
@@ -138,70 +140,100 @@ export let SrvLookup = module (
         return out;
     };
 
-    /// @brief Orders targets by priority, and within a priority by RFC 2782 weighted random selection.
+    /// @brief Orders targets by priority, and within a priority by RFC 2782 weighted random selection: zero
+    /// weights first, then the others, each in record order, and each pick the first target whose running weight
+    /// reaches a value drawn from 0 through the remaining weights' sum. The sums are 64-bit and each pick takes
+    /// logarithmic time, so an answer of many records costs O(n log n).
     .NoDiscard
     export let order_targets = func(targets: SrvTarget[list], source: RandomSource) -> SrvTarget[list] {
-        last out: SrvTarget[list] = new;
-        last priorities: int[list] = new;
+        last sorted: SrvTarget[list] = new;
         for (let target in targets) {
-            let known = false;
-            for (let p in priorities) {
-                if (p == target.priority) {
-                    known = true;
-                }
-            }
-            if (!known) {
-                priorities.append(target.priority);
-            }
+            sorted.append(target);
         }
-        // Ascending priorities (insertion sort; the list is short).
-        for (let i = 1; i < priorities.length; i++) {
-            let j = i;
-            while (j > 0 && priorities[j - 1] > priorities[j]) {
-                last swap = priorities[j - 1];
-                priorities[j - 1] = priorities[j];
-                priorities[j] = swap;
-                j--;
+        sorting.sort<SrvTarget>(sorted, by_priority);
+        last out: SrvTarget[list] = new;
+        let start = 0;
+        while (start < sorted.length) {
+            let end = start + 1;
+            while (end < sorted.length && sorted[end].priority == sorted[start].priority) {
+                end++;
             }
-        }
-        for (let p in priorities) {
-            // Zero weights at the beginning, then the others, each group in record order.
-            let pending: SrvTarget[list] = new;
-            for (let target in targets) {
-                if (target.priority == p && target.weight == 0) {
-                    pending.append(target);
-                }
-            }
-            for (let target in targets) {
-                if (target.priority == p && target.weight > 0) {
-                    pending.append(target);
-                }
-            }
-            while (pending.length > 0) {
-                let sum = 0;
-                for (let target in pending) {
-                    sum = sum + target.weight;
-                }
-                last chosen_value = source.next_int_below(sum + 1);
-                let running = 0;
-                let chosen = pending.length - 1;
-                for (let i = 0; i < pending.length; i++) {
-                    running = running + pending[i].weight;
-                    if (running >= chosen_value) {
-                        chosen = i;
-                        break;
-                    }
-                }
-                out.append(pending[chosen]);
-                last rest: SrvTarget[list] = new;
-                for (let i = 0; i < pending.length; i++) {
-                    if (i != chosen) {
-                        rest.append(pending[i]);
-                    }
-                }
-                pending = rest;
-            }
+            pick_weighted(sorted, start, end, source, out);
+            start = end;
         }
         return out;
+    };
+
+    /// @brief Priority order; within a priority, zero weights before the others.
+    let by_priority = func(a: SrvTarget, b: SrvTarget) -> ordering.Ordering {
+        if (a.priority != b.priority) {
+            return if (a.priority < b.priority) ordering.Ordering.Less else ordering.Ordering.Greater;
+        }
+        last a_zero = a.weight == 0;
+        last b_zero = b.weight == 0;
+        if (a_zero == b_zero) {
+            return ordering.Ordering.Equal;
+        }
+        return if (a_zero) ordering.Ordering.Less else ordering.Ordering.Greater;
+    };
+
+    /// @brief Appends `group[start, end)` to `out` in weighted random order, over a Fenwick tree of the weights.
+    let pick_weighted = func(group: SrvTarget[list], start: int, end: int, source: RandomSource, out: SrvTarget[list]) {
+        last count = end - start;
+        last tree: int64[list] = new;
+        for (let i = 0; i <= count; i++) {
+            tree.append(0);
+        }
+        last taken: bool[list] = new;
+        let total: int64 = 0;
+        for (let i = 0; i < count; i++) {
+            taken.append(false);
+            last weight = group[start + i].weight as int64;
+            total += weight;
+            add_at(tree, i + 1, weight);
+        }
+        let top = 1;
+        while (top * 2 <= count) {
+            top *= 2;
+        }
+        let first = 0;
+        for (let round = 0; round < count; round++) {
+            last value = if (total < 2147483647) source.next_int_below((total + 1) as int) as int64
+                else (source.next_uint64() % ((total + 1) as uint64)) as int64;
+            let chosen = 0;
+            if (value == 0) {
+                while (taken[first]) {
+                    first++;
+                }
+                chosen = first;
+            } else {
+                // The first position whose running weight reaches `value`.
+                let position = 0;
+                let left = value;
+                let step = top;
+                while (step > 0) {
+                    if (position + step <= count && tree[position + step] < left) {
+                        position += step;
+                        left -= tree[position];
+                    }
+                    step /= 2;
+                }
+                chosen = position;
+            }
+            taken[chosen] = true;
+            last weight = group[start + chosen].weight as int64;
+            add_at(tree, chosen + 1, -weight);
+            total -= weight;
+            out.append(group[start + chosen]);
+        }
+    };
+
+    /// @brief Adds `delta` at 1-based position `at` of a Fenwick tree.
+    let add_at = func(tree: int64[list], at: int, delta: int64) {
+        let i = at;
+        while (i < tree.length) {
+            tree[i] += delta;
+            i += i & -i;
+        }
     };
 );

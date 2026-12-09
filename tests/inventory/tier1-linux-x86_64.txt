@@ -264,6 +264,9 @@ records-codecs
 records-equivalence
 reflect-boundary
 reflect-json-bridge-check
+server-decoder-fuzz-http1
+server-decoder-fuzz-worker-messages
+server-decoder-fuzz-worker-wire
 server-host
 server-host-h2c
 server-http-connection
@@ -272,6 +275,7 @@ server-http-tls
 server-http-wire
 server-sql
 server-sql-postgres
+server-worker-call-fuzz
 server-worker-channel
 server-worker-wire
 service-cli-options
@@ -384,6 +388,12 @@ stdlib-net-dns
 stdlib-net-dns-deadline
 stdlib-net-dns-doq-loopback
 stdlib-net-dtls-loopback
+stdlib-net-fuzz
+stdlib-net-fuzz-grpc
+stdlib-net-fuzz-h2
+stdlib-net-fuzz-multipart
+stdlib-net-fuzz-sse
+stdlib-net-fuzz-ws
 stdlib-net-http
 stdlib-net-http-app
 stdlib-net-http-cache
@@ -411,6 +421,7 @@ stdlib-net-tcp-started
 stdlib-net-tls
 stdlib-net-tls-ktls
 stdlib-net-tls-loopback
+stdlib-net-tls-policy
 stdlib-net-uri
 stdlib-net-ws
 stdlib-nil-warnings

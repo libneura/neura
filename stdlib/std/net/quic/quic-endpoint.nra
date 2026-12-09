@@ -18,7 +18,16 @@ import * from Std.Core.Unit;
 /// stack can honour (`QuicConnection.check_limits`). A server configuration with a client CA file requires and
 /// verifies a client certificate (mutual TLS); the idle timeout and maximum datagram size are requested from
 /// every client as transport parameters. One `accept` may be pending at a time; a second fails at
-/// once with `quic.busy`. Closing the endpoint closes the connections it accepted, since they share its port;
+/// once with `quic.busy`.
+///
+/// The endpoint takes clients' handshakes whether or not an `accept` is pending, and holds at most
+/// `QuicConfig.max_handshakes` (64) that have not been accepted, at most `QuicConfig.max_handshakes_per_source` (8)
+/// of them from one source (an IPv4 address, or the /64 prefix of an IPv6 address);
+/// `QuicConfig.with_handshake_limits` sets both. A client whose source already has its limit is refused with an immediate close, so its `connect` fails at once and it
+/// may try again; further clients wait in the QUIC stack's own queue. A handshake that has not finished within
+/// the TLS configuration's handshake timeout from when the endpoint took it, or within 30 seconds when that
+/// timeout is zero, is freed, so clients that start a handshake and fall silent cannot keep others out. A
+/// finished handshake waits for an `accept` without a deadline. Closing the endpoint closes the connections it accepted, since they share its port;
 /// afterwards their operations fail with `IoErrorKind.Closed`.
 /// @see [Std.Net.Quic.QuicEndpoint](https://github.com/libneura/neura/wiki/Stdlib-Net-Quic-QuicEndpoint)
 .Since("0.3.0")
@@ -35,15 +44,21 @@ export let QuicEndpoint = module (
         last timeout_nanos: int64;
         /// @brief The configuration's `read_timeout`, the default timeout of accepted connections.
         last read_nanos: int64;
+        /// @brief The configuration's open-stream limit of accepted connections.
+        last open_limit: int64;
+        /// @brief The configuration's stream lifetime limit of accepted connections.
+        last lifetime_limit: int64;
 
         /// @brief Use `bind`: only the library holds the seal and the provider's ID.
         .Internal
         export let init = func(seal: host.Seal, endpoint: int64, address: SocketAddr, default_timeout: int64,
-            read_timeout: int64) {
+            read_timeout: int64, open_streams: int64, lifetime: int64) {
             id = endpoint;
             bound = address;
             timeout_nanos = default_timeout;
             read_nanos = read_timeout;
+            open_limit = open_streams;
+            lifetime_limit = lifetime;
         };
 
         /// @brief The bound address.
@@ -74,7 +89,8 @@ export let QuicEndpoint = module (
         let accept_nanos = func(nanos: int64) -> Result<QuicConnection> {
             return match (host.accept(id, nanos)) {
                 host.ConnectionOutcome.Ok(accepted) =>
-                    connection_of(host.Seal.Library, accepted, bound.to_string(), false, read_nanos, ""),
+                    connection_of(host.Seal.Library, accepted, bound.to_string(), false, read_nanos, "", open_limit,
+                        lifetime_limit),
                 host.ConnectionOutcome.Error(code) => Result<QuicConnection>.Err(
                     host.error_of(code, "QUIC accept failed", bound.to_string())),
             };
@@ -91,7 +107,8 @@ export let QuicEndpoint = module (
         /// @brief The connection an accept answered, as `accept` returns it; for `Std.Net.Quic.QuicPending`.
         .[Hidden, Internal]
         export let accepted = func(answer: (int64, string, bool, string, int)) -> Result<QuicConnection> =>
-            connection_of(host.Seal.Library, answer, bound.to_string(), false, read_nanos, "");
+            connection_of(host.Seal.Library, answer, bound.to_string(), false, read_nanos, "", open_limit,
+                lifetime_limit);
 
         /// @brief The error of a failed accept, as `accept` returns it; for `Std.Net.Quic.QuicPending`.
         .[Hidden, Internal]
@@ -108,18 +125,22 @@ export let QuicEndpoint = module (
         check_limits(config)?;
         last text = address.to_string();
         last settings = config.tls_config;
-        return match (host.listen(address.host_text(), address.port, settings.certificate_file, settings.key_file,
-            settings.alpn(), support.timeout_nanos(config.idle_timeout), config.max_datagram_size as int,
-            settings.client_ca_file)) {
+        return match (host.listen_limited(address.host_text(), address.port, settings.certificate_file,
+            settings.key_file, settings.alpn(), support.timeout_nanos(config.idle_timeout),
+            config.max_datagram_size as int, settings.client_ca_file, support.timeout_nanos(settings.handshake_timeout),
+            config.max_handshakes, config.max_handshakes_per_source, config.max_open_streams, config.stream_lifetime)) {
             host.EndpointOutcome.Ok(opened) => Result<QuicEndpoint>.Ok(endpoint_of(opened, address,
-                support.timeout_nanos(settings.handshake_timeout), support.timeout_nanos(config.read_timeout))),
+                support.timeout_nanos(settings.handshake_timeout), support.timeout_nanos(config.read_timeout),
+                config.max_open_streams, config.stream_lifetime)),
             host.EndpointOutcome.Error(code) => Result<QuicEndpoint>.Err(host.error_of(code, "QUIC bind failed", text)),
         };
     };
 
     /// @brief An endpoint from the host's [ID, port].
-    let endpoint_of = func(opened: (int64, int), address: SocketAddr, nanos: int64, read_nanos: int64) -> QuicEndpoint {
+    let endpoint_of = func(opened: (int64, int), address: SocketAddr, nanos: int64, read_nanos: int64,
+        open_streams: int64, lifetime: int64) -> QuicEndpoint {
         let (id, port) = opened;
-        return new QuicEndpoint(host.Seal.Library, id, new SocketAddr(address.ip, port), nanos, read_nanos);
+        return new QuicEndpoint(host.Seal.Library, id, new SocketAddr(address.ip, port), nanos, read_nanos,
+            open_streams, lifetime);
     };
 );

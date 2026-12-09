@@ -995,6 +995,8 @@ class LanguageServerTests(unittest.TestCase):
             self.assertEqual(pathlib.Path(definition['uri']).name, 'duration.nra')
         finally:
             client.close()
+            # The next layout's workspace holds no copy of the library.
+            shutil.rmtree(library, ignore_errors=True)
 
     def test_record_field_rename_pins_each_derived_wire_name(self):
         path = self.root / 'model.nra'
@@ -2091,7 +2093,8 @@ class LanguageServerTests(unittest.TestCase):
         ('type argument', 'let f = func() {\n    let (o, i, c) = channels.open<§>(1);\n};\n', False, {'func'},
          {'func': 'func() -> int'}),
     )
-    WORD_HEAD = ('import Std.Encoding.Json as json;\nimport Std.Concurrent.Channel as channels;\n'
+    JSON_IMPORT = 'import Std.Encoding.Json as json;\n'
+    WORD_HEAD = ('import Std.Concurrent.Channel as channels;\n'
                  'import Std.Io.Closeable as closeable;\nimport * from Std.Core.Result;\nimport * from Std.Core.Unit;\n'
                  'let Resource = class implements closeable.Closeable (\n'
                  '    export let close = func -> Result<Unit> => Result<Unit>.Ok(Unit.Value);\n);\n'
@@ -2125,6 +2128,11 @@ class LanguageServerTests(unittest.TestCase):
                 self.assertLessEqual(expected, offered)
                 self.assertFalse(offered & {'not', 'promote', 'mut', 'virtual', 'and', 'or', 'invariant'}, offered)
                 table = self.WORD_STATEMENTS if statements else self.WORD_VALUES
+                # `derive json.Codec<P>` needs the codec library, which takes
+                # most of a check's time in a Debug build: it is imported only
+                # where `derive` is offered.
+                if 'derive' in offered:
+                    source, at = self.JSON_IMPORT + source, at + len(self.JSON_IMPORT)
                 baseline = self.root / f'baseline{index}.nra'
                 baseline.write_text(source)
                 jobs.append((name, None, baseline, False))

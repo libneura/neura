@@ -804,6 +804,114 @@ const std::map<std::string, std::string, std::less<>> &AnalysisSession::library_
     }
     return *library_sources_;
 }
+// The uses of a library declaration in the library file `path`, read from
+// that file's syntax alone, without lowering anything: a bare name that
+// resolves to the declaration in its own file, or to a name an
+// `import { ... }` of the declaring module lists, or that no binding takes
+// where the file writes `import * from` that module; and a name after `.`
+// whose qualifier is an import of the declaring module, the module's own
+// path, or, in the declaring file, the declaration's owner. A member
+// reached through a value is not found, since that needs its type.
+std::vector<Span> AnalysisSession::library_uses(const std::string &path, std::string_view name,
+                                                const std::string &target_file, std::size_t target_offset) {
+    std::vector<Span> uses;
+    auto *found = document(path_uri(path));
+    if (!found)
+        return uses;
+    auto &doc = *found;
+    doc.library = true;
+    // The file's own symbols, indexed alone; the session's are put back.
+    struct Restore {
+        AnalysisSession &session;
+        std::vector<EditorSymbol> symbols;
+        std::map<std::pair<std::string, std::string>, std::vector<std::size_t>> names;
+        ~Restore() {
+            session.symbols = std::move(symbols);
+            session.symbol_names_ = std::move(names);
+        }
+    } restore{*this, std::move(symbols), std::move(symbol_names_)};
+    symbols.clear();
+    symbol_names_.clear();
+    index_syntax(doc);
+    rebuild_symbol_index();
+    const auto names_target = [&](std::string_view module) {
+        if (!module.starts_with("Std."))
+            return false;
+        std::error_code error;
+        return fs::weakly_canonical(library / module_path(module), error).generic_string() == target_file;
+    };
+    std::set<std::string, std::less<>> aliases, listed;
+    bool everything = false;
+    for (const auto &statement : doc.syntax.statements) {
+        const auto *declaration = statement.declaration ? &*statement.declaration : nullptr;
+        if (!declaration || !declaration->initializer || !names_target(declaration->initializer->text))
+            continue;
+        switch (declaration->import_form) {
+        case Declaration::ImportForm::Module:
+        case Declaration::ImportForm::Path:
+            aliases.insert(declaration->name);
+            break;
+        case Declaration::ImportForm::All:
+            everything = true;
+            break;
+        case Declaration::ImportForm::Items:
+            for (const auto &item : declaration->import_items)
+                if (item.name == name) {
+                    listed.insert(item.alias);
+                    uses.push_back(item.name_span);
+                }
+            break;
+        default:
+            break;
+        }
+    }
+    std::optional<std::size_t> target, owner;
+    if (doc.path == target_file)
+        for (std::size_t i = 0; i < symbols.size(); ++i)
+            if (symbols[i].file == doc.path && symbols[i].selection.offset == target_offset) {
+                target = i;
+                if (symbols[i].parent < symbols.size())
+                    owner = symbols[i].parent;
+                break;
+            }
+    const auto &tokens = doc.tokens;
+    for (std::size_t i = 0; i < tokens.size(); ++i) {
+        const auto &token = tokens[i];
+        if (token.kind != TokenKind::Identifier || token.text != name)
+            continue;
+        if (doc.path == target_file && token.span.offset == target_offset)
+            continue;
+        if (i >= 2 && (tokens[i - 1].text == "." || tokens[i - 1].text == "?.")) {
+            const auto &qualifier = tokens[i - 2];
+            if (qualifier.kind != TokenKind::Identifier)
+                continue;
+            const auto bound = resolve_name(doc, qualifier.text, qualifier.span.offset);
+            bool match = false;
+            if (bound && aliases.contains(symbols[*bound].name) && symbols[*bound].declaration &&
+                symbols[*bound].declaration->import_form != Declaration::ImportForm::None)
+                match = true;
+            if (bound && owner && *bound == *owner)
+                match = true;
+            if (!match && !bound) {
+                // `Std.Time.Duration.of_seconds`: the path before the name.
+                std::string written(qualifier.text);
+                for (std::size_t j = i - 2;
+                     j >= 2 && tokens[j - 1].text == "." && tokens[j - 2].kind == TokenKind::Identifier; j -= 2)
+                    written = std::string(tokens[j - 2].text) + "." + written;
+                match = names_target(written);
+            }
+            if (match)
+                uses.push_back(token.span);
+            continue;
+        }
+        const auto bound = resolve_name(doc, name, token.span.offset);
+        if ((bound && target && *bound == *target) ||
+            (bound && symbols[*bound].import_item && listed.contains(symbols[*bound].name)) ||
+            (!bound && everything))
+            uses.push_back(token.span);
+    }
+    return uses;
+}
 void AnalysisSession::analyze(std::string_view uri) {
     auto *active = document(uri);
     if (!active)

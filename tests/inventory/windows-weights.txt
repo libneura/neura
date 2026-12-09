@@ -102,6 +102,7 @@ project-dev 102  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 stdlib-big-decimal 95  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 lifetime-programs-generator-resume-deopt 92  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 stdlib-net-quic-loopback 90  # estimate: not yet measured on Windows; registered only with the server components
+stdlib-net-tls-policy 60  # estimate: not yet measured on Windows; registered only with the server components
 stdlib-big-integer 89  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 matching-programs 88  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 stdlib-crypto-hybrid 88  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
@@ -438,6 +439,10 @@ project-resolve 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 project-toml 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 server-http-connection 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 server-http-wire 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
+server-decoder-fuzz-http1 1
+server-decoder-fuzz-worker-messages 1
+server-decoder-fuzz-worker-wire 1
+server-worker-call-fuzz 2  # estimate: 0.35 s on Linux x86_64 at 20,000 sequences
 server-worker-wire 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 service-cli-options 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 service-off-default 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
@@ -473,3 +478,9 @@ value-members-layered-enums 1  # estimate: Linux x86-64 at 1decb0ee took 0.12 s;
 version-consistency 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 collections-equivalence 60  # estimate: Linux x86-64 took 4 s; not yet measured on Windows
 collections-scale 60  # estimate: Linux x86-64 took 11 s; not yet measured on Windows
+stdlib-net-fuzz 8  # estimate: not yet measured on Windows; about three times its Linux time
+stdlib-net-fuzz-h2 25  # estimate: not yet measured on Windows; about three times its Linux time
+stdlib-net-fuzz-ws 8  # estimate: not yet measured on Windows; about three times its Linux time
+stdlib-net-fuzz-sse 5  # estimate: not yet measured on Windows; about three times its Linux time
+stdlib-net-fuzz-grpc 10  # estimate: not yet measured on Windows; about three times its Linux time
+stdlib-net-fuzz-multipart 10  # estimate: not yet measured on Windows; about three times its Linux time

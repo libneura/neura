@@ -104,7 +104,10 @@ export let GrpcServer = module (
                 }
                 match (listener.accept_handle()) {
                     Result.Ok(connection) => {
-                        accepted_count++;
+                        // Counted only against a limit: an unlimited loop may accept more than an int holds.
+                        if (connections > 0) {
+                            accepted_count++;
+                        }
                         backoff.succeeded();
                         spawn serve_tcp_connection(connection, make_server, settings.connection, permits);
                     },
@@ -150,7 +153,10 @@ export let GrpcServer = module (
                 }
                 match (acceptor.accept_handle()) {
                     Result.Ok(connection) => {
-                        accepted_count++;
+                        // Counted only against a limit: an unlimited loop may accept more than an int holds.
+                        if (connections > 0) {
+                            accepted_count++;
+                        }
                         backoff.succeeded();
                         spawn serve_tls_connection(connection, make_server, settings.connection, permits);
                     },

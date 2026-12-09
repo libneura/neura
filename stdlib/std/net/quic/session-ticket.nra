@@ -70,16 +70,20 @@ export let SessionTicket = module (
             return out;
         };
 
-        /// @brief The ticket's age at `now` in milliseconds (negative when `now` is before receipt).
+        /// @brief The ticket's age at `now` in milliseconds (negative when `now` is before receipt), clamped to the
+        /// range of a `Duration` (about 292 years either way) instead of trapping.
         .Pure
-        export let age_millis = func(now: instants.Instant) -> int64 => now.duration_since(received).to_millis();
+        export let age_millis = func(now: instants.Instant) -> int64 =>
+            now.saturating_duration_since(received).to_millis();
 
         /// @brief True when the ticket may be used at `now`: its age is from 0 up to (not including) the
         /// lifetime.
         .Pure
         export let is_usable_at = func(now: instants.Instant) -> bool {
             last age = age_millis(now);
-            return age >= 0 && age < lifetime_seconds * 1000;
+            // `age / 1000 < lifetime` is `age < lifetime * 1000` without the product, which can overflow for a
+            // ticket built through `init`.
+            return age >= 0 && age / 1000 < lifetime_seconds;
         };
 
         /// @brief The `obfuscated_ticket_age` at `now`: (age in milliseconds + ticket_age_add) mod 2^32. A
@@ -90,7 +94,7 @@ export let SessionTicket = module (
             if (age < 0) {
                 trap_with_message("invalid argument: ticket age");
             }
-            return (age % 4294967296 + age_add) % 4294967296;
+            return (age % 4294967296 + age_add % 4294967296) % 4294967296;
         };
 
         /// @brief Equal when every field is.

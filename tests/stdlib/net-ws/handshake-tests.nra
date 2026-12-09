@@ -4,6 +4,7 @@ import Std.Encoding.Hex as hex;
 import Std.Random.Random as random;
 import Std.Text.Strings as strings;
 import Std.Test as test;
+import * from Std.Core.Unit;
 
 // SHA-1 known answers and the RFC 6455 opening handshake.
 let HandshakeTests = module (
@@ -104,6 +105,17 @@ let HandshakeTests = module (
         rejects(request_with("Connection: Upgrade", "Connection: keep-alive"), "Connection");
         rejects(request_with("dGhlIHNhbXBsZSBub25jZQ==", "dGhlIHNhbXBsZQ=="), "16 bytes");
         rejects(request_with("Version: 13", "Version: 8"), "\"8\"");
+        // Host and the request-target (RFC 9112 sections 3.2 and 3.2.2): one Host without userinfo, and a target
+        // in origin form, or in absolute form naming the Host's authority, without a fragment.
+        rejects(request_with("Host: server.example.com\r\n", "Host: server.example.com\r\nHost: evil.example\r\n"),
+            "more than one Host");
+        rejects(request_with("Host: server.example.com", "Host: user@server.example.com"), "host and port");
+        rejects(request_with("GET /chat", "GET /chat#x"), "fragment");
+        rejects(request_with("GET /chat", "GET chat"), "origin nor absolute");
+        rejects(request_with("GET /chat", "GET ws://evil.example/chat"), "differs from the Host");
+        rejects(request_with("GET /chat", "GET ws://u@server.example.com/chat"), "userinfo");
+        test.assert_ok<handshake.ClientOffer>(handshake.validate_client_request(request_with("GET /chat",
+            "GET wss://SERVER.example.com/chat?room=1")));
         // Case and list forms that must be accepted.
         last mixed = request_with("Connection: Upgrade", "connection: keep-alive, UPGRADE");
         test.assert_ok<handshake.ClientOffer>(handshake.validate_client_request(mixed));
@@ -130,6 +142,26 @@ let HandshakeTests = module (
         test.assert_ok<handshake.ClientOffer>(handshake.validate_client_request(head));
         test.assert_equal<int>(-1, handshake.head_end(strings.to_bytes("GET / HTTP/1.1\r\n")));
         test.assert_equal<int>(text.byte_length, handshake.head_end(strings.to_bytes(text)));
+    };
+
+    // The parts of a client request are checked before they are written: a path, host, protocol or extension
+    // offer that could end a header line, or is not the token or syntax RFC 6455 asks for, is refused.
+    export let test_client_request_parts_are_checked = func {
+        last none: string[list] = new;
+        last refused = func(host: string, path: string, protocols: string[list], extensions: string) -> string {
+            last request = new handshake.ClientRequest(host, path, "dGhlIHNhbXBsZSBub25jZQ==", protocols, extensions);
+            return errors.message(test.assert_err<Unit>(request.check()));
+        };
+        test.assert(strings.contains(refused("server.example.com", "/p HTTP/1.1\r\nX: 1", none, ""), "path"));
+        test.assert(strings.contains(refused("server.example.com", "/a b", none, ""), "path"));
+        test.assert(strings.contains(refused("server.example.com\r\nX: 1", "/", none, ""), "host"));
+        test.assert(strings.contains(refused("user@server.example.com", "/", none, ""), "host"));
+        test.assert(strings.contains(refused("server.example.com", "/", new(["chat\r\nX: 1"]), ""), "protocol"));
+        test.assert(strings.contains(refused("server.example.com", "/", new(["a b"]), ""), "protocol"));
+        test.assert(strings.contains(refused("server.example.com", "/", none, "deflate\r\nX: 1"), "extension"));
+        test.assert_ok<Unit>(client_request().check());
+        // The server's answer cannot carry a line break either: `response_text` traps (see traps/).
+        test.assert(strings.ends_with(handshake.response_text(403, "Forbidden", new), "\r\n\r\n"));
     };
 
     export let test_client_validates_response = func {

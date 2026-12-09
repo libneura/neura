@@ -1,8 +1,10 @@
 import Std.Core.Error as errors;
+import Std.Net.Rpc.Codec as codecs;
 import Std.Net.Rpc.FlatBuffersWire as flat;
 import Std.Encoding.Hex as hex;
 import Std.Core.Optional as optional;
 import Std.Core.Result as result;
+import Std.Text.Strings as strings;
 import Std.Test as test;
 
 // The FlatBuffers binary format. Reference holds a buffer that the Python reference builder (the `flatbuffers`
@@ -254,5 +256,152 @@ let FlatBuffersTests = module (
         last vector = test.assert_some<flat.FlatVector>(test.assert_ok<optional.Optional<flat.FlatVector>>(wide.vector_at(0)));
         test.assert_err<int64>(vector.int64_at(1));
         test.assert_err<int64>(vector.int64_at(0));
+    };
+
+    // A table of slots 0 and 1 whose fields both point at `child`, `levels` times over: 2^(levels + 1) - 1 tables
+    // reachable from a buffer of about 20 bytes per level.
+    let shared_tree = func(levels: int) -> uint8[list] {
+        last builder = new flat.FlatBuilder();
+        builder.start_table(2);
+        let previous = builder.end_table();
+        for (let i = 0; i < levels; i++) {
+            builder.start_table(2);
+            builder.add_offset(0, previous);
+            builder.add_offset(1, previous);
+            previous = builder.end_table();
+        }
+        return builder.finish(previous);
+    };
+
+    // A chain of `count` tables, each holding the next in slot 0.
+    let chain = func(count: int) -> uint8[list] {
+        last builder = new flat.FlatBuilder();
+        builder.start_table(1);
+        let previous = builder.end_table();
+        for (let i = 1; i < count; i++) {
+            builder.start_table(1);
+            builder.add_offset(0, previous);
+            previous = builder.end_table();
+        }
+        return builder.finish(previous);
+    };
+
+    // Visits every table reachable from `table` through slots 0 and 1; the number visited.
+    let count_tables = func(table: flat.FlatTable) -> result.Result<int> {
+        let visits = 1;
+        for (let slot = 0; slot < 2; slot++) {
+            match (table.table_at(slot)?) {
+                optional.Optional.Some(child) => {
+                    visits += count_tables(child)?;
+                },
+                optional.Optional.None => {},
+            }
+        }
+        return result.Result<int>.Ok(visits);
+    };
+
+    // Shared references make a small buffer a large tree; the reads of one buffer share a budget, so walking it
+    // fails rather than visiting 2^21 tables, and through the gRPC codec too.
+    export let test_shared_tables_are_bounded = func {
+        last bytes = shared_tree(20);
+        test.assert(bytes.length < 1000);
+        test.assert_err<int>(count_tables(test.assert_ok<flat.FlatTable>(flat.root(bytes))));
+        last codec = new codecs.FlatBuffersCodec<int>("t.Node", new func(v: int, b: flat.FlatBuilder) -> int {
+            b.start_table(2);
+            return b.end_table();
+        }, new func(table: flat.FlatTable) -> result.Result<int> => count_tables(table));
+        test.assert_err<int>(codec.decode(bytes));
+        // A small tree reads, and reading it again from a new root costs nothing more.
+        last small = shared_tree(6);
+        test.assert_equal<int>(127, test.assert_ok<int>(count_tables(test.assert_ok<flat.FlatTable>(flat.root(small)))));
+        test.assert_equal<int>(127, test.assert_ok<int>(codec.decode(small)));
+        // root_within sets the budget: 127 tables need 127 units.
+        test.assert_err<int>(count_tables(test.assert_ok<flat.FlatTable>(flat.root_within(small, new flat.ReadBudget(64, 126)))));
+        last exact = new flat.ReadBudget(64, 127);
+        test.assert_equal<int>(127, test.assert_ok<int>(count_tables(test.assert_ok<flat.FlatTable>(flat.root_within(small, exact)))));
+        test.assert_equal<int64>(0, exact.units_left());
+    };
+
+    // Every table read from a root keeps that root's budget: once a walk spent it, a child fetched before fails too,
+    // and only an explicit new root reads the bytes again.
+    export let test_tables_keep_their_roots_budget = func {
+        last small = shared_tree(6);
+        last top = test.assert_ok<flat.FlatTable>(flat.root_within(small, new flat.ReadBudget(64, 2)));
+        last child = test.assert_some<flat.FlatTable>(test.assert_ok<optional.Optional<flat.FlatTable>>(top.table_at(0)));
+        test.assert_err<int>(count_tables(top));
+        test.assert_err<int>(count_tables(child));
+        test.assert_equal<int>(127, test.assert_ok<int>(count_tables(test.assert_ok<flat.FlatTable>(flat.root(small)))));
+    };
+
+    // Tables nest at most 64 deep below the root.
+    export let test_nesting_depth_is_bounded = func {
+        test.assert_equal<int>(65, test.assert_ok<int>(count_tables(test.assert_ok<flat.FlatTable>(flat.root(chain(65))))));
+        last problem = test.assert_err<int>(count_tables(test.assert_ok<flat.FlatTable>(flat.root(chain(66)))));
+        test.assert(strings.contains(errors.message(problem), "nested deeper than 64"));
+    };
+
+    // Strings count by their bytes: one long string behind 100 references is not read 100 times.
+    export let test_copied_bytes_are_charged = func {
+        last builder = new flat.FlatBuilder();
+        last text = builder.create_string(strings.repeat("a", 30000));
+        last offsets: int[list] = new;
+        for (let i = 0; i < 100; i++) {
+            offsets.append(text);
+        }
+        last list = builder.create_offset_vector(offsets);
+        builder.start_table(1);
+        builder.add_offset(0, list);
+        last bytes = builder.finish(builder.end_table());
+        last top = test.assert_ok<flat.FlatTable>(flat.root(bytes));
+        last vector = test.assert_some<flat.FlatVector>(test.assert_ok<optional.Optional<flat.FlatVector>>(top.vector_at(0)));
+        let read = 0;
+        let failed = false;
+        for (let i = 0; i < vector.length && !failed; i++) {
+            match (vector.string_at(i)) {
+                result.Result.Ok(value) => {
+                    read++;
+                },
+                result.Result.Err(e) => {
+                    failed = true;
+                },
+            }
+        }
+        test.assert(failed);
+        // Each read costs about twice the string's 30,000 bytes against eight units per buffer byte.
+        test.assert(read >= 3 && read < 10);
+        // Vectors count by their elements: one table with a vector of 4,000 int32 behind 200 references.
+        last shared = new flat.FlatBuilder();
+        last numbers: int32[list] = new;
+        for (let i = 0; i < 4000; i++) {
+            numbers.append(i as int32);
+        }
+        last values = shared.create_int32_vector(numbers);
+        shared.start_table(1);
+        shared.add_offset(0, values);
+        last inner = shared.end_table();
+        last refs: int[list] = new;
+        for (let i = 0; i < 200; i++) {
+            refs.append(inner);
+        }
+        last outer_list = shared.create_offset_vector(refs);
+        shared.start_table(1);
+        shared.add_offset(0, outer_list);
+        last outer = test.assert_ok<flat.FlatTable>(flat.root(shared.finish(shared.end_table())));
+        last tables = test.assert_some<flat.FlatVector>(test.assert_ok<optional.Optional<flat.FlatVector>>(outer.vector_at(0)));
+        let vectors = 0;
+        for (let i = 0; i < tables.length; i++) {
+            match (test.assert_ok<flat.FlatTable>(tables.table_at(i)).vector_at(0)) {
+                result.Result.Ok(_) => {
+                    vectors++;
+                },
+                result.Result.Err(_) => {
+                    break;
+                },
+            }
+        }
+        test.assert(vectors >= 20 && vectors < 60);
+        // The reference buffer reads in full twice over.
+        check_monster(test.assert_ok<flat.FlatTable>(flat.root(bytes_of(Reference))));
+        check_monster(test.assert_ok<flat.FlatTable>(flat.root(bytes_of(Reference))));
     };
 );

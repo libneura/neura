@@ -613,6 +613,13 @@ void Lowering::unify(const IrType& parameter, const IrType& argument, const std:
             return;
         }
         if (solution->type == argument) return;
+        // `C` and `C?` join at `C?`, the one each lifts into (Types.md,
+        // Optional types); no other common type is computed.
+        if (const auto* payload = optional_payload(argument); payload && *payload == solution->type) {
+            solution = Inference::Solution{argument, source};
+            return;
+        }
+        if (const auto* payload = optional_payload(solution->type); payload && *payload == argument) return;
         throw Diagnostic(source, "type parameter '" + symbol(parameter.symbol).name + "' is " + describe(argument) +
                                      " from this argument and " + describe(solution->type) + " from that one")
             .with_code("E0480")
@@ -628,6 +635,13 @@ void Lowering::unify(const IrType& parameter, const IrType& argument, const std:
     if (argument.kind == parameter.kind && argument.symbol == parameter.symbol &&
         argument.arguments.size() == parameter.arguments.size()) {
         pairwise(argument);
+        return;
+    }
+    // A parameter `T?` takes an argument that is not optional as its
+    // payload, which the call lifts: `T` is inferred from the argument, never
+    // as an optional the argument is not (Types.md, Optional types).
+    if (const auto* payload = optional_payload(parameter); payload && !optional_payload(argument)) {
+        unify(*payload, argument, generics, inference, source);
         return;
     }
     if (parameter.kind != TypeKind::Object || argument.kind != TypeKind::Object) return;
@@ -849,6 +863,8 @@ IrNode Lowering::argument_value(const Expr& expr, std::size_t index, const IrTyp
                 return cast_call(method, std::move(lowered), expected, expr.operands[index].span);
         }
         if (expected.kind == TypeKind::Any) return pack_any(std::move(lowered), expr.operands[index].span);
+        // Lowered before inference chose `T`: a parameter `T?` lifts it now.
+        lowered = fit_optional(std::move(lowered), expected, expr.operands[index].span, context);
         require_type(lowered.type, expected, expr.operands[index].span);
         return lowered;
     }

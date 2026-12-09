@@ -369,7 +369,17 @@ if (entry is LogEntry) {
 
 `T?` is the optional of `T`, the library's `Std.Core.Optional<T>`: it holds a `T` or is absent. `?` applies to the type directly before it, and the layers compose, so `T??` is an optional of a `T?`. A type written without `?` is never absent.
 
-A `T` is accepted where `T?` is expected, and is wrapped in exactly one layer: in the initializer of a binding or field, an assignment, an argument, a `return` value or a result written with `=>`, an element of a collection literal, a payload or record field in a construction, and each arm of an `if` or `match` expression whose expected type is `T?`. A `T?` where `T??` is expected gains one layer, and a `D?` where `B?` is expected, with `D` a subclass of `B`, keeps its absence. A `T` is never lifted to `T??` ([E0403](../diagnostics/E0403.md)).
+A `T` is accepted where `T?` is expected, and is wrapped in exactly one layer: in the initializer of a binding or field, an assignment, an argument, a `return` value or a result written with `=>`, an element of a collection literal, a payload or record field in a construction, and each arm of an `if` or `match` expression whose expected type is `T?`. A `T?` where `T??` is expected gains one layer, and a `D?` where `B?` is expected, with `D` a subclass of `B`, keeps its absence. A `T` is never lifted to `T??` ([E0403](../diagnostics/E0403.md)). In overload selection a lift ranks below an exact match, an upcast and a contextual literal, and above packing into `any` ([Function overloads](CoreLanguage.md#function-overloads)).
+
+Inference takes a parameter's optional layer from the argument: a parameter `T?`, at any depth of its type, infers `T = C` from an argument of type `C` (which it lifts) or `C?`, and `T = C?` from a `C??`; a parameter `T` infers `T = C?` from a `C?`. `nil` gives no type. Two arguments that give `C` and `C?` give `C?`; any other two types are [E0480](../diagnostics/E0480.md). A parameter `T??` with an argument `C` infers `T = C`, and the argument is then refused, since a lift adds one layer: write `x as C?`.
+
+<!-- example: check -->
+```neura
+let Box = class ( export let size: int = 1; );
+let wrap = func<T>(value: T?) -> T? => value;
+let first_or = func<T>(value: T?, fallback: T) -> T => value ?? fallback;
+let size = func(box: Box, maybe: Box?) -> int => first_or(maybe, box).size + (wrap(box) ?? box).size;
+```
 
 `nil` has no type of its own. In the same places, where an optional type is expected, it is that type's absent value; anywhere else it is [E0425](../diagnostics/E0425.md).
 

@@ -1987,6 +1987,10 @@ void Lowering::require_type(const IrType& actual, const IrType& expected, const 
     auto error = Diagnostic(span, "expected " + describe(expected) + ", got " + describe(actual)).with_code("E0403")
         .label("expected " + describe(expected) + ", found " + describe(actual));
     if (origin && !origin->span.file.empty()) error.label(origin->span, origin->text);
+    if (const auto* payload = optional_payload(expected); payload && optional_payload(*payload) &&
+                                                          *optional_payload(*payload) == actual)
+        error.help("a lift adds exactly one optional layer: cast to " + describe(*payload) + " first, 'value as " +
+                   describe(*payload) + "'");
     const auto distinct = [&](const IrType& type) {
         return type.kind == TypeKind::Object && type.symbol < program_.symbols.size() && !structural_class(type) &&
                has_attribute(symbol(type.symbol), AttributeId::ClassAnonymous);
@@ -3917,7 +3921,23 @@ SymbolId Lowering::select_overload(SymbolId group, const Expr& expr, std::size_t
         }
     }
     // Packing into `any` ranks below every other match (docs/design/Matching030.md).
-    enum class Rank { Exact, Assignable, ReferenceBinding, Contextual, Cast, Packed };
+    // A lift into `T?` ranks below an exact match, a subclass-to-base
+    // conversion and a contextual literal, and above packing into `any`
+    // (Types.md, Optional types); two lifts of one argument are not ordered.
+    enum class Rank { Exact, Assignable, ReferenceBinding, Contextual, Lift, Cast, Packed };
+    const auto lifts = [&](const IrType& actual, const IrType& expected) {
+        const auto* payload = optional_payload(expected);
+        if (!payload || actual == expected) return false;
+        if (actual == *payload || (!optional_payload(actual) && assignable(actual, *payload))) return true;
+        return false;
+    };
+    // `D?` where `B?` is expected keeps its layer: an upcast, not a lift.
+    const auto optional_upcast = [&](const IrType& actual, const IrType& expected) {
+        const auto* payload = optional_payload(expected);
+        const auto* inner = optional_payload(actual);
+        return payload && inner && *inner != *payload && !optional_payload(*payload) && !optional_payload(*inner) &&
+               assignable(*inner, *payload);
+    };
     struct Match {
         SymbolId branch;
         std::vector<Rank> ranks;
@@ -3947,6 +3967,10 @@ SymbolId Lowering::select_overload(SymbolId group, const Expr& expr, std::size_t
                 } else if (argument.type == expected) {
                     rank = read_alias ? Rank::Assignable : Rank::Exact;
                 } else if (assignable(argument.type, expected)) {
+                    rank = Rank::Assignable;
+                } else if (lifts(argument.type, expected)) {
+                    rank = Rank::Lift;
+                } else if (optional_upcast(argument.type, expected)) {
                     rank = Rank::Assignable;
                 } else if ((conversion = cast_method(argument.type, expected, context, false)) != no_symbol) {
                     rank = Rank::Cast;
@@ -4003,7 +4027,9 @@ SymbolId Lowering::select_overload(SymbolId group, const Expr& expr, std::size_t
                     break;
                 }
                 rank = expected.kind == TypeKind::Any ? Rank::Packed
-                     : defaults[i] == expected ? Rank::Exact : Rank::Contextual;
+                     : defaults[i] == expected ? Rank::Exact
+                     : optional_payload(expected) && input.kind != ExprKind::Nil ? Rank::Lift
+                     : Rank::Contextual;
             }
             // A by-value parameter takes an argument written with '&' only
             // where no overload binds it (E0293).
@@ -4054,6 +4080,8 @@ SymbolId Lowering::select_overload(SymbolId group, const Expr& expr, std::size_t
             argument = cast_call(selected->casts[i], std::move(argument), selected->types[i], input.span);
         else if (selected->types[i].kind == TypeKind::Any)
             argument = pack_any(std::move(argument), input.span);
+        else
+            argument = fit_optional(std::move(argument), selected->types[i], input.span, context);
         admitted.push_back(std::move(argument));
     }
     assemble_arguments(call, expr, first, selected->branch, maps.at(selected->branch), std::move(admitted),
@@ -4099,7 +4127,7 @@ IrNode Lowering::binary(const Expr& expr, Context& context, const IrType* expect
         // Otherwise `a.equals(b)`, with the lookup, dispatch and argument
         // checks of an explicit call, on the operand already evaluated.
         auto left = value(expr.operands[0], context);
-        if (const auto* payload = optional_payload(left.type)) {
+        if (optional_payload(left.type)) {
             IrNode right;
             try {
                 right = value(expr.operands[1], context, &left.type);
@@ -4109,8 +4137,6 @@ IrNode Lowering::binary(const Expr& expr, Context& context, const IrType* expect
                     if (const auto* inner = optional_payload(written.type); inner && *inner == left.type)
                         return optional_equality(expr, std::move(left), std::move(written), context);
                 }
-                if (error.code() == "E0403" && optional_payload(*payload))
-                    error.help("a lift adds exactly one optional layer: compare with a value of type " + describe(*payload));
                 throw;
             }
             return optional_equality(expr, std::move(left), std::move(right), context);
@@ -4163,9 +4189,6 @@ IrNode Lowering::binary(const Expr& expr, Context& context, const IrType* expect
                 auto written = value(operand, context);
                 if (const auto* inner = optional_payload(written.type); inner && *inner == other) return written;
             }
-            const auto* payload = optional_payload(other);
-            if (equality && error.code() == "E0403" && payload && optional_payload(*payload))
-                error.help("a lift adds exactly one optional layer: compare with a value of type " + describe(*payload));
             throw;
         }
     };

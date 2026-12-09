@@ -208,10 +208,11 @@ An overload group is one declaration, so it ends with `;` after its final altern
 The compiler first keeps the alternatives a call applies to: those whose parameters its positional arguments, [labels](#named-arguments), and [defaults](#default-values) fill exactly once, which without labels or defaults means an equal count. With several candidates, it ranks each argument's match at the parameter it fills, in this order. A parameter filled by its default takes no part, and no rule prefers the alternative with fewer defaults.
 
 1. An exact type match. Numeric literals prefer their default width when the value fits. An existing primitive reference is an exact match for its reference type.
-2. An assignable type, such as a class upcast. A more specific parameter type wins between assignable alternatives.
+2. An assignable type, such as a class upcast, or `D?` for a parameter `B?` with `D` a subclass of `B`. A more specific parameter type wins between assignable alternatives.
 3. Binding a primitive reference to an ordinary mutable place with the same primitive type.
-4. A contextual literal match. Numeric and nested collection literals must fit the candidate's types. For `nil`, a more specific reference type wins.
-5. One visible [object cast](Types.md#object-casts) to the parameter type.
+4. A contextual literal match. Numeric and nested collection literals must fit the candidate's types. For `nil`, which fits only an optional parameter, a more specific type wins.
+5. A [lift](Types.md#optional-types) of a `T` into a parameter `T?`, a literal included. Two alternatives that both lift one argument are ambiguous, so `f(x: int) or func(x: int?)` called with `5` takes the first, and `g(x: Base?) or func(x: Derived?)` called with a `Derived` is ambiguous.
+6. One visible [object cast](Types.md#object-casts) to the parameter type.
 
 One candidate beats another if it ranks at least as high on every argument and higher on at least one. The compiler selects the unique candidate that no other candidate beats. A tie or conflicting preferences produce an ambiguity error. Declaration order and expected result type play no part. The receiver and arguments are evaluated in the usual order, with any selected cast run at its argument's position.
 

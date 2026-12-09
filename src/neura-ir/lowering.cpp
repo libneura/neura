@@ -724,6 +724,8 @@ private:
     IrNode optional_cast(const Expr& expr, IrNode source, const IrType& target, Context& context);
     IrNode nil_cast(const Expr& expr, const IrType& target);
     IrNode unwrap_optional(IrNode optional, const Span& span, Context& context);
+    bool plain_owner_path(const IrNode& read) const;
+    IrNode owner_optional_equality(const Expr& expr, IrNode left, IrNode right, bool negated);
     IrNode on_present(IrNode optional, const Span& span, Context& context, const IrType& type, IrNode when_absent,
                       const std::function<IrNode(IrNode)>& when_present);
     // The type any and the scope-bound conversion rule (lowering_any.inc).
@@ -734,6 +736,7 @@ private:
     void reject_owner_target(const IrType& actual, const IrType& target, const Span& span) const;
     void reserve_any(const std::string& name, const Span& span, std::string_view what) const;
     IrNode pack_any(IrNode inner, const Span& span);
+    std::optional<IrNode> optional_variadic(IrNode& input, SymbolId object, const Span& span, Context& context);
     IrNode pack_expression(const Expr& expr, Context& context, bool call_argument);
     IrNode any_tag_of(SymbolId local, const Span& span);
     IrNode any_tag_is(SymbolId local, std::uint32_t tag, const Span& span);
@@ -3278,6 +3281,25 @@ IrNode Lowering::cast_call(SymbolId target, IrNode source, const IrType& type, c
     return result;
 }
 
+// An optional argument of a variadic parameter (Types.md, Optional types):
+// a class or interface reference `C?` packs into `Argument.Object` when that
+// variant's payload is optional, its absence included; any other optional
+// is refused, since packing it as its text would hide the absence.
+std::optional<IrNode> Lowering::optional_variadic(IrNode& input, SymbolId object, const Span& span,
+                                                  Context& context) {
+    const auto* inner = optional_payload(input.type);
+    if (!inner) return std::nullopt;
+    const auto& payload = symbol(object).payload_types;
+    if (optional_reference(input.type) && !payload.empty() && optional_payload(payload.front())) {
+        auto fitted = fit_optional(std::move(input), payload.front(), span, context);
+        require_type(fitted.type, payload.front(), span);
+        return fitted;
+    }
+    throw Diagnostic(span, "cannot pack " + describe(input.type) + " as a variadic argument").with_code("E0403")
+        .label("this has type " + describe(input.type) + ", which may be absent")
+        .help("give a value for absence with '?" "?', or test it first so that it is present");
+}
+
 IrNode Lowering::pack_argument(const Expr& expr, const IrType& argument, Context& context, bool native) {
     auto input = value(expr, context);
     if (native && contains_pointer_type(program_, input.type))
@@ -3286,6 +3308,12 @@ IrNode Lowering::pack_argument(const Expr& expr, const IrType& argument, Context
     if (input.type.kind == TypeKind::Any)
         throw any_operation(expr.span, "formatting")
             .note("an untyped variadic parameter formats its arguments; an any is not formatted");
+    if (auto object = optional_variadic(input, own_member(argument.symbol, "Object"), expr.span, context)) {
+        auto packed = node(IrOp::EnumConstruct, expr.span, argument);
+        packed.symbol = own_member(argument.symbol, "Object");
+        packed.operands.push_back(std::move(*object));
+        return packed;
+    }
     auto variant_name = "Text";
     const IrType* numeric_type = nullptr;
     if (auto integer = specified_integer_format(input.type)) {
@@ -3301,6 +3329,9 @@ IrNode Lowering::pack_argument(const Expr& expr, const IrType& argument, Context
     } else if (class_reference(input.type)) {
         reject_erasure(input.type, symbol(root_class()).type, expr.span);
         variant_name = "Object";
+        const auto& payload = symbol(own_member(argument.symbol, "Object")).payload_types;
+        if (!payload.empty() && optional_payload(payload.front()))
+            input = fit_optional(std::move(input), payload.front(), expr.span, context);
         if (native && input.type.kind == TypeKind::TypeParameter) {
             // Preserve the origin of the object carrier until the actual
             // argument type is available during specialization.

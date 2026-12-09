@@ -22,13 +22,6 @@ struct Erased {
     std::size_t some_ordinal = 0;
 };
 
-bool is_library_optional(const IrProgram& program, SymbolId generic) {
-    if (generic >= program.symbols.size()) return false;
-    const auto& item = program.symbols[generic];
-    if (item.kind != SymbolKind::Enum || item.name != "Optional") return false;
-    const auto file = source_file(program, generic);
-    return file != no_symbol && program.symbols[file].library_path == optional_path;
-}
 
 // A class, an interface or `class`: a reference whose absent value is nil.
 // A function value's layout, a primitive reference's cell and other
@@ -111,7 +104,10 @@ private:
             if (!own_optional) break;
             if (item.operands.empty()) {
                 // None: the absent reference.
-                IrNode nil{IrOp::Nil, item.type, item.span};
+                IrNode nil{};
+                nil.op = IrOp::Nil;
+                nil.type = item.type;
+                nil.span = item.span;
                 nil.inline_site = item.inline_site;
                 item = std::move(nil);
             } else {
@@ -159,6 +155,14 @@ private:
 };
 
 } // namespace
+
+bool is_library_optional(const IrProgram& program, SymbolId generic) {
+    if (generic >= program.symbols.size()) return false;
+    const auto& item = program.symbols[generic];
+    if (item.kind != SymbolKind::Enum || item.name != "Optional") return false;
+    const auto file = source_file(program, generic);
+    return file != no_symbol && program.symbols[file].library_path == optional_path;
+}
 
 void erase_reference_optionals(IrProgram& program) {
     Eraser(program).run();

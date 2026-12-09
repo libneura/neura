@@ -210,6 +210,9 @@ IrNode Lowering::optional_equality(const Expr& expr, IrNode left, IrNode right, 
             .label("an optional is compared with an optional of a related type, or with nil");
     const auto left_type = left.type;
     const auto right_type = right.type;
+    if ((op == "==" || op == "!=") && unique_owner(*left_payload) && unique_owner(*right_payload) &&
+        plain_owner_path(left) && plain_owner_path(right))
+        return owner_optional_equality(expr, std::move(left), std::move(right), negated);
     const auto saved_left = hidden_local("$left", left_type, expr.operands[0].span, context);
     const auto saved_right = hidden_local("$right", right_type, expr.operands[1].span, context);
     const auto load = [&](SymbolId local, const IrType& type) {
@@ -272,6 +275,36 @@ IrNode Lowering::optional_equality(const Expr& expr, IrNode left, IrNode right, 
     }
     scoped.body.push_back(std::move(left_absent));
     return scoped;
+}
+
+// `a == b` on optional owners: identity, both absent equal, with each
+// operand read where it is used so that no comparison moves an owner.
+IrNode Lowering::owner_optional_equality(const Expr& expr, IrNode left, IrNode right, bool negated) {
+    const auto constant = [&](bool value) {
+        auto item = node(IrOp::Boolean, expr.span, bool_type);
+        item.text = value ? "true" : "false";
+        return item;
+    };
+    const auto project = [&](const IrNode& value) {
+        auto item = node(IrOp::EnumProject, expr.span, *optional_payload(value.type));
+        item.symbol = library_variant(value.type.symbol, "Some", expr.span);
+        item.text = "0";
+        item.operands.push_back(value);
+        return item;
+    };
+    auto same = node(IrOp::Binary, expr.span, bool_type);
+    same.text = negated ? "!=" : "==";
+    same.operands.push_back(project(left));
+    same.operands.push_back(project(right));
+    auto right_absent = node(IrOp::SelectValue, expr.span, bool_type);
+    right_absent.operands.push_back(presence_test(right, expr.span, true));
+    right_absent.body.push_back(constant(negated));
+    right_absent.alternative.push_back(std::move(same));
+    auto left_absent = node(IrOp::SelectValue, expr.span, bool_type);
+    left_absent.operands.push_back(presence_test(left, expr.span, true));
+    left_absent.body.push_back(presence_test(right, expr.span, !negated));
+    left_absent.alternative.push_back(std::move(right_absent));
+    return left_absent;
 }
 
 IrNode Lowering::variant_value(SymbolId variant, const IrType& type, std::optional<IrNode> payload, const Span& span) {
@@ -618,9 +651,45 @@ IrNode Lowering::on_present(IrNode optional, const Span& span, Context& context,
 // where the optional is a one-word reference and "absent optional value"
 // otherwise. The representation, and so the reason, is fixed per instance
 // by specialization (docs/lang/Types.md, Casts and optionals).
+// A read of a local, a parameter, a global or a field path, which reading
+// twice with nothing between gives the same value without effects; or an
+// absent constant. An optional owner read this way needs no hidden copy, so
+// that the ownership check sees the owner itself (Neura0.3.1.md,
+// UniquePointer).
+bool Lowering::plain_owner_path(const IrNode& read) const {
+    if (read.op == IrOp::Receiver || read.op == IrOp::Nil) return true;
+    if (read.op == IrOp::EnumConstruct && read.operands.empty()) return true;
+    if (read.op == IrOp::Load && read.operands.empty() && read.symbol != no_symbol) {
+        const auto kind = symbol(read.symbol).kind;
+        return kind == SymbolKind::Local || kind == SymbolKind::Parameter || kind == SymbolKind::Global;
+    }
+    return read.op == IrOp::Field && read.symbol != no_symbol && symbol(read.symbol).kind == SymbolKind::Field &&
+           read.operands.size() == 1 && plain_owner_path(read.operands.front());
+}
+
 IrNode Lowering::unwrap_optional(IrNode optional, const Span& span, Context& context) {
     const auto type = optional.type;
     const auto payload = *optional_payload(type);
+    // An optional owner unwrapped from a local, a parameter or a field is
+    // that owner (Neura0.3.1.md, UniquePointer): the path is read twice,
+    // with nothing between, so that the use of the result, a receiver, an
+    // argument or move(), is the use of the owner itself.
+    if (unique_owner(payload) && plain_owner_path(optional)) {
+        auto fail = node(IrOp::Fail, span);
+        fail.text = "absent-optional";
+        fail.type_arguments.push_back(type);
+        auto absent = node(IrOp::Branch, span);
+        absent.operands.push_back(presence_test(optional, span, true));
+        absent.body.push_back(std::move(fail));
+        auto present = node(IrOp::EnumProject, span, payload);
+        present.symbol = library_variant(type.symbol, "Some", span);
+        present.text = "0";
+        present.operands.push_back(std::move(optional));
+        auto result = node(IrOp::ScopedValue, span, payload);
+        result.body.push_back(std::move(absent));
+        result.body.push_back(std::move(present));
+        return result;
+    }
     const auto saved = hidden_local("$unwrap", type, optional.span, context);
     auto load = node(IrOp::Load, optional.span, type);
     load.symbol = saved;

@@ -18,6 +18,9 @@ namespace neura {
 // second time changes nothing.
 void erase_reference_optionals(IrProgram& program);
 
+// Whether `generic` is the library's Optional enum.
+bool is_library_optional(const IrProgram& program, SymbolId generic);
+
 // The payload written for `symbol` when it is an instance of the library
 // Optional, before erasure: for C?? that is the instance C?, even after the
 // pass has made its values one word.

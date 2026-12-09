@@ -1,0 +1,23 @@
+// An optional owner moves like an owner and may be absent.
+import * from Std.Core.Pointer;
+
+let Point = class ( export let x: int64 = 0; );
+let Holder = class ( export let owner: UniquePointer<Point>? = nil; );
+
+let fill = func(holder: Holder) {
+    let made: UniquePointer<Point> = new(new Point());
+    holder.owner = made;
+};
+let clear = func(holder: Holder) {
+    holder.owner = nil;
+};
+let compare = func(holder: Holder, other: UniquePointer<Point>?) -> bool =>
+    holder.owner == other || holder.owner != nil || other == nil;
+let read = func(holder: Holder) -> int64 {
+    if (holder.owner == nil) {
+        return 0;
+    }
+    let x = (holder.owner as UniquePointer<Point>).with_read<int64>(func(point: Point) -> int64 => point.x);
+    let owner = (holder.owner as UniquePointer<Point>).move();
+    return x + owner.with_read<int64>(func(point: Point) -> int64 => point.x);
+};

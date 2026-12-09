@@ -323,11 +323,24 @@ private:
         if (type.kind == TypeKind::Object && pointer_class(program_, type.symbol) == PointerKind::Unique) return true;
         // A function type that takes or returns an owner holds none.
         if (type.kind == TypeKind::Callable) return false;
+        // An instance of Optional already made, as UniquePointer<T>? is in
+        // UniquePointer<T>??, names its payload only in its instance record.
+        if (type.kind == TypeKind::Enum && type.arguments.empty())
+            if (const auto payload = library_optional_payload(program_, type.symbol); payload && holds_owner(*payload))
+                return true;
         return std::ranges::any_of(type.arguments, [&](const IrType& part) { return holds_owner(part); });
     }
 
     void check_owner_arguments(const std::string& name, const std::vector<IrType>& arguments, const Span& where,
-                               const Origin& origin) {
+                               const Origin& origin, SymbolId generic = no_symbol) {
+        // `UniquePointer<T>?` is the owner reference itself once C? is one
+        // word (optional_layout.hpp): an owner that may be absent, which the
+        // ownership check follows as it follows the owner. A deeper layer
+        // stays an enum payload.
+        if (limits_.one_word_optionals && generic != no_symbol && is_library_optional(program_, generic) &&
+            arguments.size() == 1 && arguments.front().kind == TypeKind::Object &&
+            pointer_class(program_, arguments.front().symbol) == PointerKind::Unique)
+            return;
         for (const auto& argument : arguments) {
             if (!holds_owner(argument)) continue;
             auto error = Diagnostic(where, "a UniquePointer cannot be a type argument")
@@ -647,7 +660,7 @@ private:
         const auto display_name = copy.name + display(arguments);
         const Origin origin = context.copying ? context.origin : Origin{where, display_name};
         check_limits(display_name, 1 + depth(arguments), where, origin);
-        check_owner_arguments(display_name, arguments, where, origin);
+        check_owner_arguments(display_name, arguments, where, origin, generic);
 
         copy.name = display_name;
         copy.generics.clear();

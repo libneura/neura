@@ -1268,6 +1268,21 @@ def plan(migration):
         edits.add(file, offset + length, 0, b"?", 6, f"cast {expression} -> {expression}?")
         report["casts"].append((site, expression))
 
+    # 4b. A written `nil as D` with a present D: nil is a value of D? only.
+    # Where it is packed into `any`, the expected type is the author's
+    # (`any?`, DESIGN-types 2.7); the report lists each.
+    for site, canon in sorted(migration.casts.items()):
+        file, offset, length = site
+        if not kept(file):
+            continue
+        text = sources.text(file)
+        expression = text[offset:offset + length].decode("utf-8", "replace") if text else ""
+        m = re.fullmatch(r'\(?\s*nil\s*\)?\s+as\s+([A-Za-z_][A-Za-z0-9_.<>, ]*)', expression)
+        if not m or text[offset + length:offset + length + 1] == b"?" or OPTIONAL_DECLARATION.match(canon):
+            continue
+        edits.add(file, offset + length, 0, b"?", 6, f"cast {expression} -> {expression}?")
+        report["nil-casts"].append((site, expression))
+
     # 5. Optional<X> -> X?, and X?? for a field a derived JSON codec decodes,
     # where a present `null` is Some(nil) today.
     three_state = {}
@@ -1511,7 +1526,7 @@ def write_report(out, migration, edits, report, applied):
     counts = collections.Counter(reason.split(" ")[0] if not reason.startswith(("receiver", "cast", "type"))
                                  else reason.split(" ")[0] for edits_ in edits.by_file.values() for *_, reason in edits_)
     w(f"rewrites: declarations {len(report['declarations'])}, receivers {len(report['receivers'])}, casts "
-      f"{len(report['casts'])}, flows into declarations left as written {len(report['flows'])}, enum payloads {len(report['payloads'])}, Optional spellings {len(report['optional-spelling'])}, foreign "
+      f"{len(report['casts'])}, flows into declarations left as written {len(report['flows'])}, casts of nil {len(report['nil-casts'])}, enum payloads {len(report['payloads'])}, Optional spellings {len(report['optional-spelling'])}, foreign "
       f"{len(report['foreign'])}, type-argument sites {sum(len(s) for _, _, s in report['type-arguments'])}\n")
     w(f"declarations whose type follows from the initializer (no edit): {len(report['inferred'])}\n")
     w(f"marked declarations already written optional (no edit of their own): {len(report['already-optional'])}\n")
@@ -1609,6 +1624,9 @@ def write_report(out, migration, edits, report, applied):
     w("\nflows into a declaration left as written, wrapped in 'as C':\n")
     for site, expression, spelling, key in report["flows"]:
         w(f"  {place(site)} ({expression} as {spelling}) into {node_label(key)}\n")
+    w("\ncasts of nil written 'nil as D?' (where one is packed into any, that parameter becomes any? by hand):\n")
+    for site, expression in report["nil-casts"]:
+        w(f"  {place(site)} {expression}\n")
     w("\nenum payloads (their types stay as written), wrapped in 'as C':\n")
     for site, expression, spelling, key in report["payloads"]:
         w(f"  {place(site)} ({expression} as {spelling}) from {node_label(key)}\n")

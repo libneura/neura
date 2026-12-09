@@ -764,6 +764,8 @@ private:
         Value value;
         if (!reference_type(node.type)) {
             value.atoms.push_back(fixed(State::Present, {}, node.span));
+            // An array or list result shares its elements with the callee's.
+            if (valid(callee)) value.element_slot = slot_of(callee, true);
             return value;
         }
         if (graph_ && memory_segment_function(callee, "null_segment")) {

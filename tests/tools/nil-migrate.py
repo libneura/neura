@@ -248,6 +248,27 @@ let make = func<T>(initial: T) -> Cell<T> => new Cell<T>(initial);
 let f = func() -> int { let c: Cell<Box?> = make<Box?>(new Box()); let d = new Cell<Box?>(nil); return 0; };
 """, contains=["type arguments made optional: 1"])
 
+# A list a function returns shares its elements with the parameter it is
+# passed to.
+case("list-result-argument", """
+let Holder = class ( export let items: Box[list]; export let init = func(given: Box[list]) { items = given; }; );
+let copy = func(from: Box[list]) -> Box[list] { last out: Box[list] = new(); out.append(from[0]); return out; };
+let f = func() -> int { let b: Box = nil; let all: Box[list] = new(); all.append(b); return new Holder(copy(all)).items.length; };
+""", """
+let Holder = class ( export let items: Box?[list]; export let init = func(given: Box?[list]) { items = given; }; );
+let copy = func(from: Box?[list]) -> Box?[list] { last out: Box?[list] = new(); out.append(from[0]); return out; };
+let f = func() -> int { let b: Box? = nil; let all: Box?[list] = new(); all.append(b); return new Holder(copy(all)).items.length; };
+""")
+
+# A written cast of nil to a present type is a cast to its optional.
+case("nil-cast", """
+let pack = func(value: any) -> int => 0;
+let f = func() -> int => pack(nil as Box);
+""", """
+let pack = func(value: any) -> int => 0;
+let f = func() -> int => pack(nil as Box?);
+""", contains=["casts of nil 1"])
+
 case("optional-spelling", """
 let f = func(a: Optional<Box>, b: Optional<Optional<int>>) -> int => 0;
 """, """

@@ -181,7 +181,7 @@ export let WebSocket = module (
         let supervisor: Optional<heartbeat.Heartbeat> = Optional<heartbeat.Heartbeat>.None;
         /// @brief The clock the heartbeat reads.
         let clock: Optional<Clock> = Optional<Clock>.None;
-        /// @brief The number of pongs received.
+        /// @brief The number of pongs received, at most the largest `int`.
         export let pongs: int = 0;
             | get: pongs;
 
@@ -436,7 +436,10 @@ export let WebSocket = module (
                 return Result<Unit>.Ok(Unit.Value);
             }
             if (frame.opcode == frames.Pong) {
-                pongs++;
+                // A peer may send pongs without end; the count stops at the largest int instead of overflowing.
+                if (pongs < 2147483647) {
+                    pongs++;
+                }
                 return Result<Unit>.Ok(Unit.Value);
             }
             last decoded = close_status.decode_body(frame.payload);

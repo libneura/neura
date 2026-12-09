@@ -198,7 +198,7 @@ The optimizer uses the property the compiler infers, so an untagged pure functio
 
 ### Immutable
 
-`#Immutable` on a class says that no field of an instance changes after construction. The compiler checks that every instance field is declared `last` or `const` (`E0918`) and has an immutable type (`E0919`): `bool`, a number, `string`, a tuple or enum whose parts are immutable, or a class marked `#Immutable`. An `#Immutable` class extends only `#Immutable` classes, and every class that extends it is `#Immutable` (`E0920`). A field whose type is a type parameter counts as immutable here; a specialization whose type arguments are mutable, such as `Pair<int32[list]>` of an `#Immutable` class `Pair<T>`, is not immutable, so tasks cannot share it. Tasks may share the instances of an `#Immutable` class ([Concurrency](Concurrency.md#51-transferable-types)).
+`#Immutable` on a class says that no field of an instance changes after construction. The compiler checks that every instance field is declared `last` or `const` (`E0918`) and has an immutable type (`E0919`): `bool`, a number, `string`, a tuple or enum whose parts are immutable, or a class marked `#Immutable`. An `#Immutable` class extends only `#Immutable` classes, and every class that extends it is `#Immutable` (`E0920`). A field whose type is a type parameter counts as immutable here; a specialization whose type arguments are mutable, such as `Pair<List<int32>>` of an `#Immutable` class `Pair<T>`, is not immutable, so tasks cannot share it. Tasks may share the instances of an `#Immutable` class ([Concurrency](Concurrency.md#51-transferable-types)).
 
 ### Frozen
 

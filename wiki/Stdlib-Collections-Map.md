@@ -120,7 +120,7 @@ The **Needs** column names the compiler facilities of [section 3](Stdlib-Design#
 | `size() → int`, `is_empty() → bool` | | |
 | `get(index) → T`, `set(index, value)` | `set` is not structural. | |
 | `first() → T`, `last() → T` | Trap with `no such element` when empty. | |
-| `add(value)`, `add_at(index, value)`, `add_all(items: T[list])` | `add` appends. `add_at` accepts an index equal to the size. | |
+| `add(value)`, `add_at(index, value)`, `add_all(items: List<T>)` | `add` appends. `add_at` accepts an index equal to the size. | |
 | `remove_at(index) → T`, `remove_first() → T`, `remove_last() → T` | The last two trap when empty. | |
 | `swap(i, j)`, `reverse()`, `fill(value)`, `truncate(size)`, `clear()` | `truncate` traps for a size above the current size. | |
 | `slice(start, end)` | A new collection of the same class. It copies; there are no sublist views. | |
@@ -166,7 +166,7 @@ The **Needs** column names the compiler facilities of [section 3](Stdlib-Design#
 
 `set` and `delete` avoid constructing an `Optional` when the caller does not need the previous value.
 
-**Set contract** (`Set`, `TreeSet`, `BitSet`): `size`, `is_empty`, `clear`, `contains(value)`, `add(value) → bool` (false for a duplicate), `remove(value) → bool`, `to_list`, `iterator`, `add_all(items: T[list])`, and `is_subset_of`, `is_disjoint_from`, `union`, `intersection`, `difference` with a set of the same class (each of the last three returns a new set of that class: this set's elements first, then for `union` the other's new elements). With G1: `for_each`, `remove_if`, `retain_if`. With G3: `equals`, `hash_code`, `to_string`.
+**Set contract** (`Set`, `TreeSet`, `BitSet`): `size`, `is_empty`, `clear`, `contains(value)`, `add(value) → bool` (false for a duplicate), `remove(value) → bool`, `to_list`, `iterator`, `add_all(items: List<T>)`, and `is_subset_of`, `is_disjoint_from`, `union`, `intersection`, `difference` with a set of the same class (each of the last three returns a new set of that class: this set's elements first, then for `union` the other's new elements). With G1: `for_each`, `remove_if`, `retain_if`. With G3: `equals`, `hash_code`, `to_string`.
 
 **Sorted contract** (`TreeSet`, `TreeMap`): `first`, `last` (trap when empty), `range(from, to)` (a built-in list of the elements or entries from `from` inclusive to `to` exclusive, ascending), `descending()` (a built-in list in descending order), and `remove_first`, `remove_last`. With G2: `floor`, `ceiling`, `lower`, `higher`, and for maps the `_entry` forms, each returning `Optional`.
 
@@ -243,11 +243,11 @@ A sequence is two native function values, and each operation is a closure over t
 - **Why closures fit.** An adapter's state is exactly what a closure captures. `map` captures the upstream pair and the mapping function and needs no state of its own. Operations that do keep state (`take`'s remaining count, `filter`'s buffered element, `enumerate`'s index) hold it in a captured `Cell`, because captured locals are copies ([section 5.6](Stdlib-Design#56-callbacks)).
 - **Single use.** Every operation marks the sequence consumed; a second operation on the same sequence traps with `invalid state: sequence already used`.
 - **Evaluation.** Pull-based and sequential. Nothing runs until a terminal operation, and each element passes through the whole pipeline before the next is requested.
-- **Sources.** Module functions `from_list<T>(items: T[list])`, `empty<T>()`, `generate<T>(make: () → T)` (infinite), `iterate<T>(seed, step: (T) → T)` (infinite), and `range(start, end)` for `int`. Each collection's `sequence()` member closes over one of its iterator objects, so the pipeline is fail-fast.
+- **Sources.** Module functions `from_list<T>(items: List<T>)`, `empty<T>()`, `generate<T>(make: () → T)` (infinite), `iterate<T>(seed, step: (T) → T)` (infinite), and `range(start, end)` for `int`. Each collection's `sequence()` member closes over one of its iterator objects, so the pipeline is fail-fast.
 
 | Intermediate | Behavior |
 | --- | --- |
-| `map<U>(f)`, `filter(keep)`, `flat_map<U>(f: (T) → U[list])` | |
+| `map<U>(f)`, `filter(keep)`, `flat_map<U>(f: (T) → List<U>)` | |
 | `take(n)`, `skip(n)`, `take_while(test)`, `skip_while(test)` | A negative `n` traps. `take` stops pulling after `n` elements. |
 | `enumerate() → Sequence<(int, T)>` | Each element with its position from 0. |
 | `zip<U>(other: Sequence<U>) → Sequence<(T, U)>` | Ends with the shorter input. |

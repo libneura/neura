@@ -91,7 +91,7 @@ let describe = func(value: int32) -> string {
 | `uint8` `uint16` `uint32` `uint64` | Unsigned. `byte` is `uint8`. |
 | `float16` `bfloat16` `float32` `float64` | IEEE 754 (bfloat16 is binary32's exponent with a 7-bit fraction). `float` is `float32`. |
 | `string` | Immutable UTF-8 text. |
-| `T[]`, `T[list]` | Fixed-length array, growable list. Nest suffixes: `int[][list]` is a list of int arrays. |
+| `T[]`, `List<T>` | Fixed-length array, growable list. They nest: `List<int[]>` is a list of int arrays, `List<int>[]` an array of lists. |
 | `(T1, T2)`, `(T,)` | Tuple; `[...]` is an array. |
 | `func(A, B) -> R` | Function type. Parenthesize before a suffix: `(func(int) -> int)[]`. |
 | `class` | Umbrella type for any class instance. |
@@ -383,7 +383,7 @@ let bytes = text.byte_length;          // 13: UTF-8 bytes
 let first = text.byte_at(0);           // uint8
 let hello = text.slice(0, 6);          // byte offsets on character boundaries
 let rest = text.substring(8);          // companion function, see below
-let parts = text.split(", ");          // string[list]
+let parts = text.split(", ");          // List<string>
 let shout = text.to_upper_case();
 let has = text.contains("world");
 let trimmed = "  x ".trim();

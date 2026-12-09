@@ -120,9 +120,9 @@ Policies that combine results are named helpers in `Std.Concurrent.Tasks`, not l
 
 | Helper | Result |
 | --- | --- |
-| `all<T>(calls: (func() -> T)[list]) -> T[list]` | Runs every call as a task and returns their results in the order of the calls. It waits for all of them and cancels nothing. |
-| `all_ok<T>(calls: (func() -> Result<T>)[list]) -> Result<T[list]>` | If every call returns `Ok`, the values in the order of the calls. Otherwise the first `Err` in the order the calls completed, after cancelling the calls still running and waiting for every one of them. |
-| `first_ok<T>(calls: (func() -> Result<T>)[list]) -> Result<T>` | The first `Ok` in the order the calls completed, after cancelling the calls still running and waiting for every one of them. If every call fails, the `Err` of the call that completed last. |
+| `all<T>(calls: List<(func() -> T)>) -> List<T>` | Runs every call as a task and returns their results in the order of the calls. It waits for all of them and cancels nothing. |
+| `all_ok<T>(calls: List<(func() -> Result<T>)>) -> Result<List<T>>` | If every call returns `Ok`, the values in the order of the calls. Otherwise the first `Err` in the order the calls completed, after cancelling the calls still running and waiting for every one of them. |
+| `first_ok<T>(calls: List<(func() -> Result<T>)>) -> Result<T>` | The first `Ok` in the order the calls completed, after cancelling the calls still running and waiting for every one of them. If every call fails, the `Err` of the call that completed last. |
 
 <!-- example: fragment: calls fetch_price, which the page does not define, and omits the result and tasks imports -->
 ```neura

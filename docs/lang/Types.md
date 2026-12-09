@@ -39,7 +39,7 @@ The names of the built-in types in the table above other than `class`, together 
 
 ### Text primitives
 
-String equality compares UTF-8 bytes. `text.byte_length` returns the byte count as `int` and `text.byte_at(index)` returns a checked `uint8`. `text.slice(start, end)` accepts a half-open range with endpoints on UTF-8 character boundaries. `string.from_utf8(bytes)` copies a `uint8[]` or `uint8[list]` and returns `(bool, string)`. Invalid input returns `(false, "")`. Valid empty input returns `(true, "")`.
+String equality compares UTF-8 bytes. `text.byte_length` returns the byte count as `int` and `text.byte_at(index)` returns a checked `uint8`. `text.slice(start, end)` accepts a half-open range with endpoints on UTF-8 character boundaries. `string.from_utf8(bytes)` copies a `uint8[]` or `List<uint8>` and returns `(bool, string)`. Invalid input returns `(false, "")`. Valid empty input returns `(true, "")`.
 
 ### Primitive companions
 

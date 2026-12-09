@@ -70,7 +70,7 @@ A PostgreSQL pool connects with the parameters its URL gives and libpq's compile
 | `Connection.query_page(sql, limit, parameters...)` | At most `limit` rows as an `ImmutableList<Row>`; a limit of 0 runs the statement and returns none; a limit above S-11 is `TooLarge` |
 | `Connection.open_cursor(sql, parameters...)` | A `Cursor` whose `fetch(max)` returns the next rows; `has_more()`, `close()` |
 | `Connection.begin()` | A `Transaction` on this connection |
-| `execute_values`, `query_page_values` | The same with a `Value[list]`, for a parameter list built at run time |
+| `execute_values`, `query_page_values` | The same with a `List<Value>`, for a parameter list built at run time |
 | `Transaction.commit()`, `rollback()`, `close()` | `close` without a commit rolls back; after a commit, `close` only releases |
 | `in_transaction(pool, body)` | Runs `body` in a transaction: commits after `Ok`, rolls back after `Err`, and returns the connection |
 
@@ -194,7 +194,7 @@ The SQL services are host services like any other: with `--record-dir` each requ
 | `neura.sql.close_cursor` | Cursor handle | none |
 | `neura.sql.detail` | none | The detail text of the execution's last failed SQL call |
 
-All are version 1 with a `uint32` error code, in the `sql` capability group. A host call cannot carry a list of tuples, so *values* are four parallel lists: kinds (`uint8[list]`: 0 Null, 1 Bool, 2 Int, 3 Float, 4 Text, 5 Bytes), bits (`uint64[list]`: the Boolean, the `int64` bits, the `float64` bits, or the index into the next list), the Text values (`string[list]`) and the Bytes values (`uint8[list][list]`). A page lists its values row by row. An error's detail travels separately and is read with `neura.sql.detail`, because a host error is a code only. The services do not overlap: a statement holds the execution, and every task in it, until it ends.
+All are version 1 with a `uint32` error code, in the `sql` capability group. A host call cannot carry a list of tuples, so *values* are four parallel lists: kinds (`List<uint8>`: 0 Null, 1 Bool, 2 Int, 3 Float, 4 Text, 5 Bytes), bits (`List<uint64>`: the Boolean, the `int64` bits, the `float64` bits, or the index into the next list), the Text values (`List<string>`) and the Bytes values (`List<List<uint8>>`). A page lists its values row by row. An error's detail travels separately and is read with `neura.sql.detail`, because a host error is a code only. The services do not overlap: a statement holds the execution, and every task in it, until it ends.
 
 A request worker forwards each call to the host as a `Call` frame of operation 2, and the host answers with a `Return` ([message bodies](https://github.com/libneura/neura/blob/main/docs/design/Backend030.md#message-bodies)). Both frames are limited to the channel's 1 MiB. A statement with larger parameters fails with `TooLarge` without reaching the database. A `query_one` or `query_page` whose rows do not fit fails with `TooLarge` after the statement ran, so an `INSERT ... RETURNING` may have changed rows; read large results through a cursor, whose `fetch` stops each page before the limit and keeps the remaining rows for the next call. A single row larger than the limit fails its `fetch` with `TooLarge`, and that row is skipped.
 

@@ -136,7 +136,7 @@ let stub = linker.upcall_stub(compare, descriptors.of(layouts.Int32, layouts.Add
 qsort.invoke(numbers, 5, 4, stub);
 ```
 
-The target is a function value of type `func(ForeignValue[list]) -> ForeignValue`. It receives the arguments tagged by their layouts and returns `ForeignValue.Void` for a void descriptor. A struct argument is a copy that lives until the target returns. A result that does not match the descriptor's result layout traps.
+The target is a function value of type `func(List<ForeignValue>) -> ForeignValue`. It receives the arguments tagged by their layouts and returns `ForeignValue.Void` for a void descriptor. A struct argument is a copy that lives until the target returns. A result that does not match the descriptor's result layout traps.
 
 Native code may call a stub only while a downcall from the same program is in progress and while the stub's arena is open. A call at any other time, such as from another thread or after the arena closes, ends the process with status 134. A trap in the target ends the run: native code receives zeros from that call and from every later call, and when the downcall returns the run reports the trap. Native frames are not unwound, as in Java. A variadic descriptor cannot be an upcall. The runner implements stubs with libffi closures and the image's `neura.ffi.upcall` callback ([NVM](../runtime/NVM.md#callbacks)), so record and replay cover upcalls: a replay calls the target again with the recorded arguments.
 

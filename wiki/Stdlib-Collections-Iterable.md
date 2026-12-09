@@ -67,8 +67,8 @@ These are the intended source-module contracts. Compiler support for the operati
 `ArrayList` is a thin class over one built-in list. Each built-in list operation is a single NVM storage operation; a library-managed backing array would spend graph evaluations on capacity checks for every append and would need runtime-length arrays, which do not exist.
 
 - **Layout.** One built-in list `storage`. Its `version` is the modification counter.
-- **Module functions.** `create<T>()`, `of<T>(items: T[list])` (copies), `filled<T>(count, value)`, and `wrap<T>(items: T[list])` (adopts the list without copying).
-- **`items() → T[list]`** returns the live built-in list. A built-in for-each over it traps with reason 5 on structural modification. For-each over the wrapper calls its iterator through `Iterable<T>`.
+- **Module functions.** `create<T>()`, `of<T>(items: List<T>)` (copies), `filled<T>(count, value)`, and `wrap<T>(items: List<T>)` (adopts the list without copying).
+- **`items() → List<T>`** returns the live built-in list. A built-in for-each over it traps with reason 5 on structural modification. For-each over the wrapper calls its iterator through `Iterable<T>`.
 - **Aliasing.** `wrap` and `items` share the same backing list. The wrapper preserves the identity of that list for its lifetime. Its iterators compare the backing version, so modifications through a direct alias are detected as well.
 
 | Operation | Cost | How |

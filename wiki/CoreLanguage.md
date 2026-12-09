@@ -427,7 +427,7 @@ let transform = func<T, U>(items: T[list], convert: func(T) -> U) -> U[list] {
 };
 
 let words: string[list] = new(["a", "bc"]);
-let lengths = transform(words, func(word) => word.byte_length);   // int32[list]
+let lengths = transform(words, func(word) => word.byte_length);   // List<int32>
 let add: func(int, int) -> int = func(a, b) => a + b;
 ```
 
@@ -1007,7 +1007,7 @@ true
 | Rule | Detail |
 | --- | --- |
 | A class or interface reference, `class` and `any` are described dynamically. | `typeof(shape)` of a `Circle` held as `Shape` is `Circle`; an `any` describes the value it holds. A nil reference, or an `any` holding nil, is kind `Nil` with the name `nil`; `typeof` never traps. |
-| Every other value is described by its static type. | Scalars, `string`, tuples (`(int32, string)`), arrays (`int32[]`), lists (`int32[list]`), enums (`Optional<int32>`) and function values (`func(int32) -> int32`). In a generic function, `typeof(value)` and `typeof(T)` describe the type argument of each specialization. |
+| Every other value is described by its static type. | Scalars, `string`, tuples (`(int32, string)`), arrays (`int32[]`), lists (`List<int32>`), enums (`Optional<int32>`) and function values (`func(int32) -> int32`). In a generic function, `typeof(value)` and `typeof(T)` describe the type argument of each specialization. |
 | A type operand is described statically. | A built-in type name, a class, interface, record, enum or type parameter, a dotted path to one, an applied generic (`Box<int32>`), an array or a tuple type. A name that is both a type and a value is the type. |
 | `===` compares types. | `TypeInfo` is a record, so `typeof(a) === typeof(b)` compares kind and names and `==` compares identity. |
 | The description is program data. | The kind and names are constants of the image: they stay when names and source maps are stripped and are the same through `.nir`. |

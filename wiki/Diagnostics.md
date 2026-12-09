@@ -293,6 +293,7 @@ Errors about inheritance, interfaces, construction, destruction, field accessors
 | [E0591](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0591.md) | override on a member that replaces nothing |
 | [E0580](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0580.md) | type is not deeply immutable |
 | [E0581](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0581.md) | frozen storage is exposed or changed |
+| [E0589](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0589.md) | declaration takes a built-in type name |
 
 ## E06xx: Concurrency
 

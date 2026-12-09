@@ -18,6 +18,16 @@ size runs twice and its faster run counts. The programs:
     which `neura check --fix` writes with 'as int64', and the fixed file
     checks clean.
 
+Classes are a second measure: a program grows the number of classes that
+conform to Convertible<int64> and Convertible<string>, each with a .Pure
+function that converts it with 'as' and through a Convertible<int64>
+reference, from 800 to 3,200. Its check grows with the classes as the same
+program with two ordinary interfaces does, which `neura check` already
+analyses against every class that implements one: the test compares the
+two shapes, at each size, rather than either with a fixed bound, and
+fails where the conversions take more than twice as long as the ordinary
+interfaces at the larger size, or grow half as fast again.
+
 It also checks an argument that relied on the conversion inside 4,000
 parentheses, which `neura check --fix` writes with 'as int64' and which
 then checks clean, and inside 40,000, past the syntax nesting limit, which
@@ -61,6 +71,49 @@ def conforming(n: int) -> str:
                      f"    return (c as int64) + (c as string).byte_length as int64 + text(c);\n"
                      f"}};\n")
     return "".join(parts)
+
+
+def two_conformances(n: int) -> str:
+    parts = [IMPORT, "let through = func(v: Convertible<int64>) -> int64 => v.convert();\n"]
+    for i in range(n):
+        parts.append(f"let C{i} = class implements Convertible<int64>, Convertible<string> (\n"
+                     f"    export let convert = func -> int64 => {i}\n"
+                     f"        or func -> string => \"{i}\";\n"
+                     f");\n"
+                     f".Pure\n"
+                     f"let use{i} = func(c: C{i}) -> int64 => (c as int64) + through(c);\n")
+    return "".join(parts)
+
+
+def two_interfaces(n: int) -> str:
+    parts = ["let Valued = interface ( let value = func() -> int64; );\n",
+             "let Named = interface ( let name = func() -> string; );\n",
+             "let through = func(v: Valued) -> int64 => v.value();\n"]
+    for i in range(n):
+        parts.append(f"let C{i} = class implements Valued, Named (\n"
+                     f"    export let value = func -> int64 => {i};\n"
+                     f"    export let name = func -> string => \"{i}\";\n"
+                     f");\n"
+                     f".Pure\n"
+                     f"let use{i} = func(c: C{i}) -> int64 => c.value() + through(c);\n")
+    return "".join(parts)
+
+
+def classes(neura: str, directory: Path, problems: list[str]) -> None:
+    low, high = 800, 3_200
+    times = {}
+    for name, make in (("two-conformances", two_conformances), ("two-interfaces", two_interfaces)):
+        small = measure(neura, directory, f"{name}-{low}", make(low), False, "", problems)
+        large = measure(neura, directory, f"{name}-{high}", make(high), False, "", problems)
+        times[name] = (small, large, large / max(small, 1e-3))
+        print(f"{name}: {low} classes {small:.2f} s, {high} classes {large:.2f} s, ratio {times[name][2]:.1f}")
+    conversions, interfaces = times["two-conformances"], times["two-interfaces"]
+    if conversions[1] > 2 * max(interfaces[1], 0.05):
+        problems.append(f"two-conformances: {high} classes take {conversions[1] / max(interfaces[1], 1e-3):.1f} "
+                        "times as long as with two ordinary interfaces, not about as long")
+    if conversions[2] > 1.5 * interfaces[2]:
+        problems.append(f"two-conformances: the classes grow the check {conversions[2]:.1f} times, two ordinary "
+                        f"interfaces {interfaces[2]:.1f} times")
 
 
 def retired(n: int) -> str:
@@ -217,6 +270,7 @@ def main() -> int:
     with tempfile.TemporaryDirectory() as scratch:
         directory = Path(scratch)
         compare(neura, directory, "conforming", conforming, (4_000, 16_000), False, "", problems)
+        classes(neura, directory, problems)
         # The parser's fix, timed alone; the fixed file has as many classes
         # as sites, so it is checked whole at the smaller size only.
         compare(neura, directory, "retired-fix", retired, (4_000, 16_000), True, "E0223", problems, syntax=True)

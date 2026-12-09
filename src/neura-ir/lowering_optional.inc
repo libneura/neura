@@ -117,7 +117,10 @@ IrNode Lowering::fit_optional(IrNode value, const IrType& expected, const Span& 
 // through `?.`, after a test that proves it present, or after `as T`, which
 // traps when it is absent. Each is offered; none is applied by `--fix`,
 // since which one keeps the program's meaning is the author's choice.
-Diagnostic Lowering::member_through_optional(const Expr& member, const IrType& optional) const {
+// `testable`: whether a test of the receiver can narrow it, which a `let`
+// field, a `let` global, an accessor or an element cannot (Types.md,
+// Narrowing).
+Diagnostic Lowering::member_through_optional(const Expr& member, const IrType& optional, bool testable) const {
     const auto& operand = member.operands.front();
     const auto& payload = optional.arguments.front();
     auto error = Diagnostic(member.span, "a member read or call through an optional").with_code("E0592")
@@ -137,8 +140,13 @@ Diagnostic Lowering::member_through_optional(const Expr& member, const IrType& o
             error.suggest("unwrap it, which traps when it is absent", {{*open, "("}, {*close, " as " + describe(payload) + ")"}},
                           Applicability::MaybeIncorrect);
     }
-    error.help("or test it first: inside 'if (" + source_text(operand.span).value_or("x") + " != nil) { ... }' it is a " +
-               describe(payload));
+    if (testable)
+        error.help("or test it first: inside 'if (" + source_text(operand.span).value_or("x") + " != nil) { ... }' it is a " +
+                   describe(payload));
+    else
+        error.help("or bind it to a local and test that: a test does not narrow " +
+                   source_text(operand.span).value_or(std::string("it")) +
+                   ", since a call can change it ('const value = " + source_text(operand.span).value_or("x") + ";')");
     return error;
 }
 

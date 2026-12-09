@@ -1,0 +1,14 @@
+error[E0592]: a member read or call through an optional
+ --> $DIR/optional-narrowing-path-captured.nra:6:20
+  |
+6 |             return c.endpoint.n;
+  |                    ^^^^^^^^^^^^
+  |                    ---------- this has type Leaf?, which may be absent
+  |
+  = help: or bind it to a local and test that: a test does not narrow c.endpoint, since a call can change it ('const value = c.endpoint;')
+help: read it only when present, giving an optional
+  |
+6 |             return c.endpoint?.n;
+  |                              ~~
+
+For more information about this error, try `neura explain E0592`.

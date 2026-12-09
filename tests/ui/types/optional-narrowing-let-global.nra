@@ -1,0 +1,8 @@
+let Leaf = class ( export let n: int = 1; );
+let shared: Leaf? = nil;
+let read = func() -> int {
+    if (shared != nil) {
+        return shared.n;
+    }
+    return 0;
+};

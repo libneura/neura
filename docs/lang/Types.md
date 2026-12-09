@@ -388,9 +388,23 @@ let unset = missing == nil;
 
 #### Narrowing
 
-A read of an optional local or parameter that a test proves present has the payload type, for as long as the binding cannot change. The tests are `x != nil` and `x == nil` negated. A test narrows through `!`, `&&` and `||`: in the first arm of an `if` statement or expression where the condition is true, in the `else` arm where it is false, in the right operand of `&&` or `||`, in a loop whose test is true, and in a `match` arm whose guard is true. It also narrows in the code after an `if` whose other arm cannot complete, as `if (x == nil) { return 0; }` does. A narrowing holds across calls and `yield`, since only the function's own code can assign its bindings.
+A read of an optional place that a test proves present has the payload type, for as long as the place cannot change. The tests are `x != nil`, `x !== nil`, `x == nil` and `x === nil` negated, `x` as a condition when it is an optional class or interface reference, and `x is T`. A test narrows through `!`, `&&` and `||`: in the first arm of an `if` statement or expression where the condition is true, in the `else` arm where it is false, in the right operand of `&&` or `||`, in a loop whose test is true, and in a `match` arm whose guard is true. It also narrows in the code after an `if` whose other arm cannot complete, as `if (x == nil) { return 0; }` does. A narrowing holds across calls and `yield`, since only the function's own code can assign its bindings.
 
-An assignment to the binding ends its narrowing, and a loop that assigns it anywhere does not keep a narrowing from before the loop. A binding is never narrowed in a lambda or generator that captures it, in a `defer` call, or when the function passes it anywhere as a `&` argument. A field, an element and any other expression that is not a local or a parameter is not narrowed.
+An assignment to the binding ends its narrowing, and a loop that assigns it anywhere does not keep a narrowing from before the loop. A binding is never narrowed in a lambda or generator that captures it, in a `defer` call, or when the function passes it anywhere as a `&` argument.
+
+A field is narrowed when it is `last` or `const` and is read through a path that no call can change: `instance` (or the field's bare name in a method), a local or a parameter of the function, or a `const` global, followed by `last` or `const` fields, as `config.endpoint` with `config` a parameter and `endpoint` a `last` field, or `settings.config.endpoint` with both fields `last`. A `last` field is assigned once, so once it has been read present it stays present. An assignment to the path's root, or to a field of the same name anywhere, ends the narrowing, as does a loop that makes such an assignment. A `let` field, a `let` global, a property with an accessor, an element of a collection, and a path rooted at a binding a lambda captures are never narrowed: bind the value to a local first, `const endpoint = config.endpoint;`.
+
+<!-- example: check -->
+```neura
+let Endpoint = class ( export let port: int = 443; );
+let Config = class ( export last endpoint: Endpoint? = nil; );
+let port = func(config: Config) -> int {
+    if (config.endpoint == nil) {
+        return 0;
+    }
+    return config.endpoint.port;
+};
+```
 
 <!-- example: check -->
 ```neura

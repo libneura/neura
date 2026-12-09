@@ -60,13 +60,20 @@ struct Outcome {
 
 bool is_nil(const Expr& expr) { return expr.kind == ExprKind::Nil; }
 
+// `x == nil`, `x != nil`, `x === nil` or `x !== nil`, either way round.
+bool nil_comparison(const Expr& expr) {
+    return expr.kind == ExprKind::Binary && expr.operands.size() == 2 &&
+           (expr.text == "==" || expr.text == "!=" || expr.text == "===" || expr.text == "!==") &&
+           (is_nil(expr.operands[0]) || is_nil(expr.operands[1]));
+}
+
 bool optional_type(const TypeSyntax& type) {
     return std::ranges::find(type.suffixes, TypeSuffix::Optional) != type.suffixes.end();
 }
 
 class Analysis {
 public:
-    std::set<const Expr*> run(std::span<const Parameter> parameters, std::span<const Statement> body) {
+    PresentReads run(std::span<const Parameter> parameters, std::span<const Statement> body) {
         for (const auto& stmt : body) borrowed_in(stmt);
         scopes_.emplace_back();
         Flow flow;
@@ -75,7 +82,7 @@ public:
             else declare(parameter.name, flow);
         }
         check_body(body, flow);
-        return std::move(present_reads_);
+        return {std::move(present_reads_), std::move(present_paths_)};
     }
 
 private:
@@ -84,6 +91,25 @@ private:
     // Names passed anywhere in the body as a `&` argument.
     std::set<std::string, std::less<>> borrowed_;
     std::set<const Expr*> present_reads_;
+    std::map<const Expr*, bool> present_paths_;
+    // The places that are not a binding of the body, each step interned
+    // once: a root (`#i` for the binding numbered i, `@x` for a bare name
+    // that is no binding, `@` for `instance`) or a member of an earlier
+    // step. A tested step gets a number after the bindings' in a `Present`.
+    struct Step {
+        std::size_t parent;
+        std::string text;
+        bool binding_root;
+        std::optional<std::size_t> place{};
+    };
+    static constexpr std::size_t no_step = static_cast<std::size_t>(-1);
+    std::vector<Step> steps_;
+    std::map<std::pair<std::size_t, std::string>, std::size_t, std::less<>> step_ids_;
+    std::map<const Expr*, std::optional<std::size_t>> step_of_;
+    // The numbered paths by root and by each member they go through, so
+    // that a write visits only the paths it can change.
+    std::map<std::string, std::vector<std::size_t>, std::less<>> by_root_;
+    std::map<std::string, std::vector<std::size_t>, std::less<>> by_member_;
 
     std::optional<std::size_t> lookup(std::string_view name) const {
         for (auto scope = scopes_.rbegin(); scope != scopes_.rend(); ++scope) {
@@ -110,6 +136,95 @@ private:
         return expr.kind == ExprKind::Name ? lookup(expr.text) : std::nullopt;
     }
 
+    bool declared(std::string_view name) const {
+        return std::ranges::any_of(scopes_, [&](const auto& scope) { return scope.contains(name); });
+    }
+
+    std::size_t intern(std::size_t parent, std::string text, bool binding_root) {
+        auto key = std::make_pair(parent, text);
+        if (const auto found = step_ids_.find(key); found != step_ids_.end()) return found->second;
+        const auto id = steps_.size();
+        steps_.push_back({parent, std::move(text), binding_root});
+        step_ids_.emplace(std::move(key), id);
+        return id;
+    }
+
+    // The step of a path, or nothing for a binding of the body, a hidden
+    // name, or an expression that is not a chain of plain member reads.
+    // Each expression is resolved once, in the scope where the walk meets it.
+    std::optional<std::size_t> path_step(const Expr& expr) {
+        if (const auto found = step_of_.find(&expr); found != step_of_.end()) return found->second;
+        std::optional<std::size_t> result;
+        if (expr.kind == ExprKind::Name) {
+            if (!declared(expr.text))
+                result = intern(no_step, expr.text == "instance" ? std::string("@") : "@" + expr.text, false);
+        } else if (expr.kind == ExprKind::Member && !expr.operands.empty()) {
+            const auto& receiver = expr.operands.front();
+            std::optional<std::size_t> parent;
+            if (receiver.kind == ExprKind::Name && declared(receiver.text)) {
+                if (const auto index = lookup(receiver.text))
+                    parent = intern(no_step, "#" + std::to_string(*index), true);
+            } else {
+                parent = path_step(receiver);
+            }
+            if (parent) result = intern(*parent, expr.text, steps_[*parent].binding_root);
+        }
+        step_of_.emplace(&expr, result);
+        return result;
+    }
+
+    // The number of a place: a binding of the body or a path, which a test
+    // allocates and a read only looks up.
+    std::optional<std::size_t> place(const Expr& expr, bool allocate) {
+        if (expr.kind == ExprKind::Name && declared(expr.text)) return lookup(expr.text);
+        const auto step = path_step(expr);
+        if (!step) return std::nullopt;
+        if (steps_[*step].place || !allocate) return steps_[*step].place;
+        const auto index = names_.size();
+        names_.push_back(steps_[*step].text);
+        steps_[*step].place = index;
+        auto at = *step;
+        for (; steps_[at].parent != no_step; at = steps_[at].parent) by_member_[steps_[at].text].push_back(index);
+        by_root_[steps_[at].text].push_back(index);
+        return index;
+    }
+
+    // Reads the parts of a tested place that are evaluated before it: the
+    // receiver of a member chain.
+    void read_receiver(const Expr& expr, const Present& in) {
+        if (expr.kind == ExprKind::Member && !expr.operands.empty()) read(expr.operands.front(), in);
+    }
+
+    static void clear(Flow& flow, std::span<const std::size_t> indices) {
+        for (const auto index : indices)
+            if (index < flow.present.size()) flow.present[index] = false;
+    }
+
+    // Removes the facts of every path from the root `root` (`#i`, `@x`).
+    void kill_root(Flow& flow, std::string_view root) {
+        if (const auto found = by_root_.find(root); found != by_root_.end()) clear(flow, found->second);
+    }
+
+    // Removes the facts of every path through the member `name`.
+    void kill_member(Flow& flow, std::string_view name) {
+        if (const auto found = by_member_.find(name); found != by_member_.end()) clear(flow, found->second);
+    }
+
+    // The place an assignment or an update writes: a binding of the body
+    // and the paths through it, or a path and the paths that go on from it.
+    void kill_place(Flow& flow, const Expr& destination) {
+        if (destination.kind == ExprKind::Name && declared(destination.text)) {
+            kill(flow, destination.text);
+            return;
+        }
+        // A field is written as `x` or as `instance.x`, or through another
+        // reference to the same object: every path through it loses its facts.
+        if (destination.kind == ExprKind::Member || destination.kind == ExprKind::Name) {
+            if (destination.kind == ExprKind::Name) kill(flow, destination.text);
+            kill_member(flow, destination.text);
+        }
+    }
+
     static bool holds(const Present& present, std::size_t index) {
         return index < present.size() && present[index];
     }
@@ -122,7 +237,10 @@ private:
     }
 
     void kill(Flow& flow, std::string_view name) {
-        if (const auto index = lookup(name); index && *index < flow.present.size()) flow.present[*index] = false;
+        const auto index = lookup(name);
+        if (index && *index < flow.present.size()) flow.present[*index] = false;
+        if (index) kill_root(flow, "#" + std::to_string(*index));
+        else if (!declared(name)) kill_root(flow, "@" + std::string(name));
     }
 
     // ---- the `&` arguments of the whole body, nested bodies included ----
@@ -152,10 +270,15 @@ private:
 
     // ---- the names a loop assigns ----
 
+    // A binding by its name, a member by `.name`.
+    static void assigned(const Expr& destination, std::set<std::string, std::less<>>& names) {
+        if (destination.kind == ExprKind::Name) names.insert(destination.text);
+        else if (destination.kind == ExprKind::Member) names.insert("." + destination.text);
+    }
+
     static void assigned_in(const Expr& expr, std::set<std::string, std::less<>>& names) {
-        if ((expr.kind == ExprKind::PrefixUpdate || expr.kind == ExprKind::PostfixUpdate) && !expr.operands.empty() &&
-            expr.operands.front().kind == ExprKind::Name)
-            names.insert(expr.operands.front().text);
+        if ((expr.kind == ExprKind::PrefixUpdate || expr.kind == ExprKind::PostfixUpdate) && !expr.operands.empty())
+            assigned(expr.operands.front(), names);
         // A nested body cannot assign a binding it captures (E0402).
         if (expr.kind == ExprKind::Lambda || expr.kind == ExprKind::Generator) return;
         for (const auto& operand : expr.operands) assigned_in(operand, names);
@@ -163,8 +286,7 @@ private:
     }
 
     static void assigned_in(const Statement& stmt, std::set<std::string, std::less<>>& names) {
-        if (stmt.kind == StmtKind::Assignment && stmt.expressions.front().kind == ExprKind::Name)
-            names.insert(stmt.expressions.front().text);
+        if (stmt.kind == StmtKind::Assignment) assigned(stmt.expressions.front(), names);
         for (const auto& expr : stmt.expressions) assigned_in(expr, names);
         if (stmt.declaration && stmt.declaration->initializer) assigned_in(*stmt.declaration->initializer, names);
         for (const auto* list : {&stmt.body, &stmt.alternative, &stmt.initializer, &stmt.step})
@@ -197,14 +319,14 @@ private:
                 const auto right = test(expr.operands[1], left.when_false);
                 return {meet(left.when_true, right.when_true), right.when_false};
             }
-            if ((expr.text == "==" || expr.text == "!=" || expr.text == "===") &&
-                (is_nil(expr.operands[0]) || is_nil(expr.operands[1]))) {
+            if (nil_comparison(expr)) {
                 // The operand compared with nil keeps its optional type.
                 const auto& other = is_nil(expr.operands[0]) ? expr.operands[1] : expr.operands[0];
-                const auto index = tracked(other);
+                const auto index = place(other, true);
                 if (!index) read(other, in);
+                else read_receiver(other, in);
                 const auto proved = with(in, index);
-                return expr.text == "!=" ? Outcome{proved, in} : Outcome{in, proved};
+                return expr.text == "!=" || expr.text == "!==" ? Outcome{proved, in} : Outcome{in, proved};
             }
             break;
         case ExprKind::Unary:
@@ -214,14 +336,19 @@ private:
             }
             break;
         case ExprKind::Name:
+        case ExprKind::Member:
             // A reference as a condition is a presence test.
-            if (const auto index = tracked(expr)) return {with(in, index), in};
+            if (const auto index = place(expr, true)) {
+                read_receiver(expr, in);
+                return {with(in, index), in};
+            }
             break;
         case ExprKind::TypeTest:
             if (!expr.operands.empty()) {
                 const auto& operand = expr.operands.front();
-                const auto index = tracked(operand);
+                const auto index = place(operand, true);
                 if (!index) read(operand, in);
+                else read_receiver(operand, in);
                 // `x is T` with a non-optional T is false for an absent x.
                 if (expr.type && !optional_type(*expr.type)) return {with(in, index), in};
                 return {in, in};
@@ -238,7 +365,12 @@ private:
         switch (expr.kind) {
         case ExprKind::Name:
             if (const auto index = tracked(expr); index && holds(in, *index)) present_reads_.insert(&expr);
+            else if (const auto path = place(expr, false); path && holds(in, *path)) present_paths_.emplace(&expr, false);
             return;
+        case ExprKind::Member:
+            if (const auto path = place(expr, false); path && holds(in, *path))
+                present_paths_.emplace(&expr, steps_[*path_step(expr)].binding_root);
+            break;
         case ExprKind::NameOf:
         // A nested body is analysed with its own parameters and locals.
         case ExprKind::Lambda:
@@ -252,9 +384,7 @@ private:
             return;
         }
         case ExprKind::Binary:
-            if (expr.text == "&&" || expr.text == "||" ||
-                ((expr.text == "==" || expr.text == "!=" || expr.text == "===") &&
-                 (is_nil(expr.operands[0]) || is_nil(expr.operands[1])))) {
+            if (expr.text == "&&" || expr.text == "||" || nil_comparison(expr)) {
                 test(expr, in);
                 return;
             }
@@ -332,7 +462,14 @@ private:
         // Every binding the loop assigns may be absent at its next test.
         std::set<std::string, std::less<>> assigned;
         assigned_in(stmt, assigned);
-        for (const auto& name : assigned) kill(flow, name);
+        for (const auto& name : assigned) {
+            if (name.starts_with('.')) {
+                kill_member(flow, std::string_view(name).substr(1));
+            } else {
+                kill(flow, name);
+                if (!declared(name)) kill_member(flow, name);
+            }
+        }
 
         const auto* condition = stmt.expressions.empty() || stmt.kind == StmtKind::ForEach
                                     ? nullptr : &stmt.expressions.front();
@@ -417,9 +554,11 @@ private:
         switch (stmt.kind) {
         case StmtKind::Assignment: {
             const auto& destination = stmt.expressions[0];
-            if (destination.kind != ExprKind::Name) read(destination, flow.present);
+            // The written place is not read; the places it is reached through are.
+            if (destination.kind == ExprKind::Member) read_receiver(destination, flow.present);
+            else if (destination.kind != ExprKind::Name) read(destination, flow.present);
             read(stmt.expressions[1], flow.present);
-            if (destination.kind == ExprKind::Name) kill(flow, destination.text);
+            kill_place(flow, destination);
             return;
         }
         case StmtKind::While:
@@ -493,8 +632,7 @@ private:
 
 } // namespace
 
-std::set<const Expr*> proved_present_reads(std::span<const Parameter> parameters,
-                                           std::span<const Statement> body) {
+PresentReads proved_present_reads(std::span<const Parameter> parameters, std::span<const Statement> body) {
     return Analysis().run(parameters, body);
 }
 

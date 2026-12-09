@@ -1,0 +1,50 @@
+// A `last` or `const` field tested present is read with its payload type
+// through a path no call can change; a write to the path's root or to a
+// field of that name ends the narrowing (Types.md, Narrowing).
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Leaf = class ( export let n: int = 1; );
+let Config = class (
+    export last endpoint: Leaf?;
+    export const fixed: Leaf? = nil;
+    export let init = func(endpoint: Leaf?) {
+        instance.endpoint = endpoint;
+    };
+);
+let Holder = class (
+    export last config: Config = new Config(new Leaf());
+    export last maybe: Config? = nil;
+    export let count = func -> int {
+        if (maybe != nil && maybe.endpoint != nil) {
+            return 100 + maybe.endpoint.n;
+        }
+        if (instance.config.endpoint !== nil) {
+            return 10 + instance.config.endpoint.n;
+        }
+        return if (config.fixed == nil) 0 else config.fixed.n;
+    };
+);
+let calls = new Leaf();
+let touch = func() -> int => calls.n;
+
+let through = func(c: Config, other: Config) -> int {
+    let total = 0;
+    if (c.endpoint != nil) {
+        total += touch() + c.endpoint.n;
+        c = other;
+        total += c.endpoint?.n ?? -50;
+    }
+    return total;
+};
+
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        console.print_line(new Holder().count().to_string());
+        let present = new Config(new Leaf());
+        let absent = new Config(nil);
+        console.print_line(through(present, absent).to_string() + " " + through(absent, present).to_string() + " " +
+            through(present, present).to_string());
+        return program.ExitCode.Ok;
+    };
+);

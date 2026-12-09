@@ -1,0 +1,14 @@
+error[E0592]: a member read or call through an optional
+ --> $DIR/optional-narrowing-path-assigned.nra:6:16
+  |
+6 |         return c.endpoint.n;
+  |                ^^^^^^^^^^^^
+  |                ---------- this has type Leaf?, which may be absent
+  |
+  = help: or test it first: inside 'if (c.endpoint != nil) { ... }' it is a Leaf
+help: read it only when present, giving an optional
+  |
+6 |         return c.endpoint?.n;
+  |                          ~~
+
+For more information about this error, try `neura explain E0592`.

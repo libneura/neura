@@ -365,7 +365,10 @@ std::int64_t nanos_until_event(SSL* ssl) {
     timeval timer{};
     int infinite = 1;
     if (!ssl || SSL_get_event_timeout(ssl, &timer, &infinite) != 1 || infinite) return -1;
-    return static_cast<std::int64_t>(timer.tv_sec) * 1'000'000'000 + static_cast<std::int64_t>(timer.tv_usec) * 1'000;
+    // A peer's max_idle_timeout can set a timer of up to 2^62 ms; a wait of a
+    // day is re-polled, so the product below cannot overflow (TLS-OV).
+    const auto seconds = std::min<std::int64_t>(static_cast<std::int64_t>(timer.tv_sec), 86'400);
+    return seconds * 1'000'000'000 + static_cast<std::int64_t>(timer.tv_usec) * 1'000;
 }
 
 PosixWait::Interest interest_of(SSL* ssl, platform::native_socket socket) {

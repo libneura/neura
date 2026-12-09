@@ -1,0 +1,10 @@
+error[E0594]: the constructor of 'Heap', which can be subclassed, calls 'Heap.settle', which a subclass can override, on 'instance'
+ --> $DIR/init-calls-const-method.nra:9:9
+  |
+9 |         settle();
+  |         ^^^^^^^^ here, while a subclass's fields are still unassigned
+  |
+  = note: a subclass's own fields are assigned only after its base's constructor returns, so code it supplies would read them unassigned
+  = help: mark 'Heap.settle' .Final, the least intrusive remedy, so that no subclass overrides it; or mark 'Heap' .Final so that it has no subclasses, or call it after construction, from the caller
+
+For more information about this error, try `neura explain E0594`.

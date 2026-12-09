@@ -19,6 +19,9 @@ struct Violation {
     Span at;
     std::string what;
     std::vector<std::pair<Span, std::string>> chain;
+    // The overridable method of a class that the operation runs, which
+    // marking `.Final` makes safe, or no_symbol.
+    SymbolId method = no_symbol;
 };
 
 // The parameters of a function that hold what may be `instance`: slot 0 is
@@ -121,17 +124,21 @@ private:
         return kind == SymbolKind::Local || kind == SymbolKind::Parameter;
     }
 
-    static Violation at(const IrNode& node, std::string what) { return {node.span, std::move(what), {}}; }
+    static Violation at(const IrNode& node, std::string what) { return {node.span, std::move(what), {}, no_symbol}; }
 
     // A call that is given what may be `instance` in `slots`.
     std::optional<Violation> callee(const IrNode& node, SymbolId target, const Slots& slots, bool receiver) {
         if (node.op == IrOp::ExternalCall || (target < program_.symbols.size() && symbol(target).host_binding))
             return at(node, "gives 'instance' to the host binding " + name(target) +
                                 ", whose effects say nothing about it");
-        if (receiver && overridable(target))
-            return at(node, "calls " + name(target) + ", which a subclass can override, on 'instance'");
-        if (!receiver && overridable(target))
-            return at(node, "gives 'instance' to " + name(target) + ", which a subclass can override");
+        if (overridable(target)) {
+            auto found = at(node, receiver ? "calls " + name(target) + ", which a subclass can override, on 'instance'"
+                                           : "gives 'instance' to " + name(target) + ", which a subclass can override");
+            if (target < program_.symbols.size() && symbol(target).owner < program_.symbols.size() &&
+                symbol(symbol(target).owner).kind == SymbolKind::Class && !symbol(target).name.starts_with('$'))
+                found.method = target;
+            return found;
+        }
         if (target >= program_.symbols.size() || opaque_(target))
             return at(node, "gives 'instance' to " + name(target) +
                                 ", whose body is in an imported .nir artifact and not available to the check");
@@ -139,6 +146,7 @@ private:
             return at(node, "gives 'instance' to " + name(target) + ", whose body is not known");
         if (auto inner = function(target, slots)) {
             Violation outer = at(node, "gives 'instance' to " + name(target));
+            outer.method = inner->method;
             outer.chain.emplace_back(inner->at, inner->what);
             for (auto& step : inner->chain) outer.chain.push_back(std::move(step));
             return outer;
@@ -341,8 +349,15 @@ void check_init_safety(const IrProgram& program, std::size_t first_body,
         for (const auto& [span, what] : found->chain) error.label(span, "this " + what);
         error.note("a subclass's own fields are assigned only after its base's constructor returns, so code it "
                    "supplies would read them unassigned");
-        error.help("mark '" + name + "' .Final so that it has no subclasses, or pass 'instance' to this code "
-                   "after construction, from the caller");
+        if (found->method != no_symbol) {
+            const auto& method = program.symbols[found->method];
+            error.help("mark '" + program.symbols[method.owner].name + "." + method.name +
+                       "' .Final, the least intrusive remedy, so that no subclass overrides it; or mark '" + name +
+                       "' .Final so that it has no subclasses, or call it after construction, from the caller");
+        } else {
+            error.help("mark '" + name + "' .Final so that it has no subclasses, or pass 'instance' to this code "
+                       "after construction, from the caller");
+        }
         throw error;
     }
 }

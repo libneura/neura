@@ -8,12 +8,13 @@ import concurrent.futures
 import os
 import pathlib
 import re
+import shutil
 import subprocess
 import tempfile
 import time
 import unittest
 
-from lsp_protocol import BINARY, Client, params
+from lsp_protocol import BINARY, REPOSITORY, Client, params
 
 
 class Scaling(unittest.TestCase):
@@ -139,6 +140,45 @@ class Scaling(unittest.TestCase):
 
         small, large = rename(50), rename(200)
         self.assertLess(large / max(small, 1e-3), 8, f'{small:.3f}s at 50 files, {large:.3f}s at 200')
+
+    def test_a_library_request_reads_the_library_files_that_spell_the_name(self):
+        # The references of a library export read the syntax of the library
+        # files that spell its name and analyze none of them, so twenty more
+        # such files, each importing a large part of the library, add their
+        # reading, not twenty analyses: the first request takes about as long.
+        library = self.root / 'stdlib'
+        shutil.copytree(REPOSITORY / 'stdlib', library)
+        workspace = self.root / 'user'
+        workspace.mkdir()
+        path = workspace / 'm.nra'
+        source = ('import { Duration as D, of_seconds } from Std.Time.Duration;\n'
+                  'let f = func(d: D) -> D => of_seconds(1);\n')
+        path.write_text(source)
+
+        def first_request():
+            client = Client(workspace, stdlib=library)
+            try:
+                client.open(path, source)
+                client.request('textDocument/hover', params(path, 1, 30))
+                started = time.monotonic()
+                found = client.request('textDocument/references', {**params(path, 0, source.index('of_seconds')),
+                                                                   'context': {'includeDeclaration': True}})
+                return time.monotonic() - started, {pathlib.Path(item['uri']).name for item in found}
+            finally:
+                client.close()
+
+        small, files = min(first_request() for _ in range(2))
+        self.assertLessEqual({'m.nra', 'duration.nra', 'pool.nra', 'fetch.nra'}, files)
+        extra = library / 'std' / 'extra'
+        extra.mkdir()
+        for index in range(20):
+            (extra / f'waits{index}.nra').write_text(
+                'import Std.Net.Tls.Acme as acme;\nimport Std.Time.Duration as durations;\n'
+                f'export let Waits{index} = module (\n'
+                f'    export let wait = func() -> durations.Duration => durations.of_seconds({index});\n);\n')
+        large, files = min(first_request() for _ in range(2))
+        self.assertLessEqual({f'waits{index}.nra' for index in range(20)}, files)
+        self.assertLess(large / max(small, 1e-3), 2, f'{small:.3f}s, then {large:.3f}s with 20 more files')
 
     STATEMENT = {
         'let': 'let z = 1;', 'const': 'const z = 1;', 'last': 'last z = 1;', 'if': 'if (true) { }',

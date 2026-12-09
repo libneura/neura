@@ -141,10 +141,14 @@ class AnalysisSession {
     void index_workspace();
     // The text of every file of the library, read once, by path. A library
     // declaration's references are looked for in the files of it that
-    // spell its name, each analyzed only then (lsp.cpp, all_references).
+    // spell its name, read with library_uses (lsp.cpp, all_references).
     const std::map<std::string, std::string, std::less<>> &library_sources();
     // Whether `path` lies in the library.
     bool in_library(const std::string &path) const;
+    // The uses of the declaration at `target_offset` in `target_file` that
+    // the library file `path` writes, read from its syntax alone.
+    std::vector<Span> library_uses(const std::string &path, std::string_view name, const std::string &target_file,
+                                   std::size_t target_offset);
     // Set when index_workspace stopped at its file limit, so that the index
     // may miss a reference.
     bool workspace_truncated{};

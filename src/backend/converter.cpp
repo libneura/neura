@@ -14,6 +14,7 @@
 #include "neura-ir/any.hpp"
 #include "neura-ir/attributes.hpp"
 #include "neura-ir/class_hooks.hpp"
+#include "neura-ir/dispatch.hpp"
 #include "neura-ir/float.hpp"
 #include "neura-ir/host_binding.hpp"
 #include "neura-ir/initialization_order.hpp"
@@ -1150,24 +1151,29 @@ SymbolId Converter::member(SymbolId owner, const std::string& name) const {
 
 SymbolId Converter::member_for(SymbolId scope, SymbolId declared) const {
     const auto [first, last] = members_.equal_range({scope, symbol(declared).name});
-    if (first == last) return no_symbol;
-    if (std::next(first) == last) return first->second;
+    // Only the members the call may run (neura-ir/dispatch.hpp): a private
+    // declared member runs itself, and no call selects a private namesake.
+    std::vector<SymbolId> candidates;
+    for (auto it = first; it != last; ++it)
+        if (may_select(program_, declared, it->second)) candidates.push_back(it->second);
+    if (candidates.empty()) return no_symbol;
+    if (candidates.size() == 1) return candidates.front();
     // Several members share the name: the declared one itself, then the one
     // that overrides it, then the one with its signature.
-    for (auto it = first; it != last; ++it)
-        if (it->second == declared) return declared;
-    for (auto it = first; it != last; ++it)
-        for (auto base = symbol(it->second).overrides; base != no_symbol; base = symbol(base).overrides)
-            if (base == declared) return it->second;
+    for (const auto candidate : candidates)
+        if (candidate == declared) return declared;
+    for (const auto candidate : candidates)
+        for (auto base = symbol(candidate).overrides; base != no_symbol; base = symbol(base).overrides)
+            if (base == declared) return candidate;
     const auto signature = [&](SymbolId id) {
         std::vector<IrType> types{symbol(id).type};
         for (const auto parameter : symbol(id).parameters) types.push_back(symbol(parameter).type);
         return types;
     };
     const auto wanted = signature(declared);
-    for (auto it = first; it != last; ++it)
-        if (signature(it->second) == wanted) return it->second;
-    return first->second;
+    for (const auto candidate : candidates)
+        if (signature(candidate) == wanted) return candidate;
+    return candidates.front();
 }
 
 FunctionOrigin Converter::constructor(SymbolId cls, SymbolId selected) const {
@@ -1209,7 +1215,7 @@ SymbolId Converter::implementation(SymbolId cls, SymbolId method) const {
         if (!seen.insert(scope).second) continue;
         const auto& type = symbol(scope);
         if (type.kind == SymbolKind::Interface) {
-            if (const auto found = member(scope, name); found != no_symbol)
+            if (const auto found = member(scope, name); found != no_symbol && may_select(program_, method, found))
                 candidates.push_back(found);
         }
         if (type.base != no_symbol) pending.push_back(type.base);

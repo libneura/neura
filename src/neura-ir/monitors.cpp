@@ -429,7 +429,12 @@ private:
         const auto copy = program_.symbols.size();
         {
             auto item = program_.symbols[original];
-            item.name = "$locked." + item.name;
+            // Copies dispatch by name among themselves, as their originals do;
+            // the copy of a private method names its original, so that no
+            // other copy shares its name (dispatch.hpp).
+            item.name = private_member(program_, original)
+                            ? "$locked." + std::to_string(original) + "." + item.name
+                            : "$locked." + item.name;
             item.exported = false;
             item.attributes.clear();
             item.overload_group = no_symbol;

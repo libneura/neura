@@ -449,10 +449,13 @@ NEURA_TEST(nir, minor_version_follows_the_features_used) {
     check_equal(static_cast<int>(range[6]), 4, "range.nir is NeuraIR 1.4");
     range[6] = 3;
     expect_nir_error(range, "invalid operation tag 59");
+    // A class type is never absent from NeuraIR 1.21 on, so a file that names
+    // one is written as 1.21, and one that declares an older version meant a
+    // type that may be nil: the reader refuses it and asks for a rebuild.
     auto statics = write_nir(lower_files({versions / "statics.nra"}));
-    check_equal(static_cast<int>(statics[6]), 5, "lazy statics require NeuraIR 1.5");
-    statics[6] = 4;
-    expect_nir_error(statics, "class initializers require NeuraIR format 1.5");
+    check_equal(static_cast<int>(statics[6]), static_cast<int>(nir_non_null_minor), "a class type requires NeuraIR 1.21");
+    statics[6] = nir_non_null_minor - 1;
+    expect_nir_error(statics, "may hold nil; rebuild the artifact from source");
 }
 
 // NeuraIR 1.9 (Concurrency.md section 13): tasks and polls are the only reason
@@ -475,8 +478,14 @@ NEURA_TEST(nir, programs_without_tasks_keep_the_bytes_of_the_previous_writer) {
         {"aggregates", versions / "aggregates.nra", 2},
         {"operators", versions / "operators.nra", 2},
         {"range", versions / "range.nra", 4},
-        {"statics", versions / "statics.nra", 5},
     };
+    // statics.nir names a class, which before NeuraIR 1.21 may be nil: the
+    // current reader refuses the old file and asks for a rebuild.
+    {
+        const auto old = read_bytes(versions / "before-tasks" / "statics.nir");
+        check_equal(static_cast<int>(old[6]), 5, "statics: golden minor version");
+        expect_nir_error(old, "may hold nil; rebuild the artifact from source");
+    }
     for (const auto& golden : goldens) {
         const std::string name = golden.name;
         const auto expected = read_bytes(versions / "before-tasks" / (name + ".nir"));
@@ -591,21 +600,27 @@ NEURA_TEST(nir, started_requests_need_1_20_and_round_trip) {
     });
     check(requests > 0 && request_arms > 0, "request operations and request arms were lowered");
     const auto bytes = write_nir(program);
-    check_equal(static_cast<int>(bytes[6]), static_cast<int>(nir_started_minor), "started requests are written as 1.20");
+    // The program names class types, which NeuraIR 1.21 makes never absent.
+    check_equal(static_cast<int>(bytes[6]), static_cast<int>(nir_non_null_minor), "started requests are written as 1.21");
     std::uint16_t minor = 0;
     const auto read = read_nir(bytes, "started.nir", &minor);
-    check_equal(static_cast<int>(minor), static_cast<int>(nir_started_minor), "minor version read");
+    check_equal(static_cast<int>(minor), static_cast<int>(nir_non_null_minor), "minor version read");
     check(same_program(program, read), "a 1.20 program round-trips: " + mismatch);
     check(write_nir(read) == bytes, "a 1.20 program is rewritten byte for byte");
 
-    // The same bytes claiming 1.19 are rejected at the first starting binding.
+    // The same bytes claiming 1.19 are rejected: the program names a class
+    // type, which a file older than 1.21 may hold nil in, and that is read
+    // before the first starting binding.
     auto older = bytes;
     older[6] = static_cast<std::uint8_t>(nir_started_minor - 1);
-    expect_nir_error(older, "a starting host binding needs NeuraIR format 1.20");
+    expect_nir_error(older, "may hold nil; rebuild the artifact from source");
 
     // Without the starting binding and the request nodes, the file is older.
     const auto plain = lower_files({environment.fixtures() / "concurrency" / "discard.nra"});
-    check(write_nir(plain)[6] < nir_started_minor, "a program without started requests stays below 1.20");
+    // (A class type in it makes it 1.21, which is not about started requests.)
+    const auto plain_minor = write_nir(plain)[6];
+    check(plain_minor < nir_started_minor || plain_minor == nir_non_null_minor,
+          "a program without started requests stays below 1.20");
 
     // A select whose send arm sends the constant 4 is not a request arm.
     IrProgram sends;
@@ -3293,8 +3308,10 @@ NEURA_TEST(nir, a_library_copy_without_its_metadata_is_refused_at_any_format_ver
         ++cases;
         const auto minor = written_minor(all);
         if (whole) std::cout << "nir strip: " << name << ": written at 1." << minor << " without its metadata\n";
+        // A file that names a class type is 1.21, where it is never absent.
         if (!whole && below_1_6.contains(name))
-            check(minor < 6, name + " without any metadata is written at 1." + std::to_string(minor));
+            check(minor < 6 || minor == nir_non_null_minor,
+                  name + " without any metadata is written at 1." + std::to_string(minor));
         judge(name + " without any metadata (format 1." + std::to_string(minor) + ")", message, removed);
     }
     for (const auto& failure : failures) std::cout << "nir strip: FAILED " << failure << "\n";

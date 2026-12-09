@@ -196,6 +196,7 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 - The template checker and the browser DOM host split a `srcset` into candidates as HTML's "parse a srcset attribute" does, so each URL a browser takes from it is checked: a `(` in a descriptor holds the text up to the first `)`, commas included. [HTML templates](docs/design/Html030.md)
 - `DynamicCertResolver` refuses an encrypted key, a key of another algorithm (such as RSA-PSS or X25519) and a key text with more than one block, which it accepted before; see Security.
 - A TLS 1.2 peer that offers only CBC, RSA key exchange or other non-AEAD suites can no longer connect to or be reached by the TLS and DTLS providers or the native HTTP fetch, and a peer's renegotiation request is answered with a no_renegotiation alert, after which a peer that requires renegotiation ends the connection; see Security.
+- A QUIC `connect` with a ticket whose ALPN protocol is not offered runs a full handshake instead of failing with `InvalidInput`; see Security.
 
 ### Removed
 
@@ -305,6 +306,7 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 - The TLS, DTLS and QUIC providers overwrite every host buffer that held private key bytes (the key text, the file bytes and the read buffer, including copies left by growing it) before freeing it, on success and failure paths.
 - Every TLS and DTLS context of the providers and of the native HTTP fetch refuses renegotiation and offers in TLS 1.2 only ECDHE suites with AES-GCM or ChaCha20-Poly1305.
 - `ReplayFilter` rotates its generations without doubling the window, so a window over 2^62 nanoseconds no longer traps on the second check.
+- A QUIC session ticket records its server name (as the session's SNI) and a SHA-256 digest of the server name, CA bundle, client certificate and ALPN list it was issued under, and `connect` offers it only when all of them match; otherwise the connection runs a full handshake that verifies the server. Before, a ticket resumed under a changed CA bundle or a relabelled server name, which skipped the certificate check.
 
 ### Known limitations
 

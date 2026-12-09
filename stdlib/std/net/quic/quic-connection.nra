@@ -31,7 +31,10 @@ import * from Std.Core.Unit;
 ///
 /// A client resumes an earlier session with the ticket `session_ticket` gave it, without 0-RTT early data. A ticket
 /// is a credential: a resumption sends no certificate, so the server's authenticated identity (its certificate and
-/// the name verified) is the one from the handshake that issued the ticket. Store tickets with the same protection
+/// the name verified) is the one from the handshake that issued the ticket. The host offers a ticket only to a
+/// connection with the same server name (its SNI), CA bundle, client certificate and ALPN list as that handshake,
+/// which the ticket records; any other connection runs a full handshake. The record is not authenticated: it guards
+/// against using a ticket under another configuration, not against a program that edits the bytes. Store tickets with the same protection
 /// as private keys and load them only from storage the program trusts; a recorded trace, which holds every host
 /// answer, holds their bytes too. Limited by the pinned QUIC stack (typed `Unsupported`): RFC 9221 datagrams (`send`, `receive`, and a
 /// configuration with `max_datagram_frame_size` above 0), application-directed migration (`migrate`), 0-RTT
@@ -260,7 +263,8 @@ export let QuicConnection = module (
     /// timeout waits without limit at every address. Later waiting operations use the configuration's
     /// `read_timeout`. With a ticket from `session_ticket` the handshake
     /// resumes that session when the server accepts it (`resumed()`), and falls back to a full handshake when it
-    /// does not; a ticket issued for another server name fails with `quic.ticket`. 0-RTT bytes, or a
+    /// does not or when the ticket was issued under another server name, CA bundle, client certificate or ALPN
+    /// list; a ticket whose label names another server fails with `quic.ticket`. 0-RTT bytes, or a
     /// configuration the pinned stack cannot honour (see the module documentation), fail with `Unsupported`
     /// before any host call. A server configuration traps with "invalid argument: a QUIC
     /// connection needs a client configuration".

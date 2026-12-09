@@ -61,7 +61,9 @@
 #include <netinet/in.h>
 #include <sys/socket.h>
 #endif
+#include <openssl/crypto.h>
 #include <openssl/err.h>
+#include <openssl/evp.h>
 #include <openssl/quic.h>
 #include <openssl/ssl.h>
 #include <openssl/x509v3.h>
@@ -174,6 +176,10 @@ struct Connection {
     std::unique_ptr<Ssl> ssl;
     std::map<std::uint64_t, Stream> streams;
     std::string alpn;
+    // A client's SNI (empty for an IP address) and ticket binding
+    // (ticket_binding), stored in each ticket it gives out.
+    std::string sni;
+    std::string binding;
     bool accepting = false;
     ~Connection() {
         streams.clear();
@@ -412,20 +418,58 @@ HostValue connection_value(std::int64_t id, const std::string& alpn, SSL* ssl) {
                         bytes_value(host), int32_value(port)});
 }
 
-// A session to resume, from the bytes `session_ticket` gave: it must parse,
-// be a resumable TLS 1.3 session, and have negotiated one of the ALPN
-// protocols offered now. Null otherwise. The bytes hold a resumption secret
-// and the server's identity as first verified: a session resumes without the
-// server's certificate, so only a session this provider issued is safe.
-std::unique_ptr<SSL_SESSION, decltype(&SSL_SESSION_free)> session_of(const std::string& bytes,
-                                                                     const std::string& wire) {
+// What a client's tickets are bound to: SHA-256 over the server name, the
+// verification mode, the CA bundle's bytes, the client certificate's bytes
+// and the offered ALPN list, each length-prefixed. A resumption skips the
+// server's certificate, so a ticket is offered only to a connect whose name
+// and trust configuration equal those of the handshake that verified it.
+// Empty when the digest fails, which matches no ticket.
+std::string ticket_binding(const std::string& name, const std::string& ca_bundle, const std::string& certificate,
+                           const std::string& wire) {
+    std::string input = "neura-quic-ticket-binding-1";
+    for (const std::string* field : {&name, &ca_bundle, &certificate, &wire}) {
+        const auto size = static_cast<std::uint64_t>(field->size());
+        for (int shift = 56; shift >= 0; shift -= 8) input.push_back(static_cast<char>((size >> shift) & 0xff));
+        input += *field;
+    }
+    input += "verify-peer"; // SSL_VERIFY_PEER with the name check: the only mode connect uses.
+    unsigned char digest[EVP_MAX_MD_SIZE];
+    unsigned int length = 0;
+    if (EVP_Digest(input.data(), input.size(), digest, &length, EVP_sha256(), nullptr) != 1) return {};
+    return std::string(reinterpret_cast<const char*>(digest), length);
+}
+
+// A session to resume, from the bytes `session_ticket` gave. Err (nullopt)
+// when they do not parse as a resumable TLS 1.3 session. A null session when
+// it parses but is not for this connect: its SNI is not `name`'s, its
+// binding (ticket_binding) is not `binding`, or it negotiated none of the
+// ALPN protocols offered now; the connect then runs a full handshake. The
+// bytes hold a resumption secret and the server's identity as first
+// verified: a session resumes without the server's certificate, so only a
+// session this provider issued for the same name and trust is offered.
+std::optional<std::unique_ptr<SSL_SESSION, decltype(&SSL_SESSION_free)>> session_of(const std::string& bytes,
+                                                                                    const std::string& name,
+                                                                                    const std::string& binding,
+                                                                                    const std::string& wire) {
     std::unique_ptr<SSL_SESSION, decltype(&SSL_SESSION_free)> none(nullptr, SSL_SESSION_free);
-    if (bytes.empty() || bytes.size() > max_ticket_bytes) return none;
+    if (bytes.empty()) return none;
+    if (bytes.size() > max_ticket_bytes) return std::nullopt;
     const auto* cursor = reinterpret_cast<const unsigned char*>(bytes.data());
     std::unique_ptr<SSL_SESSION, decltype(&SSL_SESSION_free)> session(
         d2i_SSL_SESSION(nullptr, &cursor, static_cast<long>(bytes.size())), SSL_SESSION_free);
-    if (!session || cursor != reinterpret_cast<const unsigned char*>(bytes.data()) + bytes.size()) return none;
+    if (!session || cursor != reinterpret_cast<const unsigned char*>(bytes.data()) + bytes.size()) return std::nullopt;
     if (SSL_SESSION_is_resumable(session.get()) != 1 || SSL_SESSION_get_protocol_version(session.get()) != TLS1_3_VERSION) {
+        return std::nullopt;
+    }
+    // The SNI session_ticket stored (OpenSSL itself records it only when the
+    // server acknowledged it): none for an IP address.
+    const char* hostname = SSL_SESSION_get0_hostname(session.get());
+    const std::string sni = numeric_address(name, 0) ? std::string() : name;
+    if ((hostname ? std::string(hostname) : std::string()) != sni) return none;
+    void* stored = nullptr;
+    std::size_t stored_length = 0;
+    if (binding.empty() || SSL_SESSION_get0_ticket_appdata(session.get(), &stored, &stored_length) != 1 ||
+        stored_length != binding.size() || !stored || CRYPTO_memcmp(stored, binding.data(), binding.size()) != 0) {
         return none;
     }
     const unsigned char* alpn = nullptr;
@@ -751,12 +795,15 @@ public:
             client_certificate.empty() != client_key.empty()) {
             return fail(host_error::invalid_input);
         }
-        // A session to resume (no early data: the provider never offers it).
-        auto session = session_of(ticket, wire);
-        if (!ticket.empty() && !session) return fail(host_error::invalid_input);
         if (const auto error = tls_material::read(*granted_, *prefixes_, ca_bundle)) return fail(error);
         if (const auto error = tls_material::read(*granted_, *prefixes_, client_certificate)) return fail(error);
         if (const auto error = tls_material::read(*granted_, *prefixes_, client_key)) return fail(error);
+        // A session to resume (no early data: the provider never offers it),
+        // only when it was issued for this name and trust configuration.
+        auto binding = ticket_binding(name, ca_bundle, client_certificate, wire);
+        auto parsed = session_of(ticket, name, binding, wire);
+        if (!parsed) return fail(host_error::invalid_input);
+        auto session = std::move(*parsed);
         const auto peer = numeric_address(host, port);
         if (!peer) return fail(host_error::invalid_input);
 #ifdef _WIN32
@@ -764,6 +811,8 @@ public:
 #endif
         auto connection = std::make_shared<std::unique_ptr<Connection>>(std::make_unique<Connection>());
         auto& owned = **connection;
+        owned.binding = std::move(binding);
+        if (!numeric_address(name, 0)) owned.sni = name;
         owned.context = SSL_CTX_new(OSSL_QUIC_client_method());
         if (!owned.context) return fail(host_error::other);
         SSL_CTX_set_verify(owned.context, SSL_VERIFY_PEER, nullptr);
@@ -859,8 +908,16 @@ public:
         if (SSL_is_server(ssl) == 1) return none;
         // A NewSessionTicket the stack has received but not yet processed.
         static_cast<void>(SSL_handle_events(ssl));
-        std::unique_ptr<SSL_SESSION, decltype(&SSL_SESSION_free)> session(SSL_get1_session(ssl), SSL_SESSION_free);
-        if (!session || SSL_SESSION_is_resumable(session.get()) != 1) return none;
+        std::unique_ptr<SSL_SESSION, decltype(&SSL_SESSION_free)> live(SSL_get1_session(ssl), SSL_SESSION_free);
+        if (!live || SSL_SESSION_is_resumable(live.get()) != 1) return none;
+        // A copy carries what the ticket is bound to: the SNI and the binding
+        // (session_of checks both); the connection's own session is unchanged.
+        std::unique_ptr<SSL_SESSION, decltype(&SSL_SESSION_free)> session(SSL_SESSION_dup(live.get()), SSL_SESSION_free);
+        if (!session || connection->binding.empty() ||
+            (!connection->sni.empty() && SSL_SESSION_set1_hostname(session.get(), connection->sni.c_str()) != 1) ||
+            SSL_SESSION_set1_ticket_appdata(session.get(), connection->binding.data(), connection->binding.size()) != 1) {
+            return none;
+        }
         const auto lifetime = std::min<unsigned long>(SSL_SESSION_get_ticket_lifetime_hint(session.get()), 604'800);
         const int size = i2d_SSL_SESSION(session.get(), nullptr);
         if (lifetime == 0 || size <= 0 || static_cast<std::size_t>(size) > max_ticket_bytes) return none;

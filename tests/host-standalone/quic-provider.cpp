@@ -25,6 +25,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <map>
 #include <utility>
@@ -621,13 +622,54 @@ int main(int argc, char** argv) {
         std::cout << "PASS a connection with the session ticket resumes on both sides\n";
         assert(f.now("close", {number(as_int64(second_client.elements.at(0))), number(0), text(""),
                                number(2 * seconds)}).success);
-        // Bytes that are not a session, a truncated session, and a session
-        // whose ALPN protocol is not offered are refused before any socket.
+        // Bytes that are not a session and a truncated session are refused
+        // before any socket.
         expect_code(f.take(connect_with("not a session", {"spike"})), host_error::invalid_input, "garbage ticket");
         expect_code(f.take(connect_with(ticket.substr(0, ticket.size() / 2), {"spike"})), host_error::invalid_input,
                     "truncated ticket");
-        expect_code(f.take(connect_with(ticket, {"other"})), host_error::invalid_input, "ticket for another ALPN");
-        std::cout << "PASS tickets that are not a session, are cut short, or name another ALPN are refused\n";
+        std::cout << "PASS tickets that are not a session or are cut short are refused\n";
+        // A ticket is offered only to a connect with the same name, CA bundle,
+        // client certificate and ALPN list as the handshake that issued it;
+        // any other connect runs a full handshake, which verifies the server
+        // under its own configuration.
+        const auto unresumed = [&](std::uint64_t connecting, const char* what) {
+            const auto [other_client, other_server] = established(connecting);
+            if (as_bool(other_client.elements.at(2)) || as_bool(other_server.elements.at(2))) {
+                std::cerr << "FAIL resumed: " << what << "\n";
+                std::exit(1);
+            }
+            assert(f.now("close", {number(as_int64(other_client.elements.at(0))), number(0), text(""),
+                                   number(2 * seconds)}).success);
+        };
+        unresumed(connect_with(ticket, {"spike", "other"}), "another ALPN list");
+        const auto both = (dir / "both.pem").string();
+        {
+            std::ofstream out(both, std::ios::binary);
+            out << std::ifstream(cert, std::ios::binary).rdbuf() << std::ifstream(client_cert, std::ios::binary).rdbuf();
+        }
+        unresumed(f.start("connect", {text("127.0.0.1"), int32_value(port), number(10 * seconds), text("localhost"),
+                                      texts({"spike"}), text(both), number(30 * seconds),
+                                      int32_value(1200), text(""), text(""), text(ticket)}),
+                  "another CA bundle");
+        {
+            // The same ticket under a name the server's certificate does not
+            // carry (a relabelled ticket): the full handshake refuses it.
+            const auto accepting = f.start("accept", {number(endpoint), number(2 * seconds)});
+            expect_code(f.take(f.start("connect", {text("127.0.0.1"), int32_value(port), number(10 * seconds),
+                                                   text("wrong.test"), texts({"spike"}), text(cert),
+                                                   number(30 * seconds), int32_value(1200), text(""), text(""),
+                                                   text(ticket)})),
+                        host_error::permission_denied, "ticket offered under another server name");
+            static_cast<void>(f.take(accepting));
+        }
+        // The honest connect still resumes.
+        {
+            const auto [again_client, again_server] = established(connect_with(ticket, {"spike"}));
+            assert(as_bool(again_client.elements.at(2)) && as_bool(again_server.elements.at(2)));
+            assert(f.now("close", {number(as_int64(again_client.elements.at(0))), number(0), text(""),
+                                   number(2 * seconds)}).success);
+        }
+        std::cout << "PASS a ticket resumes only under its own name, CA bundle and ALPN list\n";
         assert(f.now("close", {number(endpoint), number(0), text(""), number(2 * seconds)}).success);
 
         // A server that cannot use the ticket (a new endpoint, so new ticket

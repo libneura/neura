@@ -321,14 +321,23 @@ void retired_set_shorthand(const Declaration& owner, const Declaration& construc
         return;
     }
     arrow -= 2;
-    const auto line = file->line_of(constructor.span.offset);
+    // A constructor that other text precedes on its line, as in a class
+    // written on one line, gets its block on that line.
+    auto starts = constructor.span.offset;
+    if (constructor.documentation) starts = std::min(starts, constructor.documentation->span.offset);
+    for (const auto& tag : constructor.tags) starts = std::min(starts, tag.span.offset);
+    while (starts > 0 && (text[starts - 1] == '.' || text[starts - 1] == '[')) --starts;
+    const auto line = file->line_of(starts);
     auto indent = std::string(file->line_text(line));
     indent = indent.substr(0, indent.find_first_not_of(" \t"));
-    std::string block = "{\n";
-    if (owner.base) block += indent + "    super.init();\n";
+    const bool own_lines = file->line_start(line) + indent.size() == starts;
+    std::vector<std::string> statements;
+    if (owner.base) statements.emplace_back("super.init();");
     for (const auto& parameter : constructor.parameters)
-        block += indent + "    instance." + parameter.name + " = " + parameter.name + ";\n";
-    block += indent + "}";
+        statements.push_back("instance." + parameter.name + " = " + parameter.name + ";");
+    std::string block = "{";
+    for (const auto& statement : statements) block += own_lines ? "\n" + indent + "    " + statement : " " + statement;
+    block += own_lines && !statements.empty() ? "\n" + indent + "}" : statements.empty() ? "}" : " }";
     const std::vector<DiagnosticEdit> explicit_init{
         {text_span(*file, keyword.file, arrow, keyword.offset + keyword.length), block}};
 
@@ -400,6 +409,14 @@ void retired_set_shorthand(const Declaration& owner, const Declaration& construc
     const auto constructor_lines = member_lines(*file, constructor);
     if (!constructor_lines) return fallback("a comment or other text shares the constructor's lines");
     removed.push_back(*constructor_lines);
+    // A comment between the removed lines would be left where the fields
+    // were, away from them.
+    std::sort(removed.begin(), removed.end());
+    for (std::size_t r = 0; r + 1 < removed.size(); ++r) {
+        const auto between = std::string_view(text).substr(removed[r].second, removed[r + 1].first - removed[r].second);
+        if (between.find("//") != std::string_view::npos || between.find("/*") != std::string_view::npos)
+            return fallback("a comment stands between the members that the header replaces");
+    }
     // The components, in the fields' order, with their documentation and
     // tags; on several lines when one has documentation.
     bool multiline = false;

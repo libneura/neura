@@ -1,5 +1,6 @@
-// A comment after the retired '.Final' (E0234): the comment stays where it
-// is, so the fix is only a suggestion.
+// A comment after the retired '.Final' (E0234): the fix applies, and where
+// the declaration has documentation the comment goes above it, so that it
+// does not part the documentation from the declaration.
 /// A shape.
 .Final // nothing extends it
 let Shape = class ();
@@ -8,3 +9,12 @@ let Shape = class ();
 .Final // nothing extends it
 .NotThreadSafe
 let Box = class ();
+
+/// A crate.
+.Final
+// a plain comment
+.NotThreadSafe
+let Crate = class ();
+
+.Final // no documentation: the comment stays
+let Plain = class ();

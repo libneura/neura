@@ -1157,6 +1157,46 @@ private:
         return result;
     }
 
+    // For a removed tag that begins its line and is followed by `//`
+    // comments before the next token: the removal of the tag, the comments
+    // and the space up to that token, which takes the tag's place, and the
+    // comments written again on their own lines above `documentation`.
+    // Nothing when other text shares the tag's line or a block or
+    // documentation comment follows it.
+    std::optional<std::vector<DiagnosticEdit>> moved_tag_comments(const Span& removed,
+                                                                   const DocComment& documentation) const {
+        const auto file = SourceMap::global().find(removed.file);
+        if (!file) return std::nullopt;
+        const auto& text = file->text();
+        const auto start = removed.offset;
+        const auto line = file->line_of(start);
+        const auto line_start = file->line_start(line);
+        if (text.find_first_not_of(" \t", line_start) != start) return std::nullopt;
+        const auto after = start + removed.length;
+        const auto next = std::ranges::find_if(tokens_, [&](const Token& token) { return token.span.offset >= after; });
+        if (next == tokens_.end() || documentation.span.offset >= start) return std::nullopt;
+        std::string comments;
+        const auto doc_line = file->line_of(documentation.span.offset);
+        const auto doc_start = file->line_start(doc_line);
+        if (text.find_first_not_of(" \t", doc_start) != documentation.span.offset) return std::nullopt;
+        const auto indent = text.substr(doc_start, documentation.span.offset - doc_start);
+        for (auto at = after; at < next->span.offset;) {
+            if (text[at] == ' ' || text[at] == '\t' || text[at] == '\r' || text[at] == '\n') {
+                ++at;
+                continue;
+            }
+            if (text.compare(at, 2, "//") != 0 || text.compare(at, 3, "///") == 0) return std::nullopt;
+            const auto end = std::min(text.find_first_of("\r\n", at), static_cast<std::size_t>(next->span.offset));
+            comments += std::string(text.substr(at, end - at)) + "\n" + std::string(indent);
+            at = end;
+        }
+        if (comments.empty()) return std::nullopt;
+        const Span gone{removed.file, removed.line, removed.column, start, next->span.offset - start};
+        const Span above{documentation.span.file, documentation.span.line, documentation.span.column,
+                         documentation.span.offset, 0};
+        return std::vector<DiagnosticEdit>{{above, comments}, {gone, ""}};
+    }
+
     void retired_modifier_tag(const TagSyntax& tag, const Token& sigil, const std::optional<Span>& group,
                               const std::optional<Span>& removed_item, std::size_t first) {
         const auto word = tag.name == "Sealed" ? std::string("sealed") : std::string("synchronized");
@@ -1228,14 +1268,29 @@ private:
         }
         const auto removal = tag_removal(tag, sigil, group, removed_item, first);
         std::vector<DiagnosticEdit> edits{{removal.span, ""}};
-        if (!declaration.constant) edits.push_back({declaration.introducer, "const"});
         auto applicability = Applicability::MachineApplicable;
-        if (removal.comment) {
-            // The comment after the tag stays where it is, which may put it
-            // between the documentation and the declaration.
-            applicability = Applicability::MaybeIncorrect;
-            error.note("a comment follows the tag; check that the declaration keeps its documentation");
+        if (removal.comment && declaration.documentation) {
+            // The comment after the tag, left where it is, would stand
+            // between the documentation and the declaration and part them:
+            // it goes above the documentation instead.
+            if (auto moved = moved_tag_comments(removal.span, *declaration.documentation)) {
+                edits = std::move(*moved);
+            } else {
+                applicability = Applicability::MaybeIncorrect;
+                error.note("a comment follows the tag; check that the declaration keeps its documentation");
+            }
+        } else if (removal.comment) {
+            // Without documentation the comment stays where it is, at the
+            // start of the tag's place when it follows on the tag's line.
+            if (const auto file = SourceMap::global().find(removal.span.file)) {
+                const auto& text = file->text();
+                auto end = removal.span.offset + removal.span.length;
+                while (end < text.size() && (text[end] == ' ' || text[end] == '\t')) ++end;
+                if (text.compare(end, 2, "//") == 0 || text.compare(end, 2, "/*") == 0)
+                    edits.front().span.length = end - removal.span.offset;
+            }
         }
+        if (!declaration.constant) edits.push_back({declaration.introducer, "const"});
         record(error.suggest(declaration.constant ? "remove the tag: the declaration is 'const' already"
                                                   : "remove the tag and write 'const' for 'let'",
                              std::move(edits), applicability));

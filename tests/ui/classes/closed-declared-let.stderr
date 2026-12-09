@@ -58,6 +58,18 @@ help: declare it 'const'
 13 | const Config = singleton (
    | ~~~~~
 
+error[E0582]: a method of a singleton must be declared 'const'
+  --> $DIR/closed-declared-let.nra:14:12
+   |
+14 |     export let name = func -> string => "config";
+   |            ^^^ 'let' would leave it open
+   |
+   = note: a singleton is never extended, so nothing overrides its methods
+help: declare it 'const'
+   |
+14 |     export const name = func -> string => "config";
+   |            ~~~~~
+
 error[E0582]: a static function must be declared 'const'
   --> $DIR/closed-declared-let.nra:18:12
    |

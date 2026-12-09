@@ -1,0 +1,73 @@
+error[E0582]: 'last' does not introduce a definition
+ --> $DIR/closed-declared-last.nra:6:1
+  |
+6 | last helper = func(x: int) -> int => x + 1;
+  | ^^^^ 'last' declares a value assigned once
+  |
+  = note: a function, method or type is declared 'const' (closed) or 'let' (open)
+  = help: write 'const', or 'let' for a method that may be overridden or a type that may be extended
+
+error[E0582]: 'last' does not introduce a definition
+ --> $DIR/closed-declared-last.nra:8:1
+  |
+8 | last Color = enum (Red, Green);
+  | ^^^^ 'last' declares a value assigned once
+  |
+  = note: a function, method or type is declared 'const' (closed) or 'let' (open)
+  = help: write 'const', or 'let' for a method that may be overridden or a type that may be extended
+
+error[E0582]: 'last' does not introduce a definition
+  --> $DIR/closed-declared-last.nra:10:1
+   |
+10 | last Config = singleton ();
+   | ^^^^ 'last' declares a value assigned once
+   |
+   = note: a function, method or type is declared 'const' (closed) or 'let' (open)
+   = help: write 'const', or 'let' for a method that may be overridden or a type that may be extended
+
+error[E0582]: 'last' does not introduce a definition
+  --> $DIR/closed-declared-last.nra:12:1
+   |
+12 | last Shape = interface ();
+   | ^^^^ 'last' declares a value assigned once
+   |
+   = note: a function, method or type is declared 'const' (closed) or 'let' (open)
+   = help: write 'const', or 'let' for a method that may be overridden or a type that may be extended
+
+error[E0582]: 'last' does not introduce a definition
+  --> $DIR/closed-declared-last.nra:14:1
+   |
+14 | last Tools = module ();
+   | ^^^^ 'last' declares a value assigned once
+   |
+   = note: a function, method or type is declared 'const' (closed) or 'let' (open)
+   = help: write 'const', or 'let' for a method that may be overridden or a type that may be extended
+
+error[E0582]: 'last' does not introduce a definition
+  --> $DIR/closed-declared-last.nra:16:1
+   |
+16 | last Plain = class ();
+   | ^^^^ 'last' declares a value assigned once
+   |
+   = note: a function, method or type is declared 'const' (closed) or 'let' (open)
+   = help: write 'const', or 'let' for a method that may be overridden or a type that may be extended
+
+error[E0582]: 'last' does not introduce a definition
+  --> $DIR/closed-declared-last.nra:19:12
+   |
+19 |     static last zero = func -> int => 0;
+   |            ^^^^ 'last' declares a value assigned once
+   |
+   = note: a function, method or type is declared 'const' (closed) or 'let' (open)
+   = help: write 'const', or 'let' for a method that may be overridden or a type that may be extended
+
+error[E0582]: 'last' does not introduce a definition
+  --> $DIR/closed-declared-last.nra:20:12
+   |
+20 |     export last read = func -> int => 0;
+   |            ^^^^ 'last' declares a value assigned once
+   |
+   = note: a function, method or type is declared 'const' (closed) or 'let' (open)
+   = help: write 'const', or 'let' for a method that may be overridden or a type that may be extended
+
+For more information about this error, try `neura explain E0582`.

@@ -206,7 +206,7 @@ std::vector<TagSyntax> Lowering::record_tags(const Declaration& decl) const {
 // (CoreLanguage.md, Closed and open declarations): a class declared `const`
 // is final, and so is a function member declared `const` of an interface,
 // of a class that is not final itself, or of a module that is not `const`.
-// In a final class or a `const` module the member is closed by its owner,
+// In a final class, a singleton or a `const` module the member is closed by its owner,
 // so `const` adds nothing there; a constructor, a destructor and a static
 // function are never overridden, so `const` adds nothing to them either.
 // The tag comes first, where `.Final` was written before the tags it
@@ -217,7 +217,8 @@ std::vector<TagSyntax> Lowering::declared_tags(const Declaration& decl, SymbolId
     const auto owner = symbol(lexical).kind;
     const bool closes = decl.kind == DeclKind::Class ? !decl.singleton
         : decl.kind == DeclKind::Function && !decl.static_member && decl.name != "init" && decl.name != "deinit" &&
-              (owner == SymbolKind::Interface || (owner == SymbolKind::Class && !has_tag(symbol(lexical), TagId::Final)) ||
+              (owner == SymbolKind::Interface || (owner == SymbolKind::Class && !has_tag(symbol(lexical), TagId::Final) &&
+                symbol(lexical).singleton_instance == no_symbol) ||
                (owner == SymbolKind::Module && !symbol(lexical).constant));
     if (!closes) return decl.tags;
     std::vector<TagSyntax> tags;
@@ -243,6 +244,22 @@ std::vector<TagSyntax> Lowering::declared_tags(const Declaration& decl, SymbolId
 // retired forms: lowering goes on, so one run reports every site.
 void Lowering::check_closed_declaration(const Declaration& decl, SymbolId lexical) {
     if (decl.generated || decl.introducer.length == 0) return;
+    const auto& owner = symbol(lexical);
+    // 'last' assigns a value once; it never introduces a function or a type.
+    // A local function value (`last f = func ...` in a block) is a value and
+    // never reaches here. There is no fix: whether 'const' or 'let' was
+    // meant is the author's choice for a method, and the hint names both.
+    const bool definition = decl.kind == DeclKind::Function || decl.kind == DeclKind::Class ||
+                            decl.kind == DeclKind::Module || decl.kind == DeclKind::Enum ||
+                            decl.kind == DeclKind::Interface;
+    if (decl.last && definition && !decl.cast_target) {
+        report_retired_form(Diagnostic(decl.introducer, "'last' does not introduce a definition").with_code("E0582")
+                                .label("'last' declares a value assigned once")
+                                .note("a function, method or type is declared 'const' (closed) or 'let' (open)")
+                                .help("write 'const', or 'let' for a method that may be overridden or a type "
+                                      "that may be extended"));
+        return;
+    }
     if (decl.kind == DeclKind::Interface) {
         if (!decl.constant || decl.last) return;
         // The fix rewrites the introducer the declaration was lowered with:
@@ -257,7 +274,6 @@ void Lowering::check_closed_declaration(const Declaration& decl, SymbolId lexica
     if (decl.constant) return;
     std::string what;
     std::string reason;
-    const auto& owner = symbol(lexical);
     if (decl.kind == DeclKind::Enum) {
         what = "an enum";
     } else if (decl.kind == DeclKind::Class && decl.record) {
@@ -281,18 +297,17 @@ void Lowering::check_closed_declaration(const Declaration& decl, SymbolId lexica
             what = decl.name == "init" || decl.name == "deinit" ? "a constructor or destructor of a 'const' class"
                                                                 : "a method of a 'const' class";
             reason = "no class extends a 'const' class";
+        } else if (owner.kind == SymbolKind::Class && owner.singleton_instance != no_symbol) {
+            what = decl.name == "init" || decl.name == "deinit" ? "a constructor or destructor of a singleton"
+                                                                : "a method of a singleton";
+            reason = "a singleton is never extended, so nothing overrides its methods";
         }
     }
     if (what.empty()) return;
     auto error = Diagnostic(decl.introducer, what + " must be declared 'const'").with_code("E0582")
                      .label("'let' would leave it open");
     error.note(reason.empty() ? what + " is closed: nothing extends or overrides it" : reason);
-    // Only 'let' is rewritten: 'last' on a definition is an error of its own
-    // kind, and the fix would hide which binding was meant.
-    if (!decl.last)
-        error.suggest("declare it 'const'", decl.introducer, "const", Applicability::MachineApplicable);
-    else
-        error.note("no fix: 'last' never introduces a definition; write 'const'");
+    error.suggest("declare it 'const'", decl.introducer, "const", Applicability::MachineApplicable);
     report_retired_form(std::move(error));
 }
 

@@ -329,8 +329,8 @@ void missing_members(Json::Array& actions, AnalysisSession& session, const Edito
                 member.name == "init" || member.name == "destroy" || member.name == "deinit" || member.cast_target ||
                 std::any_of(member.parameters.begin(), member.parameters.end(), [](const auto& p) { return p.variadic; })) continue;
             if (!overriding && member.has_body) continue;
-            // A method of a `const` class is closed (E0582).
-            const std::string introducer = target.constant && !target.last ? "const " : "let ";
+            // A method of a `const` class or of a singleton is closed (E0582).
+            const std::string introducer = (target.constant && !target.last) || target.singleton ? "const " : "let ";
             std::string signature = indent + (overriding ? "export override " : "export ") + introducer + member.name + " = func";
             if (!member.generics.empty()) {
                 signature += '<';
@@ -402,8 +402,9 @@ void constructor(Json::Array& actions, AnalysisSession& session, const EditorDoc
     if (fields.empty()) return;
     const auto newline = eol(document);
     const auto indent = indentation(document, target.span.offset) + "    ";
-    // The constructor of a `const` class is closed (E0582).
-    std::string generated = indent + (target.constant && !target.last ? "export const" : "export let") + " init = func(";
+    // The constructor of a `const` class or of a singleton is closed (E0582).
+    std::string generated = indent + ((target.constant && !target.last) || target.singleton ? "export const" : "export let") +
+                            " init = func(";
     std::vector<std::string> parameters;
     for (const auto* field : fields) {
         auto name = "initial_" + field->name;

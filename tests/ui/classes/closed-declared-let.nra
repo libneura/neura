@@ -1,7 +1,7 @@
 // 'let' where the declaration is closed (E0582): a function at file level,
 // a static function, an extension function, an enum, a record, a
-// singleton, and the methods, constructor and destructor of a 'const'
-// class. Each is reported, and the fix writes 'const'.
+// singleton and its methods, and the methods, constructor and destructor
+// of a 'const' class. Each is reported, and the fix writes 'const'.
 let helper = func(x: int) -> int => x + 1;
 
 extension let shout = func(text: string) -> string => text + "!";

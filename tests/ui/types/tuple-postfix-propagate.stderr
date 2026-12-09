@@ -1,4 +1,4 @@
-error[E0497]: '?' outside a function that returns a Result
+error[E0497]: '?' outside a function that returns a Result or an optional
  --> $DIR/tuple-postfix-propagate.nra:3:23
   |
 2 | let f = func() -> int32 {

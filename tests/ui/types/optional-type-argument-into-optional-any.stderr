@@ -1,4 +1,4 @@
-error[E0492]: a value of type int32? cannot be held in any
+error[E0492]: a value of type int32?? cannot be held in any?
  --> $DIR/optional-type-argument-into-optional-any.nra:3:38
   |
 3 | let pack = func<T>(v: T?) -> any? => v;

@@ -968,17 +968,25 @@ private:
             // What an `any` holds is checked on the specialized program
             // (docs/design/Matching030.md, E0492).
             const auto& packed = result.operands.front().type;
-            // A T? packed into any? packs T, which is an optional where T
-            // is instantiated with one (Types.md, The type any).
+            // A T? packed into any? packs T, the payload projected from the
+            // T?, which is an optional where T is instantiated with one
+            // (Types.md, The type any); a T packed into any is one too.
             const auto optional = library_optional_payload(program_, packed.symbol);
             const auto shown = optional ? type_text(*optional) + "?" : type_text(packed);
-            auto error = Diagnostic(node.span, "a value of type " + bounded(shown) + " cannot be held in any")
-                .with_code("E0492").label("packed here in a generic body");
+            const auto& operand = result.operands.front();
+            const bool lifted = optional && operand.op == IrOp::EnumProject && !operand.operands.empty() &&
+                                library_optional_payload(program_, operand.operands.front().type.symbol);
+            const auto title = lifted ? "a value of type " + bounded(shown + "?") + " cannot be held in any?"
+                                      : "a value of type " + bounded(shown) + " cannot be held in any";
+            auto error = Diagnostic(node.span, title).with_code("E0492").label("packed here in a generic body");
             if (!context.origin.span.file.empty()) error.label(context.origin.span, "instantiated here");
-            if (optional) {
+            if (lifted) {
                 error.note("an any is never absent: a T? packs into any? only when T is not itself optional, and here "
                            "T is " + bounded(shown));
                 error.help("instantiate the function with the payload type, or remove a layer with '?" "?' first");
+            } else if (optional) {
+                error.note("an any is never absent, and here T is " + bounded(shown) + ", which may be absent");
+                error.help("instantiate the function with the payload type, or take a T? and return any?");
             } else {
                 error.help("hold it in a class and pack the reference");
             }

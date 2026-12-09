@@ -1,4 +1,4 @@
-error[E0497]: '?' outside a function that returns a Result
+error[E0497]: '?' outside a function that returns a Result or an optional
  --> $DIR/propagate-int-function.nra:8:23
   |
 7 | let read = func(text: string) -> int {

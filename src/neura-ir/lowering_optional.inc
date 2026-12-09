@@ -630,25 +630,35 @@ IrNode Lowering::propagate_absence(const Expr& expr, const IrType& result_type, 
 // `operand?`: the operand is a Std.Core.Result<T>, evaluated once. Ok(v)
 // gives v; Err(e) returns Result<U>.Err(e) from the innermost function or
 // lambda, whose written or expected result is Result<U>. The return is an
-// ordinary Return node.
+// ordinary Return node. On an optional the `?` returns nil from a function
+// whose result is optional (propagate_absence); elsewhere it is E0497.
 IrNode Lowering::propagate(const Expr& expr, Context& context) {
     const auto& at = expr.operator_span ? *expr.operator_span : expr.span;
+    // The help names the remedy for what the operand is: an optional is
+    // given a value for absence, a Result is matched. The operand is
+    // lowered only to read its type, as the error stops lowering anyway.
     const auto outside = [&](const std::string&) {
-        return Diagnostic(at, "'?' outside a function that returns a Result").with_code("E0497");
+        bool optional = false;
+        try {
+            optional = optional_payload(value(expr.operands.front(), context).type) != nullptr;
+        } catch (const Diagnostic&) {
+        }
+        auto error = Diagnostic(at, "'?' outside a function that returns a Result or an optional").with_code("E0497");
+        error.help(optional ? "give a value for absence with '?" "?', or return an optional from the function"
+                            : "handle the result with 'match'");
+        return error;
     };
     const auto function = context.function;
     if (function == no_symbol) {
         auto error = outside("");
-        error.label("this context has no result to return an error through")
-            .help("handle the result with 'match'");
+        error.label("this context has no result to return an error or nil through");
         throw error;
     }
     const auto& enclosing = symbol(function);
     if (enclosing.kind == SymbolKind::Function && (enclosing.name == "init" || enclosing.name == "deinit") &&
         owner_kind(enclosing.owner, SymbolKind::Class) != no_symbol) {
         auto error = outside("");
-        error.label(std::string("a ") + (enclosing.name == "init" ? "constructor" : "destructor") + " returns no result")
-            .help("handle the result with 'match'");
+        error.label(std::string("a ") + (enclosing.name == "init" ? "constructor" : "destructor") + " returns no result");
         throw error;
     }
     const auto result_type = enclosing.type;
@@ -659,7 +669,6 @@ IrNode Lowering::propagate(const Expr& expr, Context& context) {
                                                        : "the enclosing function returns " + describe(result_type));
         if (const auto written = result_spans_.find(function); written != result_spans_.end())
             error.label(written->second, "declared here");
-        error.help("handle the result with 'match'");
         throw error;
     }
     auto operand = value(expr.operands.front(), context);

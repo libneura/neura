@@ -1,8 +1,8 @@
-error[E0497]: '?' outside a function that returns a Result
+error[E0497]: '?' outside a function that returns a Result or an optional
  --> $DIR/propagate-file-level.nra:7:23
   |
 7 | let value = parse("1")?;
-  |                       ^ this context has no result to return an error through
+  |                       ^ this context has no result to return an error or nil through
   |
   = help: handle the result with 'match'
 

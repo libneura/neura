@@ -456,9 +456,12 @@ Lowering::IsCover Lowering::is_pattern(const PatternSyntax& pattern, const IrNod
         return is_pattern(pattern, present, steps, declarations, context, owner);
     }
     if (pattern.kind == Kind::Nil) {
-        if (!class_reference(subject)) throw never("nil");
-        steps.push_back({equals(value, node(IrOp::Nil, pattern.span, subject), pattern.span), std::nullopt});
-        return {IsCover::Kind::Nil, {}};
+        // A class or interface reference is never absent (Types.md,
+        // Optional types): `nil` is a pattern only for an optional subject.
+        if (class_reference(subject))
+            throw Diagnostic(pattern.span, "nil requires an optional type").with_code("E0425")
+                .label("the subject has type " + describe(subject) + ", which is never absent");
+        throw never("nil");
     }
     auto tested = type(*pattern.type, context);
     if (is_primitive_reference(tested))

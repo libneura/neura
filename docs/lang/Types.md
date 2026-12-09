@@ -575,7 +575,7 @@ Function arguments can use one visible conversion when their type is otherwise i
 let Shape = class ( export let sides: int = 0; );
 let Circle = class : Shape ( export let radius: int = 1; );
 
-let describe = func(value: class) -> string => match.is (value) {
+let describe = func(value: class?) -> string => match.is (value) {
     Circle => "a circle",
     shape: Shape if shape.sides > 4 => "a large shape",
     Shape => "a shape",

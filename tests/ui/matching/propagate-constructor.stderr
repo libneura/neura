@@ -1,4 +1,4 @@
-error[E0497]: '?' outside a function that returns a Result
+error[E0497]: '?' outside a function that returns a Result or an optional
   --> $DIR/propagate-constructor.nra:10:28
    |
 10 |         value = parse(text)?;

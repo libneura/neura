@@ -285,6 +285,30 @@ private:
     nvm::DebugPosition current_position_;
     nvm::DebugSnapshot snapshot_;
     std::optional<nvm::Trap> trap_;
+    // The line each active frame, by task and depth, is visiting, and the
+    // blocks of that line it has run in this visit. Written by the
+    // execution thread; read by requests only while the program is stopped.
+    struct FrameVisit {
+        std::uint32_t function = nvr::absent;
+        std::string location;
+        std::set<std::uint32_t> blocks;
+        // The frame's last block that has a source position, which a frame
+        // stopped in a block without one is shown at.
+        std::uint32_t located = nvr::absent;
+        // When the frame's last visit of each line began, counted in visits
+        // of this frame, and the visit in which each block last ran.
+        std::uint64_t visits = 0;
+        std::map<std::string, std::uint64_t> began;
+        std::map<std::uint64_t, std::string> lines;
+        std::map<std::uint32_t, std::uint64_t> ran;
+        // After a select's or a scope's wait: the visit that began the
+        // statement, the wait's block, and the lines the statement ran on
+        // since then, which continue it (see execute).
+        std::uint64_t since = 0;
+        std::uint32_t waiting = nvr::absent;
+        std::set<std::string> continuing;
+    };
+    std::map<std::pair<std::uint64_t, std::size_t>, FrameVisit> visits_;
     std::unique_ptr<nvm::Execution> execution_;
     std::unique_ptr<ProgramInput> program_input_;
     std::optional<nvr::Image> image_;
@@ -318,6 +342,7 @@ private:
     bool should_stop(const nvm::DebugPosition& position, bool visit = true);
     std::string location_key(const nvm::DebugPosition& position) const;
     const nvr::SourceLocation* location(std::uint32_t function, std::uint32_t block) const;
+    std::string trap_text(const nvm::Trap& trap) const;
     Json source(const nvr::SourceLocation& location) const;
     std::string function_name(std::uint32_t function) const;
     std::string type_name(const nvm::DebugValue& value) const;
@@ -386,6 +411,26 @@ int Adapter::run() {
 const nvr::SourceLocation* Adapter::location(std::uint32_t function, std::uint32_t block) const {
     const auto found = locations_.find({function, block});
     return found == locations_.end() ? nullptr : found->second;
+}
+
+// The runtime's description of a trap. A trap in a block without a source
+// location (in the debugger's build, such as the release of a block's
+// storage) is placed, as the stack trace places its frame, at the frame's
+// last block that has one, rather than at its nearest caller's.
+std::string Adapter::trap_text(const nvm::Trap& trap) const {
+    auto text = nvm::describe(trap, *image_);
+    if (trap.kind == nvm::TrapKind::Deadlock || trap.function == nvr::absent || location(trap.function, trap.block))
+        return text;
+    const auto position = execution_->debug_position();
+    const auto visit = visits_.find({position.task, position.depth});
+    if (position.function != trap.function || visit == visits_.end() || visit->second.function != trap.function ||
+        visit->second.located == nvr::absent)
+        return text;
+    const auto* at = location(trap.function, visit->second.located);
+    const auto suffix = nvm::location_suffix(nvm::trap_location(trap, *image_));
+    if (!at || !text.ends_with(suffix)) return text;
+    text.resize(text.size() - suffix.size());
+    return text + " at " + at->path + ":" + std::to_string(at->line) + ":" + std::to_string(at->column);
 }
 
 std::string Adapter::location_key(const nvm::DebugPosition& position) const {
@@ -947,12 +992,23 @@ void Adapter::execute() {
         std::optional<nvm::Event> final;
         // The line each active frame, by task and depth, is visiting, and the
         // blocks of that line it has run in this visit.
-        struct Visit {
-            std::uint32_t function = nvr::absent;
-            std::string location;
-            std::set<std::uint32_t> blocks;
+        // A block that ends in a select, or in the end of a scope, carries
+        // the position of the statement's header, which the frame visited
+        // when the statement began: a select first evaluates its arms'
+        // operands on their own lines, then waits, binds the committed
+        // arm's result and runs its body; a scope runs its body, then
+        // waits for its tasks.
+        const auto ends_statement = [&](const nvm::DebugPosition& position) {
+            if (position.function >= image_->functions.size()) return false;
+            const auto& blocks = image_->functions[position.function].blocks;
+            if (position.block >= blocks.size()) return false;
+            return std::ranges::any_of(blocks[position.block].exits, [](const nvr::Exit& exit) {
+                return exit.kind == nvr::ExitKind::Scheduler &&
+                       (exit.scheduler == nvr::SchedulerOp::Select || exit.scheduler == nvr::SchedulerOp::ScopeExit);
+            });
         };
-        std::map<std::pair<std::uint64_t, std::size_t>, Visit> visits;
+        auto& visits = visits_;
+        visits.clear();
         const auto deliver = [&](std::vector<nvm::PendingRequests::Done> done) {
             for (const auto& answer : done) execution_->deliver(answer.sequence, answer.completion);
         };
@@ -971,7 +1027,11 @@ void Adapter::execute() {
                 // lowered blocks of one statement, the calls it makes and the
                 // returns to it are the same visit. A block with no source
                 // location (a generated value member) is no visit and leaves
-                // the frames' visits as they are.
+                // the frames' visits as they are. The wait of a select or a
+                // scope, on the header's line, continues the statement the
+                // frame began there: it and the blocks after it on the lines
+                // the frame visited since then (a select's arms) are no new
+                // visit, until the frame reaches another line.
                 bool visit = false, returned = false;
                 if (!key.empty()) {
                     const auto frame = std::pair{position.task, position.depth};
@@ -981,14 +1041,44 @@ void Adapter::execute() {
                         returned = true;
                     }
                     auto& current = visits[frame];
-                    const bool changed = current.function != position.function || current.location != key;
-                    visit = changed || current.blocks.contains(position.block);
-                    if (visit) {
+                    if (current.function != position.function) {
+                        current = FrameVisit{};
                         current.function = position.function;
+                    }
+                    const bool changed = current.location != key;
+                    const auto began = current.began.find(key);
+                    const auto ran = current.ran.find(position.block);
+                    // The statement runs again (a loop around it) when the
+                    // frame reruns a block it ran since the statement
+                    // began, other than the wait it may resume at.
+                    const bool again = !current.continuing.empty() && position.block != current.waiting &&
+                                       ran != current.ran.end() && ran->second >= current.since;
+                    if (!again && began != current.began.end() && ends_statement(position)) {
+                        // The lines whose last visit began since then, in
+                        // time proportional to their number.
+                        current.since = began->second;
+                        current.waiting = position.block;
+                        current.continuing.clear();
+                        for (auto line = current.lines.find(began->second); line != current.lines.end(); ++line)
+                            current.continuing.insert(line->second);
+                    } else if (again || !current.continuing.contains(key)) {
+                        current.continuing.clear();
+                        current.waiting = nvr::absent;
+                        visit = again || changed || current.blocks.contains(position.block);
+                    }
+                    if (visit || changed) {
                         current.location = key;
                         current.blocks.clear();
                     }
+                    if (visit) {
+                        auto& order = current.began[key];
+                        if (order != 0) current.lines.erase(order);
+                        order = ++current.visits;
+                        current.lines.emplace(order, key);
+                    }
                     current.blocks.insert(position.block);
+                    current.ran[position.block] = current.visits;
+                    current.located = position.block;
                 }
                 if (visit || pause_.load()) should_stop(position);
                 else if (returned) should_stop(position, false);
@@ -1052,8 +1142,8 @@ void Adapter::execute() {
         if (final && final->kind == nvm::Event::Kind::Trapped && !terminate_.load()) {
             { const std::lock_guard lock(mutex_); trap_ = final->trap; }
             const auto position = execution_->debug_position();
-            if (trap_stops_) stopped("exception", position, nvm::describe(final->trap, *image_));
-            event("output", Json{{"category", "stderr"}, {"output", nvm::describe(final->trap, *image_) + "\n"}});
+            if (trap_stops_) stopped("exception", position, trap_text(final->trap));
+            event("output", Json{{"category", "stderr"}, {"output", trap_text(final->trap) + "\n"}});
         }
         services.end_run();
         const int status = final ? final->kind == nvm::Event::Kind::Completed ? final->status : nvm::exit_status(final->trap) : 0;
@@ -1081,11 +1171,20 @@ Json Adapter::stack_trace(const Json& arguments) {
         const auto& frame = thread->frames[i];
         const int reference = reference_sequence_++;
         frames_.emplace(reference, FrameRef{thread_index, i});
-        // A frame without a source location (a generated value member) has no
-        // source, and line and column 0, which the protocol says a client
-        // ignores when the source is missing.
+        // A frame stopped in a block without a source location is shown at
+        // the last block of the frame that has one. A frame that never had
+        // one (a generated value member) has no source, and line and column
+        // 0, which the protocol says a client ignores when the source is
+        // missing.
         Json value{{"id", reference}, {"name", function_name(frame.function)}, {"line", 0}, {"column", 0}};
-        if (const auto* at = location(frame.function, frame.block)) {
+        const auto* at = location(frame.function, frame.block);
+        if (!at) {
+            const auto visit = visits_.find({thread->id, thread->frames.size() - i});
+            if (visit != visits_.end() && visit->second.function == frame.function &&
+                visit->second.located != nvr::absent)
+                at = location(frame.function, visit->second.located);
+        }
+        if (at) {
             value["source"] = source(*at); value["line"] = at->line;
             std::size_t column = at->column;
             if (const auto found = sources_.find(at->path); found != sources_.end() && found->second.snapshot)
@@ -1563,7 +1662,7 @@ void Adapter::handle(const Json& request) {
         else if (command == "exceptionInfo") {
             if (!trap_) throw std::runtime_error("the program is not stopped on a trap");
             response(request, Json{{"exceptionId", nvm::describe(trap_->kind)},
-                {"description", nvm::describe(*trap_, *image_)}, {"breakMode", "unhandled"},
+                {"description", trap_text(*trap_)}, {"breakMode", "unhandled"},
                 {"details", Json{{"message", trap_->detail}, {"typeName", nvm::describe(trap_->kind)}}}});
         } else throw std::runtime_error("unsupported debug request: " + command);
     }

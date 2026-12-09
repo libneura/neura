@@ -5620,7 +5620,8 @@ private:
     const ParallelItem* item_ = nullptr;
     // Function names for task dumps, when the image carries them.
     std::optional<nvr::Names> names_;
-    std::string frame_text(const FrameStack& stack, std::size_t index) const;
+    std::string frame_text(const FrameStack& stack, std::size_t index, std::uint32_t top_block = nvr::absent) const;
+    std::uint32_t waiting_block(const Task& task) const;
     std::string wait_text(std::uint64_t id, const Task& task) const;
     std::string cancellation_text(const Task& task) const;
     const nvr::Block* active_block_ = nullptr;
@@ -5742,10 +5743,13 @@ private:
 #endif
 };
 
-std::string Execution::State::frame_text(const FrameStack& stack, std::size_t index) const {
+// The frame at `index` and its callers; `top_block`, when given, is the
+// block shown for that frame instead of the one it resumes at.
+std::string Execution::State::frame_text(const FrameStack& stack, std::size_t index, std::uint32_t top_block) const {
     const auto& frame = stack.header(index);
     std::vector<std::pair<std::uint32_t, std::uint32_t>> frames;
     for (auto at = index + 1; at-- > 0;) frames.emplace_back(stack.header(at).function, stack.header(at).block);
+    if (top_block != nvr::absent) frames.front().second = top_block;
     const auto location = frame_location(image_, frames);
     std::string name;
     if (names_ && frame.function < names_->functions.size() && !names_->functions[frame.function].empty()) {
@@ -5753,12 +5757,21 @@ std::string Execution::State::frame_text(const FrameStack& stack, std::size_t in
     }
     if (!location.at) {
         return name + (name.empty() ? "" : " at ") + "function " + std::to_string(frame.function) + " block " +
-               std::to_string(frame.block);
+               std::to_string(frames.front().second);
     }
     const auto suffix = location_suffix(location);
     // Without a name the location stands alone: "path:line:column", or
     // "called from path:line:column".
     return name.empty() ? suffix.substr(location.caller ? 1 : 4) : name + suffix;
+}
+
+// The block a parked task's innermost frame waits in, for a task parked in
+// a select: its frame already names the block it resumes at, which binds
+// the committed arm's result on the arm's line, and the block of the select
+// is the statement's own. Absent for the other states, whose frame is shown
+// where it resumes.
+std::uint32_t Execution::State::waiting_block(const Task& task) const {
+    return task.state == TaskState::Selecting ? task.fault_block : nvr::absent;
 }
 
 std::string Execution::State::wait_text(std::uint64_t id, const Task& task) const {
@@ -6056,7 +6069,7 @@ std::string Execution::State::dump_tasks(TaskDumpFormat format) const {
             const auto& stack = stack_of(id, task);
             for (auto index = stack.size(); index-- > 0;) {
                 if (index + 1 != stack.size()) out += ',';
-                out += quoted(frame_text(stack, index));
+                out += quoted(frame_text(stack, index, index + 1 == stack.size() ? waiting_block(task) : nvr::absent));
             }
             out += "]}";
         }
@@ -6077,7 +6090,8 @@ std::string Execution::State::dump_tasks(TaskDumpFormat format) const {
         out += "  " + wait_text(id, task) + '\n';
         const auto& stack = stack_of(id, task);
         for (auto index = stack.size(); index-- > 0;) {
-            out += indent + "    " + frame_text(stack, index) + '\n';
+            out += indent + "    " +
+                   frame_text(stack, index, index + 1 == stack.size() ? waiting_block(task) : nvr::absent) + '\n';
         }
         if (const auto cancellation = cancellation_text(task); !cancellation.empty()) {
             out += indent + "    " + cancellation + '\n';

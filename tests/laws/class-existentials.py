@@ -31,9 +31,11 @@ def run(*arguments, status=0):
 with tempfile.TemporaryDirectory(prefix="neura-law-exists-") as scratch:
     root = Path(scratch)
     source = root / "exists.nra"
-    for clause, claim, witness in (
-        ("", "holds: f == nil;", "nil"),
-        ("for? x: Flag;", "claim: { f == x : Flag };", "x"),
+    # A Flag is never absent, so comparing one with nil is already a term
+    # of the wrong type; a nullable `for?` binder is refused as a witness.
+    for clause, claim, witness, reason in (
+        ("", "holds: f == nil;", "nil", "nil requires an optional type"),
+        ("for? x: Flag;", "claim: { f == x : Flag };", "x", "requires a non-nil immutable instance"),
     ):
         source.write_text(FLAG + f"""
     export let Live = law (
@@ -50,7 +52,7 @@ with tempfile.TemporaryDirectory(prefix="neura-law-exists-") as scratch:
         failure = run("prove", "--error-format=json", source, status=1)
         diagnostic = json.loads(failure.stderr.splitlines()[0])
         assert diagnostic["code"] == "E1409", diagnostic
-        assert "requires a non-nil immutable instance" in diagnostic["message"], diagnostic
+        assert reason in diagnostic["message"], diagnostic
 
     source.write_text(FLAG + """
     export let Constructed = law (

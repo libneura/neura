@@ -1,0 +1,4 @@
+// Every name of a deferred `last` declaration needs a type (E0444).
+let f = func() {
+    last a, b;
+};

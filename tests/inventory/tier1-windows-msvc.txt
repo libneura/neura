@@ -106,6 +106,8 @@ expressions-nil-warnings
 expressions-range-loop-stack
 expressions-string-joins
 expressions-returned-conditionals
+expressions-multiple-assignment
+expressions-multiple-assignment-scale
 frontend
 hook-operations
 hook-references

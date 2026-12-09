@@ -1327,7 +1327,10 @@ void Converter::order_initialization() {
                 continue;
             }
             for (const auto& instruction : body.instructions) {
+                // A temporary of a file-level statement is a local: it has
+                // no image-loaded value, so it is initialized in order.
                 if (instruction.op == IrOp::Initialize && !instruction.operands.empty() &&
+                    symbol(instruction.symbol).kind != SymbolKind::Local &&
                     constant_initializer(instruction.operands.front())) {
                     continue;
                 }

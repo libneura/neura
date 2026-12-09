@@ -122,7 +122,7 @@ public:
         }
     }
 
-    std::set<const Statement*> run(std::span<const Parameter> parameters, std::span<const Statement> body) {
+    std::set<const Expr*> run(std::span<const Parameter> parameters, std::span<const Statement> body) {
         scopes_.emplace_back();
         for (const auto& parameter : parameters) scopes_.back().insert_or_assign(parameter.name, std::nullopt);
         Flow flow{std::vector<Slot>(bindings_.size())};
@@ -138,7 +138,7 @@ private:
     // name is an untracked binding that hides an outer one.
     std::vector<std::map<std::string, std::optional<std::size_t>, std::less<>>> scopes_;
     std::vector<Loop> loops_;
-    std::set<const Statement*> assignments_;
+    std::set<const Expr*> assignments_;
 
     std::optional<std::optional<std::size_t>> lookup(std::string_view name) const {
         for (auto scope = scopes_.rbegin(); scope != scopes_.rend(); ++scope) {
@@ -219,9 +219,11 @@ private:
         throw error;
     }
 
-    void assign(const Statement& stmt, std::size_t index, const Span& at, Flow& flow) {
+    // An assignment to the tracked binding `index` through the place
+    // `target`, which stores the whole value when `plain` ('=').
+    void assign(const Expr& target, bool plain, std::size_t index, const Span& at, Flow& flow) {
         if (!flow.reachable) {
-            if (stmt.assignment_operator == "=") assignments_.insert(&stmt);
+            if (plain) assignments_.insert(&target);
             return;
         }
         if (flow.slots.size() <= index) flow.slots.resize(index + 1);
@@ -240,7 +242,7 @@ private:
         state.state = State::Assigned;
         state.skip.reset();
         add_assignment(state.assignments, at);
-        assignments_.insert(&stmt);
+        assignments_.insert(&target);
     }
 
     void check_exit(const Flow& flow, const Span& at, bool returns) const {
@@ -577,13 +579,48 @@ private:
         if (destination.kind == ExprKind::Member) read(destination.operands.front(), flow);
         if (stmt.assignment_operator != "=") read(destination, flow);
         read(stmt.expressions[1], flow);
-        assign(stmt, *index, destination.span, flow);
+        assign(destination, stmt.assignment_operator == "=", *index, destination.span, flow);
+    }
+
+    // `a, b = x, y;` (CoreLanguage.md, Multiple assignment): the places'
+    // receivers and indices, then the values, then the stores, each in
+    // written order. A binding written twice among the places is assigned
+    // once here; lowering reports the repetition (E0598).
+    void multiple_assignment(const Statement& stmt, Flow& flow) {
+        std::vector<std::pair<const Expr*, std::size_t>> stores;
+        for (std::size_t i = 0; i < stmt.targets; ++i) {
+            const auto& target = stmt.expressions[i];
+            if (target.kind == ExprKind::Name && target.text == "_") continue;
+            const auto index = tracked(target);
+            if (!index) {
+                read(target, flow);
+                continue;
+            }
+            if (target.kind == ExprKind::Member) read(target.operands.front(), flow);
+            stores.emplace_back(&target, *index);
+        }
+        for (auto i = stmt.targets; i < stmt.expressions.size(); ++i) read(stmt.expressions[i], flow);
+        std::set<std::size_t> stored;
+        for (const auto& [target, index] : stores)
+            if (stored.insert(index).second) assign(*target, true, index, target->span, flow);
+    }
+
+    // A tracked binding declared without a value, `last name: T;`.
+    void declare_deferred(const std::string& name, const Span& at, Flow& flow) {
+        const auto index = bindings_.size();
+        bindings_.push_back({name, at, false, loops_.size()});
+        if (flow.slots.size() <= index) flow.slots.resize(index + 1);
+        flow.slots[index] = Slot{};
+        scopes_.back().insert_or_assign(name, index);
     }
 
     void check_statement(const Statement& stmt, Flow& flow) {
         switch (stmt.kind) {
         case StmtKind::Assignment:
             assignment(stmt, flow);
+            return;
+        case StmtKind::MultipleAssignment:
+            multiple_assignment(stmt, flow);
             return;
         case StmtKind::While:
         case StmtKind::Do:
@@ -607,19 +644,19 @@ private:
             if (declaration.initializer) read(*declaration.initializer, flow);
             if (declaration.name == "_") break;
             if (declaration.last && !declaration.initializer && declaration.kind == Declaration::Kind::Binding) {
-                const auto index = bindings_.size();
-                bindings_.push_back({declaration.name, declaration.name_span.value_or(declaration.span), false,
-                                     loops_.size()});
-                if (flow.slots.size() <= index) flow.slots.resize(index + 1);
-                flow.slots[index] = Slot{};
-                scopes_.back().insert_or_assign(declaration.name, index);
+                declare_deferred(declaration.name, declaration.name_span.value_or(declaration.span), flow);
             } else {
                 hide(declaration.name);
             }
             break;
         }
         case StmtKind::Destructure:
-            for (const auto& binding : stmt.bindings) hide(binding.text);
+            for (const auto& binding : stmt.bindings) {
+                if (stmt.last_bindings && stmt.expressions.empty() && binding.text != "_")
+                    declare_deferred(binding.text, binding.span, flow);
+                else
+                    hide(binding.text);
+            }
             break;
         case StmtKind::Block:
             check_body(stmt.body, flow);
@@ -662,10 +699,10 @@ private:
 
 } // namespace
 
-std::set<const Statement*> check_definite_assignment(std::span<const Parameter> parameters,
-                                                     std::span<const Statement> body,
-                                                     std::span<const DeferredField> fields,
-                                                     DefiniteAssignmentOptions options) {
+std::set<const Expr*> check_definite_assignment(std::span<const Parameter> parameters,
+                                                std::span<const Statement> body,
+                                                std::span<const DeferredField> fields,
+                                                DefiniteAssignmentOptions options) {
     return Checker(fields, options).run(parameters, body);
 }
 

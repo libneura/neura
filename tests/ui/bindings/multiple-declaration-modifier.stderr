@@ -1,0 +1,9 @@
+error[E0202]: a declaration of several names is not allowed here
+ --> $DIR/multiple-declaration-modifier.nra:2:13
+  |
+2 | export let x, y = 1, 2;
+  |             ^ a declaration with 'export' declares one name
+  |
+  = help: declare each name on its own, or write 'let a, b = x, y;' as a statement of a block or a file
+
+For more information about this error, try `neura explain E0202`.

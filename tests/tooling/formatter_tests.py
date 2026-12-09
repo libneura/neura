@@ -510,9 +510,19 @@ let handle=func(value:Shape){match(value){Shape.Point{x,y}=>{if(x>y){return;}},S
         self.assertIn('\n\texport let value', self.formatted(source, '--use-tabs'))
 
     def test_destructuring_and_array_types(self):
-        formatted = self.formatted('let (left,right):(int,int)=1,2;let values:int[]=[1,2];')
-        self.assertIn('let (left, right): (int, int) = 1, 2;', formatted)
+        formatted = self.formatted('let (left,right):(int,int)=(1,2);let values:int[]=[1,2];')
+        self.assertIn('let (left, right): (int, int) = (1, 2);', formatted)
         self.assertIn('let values: int[] = [1, 2];', formatted)
+
+    def test_multiple_declarations_and_assignment(self):
+        formatted = self.formatted('let a,b:int=1,2;let f=func(){let x:int,y:string=pair();x,y=y,x;'
+                                   'xs[i],xs[j]=xs[j],xs[i];last p,q:int;p,_=(1,2);};')
+        self.assertIn('let a, b: int = 1, 2;\n', formatted)
+        self.assertIn('    let x: int, y: string = pair();\n', formatted)
+        self.assertIn('    x, y = y, x;\n', formatted)
+        self.assertIn('    xs[i], xs[j] = xs[j], xs[i];\n', formatted)
+        self.assertIn('    last p, q: int;\n', formatted)
+        self.assertIn('    p, _ = (1, 2);\n', formatted)
 
     def test_invalid_syntax_refuses_output(self):
         result = execute('--stdin', source=b'let invalid = "unterminated')

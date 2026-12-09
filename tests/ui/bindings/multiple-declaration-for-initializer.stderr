@@ -1,0 +1,9 @@
+error[E0202]: a declaration of several names is not allowed here
+ --> $DIR/multiple-declaration-for-initializer.nra:3:15
+  |
+3 |     for (let i, j = 0, 9; i < j; i, j = i + 1, j - 1) {
+  |               ^ this declaration declares one name
+  |
+  = help: declare each name on its own, or write 'let a, b = x, y;' as a statement of a block or a file
+
+For more information about this error, try `neura explain E0202`.

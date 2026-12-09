@@ -1,0 +1,32 @@
+// Multiple declarations: one value per name or a single tuple, types after
+// their group of names, `_`, deferred `last`, at file level and in blocks,
+// in an `if` initializer, and target-typed `new` from a name's type.
+let Point = class (
+    export let x: int = 0;
+);
+
+let width, height = 640, 480;
+const low, high: int64 = 1, 9;
+let label: string, scale: float64 = "zoom", 2.0;
+last first, second: Point = new, new;
+let left, right = (1, "one");
+
+let pair = func() -> (int, string) {
+    return (2, "two");
+};
+
+let f = func() -> int {
+    let a, b = 1, 2;
+    const c, d: int64, e: string = 3, 4, "e";
+    let _, g = pair(), 7;
+    let h, _ = pair();
+    let i, j: int = 5, 6;
+    let m: int, n: string = pair();
+    last p, q: int;
+    p, q = 10, 20;
+    if (let r, s = 1, 2; r < s) {
+        return r;
+    }
+    let origin, corner: Point = new, new;
+    return a + b + i + j + g + h + m + p + q + origin.x + corner.x + width + height;
+};

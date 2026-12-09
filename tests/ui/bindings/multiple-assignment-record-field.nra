@@ -1,0 +1,9 @@
+// A record's fields are fixed at its construction, so they are not places
+// (E0445).
+let Point = record (x: int, y: int);
+
+let f = func() -> int {
+    let p = new Point(1, 2);
+    p.x, p.y = p.y, p.x;
+    return p.x;
+};

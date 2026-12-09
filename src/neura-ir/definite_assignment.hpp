@@ -10,6 +10,7 @@
 
 namespace neura {
 
+struct Expr;
 struct Parameter;
 struct Statement;
 
@@ -39,11 +40,12 @@ struct DefiniteAssignmentOptions {
 // by a closure; a constructor must assign every deferred field on each path
 // that returns. Violations throw E0440 to E0443 and E0446.
 //
-// The result holds the assignments that perform the single assignment;
-// lowering stores to the constant binding only through them.
-std::set<const Statement*> check_definite_assignment(std::span<const Parameter> parameters,
-                                                     std::span<const Statement> body,
-                                                     std::span<const DeferredField> fields = {},
-                                                     DefiniteAssignmentOptions options = {});
+// The result holds the places, the assigned expressions of assignments and
+// multiple assignments, that perform the single assignment; lowering stores
+// to the constant binding only through them.
+std::set<const Expr*> check_definite_assignment(std::span<const Parameter> parameters,
+                                                std::span<const Statement> body,
+                                                std::span<const DeferredField> fields = {},
+                                                DefiniteAssignmentOptions options = {});
 
 } // namespace neura

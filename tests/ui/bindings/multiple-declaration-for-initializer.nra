@@ -1,0 +1,5 @@
+// A `for` initializer declares one name (E0202).
+let f = func() {
+    for (let i, j = 0, 9; i < j; i, j = i + 1, j - 1) {
+    }
+};

@@ -59,6 +59,7 @@
 #include <string_view>
 #include <tuple>
 #include <unordered_set>
+#include <unordered_map>
 #include <utility>
 
 namespace neura {
@@ -355,7 +356,7 @@ private:
     std::map<std::string, SymbolId, std::less<>> reference_layouts_;
     std::set<const Statement*> reference_field_bindings_;
     // The single assignments of deferred `last` bindings (definite_assignment.hpp).
-    std::set<const Statement*> deferred_assignments_;
+    std::set<const Expr*> deferred_assignments_;
     std::map<std::pair<std::string, std::string>, SymbolId> linked_modules_;
     std::map<const Statement*, GlobalDestructure> destructures_;
     std::set<std::pair<SymbolId, SymbolId>> wrapper_imports_;
@@ -453,7 +454,8 @@ private:
                                 const Declaration* body);
     IrNode construct_list(const Expr& expr, Context& context, const IrType& list);
     void require_new_for_list(const Expr& expr, const IrType* expected) const;
-    IrNode destructure_source(const Statement& stmt, Context& context);
+    IrNode destructure_source(const Statement& stmt, Context& context,
+                              const std::vector<std::optional<IrType>>& declared);
 
     Span name_span(SymbolId id) const;
     // Reserved words used as names (E0284), lowering_reserved.inc.
@@ -630,6 +632,16 @@ private:
     void append_statement(std::vector<IrNode>& instructions, const Statement& stmt, Context& context);
     void destructure(std::vector<IrNode>& instructions, const Statement& stmt, Context& context,
                      const std::vector<SymbolId>* globals = nullptr);
+    // A multiple declaration (CoreLanguage.md, Multiple declarations) with
+    // one value per name, or none; lowering_multiple.inc.
+    void listed_declaration(std::vector<IrNode>& instructions, const Statement& stmt, Context& context,
+                            const std::vector<SymbolId>* globals);
+    SymbolId declared_name(const Statement& stmt, std::size_t index, Context& context,
+                           const std::vector<SymbolId>* globals);
+    std::vector<std::optional<IrType>> listed_types(const Statement& stmt, Context& context);
+    // `a, b = x, y;` (CoreLanguage.md, Multiple assignment);
+    // lowering_multiple.inc.
+    IrNode multiple_assignment(const Statement& stmt, Context& context);
     void resolve_destructure(const Statement& stmt, SymbolId file);
     IrNode lower_match(const Statement& stmt, Context& context, bool produces_value,
                        const IrType* expected = nullptr, bool call_argument = false,
@@ -5922,7 +5934,7 @@ IrNode Lowering::statement(const Statement& stmt, Context& context) {
             return result;
         }
         auto destination = place_expression(stmt.expressions[0], context);
-        if (!deferred_assignments_.contains(&stmt)) place(destination);
+        if (!deferred_assignments_.contains(&stmt.expressions[0])) place(destination);
         if ((destination.op == IrOp::Load || destination.op == IrOp::Field) && destination.symbol != no_symbol)
             expected_origin_ = ExpectedOrigin{name_span(destination.symbol),
                                               "'" + symbol(destination.symbol).name + "' is declared here with type " +
@@ -5944,6 +5956,8 @@ IrNode Lowering::statement(const Statement& stmt, Context& context) {
         return lower_match(stmt, context, false);
     case StmtKind::Destructure:
         throw Diagnostic(stmt.span, "destructuring requires a statement list").with_code("E0899");
+    case StmtKind::MultipleAssignment:
+        return multiple_assignment(stmt, context);
     case StmtKind::Defer:
         require_function_block(stmt.keyword, "defer", context);
         throw Diagnostic(stmt.span, "'defer' requires a statement list").with_code("E0899");
@@ -6096,7 +6110,7 @@ IrNode Lowering::for_loop(const Statement& stmt, Context& context) {
     auto result = node(IrOp::Block, stmt.span);
     for (const auto& init : stmt.initializer) {
         if (init.kind != StmtKind::Binding && init.kind != StmtKind::Assignment &&
-            init.kind != StmtKind::Expression)
+            init.kind != StmtKind::MultipleAssignment && init.kind != StmtKind::Expression)
             throw Diagnostic(init.span, "a for loop initializer must be a binding, an assignment, or an expression")
                 .with_code("E0432");
         result.body.push_back(statement(init, context));
@@ -6113,7 +6127,8 @@ IrNode Lowering::for_loop(const Statement& stmt, Context& context) {
     loop.body = body(stmt.body, context);
     --context.loops;
     for (const auto& step : stmt.step) {
-        if (step.kind != StmtKind::Assignment && step.kind != StmtKind::Expression)
+        if (step.kind != StmtKind::Assignment && step.kind != StmtKind::MultipleAssignment &&
+            step.kind != StmtKind::Expression)
             throw Diagnostic(step.span, "a for loop step must be an assignment or an expression").with_code("E0432");
         loop.alternative.push_back(statement(step, context));
     }
@@ -6388,10 +6403,20 @@ void Lowering::append_statement(std::vector<IrNode>& instructions, const Stateme
 
 void Lowering::destructure(std::vector<IrNode>& instructions, const Statement& stmt, Context& context,
                            const std::vector<SymbolId>* globals) {
-    auto source = destructure_source(stmt, context);
+    if (stmt.listed_names && (stmt.expressions.size() != 1 || stmt.binding_type))
+        return listed_declaration(instructions, stmt, context, globals);
+    // A multiple declaration with a single tuple, `let a, b: int = pair;`:
+    // each name has the type written for it, which the element must be
+    // assignable to, or the element's type.
+    std::vector<std::optional<IrType>> declared;
+    if (stmt.listed_names) declared = listed_types(stmt, context);
+    auto source = destructure_source(stmt, context, declared);
     const auto tuple_type = source.type;
     if (tuple_type.kind != TypeKind::Tuple || tuple_type.arguments.size() != stmt.bindings.size())
         throw Diagnostic(stmt.span, "destructuring requires a tuple with one element per binding").with_code("E0426");
+    for (std::size_t index = 0; index < declared.size(); ++index)
+        if (declared[index])
+            require_type(tuple_type.arguments[index], *declared[index], stmt.expressions.front().span);
     const auto temporary = add(SymbolKind::Local, "$tuple", stmt.span, context.owner);
     symbol(temporary).type = tuple_type;
     symbol(temporary).constant = true;
@@ -6402,22 +6427,12 @@ void Lowering::destructure(std::vector<IrNode>& instructions, const Statement& s
     for (std::size_t index = 0; index < stmt.bindings.size(); ++index) {
         const auto& binding = stmt.bindings[index];
         if (binding.text == "_") continue;
-        SymbolId id;
-        if (globals) {
-            id = (*globals)[index];
-        } else {
-            auto& names = context.scopes.back();
-            if (names.contains(binding.text))
-                throw duplicate_local(binding.span, "duplicate local binding '" + binding.text + "'",
-                                      names.find(binding.text)->second);
-            id = add(SymbolKind::Local, binding.text, binding.span, context.owner);
-            names.emplace(binding.text, id);
-        }
-        symbol(id).type = tuple_type.arguments[index];
-        symbol(id).constant = stmt.constant_bindings;
+        const auto id = declared_name(stmt, index, context, globals);
+        symbol(id).type = index < declared.size() && declared[index] ? *declared[index] : tuple_type.arguments[index];
+        if (stmt.last_bindings && !globals) set_attribute(symbol(id), AttributeId::BindingLast, attribute_bool(false));
         auto load = node(IrOp::Load, binding.span, tuple_type);
         load.symbol = temporary;
-        auto element = node(IrOp::Project, binding.span, symbol(id).type);
+        auto element = node(IrOp::Project, binding.span, tuple_type.arguments[index]);
         element.text = std::to_string(index);
         element.operands.push_back(std::move(load));
         auto init = node(IrOp::Initialize, binding.span);
@@ -7257,6 +7272,8 @@ Span join_spans(const Span& first, const Span& last) {
     return result;
 }
 
+#include "lowering_multiple.inc"
+
 void Lowering::mark_binding_annotation(const TypeSyntax& syntax) {
     if (plain_anonymous(syntax)) binding_bodies_.insert(syntax.anonymous.get());
 }
@@ -7696,57 +7713,43 @@ IrNode Lowering::construct_structural(const Expr& expr, Context& context, const 
     return result;
 }
 
-IrNode Lowering::destructure_source(const Statement& stmt, Context& context) {
+// The tuple a destructuring takes apart: its single value, checked against
+// the tuple annotation, or against `declared`, the types a multiple
+// declaration writes for its names, when it writes one for each.
+IrNode Lowering::destructure_source(const Statement& stmt, Context& context,
+                                    const std::vector<std::optional<IrType>>& declared) {
     const auto names = stmt.bindings.size();
-    const auto names_span = join_spans(stmt.bindings.front().span, stmt.bindings.back().span);
-    const auto names_text = plural(names, "name");
     const auto* annotation = stmt.binding_type ? &*stmt.binding_type : nullptr;
     if (annotation && annotation->arguments.size() != names) {
+        const auto names_span = join_spans(stmt.bindings.front().span, stmt.bindings.back().span);
         throw Diagnostic(annotation->span, "the annotation has " + plural(annotation->arguments.size(), "type") +
-                                           " for " + names_text)
+                                           " for " + plural(names, "name"))
             .with_code("E0436")
             .label(plural(annotation->arguments.size(), "type"))
-            .label(names_span, names_text)
+            .label(names_span, plural(names, "name"))
             .help("write one type for each name");
     }
-    if (stmt.expressions.size() == 1) {
-        const auto& initializer = stmt.expressions.front();
-        if (initializer.kind == ExprKind::Collection) note_bracket_literal(initializer);
-        if (!annotation) {
-            return initializer.kind == ExprKind::Collection
-                ? tuple(initializer, context, nullptr) : value(initializer, context);
-        }
-        const auto declared = type(*annotation, context);
-        if (initializer.kind == ExprKind::Collection) return tuple(initializer, context, &declared);
+    const auto& initializer = stmt.expressions.front();
+    if (initializer.kind == ExprKind::Collection) note_bracket_literal(initializer);
+    const bool each = !declared.empty() && std::ranges::all_of(declared, [](const auto& type) { return type.has_value(); });
+    if (!annotation && !each) {
+        return initializer.kind == ExprKind::Collection
+            ? tuple(initializer, context, nullptr) : value(initializer, context);
+    }
+    IrType expected{TypeKind::Tuple, {}, no_symbol, {}};
+    if (annotation) {
+        expected = type(*annotation, context);
+    } else {
+        for (const auto& type : declared) expected.arguments.push_back(*type);
+    }
+    if (initializer.kind == ExprKind::Collection) return tuple(initializer, context, &expected);
+    if (annotation) {
         expected_origin_ = ExpectedOrigin{annotation->span, "expected because of this type", annotation};
-        return value(initializer, context, &declared);
+    } else if (const auto& first = stmt.binding_types.front()) {
+        expected_origin_ = ExpectedOrigin{join_spans(first->span, stmt.binding_types.back()->span),
+                                          "expected because of these types", nullptr};
     }
-    const auto values_span = join_spans(stmt.expressions.front().span, stmt.expressions.back().span);
-    if (stmt.expressions.size() != names) {
-        throw Diagnostic(values_span, plural(stmt.expressions.size(), "value") + " for " + names_text)
-            .with_code("E0436")
-            .label(plural(stmt.expressions.size(), "value"))
-            .label(names_span, names_text)
-            .note("a list of values after '=' gives one value to each name, in order")
-            .help("write one value for each name, or a single tuple value");
-    }
-    // Each value is lowered in order, before any of the names is bound.
-    auto result = node(IrOp::Tuple, values_span, IrType{TypeKind::Tuple, {}, no_symbol, {}});
-    for (std::size_t i = 0; i < names; ++i) {
-        std::optional<IrType> declared;
-        if (annotation) {
-            const auto& element = annotation->arguments[i];
-            mark_binding_annotation(element);
-            declared = type(element, context);
-            if (declared->kind == TypeKind::Void)
-                throw Diagnostic(element.span, "a binding cannot have type void").with_code("E0416");
-            expected_origin_ = ExpectedOrigin{element.span, "expected because of this type", &element, true};
-        }
-        auto element = value(stmt.expressions[i], context, declared ? &*declared : nullptr);
-        result.type.arguments.push_back(declared ? *declared : element.type);
-        result.operands.push_back(std::move(element));
-    }
-    return result;
+    return value(initializer, context, &expected);
 }
 
 void Lowering::nesting_exceeded(const Span& at) {

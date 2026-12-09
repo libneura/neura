@@ -1,0 +1,12 @@
+// A lambda cannot assign a captured binding, in a multiple assignment too
+// (E0402).
+let f = func() -> int {
+    let a = 0;
+    let b = 0;
+    let g = func() {
+        let c = 0;
+        c, a = 1, 2;
+    };
+    g();
+    return a + b;
+};

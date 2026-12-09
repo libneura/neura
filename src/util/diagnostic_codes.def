@@ -286,6 +286,7 @@ NEURA_DIAGNOSTIC(E0578, "conformance declared by a module")
 NEURA_DIAGNOSTIC(E0579, "unknown or misplaced derivation")
 NEURA_DIAGNOSTIC(E0590, "unsupported JSON codec shape")
 NEURA_DIAGNOSTIC(E0591, "override on a member that replaces nothing")
+NEURA_DIAGNOSTIC(E0598, "a place assigned twice in one multiple assignment")
 NEURA_DIAGNOSTIC(E0580, "type is not deeply immutable")
 NEURA_DIAGNOSTIC(E0581, "frozen storage is exposed or changed")
 

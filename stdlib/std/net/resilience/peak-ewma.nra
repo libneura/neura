@@ -10,6 +10,10 @@ import * from Std.Core.Unit;
 /// @brief A load balancer by Peak EWMA latency, after Finagle's `PeakEwma` balancer and Linkerd's (tower)
 /// `PeakEwma`: power of two choices over a cost that combines a latency estimate with pending requests.
 ///
+/// The draws show in which endpoint each request reaches, which others can observe: a generator that also gives values
+/// a peer must not predict, such as DNS query IDs or WebSocket masks, must be `Random.secure()`, or give this one a
+/// generator of its own. A seeded generator makes the choices predictable; use it in tests.
+///
 /// Each endpoint keeps a latency estimate `rtt` in nanoseconds, starting at `default_rtt`, and the monotonic time
 /// `stamp` of its last update. Observing a latency `x` at time `now` (the injected clock's monotonic reading) does:
 ///

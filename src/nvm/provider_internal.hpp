@@ -311,7 +311,9 @@ inline constexpr std::size_t max_ebpf_attachments = 64;
 // or the error. The path needs the file grant as a Unix socket path does
 // (granted_path, which is where a descriptor-based check plugs in); it is
 // opened without blocking (a FIFO cannot stall the call) and must be a
-// cgroup v2 directory or an nsfs file (4 otherwise). Linux only.
+// cgroup v2 directory or an nsfs file (4 otherwise). A /proc/<pid>/ns link,
+// which resolves to no path, is checked at its own place in procfs. Linux
+// only.
 struct EbpfTarget {
     int descriptor = -1;
     std::uint64_t device = 0;

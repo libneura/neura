@@ -1,5 +1,5 @@
-// One DNS exchange with a one-second limit against the peer that deadline.py runs: `udp` or `tcp`, then the
-// port. Prints the outcome: "answer <id>" or the error kind.
+// One DNS exchange with a one-second limit against the peer that deadline.py runs: `udp`, `tcp` or `dot`, then the
+// port, and for `dot` the CA file the peer's certificate is in. Prints the outcome: "answer <id>" or the error kind.
 import Std.Io.Console as console;
 import Std.Program as program;
 import Std.Core.Error as errors;
@@ -9,7 +9,10 @@ import Std.Net.Core.SocketAddr as socket_addrs;
 import Std.Net.Dns.DnsTransport as transports;
 import Std.Net.Dns.Message as messages;
 import Std.Net.Dns.Name as names;
+import Std.Net.Dns.DotTransport as dot;
+import Std.Time.SystemClock as system_clock;
 import Std.Net.Dns.TcpDnsTransport as tcp_dns;
+import Std.Net.Tls.TlsConfig as tls_config;
 import Std.Net.Dns.UdpDnsTransport as udp_dns;
 import Std.Core.Int32 as int32s;
 import Std.Time.Duration as durations;
@@ -22,8 +25,24 @@ let App = module:program.Entry (
         };
         last server = socket_addrs.of_v4(ipv4.of(127, 0, 0, 1), port);
         last limit = durations.of_seconds(1);
-        last transport: transports.DnsTransport = if (args[0] == "udp") new udp_dns.UdpDnsTransport(server, limit)
-            else new tcp_dns.TcpDnsTransport(server, limit);
+        let transport: transports.DnsTransport = new tcp_dns.TcpDnsTransport(server, limit);
+        if (args[0] == "udp") {
+            transport = new udp_dns.UdpDnsTransport(server, limit);
+        }
+        if (args[0] == "dot") {
+            last settings = tls_config.builder();
+            settings.set_ca_file(args[2]);
+            settings.set_server_name("localhost");
+            match (settings.build_client()) {
+                Result.Ok(client) => {
+                    transport = new dot.DotTransport(server, client, limit, new system_clock.SystemClock());
+                },
+                Result.Err(problem) => {
+                    console.print_line("error " + problem.to_string());
+                    return program.ExitCode.Ok;
+                },
+            }
+        }
         last name = match (names.parse("example.com.")) {
             Result.Ok(value) => value,
             Result.Err(_) => names.root(),

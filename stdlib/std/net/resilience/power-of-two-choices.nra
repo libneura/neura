@@ -9,6 +9,10 @@ import * from Std.Core.Unit;
 /// Randomized Load Balancing", IEEE TPDS 12(10), 2001): pick two distinct endpoints at random and use the one with
 /// fewer pending requests.
 ///
+/// The draws show in which endpoint each request reaches, which others can observe: a generator that also gives values
+/// a peer must not predict, such as DNS query IDs or WebSocket masks, must be `Random.secure()`, or give this one a
+/// generator of its own. A seeded generator makes the choices predictable; use it in tests.
+///
 /// With `n` endpoints the first is `a = next_int_below(n)` and the second `b = next_int_below(n - 1)`, plus one when
 /// `b >= a`, so the two are distinct and uniform; both draws come from the injected generator. A tie goes to `a`.
 /// One endpoint is picked without drawing.

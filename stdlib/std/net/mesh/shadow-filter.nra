@@ -8,6 +8,10 @@ import * from Std.Net.Service;
 /// @brief Traffic mirroring: a filter that copies a configurable share of requests to a shadow service and answers
 /// from the primary service only.
 ///
+/// The draws show in which requests the shadow service receives, which others can observe: a generator that also gives
+/// values a peer must not predict, such as DNS query IDs or WebSocket masks, must be `Random.secure()`, or give this
+/// one a generator of its own. A seeded generator makes the choice predictable; use it in tests.
+///
 /// Each request draws once from the injected `Std.Random.Random` (`next_int_below(10000)`); it is mirrored when the
 /// draw is below the rate in basis points (1 basis point is 0.01 %; `of_percent` converts). The shadow's answer is
 /// never returned to the caller and its errors do not affect the primary answer. Two forms exist, because a Neura

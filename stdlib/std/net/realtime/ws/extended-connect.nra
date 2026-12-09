@@ -241,7 +241,7 @@ export let ExtendedConnect = module (
     .NoDiscard
     export let connect_http3 = func(authority: string, path: string, protocols: string[list], random: Random,
         options: ws.WebSocketOptions) -> Result<ws.WebSocket> {
-        trap_with_message("unsupported: Std.Net.Realtime.Ws.ExtendedConnect.connect_http3 is not implemented in Neura 0.3.0 (no HTTP/3 or QUIC transport in the runtime)");
+        trap_with_message("unsupported: Std.Net.Realtime.Ws.ExtendedConnect.connect_http3 is not implemented in Neura 0.3.1 (no HTTP/3 or QUIC transport in the runtime)");
     };
 
     /// @brief The value of the field `name` (exact, lowercase), or the empty string.

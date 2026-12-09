@@ -302,7 +302,7 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 ### Security
 
 - The Unix-domain socket services check a pathname socket's path with the file grant before the path is used, as the file services do; abstract names need only the network grant.
-- `Random.secure()` gives values that other output does not predict; the library's network defaults and examples use it for DNS query IDs, WebSocket keys, trace identifiers, jitter and UUIDs.
+- `Random.secure()` gives values that other output does not predict; the documentation of every library API that takes a `Random` and sends what it draws to a peer (DNS query IDs, WebSocket masks and keys, trace identifiers, jitter, UUIDs, endpoint and target choice) says to pass it in production.
 - The stub resolver caches a negative answer for a name only from the servers that serve that name, and only with an SOA of an enclosing zone.
 - A DNS exchange over UDP, TCP or TLS has one deadline for the whole exchange.
 - The address services and the library's address parser agree on which text is a numeric address, and the address range tests apply to IPv4-mapped addresses.

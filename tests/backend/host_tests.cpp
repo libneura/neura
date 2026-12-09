@@ -1588,6 +1588,25 @@ NEURA_TEST(host, ebpf_attach_targets_are_checked) {
     check_equal(closes(nvm::provider::open_ebpf_target(whole, limited, (allowed / "escape").string(), 2)),
                 host_error::capability_denied, "a link inside the prefix that leads outside");
     check_equal(closes(nvm::provider::open_ebpf_target(whole, none, "", 2)), host_error::invalid_input, "no path");
+    // Inside a prefix the targets open: a namespace file is a link the
+    // kernel resolves itself (net:[inode]), and a cgroup a plain directory.
+    const std::vector<nvm::ResolvedPath> namespaces{nvm::resolve_path("/proc/self/ns", true)};
+    check_equal(closes(nvm::provider::open_ebpf_target(whole, namespaces, "/proc/self/ns/net", 2)), std::uint32_t{0},
+                "a namespace file inside the prefix");
+    check_equal(closes(nvm::provider::open_ebpf_target(whole, limited, "/proc/self/ns/net", 2)),
+                host_error::capability_denied, "the namespace link outside the prefix");
+    // An ordinary link to a namespace file is followed and checked as usual.
+    check_equal(closes(nvm::provider::open_ebpf_target(whole, limited, (allowed / "escape").string(), 2)),
+                host_error::capability_denied, "a planted link to a namespace file");
+    // The same link outside procfs is not taken as a namespace link.
+    fs::create_symlink("net:[4026531840]", allowed / "magic-looking");
+    check_equal(closes(nvm::provider::open_ebpf_target(whole, limited, (allowed / "magic-looking").string(), 2)),
+                host_error::not_found, "a link whose text looks like a namespace's, outside procfs");
+    if (cgroup2) {
+        const std::vector<nvm::ResolvedPath> cgroup_prefix{nvm::resolve_path("/sys/fs/cgroup", true)};
+        check_equal(closes(nvm::provider::open_ebpf_target(whole, cgroup_prefix, "/sys/fs/cgroup", 0)),
+                    std::uint32_t{0}, "a cgroup inside the prefix");
+    }
 
     // At most 64 attachments per program, and none twice.
     Object program;

@@ -146,8 +146,25 @@ EbpfTarget open_ebpf_target(const Capabilities& capabilities, const std::vector<
         opened.error = host_error::invalid_input;
         return opened;
     }
-    // The one check of the path, before any system call uses it.
-    const auto granted = granted_path(capabilities, prefixes, path, true);
+    // The one check of the path, before any system call uses it. A namespace
+    // file under /proc/<pid>/ns is a link whose text (net:[inode]) names no
+    // path and which only the kernel follows: there the link's own place is
+    // checked, and only in procfs, where a program cannot make or replace a
+    // link. Any other path is checked after following its final link.
+    GrantedPath granted;
+    if (target == 2) {
+        const auto link = granted_path(capabilities, prefixes, path, false);
+        const auto slash = link.path.rfind('/');
+        struct statfs parent {};
+        if (link.error == 0 && slash != std::string::npos && slash > 0 &&
+            ::statfs(link.path.substr(0, slash).c_str(), &parent) == 0 && parent.f_type == PROC_SUPER_MAGIC) {
+            granted = link;
+        } else {
+            granted = granted_path(capabilities, prefixes, path, true);
+        }
+    } else {
+        granted = granted_path(capabilities, prefixes, path, true);
+    }
     if (granted.error != 0) {
         opened.error = granted.error;
         return opened;

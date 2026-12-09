@@ -11,6 +11,10 @@ import Std.Net.Dns.StubResolver as resolvers;
 /// @brief SRV service discovery (RFC 2782) over a `StubResolver`, with target ordering by priority and weighted
 /// random selection from an injected `Random`.
 ///
+/// The draws show in the order in which targets are tried, which others can observe: a generator that also gives values
+/// a peer must not predict, such as DNS query IDs or WebSocket masks, must be `Random.secure()`, or give this one a
+/// generator of its own. A seeded generator makes the order predictable; use it in tests.
+///
 /// `order_targets` follows the "Weight" paragraph of RFC 2782 literally: lowest priority first; within one
 /// priority, repeatedly place the zero-weight records first, sum the weights, pick a uniform number from 0 to the
 /// sum inclusive, and take the first record whose running sum reaches it. A single record whose target is "."

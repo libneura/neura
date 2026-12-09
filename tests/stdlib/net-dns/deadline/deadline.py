@@ -9,6 +9,8 @@ keeps it busy without ever answering it:
    the wait, so the exchange lasted as long as the peer kept sending.
 2. TCP: the peer accepts, reads the query, and sends a valid framed answer
    one byte every 0.1 s, which would take SECONDS in all.
+3. DoT: as TCP, over TLS (one record per byte), with a certificate made by
+   the `openssl` command; skipped when there is none.
 
 The result is a count, not a time: how many datagrams or bytes the peer had
 sent when the client's exchange ended. With one deadline the exchange ends
@@ -21,7 +23,9 @@ at most 32 waits.
 
 import argparse
 import pathlib
+import shutil
 import socket
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -49,8 +53,14 @@ def udp_peer(sock, seconds, counter, stop):
         time.sleep(INTERVAL)
 
 
-def tcp_peer(listener, seconds, counter, stop):
+def tcp_peer(listener, seconds, counter, stop, context=None):
     connection, _ = listener.accept()
+    if context is not None:
+        try:
+            connection = context.wrap_socket(connection, server_side=True)
+        except (OSError, ssl.SSLError):
+            connection.close()
+            return
     with connection:
         length = connection.recv(2)
         connection.recv(int.from_bytes(length, "big") if len(length) == 2 else 0)
@@ -68,23 +78,31 @@ def tcp_peer(listener, seconds, counter, stop):
             time.sleep(INTERVAL)
 
 
-def run(neura, image, mode, seconds, clock=True):
+def run(neura, image, mode, seconds, clock=True, tls=None):
     if mode == "udp":
         sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     else:
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     sock.bind(("127.0.0.1", 0))
-    if mode == "tcp":
+    if mode != "udp":
         sock.listen(1)
     port = sock.getsockname()[1]
     counter = [0]
     stop = threading.Event()
-    peer = threading.Thread(target=udp_peer if mode == "udp" else tcp_peer, args=(sock, seconds, counter, stop))
+    if mode == "udp":
+        peer = threading.Thread(target=udp_peer, args=(sock, seconds, counter, stop))
+    else:
+        context = tls[0] if mode == "dot" else None
+        peer = threading.Thread(target=tcp_peer, args=(sock, seconds, counter, stop, context))
     peer.start()
     grants = ["--deny-all", "--allow-net"] + (["--allow-clock"] if clock else [])
-    result = subprocess.run([neura, "run", *grants, str(image), "--", mode, str(port)], capture_output=True,
-                            text=True, timeout=seconds + 60)
+    extra = []
+    if mode == "dot":
+        grants.append("--allow-fs")
+        extra = [str(tls[1])]
+    result = subprocess.run([neura, "run", *grants, str(image), "--", mode, str(port), *extra],
+                            capture_output=True, text=True, timeout=seconds + 60)
     sent = counter[0]
     stop.set()
     peer.join()
@@ -101,10 +119,25 @@ def main():
     with tempfile.TemporaryDirectory() as scratch:
         image = pathlib.Path(scratch) / "client.nvr"
         subprocess.run([args.neura, "build", str(HERE / "client.nra"), "-o", str(image)], check=True)
-        for mode in ("udp", "tcp"):
+        modes = ["udp", "tcp"]
+        tls = None
+        openssl = shutil.which("openssl")
+        if openssl:
+            certificate = pathlib.Path(scratch) / "certificate.pem"
+            key = pathlib.Path(scratch) / "key.pem"
+            subprocess.run([openssl, "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj",
+                            "/CN=localhost", "-addext", "subjectAltName=DNS:localhost,IP:127.0.0.1", "-keyout",
+                            str(key), "-out", str(certificate)], check=True, capture_output=True)
+            context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            context.load_cert_chain(certificate, key)
+            tls = (context, certificate)
+            modes.append("dot")
+        else:
+            print("SKIP dot: no openssl command to make a certificate")
+        for mode in modes:
             counts = []
             for seconds in (args.seconds, 4 * args.seconds):
-                result, sent = run(args.neura, image, mode, seconds)
+                result, sent = run(args.neura, image, mode, seconds, tls=tls)
                 output = result.stdout.strip()
                 would = int(seconds / INTERVAL)
                 print(f"{mode} peer for {seconds:g} s: {output!r}, the peer sent {sent} of {would}")
@@ -117,7 +150,7 @@ def main():
                 failures.append(f"{mode}: the wait grew with the peer: {counts}")
             # Without the clock capability each wait gets the whole limit, and an exchange waits at most
             # WAITS_WITHOUT_CLOCK times.
-            result, sent = run(args.neura, image, mode, 6.0, clock=False)
+            result, sent = run(args.neura, image, mode, 6.0, clock=False, tls=tls)
             output = result.stdout.strip()
             print(f"{mode} peer for 6 s, clock denied: {output!r}, the peer sent {sent}")
             if output != "error TimedOut" or sent > WAITS_WITHOUT_CLOCK + 1:

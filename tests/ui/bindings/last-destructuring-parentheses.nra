@@ -1,7 +1,8 @@
 // `last` does not take a tuple apart, so `last (a, b) = ...` is E0536, as
-// `last [a, b]` is. With one value per name, `const (a, b) = 1, 2;` would be
-// retired too (E0224), so no fix is offered: the help writes `last a, b`.
-let f = func() {
+// `last [a, b]` is. With one value per name, the fix writes the multiple
+// declaration `last a, b = 1, 2;`, as E0224's does for `let`.
+let f = func() -> int {
     last (low,
           high) = 1, 2;
+    return low + high;
 };

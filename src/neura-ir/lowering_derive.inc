@@ -27,7 +27,7 @@ std::size_t Lowering::codec_shape(const IrType& input, const Span& at, const std
         return CodecSlot{symbol, name, name, codec_shape(value, at, path + "." + name, active, shapes), optional};
     };
     switch (input.kind) {
-    case TypeKind::Bool: case TypeKind::Integer: case TypeKind::Float: case TypeKind::String: break;
+    case TypeKind::Bool: case TypeKind::Integer: case TypeKind::Float: case TypeKind::String: case TypeKind::Char: break;
     case TypeKind::Tuple:
         for (std::size_t i = 0; i < input.arguments.size(); ++i)
             shape.slots.push_back(slot(no_symbol, std::to_string(i), input.arguments[i], false));

@@ -108,6 +108,16 @@ let SqlTests = module (
         test.assert(kind(none) == sql.ErrorKind.NotFound);
     };
 
+    // A char is a Text parameter of its one character; a column is read
+    // back as text, since a Row has no char accessor.
+    export let test_character_parameter = func() -> void {
+        last pool = main();
+        last smile: char = '\u{1F600}';
+        last row = test.assert_ok<sql.Row>(pool.query_one("SELECT $1 AS c, typeof($1) AS t", smile));
+        test.assert_equal_string("\u{1F600}", test.assert_ok<string>(row.text("c")));
+        test.assert_equal_string("text", test.assert_ok<string>(row.text("t")));
+    };
+
     export let test_extreme_integers_and_narrowing = func() -> void {
         last pool = main();
         last lowest: int64 = -9223372036854775808;

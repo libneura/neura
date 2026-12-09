@@ -73,6 +73,13 @@ FOOTER = """        return program.ExitCode.Ok;
 """
 
 PROGRAMS = {
+    # A `char` formats as text: width, alignment and `?`; an integer
+    # presentation such as `x` or `c` is E0486, checked in test_format_specs.
+    'formatting': ("""
+        let c: char = ((args.length as uint32) + 233) as char;
+        console.print_line($"[{c}] [{c:>3}] [{c:<2}|] [{c:?}] [{c:s}]");
+""", """[é] [  é] [é |] ["é"] [é]
+"""),
     'literals': ("""
         let a = 'A';
         let e: char = '\\u{E9}';
@@ -250,6 +257,16 @@ class CharacterTests(unittest.TestCase):
         (self.root / 'older.nvr').write_bytes(data[:6] + (CHAR_NVR_MINOR - 1).to_bytes(2, 'little') + data[8:])
         for image in ('marked.nvr', 'unmarked.nvr', 'older.nvr'):
             self.assertEqual(self.neura('run', image).stdout.replace('\r\n', '\n'), 'A\n', image)
+
+    def test_format_specs(self):
+        for spec in ('x', 'c', 'd'):
+            with self.subTest(spec=spec):
+                source = self.root / 'spec.nra'
+                source.write_text(HEADER + '        let c: char = (args.length as uint32 + 65) as char;\n'
+                                  '        console.print_line($"{c:' + spec + '}");\n' + FOOTER, encoding='utf-8')
+                result = self.neura('check', source, check=False)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn('error[E0486]: format specification is invalid for the argument type', result.stderr)
 
     def test_decompile(self):
         # With the NAME section, the decompiler shows a char word's type as

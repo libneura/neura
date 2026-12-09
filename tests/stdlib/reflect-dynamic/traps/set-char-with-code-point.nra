@@ -1,0 +1,19 @@
+// status: 134
+// stderr: reflection: field mark of Glyph takes char
+// A code point is not a char: setting a char field to a uint32 traps, as any other type does (docs/lang/Types.md, Characters).
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Reflect.Dynamic.Variant as variants;
+
+let Glyph = class (
+    export let mark: char = 'q';
+);
+
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        console.print_line("before");
+        variants.of(new Glyph()).set_field_named("mark", variants.of(66 as uint32));
+        console.print_line("after");
+        return program.ExitCode.Ok;
+    };
+);

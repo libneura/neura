@@ -34,7 +34,22 @@ let Counter = class (
 
 let Shape = enum (Dot, Line(int32), Box { width: int32, height: int32 });
 
+let Glyph = class (
+    export let mark: char = 'q';
+);
+
 let DynamicTests = module (
+    export let test_char_field = func() -> void {
+        last glyph = new Glyph();
+        last value = variants.of(glyph);
+        test.assert_equal_string("q", value.field_named("mark").to_string());
+        test.assert_equal_string("mark: char", types.of_value(glyph).fields[0].to_string());
+        value.set_field_named("mark", variants.of('\u{1F600}'));
+        test.assert(glyph.mark == '\u{1F600}');
+        test.assert(value.field_named("mark").get<char>() == '\u{1F600}');
+        test.assert_equal_string("\u{1F600}", value.field_named("mark").to_string());
+    };
+
     export let test_scalars_round_trip = func() -> void {
         test.assert_equal_int32(42, variants.of(42 as int32).get<int32>());
         test.assert_equal_string("x", variants.of("x").get<string>());

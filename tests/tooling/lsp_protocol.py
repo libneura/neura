@@ -1915,28 +1915,113 @@ class LanguageServerTests(unittest.TestCase):
                                  [(preferred, ['Deprecated'])])
                 self.assertEqual(any(action['kind'] == 'source.fixAll.neura' for action in actions), preferred)
 
-    def test_completion_offers_the_words_of_the_revision(self):
-        path = self.root / 'words.nra'
-        source = ('let run = func() -> int {\n'
-                  '    \n'
-                  '    return \n'
-                  '};\n'
-                  '\n')
-        self.client.open(path, source)
-        words = lambda line, column: {item['label'] for item in self.client.request(
-            'textDocument/completion', params(path, line, column))['items'] if item['kind'] == 14}
-        body = words(1, 4)
-        for word in ('loop', 'do', 'with', 'record', 'typeof', 'break', 'continue', 'if', 'using', 'match'):
-            self.assertIn(word, body)
-        # Retired words and words that do not begin a statement there.
-        for word in ('not', 'promote', 'unless', 'mut', 'static', 'sealed', 'law'):
-            self.assertNotIn(word, body)
-        self.assertIn('unless', words(2, 11))
-        top = words(4, 0)
-        for word in ('export', 'static', 'override', 'sealed', 'synchronized', 'extension', 'proof', 'law', 'derive'):
-            self.assertIn(word, top)
-        for word in ('not', 'promote', 'mut', 'unless', 'break', 'continue'):
-            self.assertNotIn(word, top)
+    # A program for each word that completion may offer: the word written as
+    # a statement or declaration, and as a value.
+    WORD_STATEMENTS = {
+        'let': 'let z = 1;', 'const': 'const z = 1;', 'last': 'last z = 1;', 'if': 'if (true) { }',
+        'while': 'while (true) { }', 'loop': 'loop { break; }', 'do': 'do { } while (false);',
+        'for': 'for (let i = 0; i < 1; i++) { }', 'return': 'return;', 'match': 'match (1) { _ => { } }',
+        'scope': 'scope { }', 'spawn': 'spawn work();', 'select': 'select { }', 'defer': 'defer work();',
+        'using': 'using (const r = make()) { }', 'yield': 'yield 1;', 'new': 'new P(1);', 'with': 'with (p) { x: 2 };',
+        'typeof': 'typeof(1);', 'nameof': 'nameof(p);', 'export': 'export let z = 1;', 'static': 'static let z = 1;',
+        'override': 'override let z = 1;', 'sealed': 'sealed let z = 1;', 'synchronized': 'synchronized let z = 1;',
+        'extension': 'extension let z = func(x: int) -> int => x;', 'proof': 'proof let L: { {==} };',
+        'import': 'import Std.Io.Console;', 'break': 'break;', 'continue': 'continue;', 'else': 'else { }',
+    }
+    WORD_VALUES = {
+        'if': 'if (true) 1 else 2', 'match': 'match (1) { _ => 1 }', 'new': 'new P(1)', 'with': 'with (p) { x: 2 }',
+        'typeof': 'typeof(1)', 'nameof': 'nameof(p)', 'nil': 'nil', 'true': 'true', 'false': 'false',
+        'func': 'func() -> int => 1', 'iterator': 'iterator() -> int { yield 1; }', 'spawn': 'spawn work()',
+        'class': 'class ( )', 'interface': 'interface ( )', 'module': 'module ( )', 'enum': 'enum (A)',
+        'record': 'record (x: int)', 'singleton': 'singleton ( )', 'derive': 'derive json.Codec<P> { }',
+        'law': 'law (for b: bool; claim: { b == b : bool };)',
+        'invariant': 'invariant law (for b: bool; claim: { b == b : bool };)', 'unless': 'unless (true) 1',
+        'else': 'else 2',
+    }
+    WORD_PLACES = (
+        # (name, text with § where the word is written, words read as statements, words that must be offered)
+        ('file', 'let a = 1;\n§\n', True, {'let', 'export', 'static', 'extension', 'proof', 'import', 'loop'}),
+        ('file start', '§\n', True, {'let', 'export', 'import'}),
+        ('after a modifier', 'export §\n', True, {'let', 'const', 'static', 'extension'}),
+        ('after a modifier in a class', 'let C = class (\n    export §\n);\n', True, {'let', 'static', 'override'}),
+        ('after an else', 'let f = func() {\n    if (true) { } else §\n};\n', True, {'if'}),
+        ('initializer', 'let a = §;\n', False, {'law', 'invariant', 'derive', 'class', 'record', 'if', 'with'}),
+        ('module member', 'let M = module (\n    §\n);\n', True, {'let', 'export', 'extension', 'proof'}),
+        ('module initializer', 'let M = module (\n    export let a = §;\n);\n', False, {'law', 'invariant'}),
+        ('class member', 'let C = class (\n    §\n);\n', True, {'let', 'export', 'override'}),
+        ('generic class member', 'let C = class<T> (\n    let a = 1;\n    §\n);\n', True, {'let', 'export'}),
+        ('class initializer', 'let C = class (\n    export let a = §;\n);\n', False, {'derive', 'if'}),
+        ('interface member', 'let I = interface (\n    §\n);\n', True, {'let', 'export'}),
+        ('function', 'let f = func() {\n    let p = new P(1);\n    §\n};\n', True,
+         {'let', 'loop', 'do', 'with', 'typeof', 'if', 'using', 'match', 'return'}),
+        ('loop', 'let f = func() {\n    let p = new P(1);\n    while (true) {\n        §\n    }\n};\n', True,
+         {'break', 'continue', 'loop'}),
+        ('loop word', 'let f = func() {\n    let p = new P(1);\n    loop {\n        §\n    }\n};\n', True,
+         {'break', 'continue'}),
+        ('lambda in a loop', 'let f = func() {\n    while (true) {\n        let g = func() {\n            §\n'
+         '        };\n    }\n};\n', True, {'return', 'let'}),
+        ('loop in a lambda', 'let ys = [1, 2].map(func(x: int) -> int {\n    while (true) {\n        §\n    }\n'
+         '    return x;\n});\n', True, {'break'}),
+        ('generator', 'let g = iterator() -> int {\n    §\n};\n', True, {'yield', 'return'}),
+        ('after an if block', 'let f = func() {\n    if (true) { }\n    §\n};\n', True, {'else'}),
+        ('function initializer', 'let f = func() {\n    let p = new P(1);\n    let x = §;\n};\n', False,
+         {'if', 'with', 'match', 'new', 'derive'}),
+        ('after return', 'let f = func() -> int {\n    return §;\n};\n', False, {'unless', 'if', 'with'}),
+        ('argument', 'let g = func(v: int) -> int => v;\nlet f = func() {\n    let p = new P(1);\n    g(§);\n};\n',
+         False, {'if', 'new'}),
+        ('condition', 'let f = func() {\n    let p = new P(1);\n    if (§) { }\n};\n', False, {'true', 'nameof'}),
+        ('if value', 'let f = func() -> int {\n    let x = if (true) 1 §;\n    return x;\n};\n', False, {'else'}),
+    )
+    WORD_HEAD = ('import Std.Encoding.Json as json;\nlet P = record (x: int);\nlet work = func() { };\n'
+                 'let make = func() -> int => 1;\n')
+
+    def test_completion_offers_only_words_that_parse_where_they_are_offered(self):
+        # Each language word completion offers at a place is accepted there:
+        # the program with the word written out has no syntax error and no
+        # loop control outside a loop (E0431).
+        for index, (name, text, statements, expected) in enumerate(self.WORD_PLACES):
+            with self.subTest(place=name):
+                source = self.WORD_HEAD + text
+                at = source.index('§')
+                source = source.replace('§', '')
+                line = source.count('\n', 0, at)
+                path = self.root / f'place{index}.nra'
+                self.client.open(path, source)
+                offered = {item['label'] for item in self.client.request(
+                    'textDocument/completion', params(path, line, at - source.rfind('\n', 0, at) - 1))['items']
+                    if item['kind'] == 14}
+                self.assertLessEqual(expected, offered)
+                self.assertFalse(offered & {'not', 'promote', 'mut', 'virtual', 'and', 'or'}, offered)
+                table = self.WORD_STATEMENTS if statements else self.WORD_VALUES
+
+                def check(word):
+                    written = self.root / f'written{index}_{word}.nra'
+                    written.write_text(source[:at] + table[word] + source[at:])
+                    return subprocess.run([BINARY, 'check', str(written)], capture_output=True, text=True).stderr
+
+                for word in offered:
+                    self.assertIn(word, table, f'{word} offered at {name} has no program in the table')
+                with concurrent.futures.ThreadPoolExecutor(4) as pool:
+                    for word, stderr in zip(sorted(offered), pool.map(check, sorted(offered))):
+                        codes = re.findall(r'error\[(E\d+)\]', stderr)
+                        self.assertFalse([code for code in codes if code.startswith('E02') or code == 'E0431'],
+                                         f'{word} at {name}:\n{stderr}')
+        # Where no word begins anything, none is offered: in parameters, enum
+        # variants, a match body, a with body, after a value and a member dot.
+        for index, text in enumerate(('let f = func(§) { };\n', 'let E = enum (A, §);\n',
+                                      'let f = func(v: int) -> int {\n    return match (v) {\n        §\n    };\n};\n',
+                                      'let P = record (x: int);\nlet q = with (new P(1)) { § };\n',
+                                      'let a = 1 §;\n', 'let s = "a";\nlet n = s.§;\n')):
+            with self.subTest(text=text):
+                at = text.index('§')
+                source = text.replace('§', '')
+                path = self.root / f'none{index}.nra'
+                self.client.open(path, source)
+                offered = {item['label'] for item in self.client.request(
+                    'textDocument/completion', params(path, source.count('\n', 0, at),
+                                                      at - source.rfind('\n', 0, at) - 1))['items']
+                    if item['kind'] == 14}
+                self.assertEqual(offered, set())
 
     def test_a_retired_type_in_a_for_head_is_published_once(self):
         # The parser reads a for head as a for-each first and again as a

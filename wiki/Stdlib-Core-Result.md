@@ -454,6 +454,8 @@ The contract tree, the TCP stream and listener, and the packages of 0.3.0. The 0
   - Each direction keeps its window between messages unless its `*_no_context_takeover` parameter was agreed.
   - Decompression always uses a 15-bit window, since the window bits only limit the peer's compressor (RFC 7692 sections 7.1.2 and 7.2.2).
   - A message that ends with a final block is accepted.
+  - A server that browsers reach must check Origin before it accepts (RFC 6455 section 10.2). `WebSocket.accept` with a list of protocols does not; its form with a decision function (0.3.1) hands the program the valid `ClientOffer` (Origin, path, Host, protocols, extensions and every header field) and takes back `OfferDecision.Accept` with a subprotocol the client offered, or `OfferDecision.Refuse { status, reason }` (400 through 599), which is answered and fails the call with `ws.handshake`.
+  - `close_with` waits for the peer's close frame at most `CloseWait` (5 seconds) or `CloseDrainLimit` (64) discarded messages, then closes the transport and fails with TimedOut; `close_within` takes the wait (RFC 6455 section 7.1.1).
   - Reserved bits on a control frame fail with 1002 even when permessage-deflate allows RSV1 on data frames (RFC 7692 section 6.1).
   - The handshake checks what it writes (0.3.1): `ClientRequest.check` refuses a path that is not visible ASCII, a host that is not a host and port, a protocol that is not a token and a malformed extension offer, and `WebSocket.connect` fails on them before sending; `request_text` and `response_text` trap with "invalid argument: header value" on a value with a control byte, so no value can end a header line. A server checks a request's Host and target as `Wire.parse_request_head` does.
 

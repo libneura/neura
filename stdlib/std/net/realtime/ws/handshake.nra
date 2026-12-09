@@ -150,6 +150,10 @@ export let Handshake = module (
         export last protocols: string[list];
         /// @brief The Sec-WebSocket-Extensions offer, or the empty string.
         export last extensions: string;
+        /// @brief Every header field of the request, in order (cookies and credentials included); empty when the
+        /// offer was made with the six-value form.
+        .Since("0.3.1")
+        export last headers: Header[list];
 
         /// @brief Stores the fields; `validate_client_request` makes one.
         export let init = func(target: string, host_value: string, nonce: string, origin_value: string,
@@ -160,6 +164,18 @@ export let Handshake = module (
             origin = origin_value;
             protocols = offered;
             extensions = extension_offer;
+            headers = new;
+        }
+        /// @brief Stores the fields and the request's header fields.
+        or func(target: string, host_value: string, nonce: string, origin_value: string, offered: string[list],
+            extension_offer: string, fields: Header[list]) {
+            path = target;
+            host = host_value;
+            key = nonce;
+            origin = origin_value;
+            protocols = offered;
+            extensions = extension_offer;
+            headers = fields;
         };
 
         /// @brief The response headers that accept this offer with the chosen subprotocol and extension
@@ -382,7 +398,7 @@ export let Handshake = module (
         last protocols = split_list(text_or_empty(header_value(head.headers, "Sec-WebSocket-Protocol")));
         last extensions = text_or_empty(header_value(head.headers, "Sec-WebSocket-Extensions"));
         return Result<ClientOffer>.Ok(new ClientOffer(head.target, text_or_empty(host), key,
-            text_or_empty(header_value(head.headers, "Origin")), protocols, extensions));
+            text_or_empty(header_value(head.headers, "Origin")), protocols, extensions, head.headers));
     };
 
     /// @brief The headers of a 426 response to a request with an unsupported version (RFC 6455 section 4.4).

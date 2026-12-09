@@ -99,6 +99,7 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
   - Other `zip` values are still refused.
 - `Std.Ui.ModelHost` scripts every event class and field a browser delivers, since a program cannot construct the `#Internal` events itself: `key`, `scroll`, `focus_in`, `pointer_down`, `pointer_up`, `toggle` and `close_dialog` are new; `click` takes an optional button, position, modifier keys and detail, `pointer_move` optional modifier keys, button and device, `input` optional `checked` and `composing`, `submit` an optional submitter; and `ModelHost.modifiers(alt, ctrl, meta, shift)` makes the modifier keys. A test fails when `Std.Ui` gains an event class or field the model host cannot script. [State and components](docs/apps/Components.md)
 - `Std.Time.Duration` has `checked_plus`, `checked_minus` and `checked_multiplied_by`, which return `None` where the operator traps, the clamping `saturating_plus`, `saturating_minus`, `saturating_multiplied_by`, `saturating_of_seconds` and `saturating_of_millis`, and the constants `Min` and `Max`. `Std.Time.Instant` has `checked_plus`, `checked_minus`, `checked_duration_since`, their `saturating_` forms, and the constants `Min` and `Max`. [Standard library](docs/lang/Stdlib.md#121-stdtime)
+- `WebSocket.accept` has a form that takes a decision function: it sees the client's valid `Handshake.ClientOffer`, which now carries every request header (`headers`), and answers `OfferDecision.Accept` with a subprotocol or `OfferDecision.Refuse` with a status, so a server can check Origin (RFC 6455 section 10.2), the path or cookies before accepting. `WebSocket.close_within` closes with an explicit wait for the peer's close frame.
 
 ### Changed
 
@@ -200,6 +201,7 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 - DATA or HEADERS on an HTTP/2 stream after the peer's END_STREAM is now a connection error STREAM_CLOSED (RFC 9113 section 5.1), also on recently closed streams, instead of RST_STREAM on that stream. `H2Stream.reset_code` and gRPC's reset reporting read an RST_STREAM code of 2^31 or more as INTERNAL_ERROR (2) instead of a negative code that read as no reset.
 - A `serve_streams` call whose client sends nothing for `body_idle_timeout` (1 minute) is reset with CANCEL unless its handler set a read timeout or a deadline; a quiet call such as a gRPC watch without `grpc-timeout` needs one, or `with_stall_timeouts` with a zero body-idle timeout. An `H2Client` read made with no stream wait now waits at most the transport's own read timeout when the program set one.
 - An HTTP/2 connection no longer sends HEADERS on a stream it has reset; `H2ServerStream.send_headers` then fails with the stream's error.
+- `WebSocket.close` and `close_with` fail with TimedOut and close the transport when the peer's close frame does not come within 5 seconds or 64 data messages.
 
 ### Removed
 
@@ -315,6 +317,8 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 - `H2Client` puts the transport's read timeout back after each read instead of leaving it at zero, and bounds each read by it when the program set one, so `exchange` and `H2Transport.fetch` against a server that goes silent fail with TimedOut; `exchange` takes a timeout for the whole call, which `H2Transport` takes from the request's deadline.
 - `Ws.Frame.FrameDecoder` fails with 1002 a ping, pong or close frame with a reserved bit set, also once permessage-deflate allows RSV1 on data frames (RFC 7692 section 6.1); such a ping was answered.
 - `Ws.Handshake.request_text`, `response_text` and `ClientRequest.to_text` trap with "invalid argument: header value" on a method, name or target that is not a token or visible ASCII and on a value with a control byte, and the new `ClientRequest.check` refuses a path, host, protocol or extension offer that could end a header line or is not the syntax RFC 6455 asks for; `WebSocket.connect` fails on it before sending. A path or host with CR LF wrote a second request.
+- A WebSocket server can refuse a cross-site request: the new `WebSocket.accept` form with a decision function gives the program the client's Origin, path, Host and headers before it accepts, and the documentation of `accept` says first that a server browsers reach must check Origin.
+- `WebSocket.close_with` waits for the peer's close frame at most 5 seconds (`CloseWait`) or 64 discarded messages (`CloseDrainLimit`), then closes the transport and fails with TimedOut; a peer that kept sending data kept it looping.
 
 ### Known limitations
 

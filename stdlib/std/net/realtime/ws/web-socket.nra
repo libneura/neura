@@ -14,6 +14,7 @@ import Std.Net.Realtime.Ws.PermessageDeflate as permessage;
 import * from Std.Random.Random;
 import * from Std.Core.Result;
 import Std.Text.Strings as strings;
+import Std.Time.SystemClock as system_clock;
 import Std.Net.TcpStream as tcp;
 import * from Std.Net.Transport;
 import * from Std.Core.Unit;
@@ -48,6 +49,12 @@ import * from Std.Core.Unit;
 export let WebSocket = module (
     /// @brief The largest HTTP head `connect` and `accept` read, in bytes.
     export const MaxHeadBytes: int = 16384;
+    /// @brief How long `close_with` waits for the peer's close frame: 5 seconds.
+    .Since("0.3.1")
+    export const CloseWait: Duration = of_seconds(5);
+    /// @brief How many data messages `close_with` discards while it waits for the peer's close frame.
+    .Since("0.3.1")
+    export const CloseDrainLimit: int = 64;
 
     /// @brief The states of a connection (RFC 6455 section 4.1 and 7).
     export let ReadyState = enum (Open, Closing, Closed);
@@ -333,8 +340,18 @@ export let WebSocket = module (
         /// reads until the peer's close frame (data messages are discarded) or the end of the stream, and closes
         /// the transport. A status not valid on the wire or a reason over 123 bytes fails before anything is
         /// sent. If the wait fails (a read timeout included), the transport is closed and the failure returned.
-        /// Closing a closed connection returns Ok.
-        export let close_with = func(code: int, reason: string) -> Result<Unit> {
+        /// The wait ends after `CloseWait` (5 seconds) on the monotonic clock, or `CloseDrainLimit` messages
+        /// discarded, whichever comes first (RFC 6455 section 7.1.1): then the transport is closed and the call
+        /// fails with an Io error of kind TimedOut. Closing a closed connection returns Ok.
+        export let close_with = func(code: int, reason: string) -> Result<Unit> => close_within(code, reason, CloseWait);
+
+        /// @brief As `close_with`, waiting at most `wait` for the peer's close frame; a negative wait traps with
+        /// "invalid argument: negative timeout".
+        .Since("0.3.1")
+        export let close_within = func(code: int, reason: string, wait: Duration) -> Result<Unit> {
+            if (wait.is_negative()) {
+                trap_with_message("invalid argument: negative timeout");
+            }
             if (state == ReadyState.Closed) {
                 return Result<Unit>.Ok(Unit.Value);
             }
@@ -352,7 +369,16 @@ export let WebSocket = module (
                     Result.Ok(_) => {},
                 }
             }
+            last started = monotonic_nanos();
+            let discarded = 0;
             while (state != ReadyState.Closed) {
+                if (discarded >= CloseDrainLimit || waited_past(started, wait)) {
+                    state = ReadyState.Closed;
+                    let _ = transport.close();
+                    return Result<Unit>.Err(errors.Error.Io { kind: errors.IoErrorKind.TimedOut,
+                        message: "the peer's close frame did not come within " + wait.to_string() + " or "
+                        + CloseDrainLimit.to_string() + " messages", path: "" });
+                }
                 last next = receive();
                 match (next) {
                     Result.Err(problem) => {
@@ -363,7 +389,11 @@ export let WebSocket = module (
                         return if (close_status.status_of(problem) == close_status.AbnormalClosure)
                             Result<Unit>.Ok(Unit.Value) else Result<Unit>.Err(problem);
                     },
-                    Result.Ok(_) => {},
+                    Result.Ok(got) => {
+                        if (is_some<Message>(got)) {
+                            discarded++;
+                        }
+                    },
                 }
             }
             return Result<Unit>.Ok(Unit.Value);
@@ -609,15 +639,47 @@ export let WebSocket = module (
         }
     };
 
-    /// @brief The server opening handshake: reads and validates the request
-    /// (`Handshake.validate_client_request`), chooses the first offered protocol in `supported`, agrees to
-    /// permessage-deflate when the options enable it and the client offered it acceptably, writes the 101
-    /// response, and returns the open connection. An invalid request is answered with 400
-    /// (426 and Sec-WebSocket-Version for a wrong version), the transport is closed, and the validation error
+    /// @brief A program's answer to a client's opening request, for the form of `accept` that takes a decision:
+    /// `Accept` with the subprotocol to use (one the client offered) or `None`, or `Refuse` with an HTTP status
+    /// from 400 through 599 and its reason phrase.
+    .Since("0.3.1")
+    export let OfferDecision = enum (
+        Accept(Optional<string>),
+        Refuse { status: int, reason: string }
+    );
+
+    /// @brief The server opening handshake. A server that browsers reach must check the request's Origin before
+    /// it accepts (RFC 6455 section 10.2), or any web page can open a connection with the user's cookies: this
+    /// form does not look at Origin, the path or the headers, so such a server uses the form that takes `decide`,
+    /// for example `WebSocket.accept(bytes, func(offer: Handshake.ClientOffer) -> OfferDecision => if
+    /// (offer.origin == "https://app.example") OfferDecision.Accept(Optional<string>.None) else
+    /// OfferDecision.Refuse { status: 403, reason: "Forbidden" }, random, options)`.
+    ///
+    /// It reads and validates the request (`Handshake.validate_client_request`), chooses the first offered
+    /// protocol in `supported`, agrees to permessage-deflate when the options enable it and the client offered it
+    /// acceptably, writes the 101 response, and returns the open connection. An invalid request is answered with
+    /// 400 (426 and Sec-WebSocket-Version for a wrong version), the transport is closed, and the validation error
     /// is returned.
     .NoDiscard
     export let accept = func(bytes: Transport<uint8[list], uint8[list]>, supported: string[list], random: Random,
         options: WebSocketOptions) -> Result<WebSocket> {
+        return accept_deciding(bytes, new func(offer: handshake.ClientOffer) -> OfferDecision =>
+            OfferDecision.Accept(handshake.choose_protocol(offer.protocols, supported)), random, options);
+    }
+    /// @brief As the other form, but `decide` sees the client's valid offer (`Handshake.ClientOffer`: Origin,
+    /// path, Host, protocols, extensions and every header field) before anything is answered, and accepts it with
+    /// a subprotocol or none, or refuses it with a status. A refused request is answered with that status, the
+    /// transport is closed, and the call fails with the Custom error `ws.handshake`. A protocol the client did not
+    /// offer is answered with 500 and fails the same way. A refusal status outside 400 through 599 traps with
+    /// "invalid argument: refusal status".
+    or func(bytes: Transport<uint8[list], uint8[list]>, decide: func(handshake.ClientOffer) -> OfferDecision,
+        random: Random, options: WebSocketOptions) -> Result<WebSocket> {
+        return accept_deciding(bytes, decide, random, options);
+    };
+
+    let accept_deciding = func(bytes: Transport<uint8[list], uint8[list]>,
+        decide: func(handshake.ClientOffer) -> OfferDecision, random: Random, options: WebSocketOptions)
+        -> Result<WebSocket> {
         last read = read_head(bytes);
         match (read) {
             Result.Err(problem) => {
@@ -641,7 +703,33 @@ export let WebSocket = module (
                                 return refuse(bytes, problem, 400, "Bad Request", new);
                             },
                             Result.Ok(offer) => {
-                                last chosen = handshake.choose_protocol(offer.protocols, supported);
+                                let chosen = Optional<string>.None;
+                                match (decide(offer)) {
+                                    OfferDecision.Refuse { status, reason } => {
+                                        if (status < 400 || status > 599) {
+                                            trap_with_message("invalid argument: refusal status");
+                                        }
+                                        return refuse(bytes, errors.custom(handshake.ErrorCode,
+                                            "the server refused the request with " + status.to_string()), status,
+                                            reason, new);
+                                    },
+                                    OfferDecision.Accept(protocol) => {
+                                        chosen = protocol;
+                                    },
+                                }
+                                match (chosen) {
+                                    Optional.Some(name) => {
+                                        let offered = false;
+                                        for (let other in offer.protocols) {
+                                            offered = offered || other == name;
+                                        }
+                                        if (!offered) {
+                                            return refuse(bytes, errors.custom(handshake.ErrorCode, "the protocol \""
+                                                + name + "\" was not offered"), 500, "Internal Server Error", new);
+                                        }
+                                    },
+                                    Optional.None => {},
+                                }
                                 last agreed = offered_deflate(offer.extensions, options);
                                 last extension_response = match (agreed) {
                                     Optional.Some(params) => params.to_string(),
@@ -744,6 +832,20 @@ export let WebSocket = module (
     let abandon = func<T>(bytes: Transport<uint8[list], uint8[list]>, problem: errors.Error) -> Result<T> {
         let _ = bytes.close();
         return Result<T>.Err(problem);
+    };
+
+    /// @brief The monotonic clock's reading in nanoseconds, or -1 without the clock.
+    let monotonic_nanos = func -> int64 => match (system_clock.create().monotonic()) {
+        Result.Ok(now) => now.to_nanos(),
+        Result.Err(_) => -1,
+    };
+
+    /// @brief Whether `wait` passed since the reading `started`; never without the clock, where the message limit
+    /// bounds the wait instead.
+    let waited_past = func(started: int64, wait: Duration) -> bool {
+        return unless (started >= 0) false;
+        last now = monotonic_nanos();
+        return now >= 0 && now - started >= wait.to_nanos();
     };
 
     /// @brief The bytes from `start` to `end` as a new list.

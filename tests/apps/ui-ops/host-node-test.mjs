@@ -6,8 +6,19 @@
 // Usage: node host-node-test.mjs
 
 import { readFileSync } from "node:fs";
-import { InvalidBatch, validateBatch } from "../../../hosts/web/dom.mjs";
+import { Session } from "node:inspector";
 import { expandCases } from "./attribute-cases.mjs";
+
+// V8's precise block coverage counts how many times each function and block of the host runs. It is switched on
+// before the host is loaded, so that every function of the host is compiled with its counters.
+const coverage = new Session();
+coverage.connect();
+const post = (method, parameters = {}) => new Promise((resolve, reject) =>
+    coverage.post(method, parameters, (error, result) => error ? reject(error) : resolve(result)));
+await post("Profiler.enable");
+await post("Profiler.startPreciseCoverage", { callCount: true, detailed: true });
+const HOST = new URL("../../../hosts/web/dom.mjs", import.meta.url).href;
+const { InvalidBatch, validateBatch } = await import(HOST);
 
 const failures = [];
 let count = 0;
@@ -74,12 +85,16 @@ for (const [operations, label] of [
 ]) expect(refused(operations), "validated, expected a refusal: " + label);
 expect(!refused([...rect, attribute(2, "fill", "url(#a) " + "x".repeat(100))]), "refused a short url(#a) value");
 
-// Validation takes time in proportion to a value's length: no check may be quadratic. Each case is timed at SMALL
-// and at four times SMALL characters, repeated enough times that the smaller takes at least 20 ms, and the larger
-// must take less than RATIO times as long: a linear check takes about four times as long, a quadratic one about
-// sixteen. Each size runs three times and its fastest run counts. A ratio compares two runs on the same machine, so
-// the check holds however fast the machine is.
-const SMALL = 16 * 1024, RATIO = 8;
+// Validation takes time in proportion to a value's length: no check may be quadratic. Each case is validated once
+// at SMALL, twice SMALL and four times SMALL characters, and its steps are counted: the number of times the host's
+// functions and blocks ran, from the coverage counters, which give the same count on every run however loaded the
+// machine is. A linear check's steps are a + b * n for these inputs, which repeat one pattern, so the second increase
+// in size, twice the first, adds exactly twice the steps of the first; SLACK allows a few steps more where a size
+// crosses a fixed threshold of the host. Any growth faster than linear adds more, by a term that grows with the
+// size: n log n by thousands of steps here, a quadratic check four times the steps of the first increase. A regular
+// expression or a string method the host calls counts as one step, so the count sees no work inside one: the
+// host's expressions are single passes.
+const SMALL = 16 * 1024, SLACK = 64;
 const scaling = [
     [n => [...rect, attribute(2, "fill", "x".repeat(n))], "a presentation value of name characters"],
     [n => [...rect, attribute(2, "fill", "url(#a)".repeat(n / 8))], "a presentation value of url(#name)"],
@@ -87,26 +102,27 @@ const scaling = [
     [n => [element(1, "img"), attribute(1, "srcset", "/a.png " + "(".repeat(n - 8))], "a srcset of open parens"],
     [n => [element(1, "a"), attribute(1, "href", "/" + "a".repeat(n - 1))], "a long URL"],
 ];
-const timed = (operations, times) => {
-    let best = Infinity;
-    for (let run = 0; run < 3; ++run) {
-        const start = performance.now();
-        for (let time = 0; time < times; ++time) refused(operations);
-        best = Math.min(best, performance.now() - start);
-    }
-    return best;
+// The steps of the host's code that validating `operations` runs. Taking the coverage resets its counters.
+const steps = async operations => {
+    await post("Profiler.takePreciseCoverage");
+    refused(operations);
+    const { result } = await post("Profiler.takePreciseCoverage");
+    let total = 0;
+    for (const script of result.filter(script => script.url === HOST))
+        for (const range of script.functions.flatMap(item => item.ranges)) total += range.count;
+    return total;
 };
+expect((await steps(scaling[2][0](SMALL))) > 0, "the coverage counters do not count the host's code");
 for (const [make, label] of scaling) {
-    const small = make(SMALL), large = make(4 * SMALL);
-    let times = 1;
-    while (timed(small, times) < 20) times *= 2;
-    const smallMs = timed(small, times), largeMs = timed(large, times);
-    const ratio = largeMs / smallMs;
-    console.log(`${label}: ${SMALL} characters ${smallMs.toFixed(1)} ms, ${4 * SMALL} characters ` +
-                `${largeMs.toFixed(1)} ms (${times} run${times === 1 ? "" : "s"} each), ratio ${ratio.toFixed(1)}`);
-    expect(ratio < RATIO, `validating ${label}: ${4 * SMALL} characters take ${ratio.toFixed(1)} times as long as ` +
-                          `${SMALL}, not about four`);
+    const counts = [];
+    for (const size of [SMALL, 2 * SMALL, 4 * SMALL]) counts.push(await steps(make(size)));
+    const first = counts[1] - counts[0], second = counts[2] - counts[1];
+    console.log(`${label}: ${counts.join(", ")} steps at ${SMALL}, ${2 * SMALL} and ${4 * SMALL} characters`);
+    expect(second <= 2 * first + SLACK, `validating ${label}: from ${2 * SMALL} to ${4 * SMALL} characters adds ` +
+                                        `${second} steps, more than twice the ${first} from ${SMALL} to ${2 * SMALL}`);
 }
+await post("Profiler.stopPreciseCoverage");
+coverage.disconnect();
 
 // A root with a form ancestor: every batch is refused, the empty one and one of plain text included.
 for (const [operations, label] of [

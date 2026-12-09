@@ -300,6 +300,7 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 
 - `Std.Net.Rpc.Deadline.after` and `of_request` clamp a deadline to the clock's largest reading, and `Deadline.remaining` to `Duration.Max`, so a `grpc-timeout` of `99999999H` (or `2562047H` once the monotonic clock has run for 47 minutes) gives the latest deadline. The addition overflowed, and that trap ended the server.
 - `Std.Net.Http.Pool.retry_after` gives `Duration.Max` for an HTTP-date further ahead than a `Duration` holds and zero for one as far back, so `RetryPolicy.decide` and `PooledClient` stop retrying on `Retry-After: Fri, 31 Dec 9999 23:59:59 GMT`. Subtracting the clock's now from such a date overflowed, and that trap ended the client.
+- `UdpSocket.receive_coalesced` returns one IPv6 datagram longer than 65,507 bytes as one datagram. The host reports such a datagram's own size as its segment size, which `Offload.split` refused with a trap, so one datagram from a peer ended the program.
 
 ### Known limitations
 

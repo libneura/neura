@@ -322,6 +322,17 @@ let FlatBuffersTests = module (
         test.assert_equal<int64>(0, exact.units_left());
     };
 
+    // Every table read from a root keeps that root's budget: once a walk spent it, a child fetched before fails too,
+    // and only an explicit new root reads the bytes again.
+    export let test_tables_keep_their_roots_budget = func {
+        last small = shared_tree(6);
+        last top = test.assert_ok<flat.FlatTable>(flat.root_within(small, new flat.ReadBudget(64, 2)));
+        last child = test.assert_some<flat.FlatTable>(test.assert_ok<optional.Optional<flat.FlatTable>>(top.table_at(0)));
+        test.assert_err<int>(count_tables(top));
+        test.assert_err<int>(count_tables(child));
+        test.assert_equal<int>(127, test.assert_ok<int>(count_tables(test.assert_ok<flat.FlatTable>(flat.root(small)))));
+    };
+
     // Tables nest at most 64 deep below the root.
     export let test_nesting_depth_is_bounded = func {
         test.assert_equal<int>(65, test.assert_ok<int>(count_tables(test.assert_ok<flat.FlatTable>(flat.root(chain(65))))));

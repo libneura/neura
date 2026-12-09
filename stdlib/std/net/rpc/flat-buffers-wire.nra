@@ -30,6 +30,12 @@ import Std.Text.Strings as strings;
 /// is a Parse error, as past Cap'n Proto's traversal limit, and `root_within` sets other limits. A program that
 /// reads a field many times should keep the table, vector or string it got rather than fetch it again, since
 /// every fetch is charged. The gRPC `FlatBuffersCodec` reads through `root`, so its decoding is bounded.
+///
+/// The budget bounds the work of reading, not the buffer's validity: it is not a verifier in the sense of
+/// FlatBuffers' `Verifier`, and a buffer that stays within it may still fail a later read with a Parse error.
+/// Every read that follows a reference is charged to the budget of the root it came from, and a table or vector
+/// cannot be made with a budget of its own, so a new budget for the same bytes takes an explicit `root`,
+/// `root_within` or `ReadBudget`.
 /// @see [Std.Net.Rpc.FlatBuffersWire](https://github.com/libneura/neura/wiki/Stdlib-Net-Rpc-FlatBuffersWire)
 .Since("0.3.1")
 export let FlatBuffersWire = module (
@@ -406,20 +412,11 @@ export let FlatBuffersWire = module (
         /// @brief Its nesting depth, the root at 0.
         last depth: int;
 
-        /// @brief Use `root` or a reader; the positions come from a checked buffer. This form starts a default
-        /// budget of its own.
-        export let init = func(bytes: uint8[list], at: int, table_vtable: int, vtable_bytes: int, inline_bytes: int) {
-            buffer = bytes;
-            position = at;
-            vtable = table_vtable;
-            vtable_size = vtable_bytes;
-            table_size = inline_bytes;
-            budget = new ReadBudget(MaxDepth, MinReadBudget);
-            depth = 0;
-        }
-        /// @brief As the other form, sharing `shared` at nesting `nesting`.
-        or func(bytes: uint8[list], at: int, table_vtable: int, vtable_bytes: int, inline_bytes: int, shared: ReadBudget,
-            nesting: int) {
+        /// @brief Use `root` or a reader; the positions come from a checked buffer. The table's reads share
+        /// `shared` at nesting `nesting`: there is no form with a budget of its own, so a new budget for the same
+        /// bytes comes only from an explicit `root`, `root_within` or `ReadBudget`.
+        export let init = func(bytes: uint8[list], at: int, table_vtable: int, vtable_bytes: int, inline_bytes: int,
+            shared: ReadBudget, nesting: int) {
             buffer = bytes;
             position = at;
             vtable = table_vtable;
@@ -631,17 +628,9 @@ export let FlatBuffersWire = module (
         /// @brief The nesting depth of the table that holds it.
         last depth: int;
 
-        /// @brief Use a reader; the positions come from a checked buffer. This form starts a default budget of its
-        /// own.
-        export let init = func(bytes: uint8[list], first: int, count: int) {
-            buffer = bytes;
-            start = first;
-            length = count;
-            budget = new ReadBudget(MaxDepth, MinReadBudget);
-            depth = 0;
-        }
-        /// @brief As the other form, sharing `shared`, in a table at nesting `nesting`.
-        or func(bytes: uint8[list], first: int, count: int, shared: ReadBudget, nesting: int) {
+        /// @brief Use a reader; the positions come from a checked buffer. The vector's reads share `shared`, in a
+        /// table at nesting `nesting`; as for `FlatTable`, no form starts a budget of its own.
+        export let init = func(bytes: uint8[list], first: int, count: int, shared: ReadBudget, nesting: int) {
             buffer = bytes;
             start = first;
             length = count;

@@ -219,6 +219,7 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 - `ProtoReader.read_message` fails on a message nested more than 100 deep unless the reader is made with a larger limit.
 - `DnsCache` with a TTL clamp above 2^32 - 1 seconds now traps when it is made.
 - `WebSocket.close_within` takes, in a four-argument form, how many discarded data messages end the closing handshake's wait (`CloseDrainLimit`, 64, in the other forms).
+- `FlatTable` and `FlatVector` are made only with the `ReadBudget` they share, so reading the same bytes under a new budget takes an explicit `root`, `root_within` or `ReadBudget`; the forms that started a default budget of their own are removed.
 
 ### Removed
 

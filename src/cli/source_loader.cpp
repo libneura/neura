@@ -614,6 +614,21 @@ fs::path find_module(const Expr& import, const std::vector<fs::path>& roots, con
         }
         auto error = Diagnostic(import.span, "cannot resolve standard library import '" + import.text + "'")
             .with_code("E0701").label("no standard library module has this name");
+        // The collection modules 0.3.1 renamed (Collections.md): the old
+        // path names its new module. `Std.Collections.Map` and `Set` were
+        // the read-only interfaces and are now the hash collections, so
+        // they resolve.
+        static const std::map<std::string, std::pair<std::string, std::string>, std::less<>> renamed{
+            {"Std.Collections.HashMap", {"Std.Collections.Map", "whose class is Map<K, V>"}},
+            {"Std.Collections.HashSet", {"Std.Collections.Set", "whose class is Set<T>"}},
+            {"Std.Collections.List", {"Std.Collections.ListView", "for the read-only interface ListView<T>; the "
+                                                                  "built-in list, List<T>, needs no import"}},
+        };
+        if (const auto found = renamed.find(import.text); found != renamed.end()) {
+            error.help("the module was renamed in 0.3.1: import '" + found->second.first + "', " +
+                       found->second.second);
+            throw error;
+        }
         if (const auto close = closest_name(import.text, library_modules(library))) {
             const auto at = import.span.offset + import.span.length - import.text.size();
             const auto span = import.span.length >= import.text.size()

@@ -295,6 +295,10 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 - `match ()` reports E0204 and says a tuple has at least one element.
 - A template can write `pathLength` on the SVG elements that list it (`path`, `rect`, `circle`, `ellipse`, `line`, `polygon`, `polyline`); the parser refused its capital with `E0245`. The capitals an SVG attribute may have are those of the SVG attribute table, and `E0245` for another capitalization on an SVG element, such as `PathLength`, names the spelling to write. [HTML templates](docs/design/Html030.md)
 
+### Security
+
+- `TlsConfigBuilder.build_server` refuses a CA file with a `tls.config` error that names `set_client_ca_file`: a server reads only the client-CA file, so a server built with `set_ca_file` asked for no client certificate. `QuicConnection.connect` with a server configuration traps with "invalid argument: a QUIC connection needs a client configuration", as `QuicEndpoint.bind` does with a client one.
+
 ### Known limitations
 
 - This version carries the first part of the language revision: tags without `#`, the modifier words, import statements, the constructor and override rules, the expression forms, byte literals, parenthesised tuples, comparisons written out, `&` marks and `+` for strings. The second part is not in it and will change valid programs again: class types that exclude `nil` with `T?` for the optional, value and anonymous records, the removal of hooks, one `match`, the concrete collection types, and the meanings of `const`, `let` and `last`. [Feature status](docs/lang/Status.md)

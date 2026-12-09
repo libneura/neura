@@ -15,6 +15,7 @@ import * from Std.Net.Core.SocketAddr;
 import Std.Net.Quic.StreamId as stream_ids;
 import Std.Net.Quic.SessionTicket as tickets;
 import Std.Net.Socket.Internal.Support as support;
+import Std.Net.Tls.TlsConfig as tls;
 import * from Std.Core.Unit;
 
 /// @brief A QUIC connection (RFC 9000) over the pinned OpenSSL 4.1 QUIC stack, as an immutable handle that any
@@ -261,7 +262,8 @@ export let QuicConnection = module (
     /// resumes that session when the server accepts it (`resumed()`), and falls back to a full handshake when it
     /// does not; a ticket issued for another server name fails with `quic.ticket`. 0-RTT bytes, or a
     /// configuration the pinned stack cannot honour (see the module documentation), fail with `Unsupported`
-    /// before any host call.
+    /// before any host call. A server configuration traps with "invalid argument: a QUIC
+    /// connection needs a client configuration".
     .NoDiscard
     export let connect = func(address: SocketAddr, config: QuicConfig, ticket: Optional<SessionTicket>,
         early_bytes: uint8[list]) -> Result<QuicConnection> {
@@ -362,6 +364,11 @@ export let QuicConnection = module (
     /// the server name that will be verified.
     let check_before_host = func(config: QuicConfig, server_name: string, ticket: Optional<SessionTicket>,
         early_bytes: uint8[list]) -> Result<Unit> {
+        // A server configuration's client-CA file would be ignored by a client: refused, as `bind` refuses a client
+        // configuration.
+        if (config.tls_config.role != tls.TlsRole.Client) {
+            trap_with_message("invalid argument: a QUIC connection needs a client configuration");
+        }
         check_limits(config)?;
         if (early_bytes.length > 0) {
             return Result<Unit>.Err(limited("0-RTT early data"));

@@ -99,7 +99,8 @@ export let QuicConnection = module (
         export let timeout = func -> Duration => of_nanos(timeout_nanos);
 
         /// @brief Opens a stream of this side, bidirectional or send-only, without waiting. Fails with
-        /// `quic.busy` at the peer's stream limit, and with `quic.connection_closed` once the connection has ended, as
+        /// `quic.busy` at the peer's stream limit or while this connection holds 1,024 streams that are not closed
+        /// (`QuicStream.close`, `close_stream`), and with `quic.connection_closed` once the connection has ended, as
         /// a read does: a server that refused this client's certificate after the client's handshake completed is
         /// reported here with its TLS alert.
         .[NoDiscard, Since("0.3.1")]
@@ -111,12 +112,15 @@ export let QuicConnection = module (
             };
         };
 
-        /// @brief Waits for the next stream the peer opens, with the default timeout or `timeout`.
+        /// @brief Waits for the next stream the peer opens, with the default timeout or `timeout`. While this
+        /// connection holds 1,024 streams that are not closed it waits for a close, or, in a program without tasks
+        /// (where nothing else could close one), fails at once with `quic.busy`.
         .[NoDiscard, Since("0.3.1")]
         export let accept = func -> Result<QuicStream> => accept_within(timeout_nanos)
             or func(timeout: Duration) -> Result<QuicStream> => accept_within(support.timeout_nanos(timeout));
 
-        /// @brief As `open`, returning the stream ID (`MultiplexedTransport`).
+        /// @brief As `open`, returning the stream ID (`MultiplexedTransport`). Close the stream with `close_stream`
+        /// once done with it.
         .NoDiscard
         export let open_stream = func(bidirectional: bool) -> Result<int64> {
             last stream = open(bidirectional)?;
@@ -144,6 +148,11 @@ export let QuicConnection = module (
             return unless (stream_ids.may_receive(stream, client)) Result<Optional<uint8[list]>>.Err(state_error(stream, "is send-only for this side"));
             return handle(stream).read(65536);
         };
+
+        /// @brief Closes `stream` (`QuicStream.close`), for a program that holds stream IDs: the provider holds a
+        /// stream until it is closed, at most 1,024 per connection.
+        .[NoDiscard, Since("0.3.1")]
+        export let close_stream = func(stream: int64) -> Result<Unit> => handle(stream).close();
 
         /// @brief Finishes this side of `stream` (a STREAM frame with FIN).
         .NoDiscard

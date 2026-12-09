@@ -2,6 +2,7 @@ import Std.Io.Internal.Bytes as bytes;
 import * from Std.Time.Duration;
 import Std.Core.Error as errors;
 import Std.Net.Quic.Internal.HostCalls as host;
+import * from Std.Io.Closeable;
 import * from Std.Core.Optional;
 import * from Std.Core.Result;
 import Std.Net.Quic.StreamId as stream_ids;
@@ -19,13 +20,22 @@ import * from Std.Core.Unit;
 /// A read returns `None` at the peer's FIN. A stream the peer reset fails with the Custom error
 /// `quic.stream_reset`, and a connection the peer closed with `quic.connection_closed`; the message carries the
 /// peer's application error code. Without an explicit timeout an operation uses the connection's default.
+///
+/// The provider holds a stream until the program closes it (`Closeable`) or closes its
+/// connection: close a stream once done with it. Closing frees the stream at once; a side this end finished is
+/// still delivered, a side it did not finish is reset and a receive side before the peer's FIN is stopped, both
+/// with code 0. Closing again, from any handle of the stream, returns Ok; any other operation on a closed stream
+/// fails with `IoErrorKind.Closed`, one pending at the close included. A connection holds at most 1,024 streams
+/// that are not closed, those this side opened and those it accepted: at that limit `QuicConnection.open` fails
+/// with `quic.busy`, and `QuicConnection.accept` waits for a close (or its timeout) while the peer's further
+/// streams wait unaccepted and the peer gets no new stream credit.
 /// @see [Std.Net.Quic.QuicStream](https://github.com/libneura/neura/wiki/Stdlib-Net-Quic-QuicStream)
 .Since("0.3.1")
 export let QuicStream = module (
     /// @brief A stream of a connection.
     /// Made by `QuicConnection.open` and `QuicConnection.accept`; its constructor is internal.
     .[Final, Immutable]
-    export let QuicStream = class (
+    export let QuicStream = class implements Closeable (
         /// @brief The provider's connection ID.
         last connection: int64;
         /// @brief The QUIC stream ID (RFC 9000 section 2.1).
@@ -71,6 +81,18 @@ export let QuicStream = module (
         .NoDiscard
         export let finish = func -> Result<bool> => finish_within(timeout_nanos)
             or func(timeout: Duration) -> Result<bool> => finish_within(support.timeout_nanos(timeout));
+
+        /// @brief Releases the stream in the provider (`Closeable`); see the module documentation. Closing a stream
+        /// that is already closed, or whose connection is closed, returns Ok.
+        .Since("0.3.1")
+        export let close = func -> Result<Unit> {
+            return match (host.stream_release(connection, id)) {
+                host.ReleaseOutcome.Ok(_) => bytes.ok(),
+                // 1: released already, or the connection is closed.
+                host.ReleaseOutcome.Error(code) => if (code == 1) bytes.ok()
+                    else Result<Unit>.Err(host.error_of(code, "QUIC stream close failed", label)),
+            };
+        };
 
         /// @brief Text such as "QuicStream(4, 127.0.0.1:4433)".
         export override let to_string = func -> string => "QuicStream(" + id.to_string() + ", " + label + ")";

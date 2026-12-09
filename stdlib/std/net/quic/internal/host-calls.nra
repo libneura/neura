@@ -45,6 +45,9 @@ export let HostCalls = module (
     export let WriteOutcome = enum (Ok((int, int, int64, bool)), Error(uint32));
     /// @brief Whether a close ended in OpenSSL's terminated state before its timeout, or a host error code.
     export let CloseOutcome = enum (Ok(bool), Error(uint32));
+    /// @brief True for a released stream, or a host error code: 1 for a stream already released or a closed
+    /// connection.
+    export let ReleaseOutcome = enum (Ok(bool), Error(uint32));
 
     /// @brief Listens on a numeric address with a certificate and key file and the ALPN protocols to accept.
     export let listen = func(host: string, port: int, certificate: string, key: string, alpn: string[list],
@@ -101,6 +104,13 @@ export let HostCalls = module (
     /// @brief Writes bytes to a stream, finishing it after them when `fin`.
     export let stream_write = func(connection: int64, stream: int64, data: uint8[list], fin: bool,
         timeout_nanos: int64) -> WriteOutcome host("neura.net.quic.stream_write", 1);
+
+    /// @brief Releases a stream the program has let go: the provider frees it at once, and its number fails with
+    /// `Closed` from then on, an operation pending on it included. A send side the program finished is still
+    /// delivered; one it did not finish is reset, and a receive side before the peer's FIN is stopped, both with
+    /// code 0. A connection holds at most 1,024 streams that are not released.
+    export let stream_release = func(connection: int64, stream: int64) -> ReleaseOutcome
+        host("neura.net.quic.stream_release", 1);
 
     /// @brief Closes a connection with an application code and reason, after its streams' buffered data, and
     /// waits up to `timeout_nanos` (zero: two seconds) for it to terminate; or closes an endpoint and its

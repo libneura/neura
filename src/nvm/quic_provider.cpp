@@ -30,6 +30,9 @@
 //   one parsed back (d2i_SSL_SESSION) on a new connection with its own
 //   context; lane probe quic_probe7 resumed 2 of 2 that way on both sides.
 // - connect and accept report the peer's address (SSL_get_peer_addr).
+// - A stream is held until the program releases it (stream_release); a
+//   connection holds at most max_held_streams, and at that limit takes no
+//   more of the peer's streams, which withholds the peer's stream credit.
 // - An endpoint takes connections from the listener as they arrive (tend),
 //   holds at most 64 whose handshake has not been accepted and 8 of them
 //   from one source, refuses the rest at once, and frees an unfinished
@@ -39,6 +42,8 @@
 #include "platform/socket.hpp"
 
 #include <algorithm>
+#include <array>
+#include <atomic>
 #include <chrono>
 #include <climits>
 #include <cstring>
@@ -158,6 +163,14 @@ struct Port {
 
 struct Connection;
 
+// A connection holds at most this many streams the program has not released
+// (stream_release), opened and accepted alike. At the limit open_stream
+// answers Busy and accept_stream takes no stream from the stack, whose queue
+// then holds the peer's further streams without granting it new stream
+// credit: OpenSSL extends a peer's MAX_STREAMS only as streams are accepted.
+constexpr std::size_t max_held_streams = 1024;
+std::atomic<std::size_t> held_stream_limit{max_held_streams};
+
 // An endpoint holds at most this many connections whose handshake has not
 // been accepted, and at most max_handshaking_per_source of them from one
 // source (handshake_source); further ones wait in OpenSSL's own queue, which
@@ -195,7 +208,14 @@ struct Connection {
     platform::native_socket socket = platform::invalid_socket;
     std::int64_t endpoint = 0;
     std::unique_ptr<Ssl> ssl;
+    // The streams the program holds: opened or accepted, and not released.
     std::map<std::uint64_t, Stream> streams;
+    // Per stream type (the ID's low two bits), one past the highest stream
+    // number held so far. QUIC numbers each type's streams in order, so a
+    // number below it that is no longer held was released (NotFound), and
+    // any other is not a stream of this connection (InvalidInput), without a
+    // record of every released stream.
+    std::array<std::uint64_t, 4> next_stream{};
     std::string alpn;
     // A client's SNI (empty for an IP address) and ticket binding
     // (ticket_binding), stored in each ticket it gives out.
@@ -323,6 +343,22 @@ std::int64_t nanos_until_handshake_deadline(const Endpoint& endpoint) {
     if (!earliest) return -1;
     const auto left = std::chrono::duration_cast<std::chrono::nanoseconds>(*earliest - SteadyClock::now()).count();
     return std::max<std::int64_t>(left, 0);
+}
+
+void hold_stream(Connection& connection, std::uint64_t number, SSL* stream) {
+    connection.streams[number].ssl = std::make_unique<Ssl>(stream);
+    auto& next = connection.next_stream[number & 3];
+    next = std::max(next, number + 4);
+}
+
+// The error for a stream number `connection` does not hold: NotFound for one
+// it released, InvalidInput for one it never held.
+std::uint32_t missing_stream(const Connection& connection, std::uint64_t number) {
+    return number < connection.next_stream[number & 3] ? host_error::not_found : host_error::invalid_input;
+}
+
+bool at_stream_limit(const Connection& connection) {
+    return connection.streams.size() >= held_stream_limit.load(std::memory_order_relaxed);
 }
 
 std::int64_t nanos_until_event(SSL* ssl) {
@@ -1040,9 +1076,11 @@ public:
             if (!version2) return HostCompletion::ok(int64_value(number));
             return HostCompletion::ok(ending_value(int64_value(number), ending, code));
         };
+        if (at_stream_limit(*connection) && !closed_ending(ssl)) return fail(host_error::busy);
         SSL* stream = SSL_new_stream(ssl, SSL_STREAM_FLAG_NO_BLOCK | (bidirectional ? 0 : SSL_STREAM_FLAG_UNI));
         if (!stream) {
-            // A connection that ended, or else the peer's stream limit.
+            // A connection that ended, or else the peer's stream limit (or
+            // this side's, max_held_streams, checked above).
             const auto ended = closed_ending(ssl);
             if (!ended) return fail(host_error::busy);
             if (ended->first == Ending::IdleTimeout) return fail(host_error::timed_out);
@@ -1050,7 +1088,7 @@ public:
             return opened(-1, ended->first, ended->second);
         }
         const auto number = SSL_get_stream_id(stream);
-        connection->streams[number].ssl = std::make_unique<Ssl>(stream);
+        hold_stream(*connection, number, stream);
         return opened(static_cast<std::int64_t>(number), Ending::None, -1);
     }
 
@@ -1109,16 +1147,21 @@ public:
             if (auto* live = state->objects.find<Connection>(id)) live->accepting = false;
             return fail(code);
         };
+        // At the held-stream limit only the connection's end is awaited; a
+        // release brings the connection below it, and the driver's next
+        // check then finds the queued stream.
         operation->progress = [state, id]() {
             auto* live = state->objects.find<Connection>(id);
-            return !live || reports(live->ssl->ssl, SSL_POLL_EVENT_IS | SSL_POLL_EVENT_EC);
+            if (!live) return true;
+            const auto events = at_stream_limit(*live) ? SSL_POLL_EVENT_EC : SSL_POLL_EVENT_IS | SSL_POLL_EVENT_EC;
+            return reports(live->ssl->ssl, events);
         };
         operation->retry = [state, id]() -> std::optional<HostCompletion> {
             auto* live = state->objects.find<Connection>(id);
             if (!live) return fail(host_error::not_found);
             auto* ssl = live->ssl->ssl;
             static_cast<void>(SSL_handle_events(ssl));
-            SSL* incoming = SSL_accept_stream(ssl, SSL_ACCEPT_STREAM_NO_BLOCK);
+            SSL* incoming = at_stream_limit(*live) ? nullptr : SSL_accept_stream(ssl, SSL_ACCEPT_STREAM_NO_BLOCK);
             if (!incoming) {
                 SSL_CONN_CLOSE_INFO info{};
                 if (SSL_get_conn_close_info(ssl, &info, sizeof info) == 1) {
@@ -1131,12 +1174,21 @@ public:
             }
             const auto number = SSL_get_stream_id(incoming);
             const bool bidirectional = SSL_get_stream_type(incoming) == SSL_STREAM_TYPE_BIDI;
-            live->streams[number].ssl = std::make_unique<Ssl>(incoming);
+            hold_stream(*live, number, incoming);
             live->accepting = false;
             return HostCompletion::ok(
                 tuple_value({int64_value(static_cast<std::int64_t>(number)), scalar(bidirectional ? 1 : 0)}));
         };
-        if (blocking) return run_blocking(operation, timeout);
+        // A blocking wait at the limit would wait for a release that only
+        // this caller can make: Busy instead.
+        if (blocking) {
+            if (auto done = operation->retry()) return *done;
+            if (at_stream_limit(*connection)) {
+                connection->accepting = false;
+                return fail(host_error::busy);
+            }
+            return run_blocking(operation, timeout);
+        }
         if (auto done = operation->retry()) return *done;
         return pending_of(operation, request.now, timeout);
     }
@@ -1161,7 +1213,8 @@ public:
         auto* connection = state_->objects.find<Connection>(id);
         if (!connection) return fail(host_error::not_found);
         const auto found = connection->streams.find(number);
-        if (found == connection->streams.end() || maximum < 1 || timeout < 0 || (fill && maximum > max_read_bytes)) {
+        if (found == connection->streams.end()) return fail(missing_stream(*connection, number));
+        if (maximum < 1 || timeout < 0 || (fill && maximum > max_read_bytes)) {
             return fail(host_error::invalid_input);
         }
         if (found->second.reading) return fail(host_error::busy);
@@ -1234,7 +1287,8 @@ public:
         auto* connection = state_->objects.find<Connection>(id);
         if (!connection) return fail(host_error::not_found);
         const auto found = connection->streams.find(number);
-        if (found == connection->streams.end() || timeout < 0 || data->size() > INT_MAX) {
+        if (found == connection->streams.end()) return fail(missing_stream(*connection, number));
+        if (timeout < 0 || data->size() > INT_MAX) {
             return fail(host_error::invalid_input);
         }
         if (found->second.writing) return fail(host_error::busy);
@@ -1325,6 +1379,28 @@ public:
         if (blocking) return run_blocking(operation, timeout);
         if (auto done = operation->retry()) return *done;
         return pending_of(operation, request.now, timeout);
+    }
+
+    // Releases a stream the program has let go: its entry and OpenSSL's
+    // stream object are freed at once, so its number answers NotFound from
+    // then on, pending operations included. OpenSSL still delivers a send
+    // side the program finished, and resets one it did not (RESET_STREAM)
+    // and stops a receive side before its FIN (STOP_SENDING), both with
+    // code 0. OpenSSL 4.1 keeps part of a freed stream's state (about 0.3
+    // KiB) until the connection is freed when the stream had a receive side:
+    // its collection waits for an acknowledged STOP_SENDING, which a receive
+    // side that saw its FIN never sends (qsm_ready_for_gc). A released stream
+    // answers NotFound, and a number the connection never held InvalidInput.
+    HostCompletion stream_release(const HostRequest& request) {
+        if (!granted_->net) return denied();
+        auto* connection = state_->objects.find<Connection>(as_int64(request.arguments.at(0)));
+        if (!connection) return fail(host_error::not_found);
+        const auto number = static_cast<std::uint64_t>(as_int64(request.arguments.at(1)));
+        const auto found = connection->streams.find(number);
+        if (found == connection->streams.end()) return fail(missing_stream(*connection, number));
+        connection->streams.erase(found);
+        static_cast<void>(SSL_handle_events(connection->ssl->ssl));
+        return HostCompletion::ok(scalar(1));
     }
 
     // Closes a connection: it leaves the table at once, so every operation
@@ -1478,6 +1554,26 @@ std::int64_t quic_handshakes_for_testing(StandardServices::Tables& tables, std::
 #endif
 }
 
+std::int64_t quic_streams_for_testing(StandardServices::Tables& tables, std::int64_t connection) {
+#if defined(NEURA_NVM_TLS) && !defined(OPENSSL_NO_QUIC)
+    if (!tables.quic) return -1;
+    auto* live = tables.quic->state->objects.find<Connection>(connection);
+    return live ? static_cast<std::int64_t>(live->streams.size()) : -1;
+#else
+    (void)tables;
+    (void)connection;
+    return -1;
+#endif
+}
+
+void set_quic_stream_limit_for_testing(std::size_t limit) {
+#if defined(NEURA_NVM_TLS) && !defined(OPENSSL_NO_QUIC)
+    held_stream_limit.store(limit > 0 ? limit : max_held_streams, std::memory_order_relaxed);
+#else
+    (void)limit;
+#endif
+}
+
 void add_quic_services(const QuicAdder& add, const QuicOverlapAdder& overlap, StandardServices::Tables& tables,
                        const Capabilities& capabilities, const std::vector<ResolvedPath>& prefixes) {
     if (!tables.quic) tables.quic = std::make_shared<QuicTables>();
@@ -1512,6 +1608,7 @@ void add_quic_services(const QuicAdder& add, const QuicOverlapAdder& overlap, St
     const auto write_signature = signature("neura.net.quic.stream_write",
                                            {int64(), int64(), byte_list(), boolean(), int64()}, write_result);
     const auto close_signature = signature("neura.net.quic.close", {int64(), int64(), text(), int64()}, boolean());
+    const auto release_signature = signature("neura.net.quic.stream_release", {int64(), int64()}, boolean());
 #if defined(NEURA_NVM_TLS) && !defined(OPENSSL_NO_QUIC)
     auto state = tables.quic->state;
     auto services = std::make_shared<Services>(capabilities, prefixes, state);
@@ -1524,6 +1621,8 @@ void add_quic_services(const QuicAdder& add, const QuicOverlapAdder& overlap, St
     add(open_ending_signature,
         [services](const HostRequest& request) { return services->open_stream(request, true); }, background);
     add(ticket_signature, [services](const HostRequest& request) { return services->session_ticket(request); },
+        background);
+    add(release_signature, [services](const HostRequest& request) { return services->stream_release(request); },
         background);
     const auto waiting = [&](HostSignature service,
                              std::variant<HostCompletion, PendingOperation> (Services::*start)(const HostRequest&,
@@ -1554,6 +1653,7 @@ void add_quic_services(const QuicAdder& add, const QuicOverlapAdder& overlap, St
     add(open_signature, unsupported, nullptr);
     add(open_ending_signature, unsupported, nullptr);
     add(ticket_signature, unsupported, nullptr);
+    add(release_signature, unsupported, nullptr);
     for (auto service : {accept_signature, connect_signature, accept_stream_signature, read_signature,
                          fill_signature, write_signature, close_signature}) {
         overlap(std::move(service), unsupported, begin_unsupported, nullptr);

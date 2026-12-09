@@ -1,7 +1,6 @@
 import Std.Net.Quic.QuicConfig as config;
 import Std.Net.Quic.QuicConnection as connections;
 import Std.Time.Duration as duration;
-import Std.Net.Quic.QuicEndpoint as endpoints;
 import Std.Core.Error as error;
 import Std.Time.Instant as instant;
 import Std.Core.Optional as optional;
@@ -13,12 +12,13 @@ import Std.Net.Quic.SessionTicket as ticket;
 import Std.Net.Tls.TlsConfig as tls;
 
 // What the pinned OpenSSL 4.1 QUIC stack cannot honour fails with Unsupported
-// in the library, before any host call. The client configurations have no
-// server name, which the provider refuses with InvalidInput, so a check that
-// reached the host would answer that instead.
+// in the library, before any host call: `QuicConfig.create` refuses it, so no
+// configuration is accepted and refused only by connect or bind. The client
+// configurations have no server name, which the provider refuses with
+// InvalidInput, so a check that reached the host would answer that instead.
 let LimitsTests = module (
-    let settings = func(server: bool, bidirectional: int64, datagrams: uint64, congestion: config.CongestionAlgorithm,
-        early: bool) -> config.QuicConfig {
+    let attempt = func(server: bool, bidirectional: int64, datagrams: uint64, congestion: config.CongestionAlgorithm,
+        early: bool) -> result.Result<config.QuicConfig> {
         last builder = tls.builder();
         builder.set_versions(tls.TlsVersion.Tls13, tls.TlsVersion.Tls13);
         builder.set_alpn(new(["h3"]));
@@ -26,9 +26,17 @@ let LimitsTests = module (
             builder.set_certificate("server.pem", "server.key");
         }
         last built = result.expect<tls.TlsConfig>(if (server) builder.build_server() else builder.build_client(), "tls");
-        return result.expect<config.QuicConfig>(config.create(built, bidirectional, connections.StackStreamLimit,
-            datagrams, duration.of_seconds(30), 1200, congestion, early), "config");
+        return config.create(built, bidirectional, connections.StackStreamLimit, datagrams, duration.of_seconds(30), 1200,
+            congestion, early);
     };
+
+    let settings = func(server: bool, bidirectional: int64, datagrams: uint64, congestion: config.CongestionAlgorithm,
+        early: bool) -> config.QuicConfig =>
+            result.expect<config.QuicConfig>(attempt(server, bidirectional, datagrams, congestion, early), "config");
+
+    let create_failure = func(server: bool, bidirectional: int64, datagrams: uint64,
+        congestion: config.CongestionAlgorithm, early: bool) -> string =>
+            error.message(test.assert_err<config.QuicConfig>(attempt(server, bidirectional, datagrams, congestion, early)));
 
     let target = func -> socket_addr.SocketAddr =>
         result.expect<socket_addr.SocketAddr>(socket_addr.parse("127.0.0.1:443"), "address");
@@ -37,21 +45,29 @@ let LimitsTests = module (
         error.message(test.assert_err<connections.QuicConnection>(connections.connect(target(), quic,
             optional.Optional<ticket.SessionTicket>.None, early_bytes)));
 
-    export let test_unsupported_settings_fail_before_the_host = func {
+    export let test_unsupported_settings_are_refused_by_create = func {
         last limit = connections.StackStreamLimit;
         last messages: string[list] = new;
-        messages.append(connect_failure(settings(false, limit, 65535, config.CongestionAlgorithm.NewReno, false), new));
-        messages.append(connect_failure(settings(false, limit, 0, config.CongestionAlgorithm.Cubic, false), new));
-        messages.append(connect_failure(settings(false, limit, 0, config.CongestionAlgorithm.NewReno, true), new));
-        messages.append(connect_failure(settings(false, 10, 0, config.CongestionAlgorithm.NewReno, false), new));
+        for (let server in [false, true]) {
+            messages.append(create_failure(server, limit, 65535, config.CongestionAlgorithm.NewReno, false));
+            messages.append(create_failure(server, limit, 0, config.CongestionAlgorithm.Cubic, false));
+            messages.append(create_failure(server, limit, 0, config.CongestionAlgorithm.Ledbat, false));
+            messages.append(create_failure(server, limit, 0, config.CongestionAlgorithm.NewReno, true));
+            messages.append(create_failure(server, 10, 0, config.CongestionAlgorithm.NewReno, false));
+        }
+        // Early bytes passed to connect with a configuration create accepted.
         messages.append(connect_failure(settings(false, limit, 0, config.CongestionAlgorithm.NewReno, false),
             strings.to_bytes("early")));
-        test.assert_equal_string("Unsupported: RFC 9221 datagrams are limited by the pinned QUIC stack (OpenSSL 4.1)|"
+        last each = "Unsupported: RFC 9221 datagrams are limited by the pinned QUIC stack (OpenSSL 4.1)|"
             + "Unsupported: congestion controller Cubic are limited by the pinned QUIC stack (OpenSSL 4.1)|"
+            + "Unsupported: congestion controller Ledbat are limited by the pinned QUIC stack (OpenSSL 4.1)|"
             + "Unsupported: 0-RTT early data are limited by the pinned QUIC stack (OpenSSL 4.1)|"
-            + "Unsupported: stream limits other than 100 are limited by the pinned QUIC stack (OpenSSL 4.1)|"
+            + "Unsupported: stream limits other than 100 are limited by the pinned QUIC stack (OpenSSL 4.1)|";
+        test.assert_equal_string(each + each
             + "Unsupported: 0-RTT early data are limited by the pinned QUIC stack (OpenSSL 4.1)",
             strings.join(messages, "|"));
+        // A configuration create returned passes the connection's own check.
+        let _ = test.assert_ok(connections.check_limits(settings(false, limit, 0, config.CongestionAlgorithm.NewReno, false)));
     };
 
     export let test_kernel_offload_is_not_applicable = func {
@@ -62,8 +78,8 @@ let LimitsTests = module (
         last offload = result.expect<tls.TlsConfig>(builder.build_client(), "tls");
         last limit = connections.StackStreamLimit;
         test.assert_equal_string("Unsupported: kernel TLS offload is not applicable to QUIC, which encrypts its own "
-            + "packets", connect_failure(result.expect<config.QuicConfig>(config.create(offload, limit, limit, 0,
-                duration.of_seconds(30), 1200, config.CongestionAlgorithm.NewReno, false), "config"), new));
+            + "packets", error.message(test.assert_err<config.QuicConfig>(config.create(offload, limit, limit, 0,
+                duration.of_seconds(30), 1200, config.CongestionAlgorithm.NewReno, false))));
     };
 
     export let test_idle_timeout_datagram_size_and_client_certificates_reach_the_host = func {
@@ -116,20 +132,12 @@ let LimitsTests = module (
                 optional.Optional<ticket.SessionTicket>.Some(held), new))));
     };
 
-    export let test_a_name_is_checked_against_the_limits_before_it_is_resolved = func {
-        // No resolver call happens: the name does not exist, and the configuration fails first.
-        test.assert_equal_string("Unsupported: RFC 9221 datagrams are limited by the pinned QUIC stack (OpenSSL 4.1)",
+    export let test_early_bytes_to_a_name_fail_before_it_is_resolved = func {
+        // No resolver call happens: the name does not exist, and the early bytes fail first.
+        test.assert_equal_string("Unsupported: 0-RTT early data are limited by the pinned QUIC stack (OpenSSL 4.1)",
             error.message(test.assert_err<connections.QuicConnection>(connections.connect("no-such-host.invalid", 443,
-                settings(false, connections.StackStreamLimit, 65535, config.CongestionAlgorithm.NewReno, false),
-                optional.Optional<ticket.SessionTicket>.None, new))));
-    };
-
-    export let test_bind_checks_the_same_limits = func {
-        last refused = test.assert_err<endpoints.QuicEndpoint>(endpoints.bind(
-            result.expect<socket_addr.SocketAddr>(socket_addr.parse("127.0.0.1:0"), "address"),
-            settings(true, connections.StackStreamLimit, 0, config.CongestionAlgorithm.Ledbat, false)));
-        test.assert_equal_string("Unsupported: congestion controller Ledbat are limited by the pinned QUIC stack "
-            + "(OpenSSL 4.1)", error.message(refused));
+                settings(false, connections.StackStreamLimit, 0, config.CongestionAlgorithm.NewReno, false),
+                optional.Optional<ticket.SessionTicket>.None, strings.to_bytes("early")))));
     };
 
     export let test_a_supported_configuration_reaches_the_host = func {

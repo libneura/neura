@@ -1,0 +1,25 @@
+/// @brief The members a consumer of random values draws on, which both generators of `Std.Random` provide:
+/// `Random`, the pure and reproducible xoshiro256** generator, and `SecureRandom`, the cryptographic one.
+///
+/// An API that sends what it draws to a peer (a DNS query ID, a WebSocket masking key, a trace ID, a version 4
+/// UUID) takes a `RandomSource`, so tests pass a seeded `Random` and production passes `SecureRandom.create()`.
+/// A seeded `Random`, or one from `Random.from_entropy`, makes those values predictable: four consecutive
+/// outputs of xoshiro256** reveal its state and every value it gives before and after.
+/// @see [Std.Random.RandomSource](https://github.com/libneura/neura/wiki/Stdlib-Random-RandomSource)
+.Since("0.3.1")
+export let RandomSource = module (
+    /// @brief A source of uniformly distributed values.
+    .Since("0.3.1")
+    export let RandomSource = interface (
+        /// @brief A uniform 64-bit value.
+        let next_uint64 = func -> uint64;
+        /// @brief Uniform in 0 up to but excluding `bound`; a bound below 1 traps with "invalid argument: bound
+        /// must be positive".
+        let next_int_below = func(bound: int) -> int;
+        /// @brief Uniform in 0 up to but excluding 1, with 53 random bits.
+        let next_float64 = func -> float64;
+        /// @brief A new list of `count` random bytes; a negative count traps with "invalid argument: negative
+        /// count".
+        let fill_bytes = func(count: int) -> uint8[list];
+    );
+);

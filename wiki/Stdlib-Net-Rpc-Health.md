@@ -74,7 +74,7 @@ The following public declarations are taken from the module source; each links t
   Why this module's `Watch` answers UNIMPLEMENTED; the status message a client receives. Since 0.3.1.
 - **Health** · [`export let register = func(health: HealthService, server: grpc.GrpcServer)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/health.nra#L274)
   Installs the `Check` method of `health` on `server`, and `Watch`, which answers UNIMPLEMENTED with `WatchUnavailable` in this release.
-- **Health** · [`export let check_remote = func(channel: grpc.GrpcChannel, service: string, budget: optional.Optional<Duration>) -> Result<ServingStatus>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/health.nra#L285)
+- **Health** · [`export let check_remote = func(channel: grpc.GrpcChannel, service: string, budget: optional.Optional<Duration>) -> Result<ServingStatus>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/health.nra#L286)
   Calls `Check` for `service` over `channel`. Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 

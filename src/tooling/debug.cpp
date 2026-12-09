@@ -8,6 +8,7 @@
 #include "cli/source_loader.hpp"
 #include "lexer/lexer.hpp"
 #include "neura-ir/any.hpp"
+#include "neura-ir/attributes.hpp"
 #include "neura-ir/class_hooks.hpp"
 #include "neura-ir/inline_limit.hpp"
 #include "neura-ir/reference_storage.hpp"
@@ -240,6 +241,9 @@ private:
 struct InspectedValue {
     nvm::DebugValue raw;
     bool any = false;
+    // The elements of a tuple written in a debug expression, which an
+    // index reads.
+    std::vector<InspectedValue> elements{};
 };
 
 using DebugWords = std::span<const nvm::DebugValue>;
@@ -285,10 +289,40 @@ private:
     nvm::DebugPosition current_position_;
     nvm::DebugSnapshot snapshot_;
     std::optional<nvm::Trap> trap_;
+    // The line each active frame, by task and depth, is visiting, and the
+    // blocks of that line it has run in this visit. Written by the
+    // execution thread; read by requests only while the program is stopped.
+    struct FrameVisit {
+        std::uint32_t function = nvr::absent;
+        std::string location;
+        std::set<std::uint32_t> blocks;
+        // The frame's last block that has a source position, which a frame
+        // stopped in a block without one is shown at.
+        std::uint32_t located = nvr::absent;
+        // When the frame's last visit of each line began, counted in visits
+        // of this frame, and the visit in which each block last ran.
+        std::uint64_t visits = 0;
+        std::map<std::string, std::uint64_t> began;
+        std::map<std::uint64_t, std::string> lines;
+        std::map<std::uint32_t, std::uint64_t> ran;
+        // After a select's or a scope's wait: the visit that began the
+        // statement, the wait's block, and the lines the statement ran on
+        // since then, which continue it (see execute).
+        std::uint64_t since = 0;
+        std::uint32_t waiting = nvr::absent;
+        std::set<std::string> continuing;
+    };
+    std::map<std::pair<std::uint64_t, std::size_t>, FrameVisit> visits_;
     std::unique_ptr<nvm::Execution> execution_;
     std::unique_ptr<ProgramInput> program_input_;
     std::optional<nvr::Image> image_;
     std::optional<nvr::Names> names_;
+    // The fields read through a getter, as `Layout.field` with the layout
+    // named as the image's NAME section names it, from the lowered program
+    // of a source launch.
+    std::set<std::string> getters_;
+    // The image's record of fields read through a getter (its GETR section).
+    std::set<nvr::FieldWord> getter_reads_;
     fs::path cwd_;
     std::map<std::string, Source> sources_;
     std::map<std::pair<std::uint32_t, std::uint32_t>, const nvr::SourceLocation*> locations_;
@@ -318,6 +352,7 @@ private:
     bool should_stop(const nvm::DebugPosition& position, bool visit = true);
     std::string location_key(const nvm::DebugPosition& position) const;
     const nvr::SourceLocation* location(std::uint32_t function, std::uint32_t block) const;
+    std::string trap_text(const nvm::Trap& trap) const;
     Json source(const nvr::SourceLocation& location) const;
     std::string function_name(std::uint32_t function) const;
     std::string type_name(const nvm::DebugValue& value) const;
@@ -367,6 +402,30 @@ int Adapter::run() {
     for (;;) {
         std::optional<Json> message;
         try { message = read_message(input_); }
+        catch (const InvalidMessage& error) {
+            // A frame read whole whose body is not JSON, such as one that
+            // escapes a lone surrogate: the stream is still in step, so the
+            // request is answered as failed and the next one is read. The
+            // answer names the request's `seq` and `command` when the body
+            // reads as JSON with each escaped surrogate taken as U+FFFD, so
+            // that the client can match it; otherwise `seq` 0.
+            Json request{{"seq", 0}, {"command", ""}};
+            std::string lenient = error.body;
+            for (std::size_t at = lenient.find("\\u"); at != std::string::npos; at = lenient.find("\\u", at + 2))
+                if (at + 6 <= lenient.size() && (lenient[at + 2] == 'd' || lenient[at + 2] == 'D') &&
+                    std::string_view("89abcdefABCDEF").find(lenient[at + 3]) != std::string_view::npos)
+                    lenient.replace(at + 2, 4, "fffd");
+            try {
+                const auto read = Json::parse(lenient);
+                if (read.is_object() && read["seq"].is_number()) {
+                    request["seq"] = read["seq"];
+                    if (read["command"].is_string()) request["command"] = read["command"];
+                }
+            } catch (const std::exception&) {
+            }
+            response(request, {}, std::string("invalid request: ") + error.what());
+            continue;
+        }
         catch (const std::exception& error) {
             event("output", Json{{"category", "stderr"}, {"output", std::string(error.what()) + "\n"}});
             terminate();
@@ -386,6 +445,26 @@ int Adapter::run() {
 const nvr::SourceLocation* Adapter::location(std::uint32_t function, std::uint32_t block) const {
     const auto found = locations_.find({function, block});
     return found == locations_.end() ? nullptr : found->second;
+}
+
+// The runtime's description of a trap. A trap in a block without a source
+// location (in the debugger's build, such as the release of a block's
+// storage) is placed, as the stack trace places its frame, at the frame's
+// last block that has one, rather than at its nearest caller's.
+std::string Adapter::trap_text(const nvm::Trap& trap) const {
+    auto text = nvm::describe(trap, *image_);
+    if (trap.kind == nvm::TrapKind::Deadlock || trap.function == nvr::absent || location(trap.function, trap.block))
+        return text;
+    const auto position = execution_->debug_position();
+    const auto visit = visits_.find({position.task, position.depth});
+    if (position.function != trap.function || visit == visits_.end() || visit->second.function != trap.function ||
+        visit->second.located == nvr::absent)
+        return text;
+    const auto* at = location(trap.function, visit->second.located);
+    const auto suffix = nvm::location_suffix(nvm::trap_location(trap, *image_));
+    if (!at || !text.ends_with(suffix)) return text;
+    text.resize(text.size() - suffix.size());
+    return text + " at " + at->path + ":" + std::to_string(at->line) + ":" + std::to_string(at->column);
 }
 
 std::string Adapter::location_key(const nvm::DebugPosition& position) const {
@@ -654,6 +733,30 @@ void Adapter::launch(const Json& arguments) {
         auto program = lower_sources(inputs, roots, library);
         if (!program.native_units.empty())
             throw std::runtime_error("source debugging of C imports needs a prebuilt .nvr image");
+        {
+            const auto& symbols = program.symbols;
+            const auto qualified = [&](SymbolId id) {
+                std::string name = symbols[id].name;
+                for (auto owner = symbols[id].owner; owner < symbols.size() && symbols[owner].kind != SymbolKind::File;
+                     owner = symbols[owner].owner)
+                    if (!is_static_scope(symbols[owner])) name = symbols[owner].name + "." + name;
+                return name;
+            };
+            for (SymbolId field = 0; field < symbols.size(); ++field) {
+                if (symbols[field].kind != SymbolKind::Field || symbols[field].owner >= symbols.size() ||
+                    !find_attribute(symbols[field], AttributeId::AccessorGet))
+                    continue;
+                // A class reads an inherited field through its base's getter.
+                for (SymbolId type = 0; type < symbols.size(); ++type) {
+                    unsigned depth = 0;
+                    for (auto scope = type; scope < symbols.size() && depth++ < 64; scope = symbols[scope].base)
+                        if (scope == symbols[field].owner) {
+                            getters_.insert(qualified(type) + "." + symbols[field].name);
+                            break;
+                        }
+                }
+            }
+        }
         for (const auto& file : source_map.files()) {
             const auto label = backend::source_label(program, file->name());
             sources_.emplace(label, Source{file->name(), file, source_sequence_++, source_checksum(*file)});
@@ -687,6 +790,7 @@ void Adapter::launch(const Json& arguments) {
     if (!image_->source_map || image_->source_map->empty())
         throw std::runtime_error("the image has no source map; rebuild without --no-source-map");
     names_ = nvr::decode_names(*image_);
+    if (const auto reads = nvr::decode_getter_reads(*image_)) getter_reads_.insert(reads->begin(), reads->end());
     for (const auto& at : *image_->source_map) {
         locations_.emplace(std::pair{at.function, at.block}, &at);
         if (!sources_.contains(at.path)) {
@@ -947,12 +1051,23 @@ void Adapter::execute() {
         std::optional<nvm::Event> final;
         // The line each active frame, by task and depth, is visiting, and the
         // blocks of that line it has run in this visit.
-        struct Visit {
-            std::uint32_t function = nvr::absent;
-            std::string location;
-            std::set<std::uint32_t> blocks;
+        // A block that ends in a select, or in the end of a scope, carries
+        // the position of the statement's header, which the frame visited
+        // when the statement began: a select first evaluates its arms'
+        // operands on their own lines, then waits, binds the committed
+        // arm's result and runs its body; a scope runs its body, then
+        // waits for its tasks.
+        const auto ends_statement = [&](const nvm::DebugPosition& position) {
+            if (position.function >= image_->functions.size()) return false;
+            const auto& blocks = image_->functions[position.function].blocks;
+            if (position.block >= blocks.size()) return false;
+            return std::ranges::any_of(blocks[position.block].exits, [](const nvr::Exit& exit) {
+                return exit.kind == nvr::ExitKind::Scheduler &&
+                       (exit.scheduler == nvr::SchedulerOp::Select || exit.scheduler == nvr::SchedulerOp::ScopeExit);
+            });
         };
-        std::map<std::pair<std::uint64_t, std::size_t>, Visit> visits;
+        auto& visits = visits_;
+        visits.clear();
         const auto deliver = [&](std::vector<nvm::PendingRequests::Done> done) {
             for (const auto& answer : done) execution_->deliver(answer.sequence, answer.completion);
         };
@@ -971,7 +1086,11 @@ void Adapter::execute() {
                 // lowered blocks of one statement, the calls it makes and the
                 // returns to it are the same visit. A block with no source
                 // location (a generated value member) is no visit and leaves
-                // the frames' visits as they are.
+                // the frames' visits as they are. The wait of a select or a
+                // scope, on the header's line, continues the statement the
+                // frame began there: it and the blocks after it on the lines
+                // the frame visited since then (a select's arms) are no new
+                // visit, until the frame reaches another line.
                 bool visit = false, returned = false;
                 if (!key.empty()) {
                     const auto frame = std::pair{position.task, position.depth};
@@ -981,14 +1100,44 @@ void Adapter::execute() {
                         returned = true;
                     }
                     auto& current = visits[frame];
-                    const bool changed = current.function != position.function || current.location != key;
-                    visit = changed || current.blocks.contains(position.block);
-                    if (visit) {
+                    if (current.function != position.function) {
+                        current = FrameVisit{};
                         current.function = position.function;
+                    }
+                    const bool changed = current.location != key;
+                    const auto began = current.began.find(key);
+                    const auto ran = current.ran.find(position.block);
+                    // The statement runs again (a loop around it) when the
+                    // frame reruns a block it ran since the statement
+                    // began, other than the wait it may resume at.
+                    const bool again = !current.continuing.empty() && position.block != current.waiting &&
+                                       ran != current.ran.end() && ran->second >= current.since;
+                    if (!again && began != current.began.end() && ends_statement(position)) {
+                        // The lines whose last visit began since then, in
+                        // time proportional to their number.
+                        current.since = began->second;
+                        current.waiting = position.block;
+                        current.continuing.clear();
+                        for (auto line = current.lines.find(began->second); line != current.lines.end(); ++line)
+                            current.continuing.insert(line->second);
+                    } else if (again || !current.continuing.contains(key)) {
+                        current.continuing.clear();
+                        current.waiting = nvr::absent;
+                        visit = again || changed || current.blocks.contains(position.block);
+                    }
+                    if (visit || changed) {
                         current.location = key;
                         current.blocks.clear();
                     }
+                    if (visit) {
+                        auto& order = current.began[key];
+                        if (order != 0) current.lines.erase(order);
+                        order = ++current.visits;
+                        current.lines.emplace(order, key);
+                    }
                     current.blocks.insert(position.block);
+                    current.ran[position.block] = current.visits;
+                    current.located = position.block;
                 }
                 if (visit || pause_.load()) should_stop(position);
                 else if (returned) should_stop(position, false);
@@ -1052,8 +1201,8 @@ void Adapter::execute() {
         if (final && final->kind == nvm::Event::Kind::Trapped && !terminate_.load()) {
             { const std::lock_guard lock(mutex_); trap_ = final->trap; }
             const auto position = execution_->debug_position();
-            if (trap_stops_) stopped("exception", position, nvm::describe(final->trap, *image_));
-            event("output", Json{{"category", "stderr"}, {"output", nvm::describe(final->trap, *image_) + "\n"}});
+            if (trap_stops_) stopped("exception", position, trap_text(final->trap));
+            event("output", Json{{"category", "stderr"}, {"output", trap_text(final->trap) + "\n"}});
         }
         services.end_run();
         const int status = final ? final->kind == nvm::Event::Kind::Completed ? final->status : nvm::exit_status(final->trap) : 0;
@@ -1081,11 +1230,20 @@ Json Adapter::stack_trace(const Json& arguments) {
         const auto& frame = thread->frames[i];
         const int reference = reference_sequence_++;
         frames_.emplace(reference, FrameRef{thread_index, i});
-        // A frame without a source location (a generated value member) has no
-        // source, and line and column 0, which the protocol says a client
-        // ignores when the source is missing.
+        // A frame stopped in a block without a source location is shown at
+        // the last block of the frame that has one. A frame that never had
+        // one (a generated value member) has no source, and line and column
+        // 0, which the protocol says a client ignores when the source is
+        // missing.
         Json value{{"id", reference}, {"name", function_name(frame.function)}, {"line", 0}, {"column", 0}};
-        if (const auto* at = location(frame.function, frame.block)) {
+        const auto* at = location(frame.function, frame.block);
+        if (!at) {
+            const auto visit = visits_.find({thread->id, thread->frames.size() - i});
+            if (visit != visits_.end() && visit->second.function == frame.function &&
+                visit->second.located != nvr::absent)
+                at = location(frame.function, visit->second.located);
+        }
+        if (at) {
             value["source"] = source(*at); value["line"] = at->line;
             std::size_t column = at->column;
             if (const auto found = sources_.find(at->path); found != sources_.end() && found->second.snapshot)
@@ -1184,6 +1342,86 @@ InspectedValue Adapter::expression(std::string_view text, const FrameRef& select
             if (input.substr(position, token.size()) != token) return false;
             position += token.size(); return true;
         }
+        static bool word_char(char c) {
+            return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
+        }
+        // The word `w` as a whole word, not the start of a longer name.
+        bool keyword(std::string_view w) {
+            space();
+            if (input.substr(position, w.size()) != w ||
+                (position + w.size() < input.size() && word_char(input[position + w.size()]))) return false;
+            position += w.size(); return true;
+        }
+        // Whether the next text is `op` and not the start of `longer`.
+        bool at_operator(std::string_view op, std::string_view longer = {}) {
+            space();
+            return input.substr(position, op.size()) == op &&
+                   (longer.empty() || input.substr(position, longer.size()) != longer);
+        }
+        bool is_text(const InspectedValue& value) const {
+            const auto& raw = value.raw;
+            if (raw.type < adapter.image_->types.size()) return adapter.image_->types[raw.type].kind == nvr::TypeKind::Text;
+            return raw.type == nvr::absent && raw.text.starts_with('"');
+        }
+        // A text as the runtime shows it (Execution::State::debug_value):
+        // quoted and escaped, its first 512 bytes, then `…`.
+        static std::string quoted(std::string_view bytes) {
+            std::string text = "\"";
+            auto limit = std::min<std::size_t>(bytes.size(), 512);
+            while (limit != 0 && limit < bytes.size() && (static_cast<unsigned char>(bytes[limit]) & 0xc0U) == 0x80U)
+                --limit;
+            for (std::size_t i = 0; i < limit; ++i) {
+                const auto c = static_cast<unsigned char>(bytes[i]);
+                if (c == '\n') text += "\\n";
+                else if (c == '\r') text += "\\r";
+                else if (c == '\t') text += "\\t";
+                else if (c == '"' || c == '\\') { text += '\\'; text += static_cast<char>(c); }
+                else if (c >= 32) text += static_cast<char>(c);
+                else {
+                    constexpr char digits[] = "0123456789abcdef";
+                    text += "\\u00";
+                    text += digits[c >> 4];
+                    text += digits[c & 15];
+                }
+            }
+            if (limit < bytes.size()) text += "…";
+            return text + '"';
+        }
+        // The bytes of a text that `quoted` shows whole; nothing for one it
+        // shows shortened, as its flag says, or with the mark of a storage
+        // region.
+        static std::optional<std::string> unquoted(const nvm::DebugValue& value) {
+            std::string_view text = value.text;
+            if (value.shortened || text.size() < 2 || text.front() != '"' || text.back() != '"') return std::nullopt;
+            text = text.substr(1, text.size() - 2);
+            std::string bytes;
+            for (std::size_t i = 0; i < text.size(); ++i) {
+                if (text[i] != '\\') { bytes += text[i]; continue; }
+                if (++i == text.size()) return std::nullopt;
+                switch (text[i]) {
+                case 'n': bytes += '\n'; break;
+                case 'r': bytes += '\r'; break;
+                case 't': bytes += '\t'; break;
+                case '"': case '\\': bytes += text[i]; break;
+                case 'u': {
+                    unsigned value = 0;
+                    if (i + 4 >= text.size() ||
+                        std::from_chars(text.data() + i + 1, text.data() + i + 5, value, 16).ptr != text.data() + i + 5)
+                        return std::nullopt;
+                    bytes += static_cast<char>(value);
+                    i += 4;
+                    break;
+                }
+                default: return std::nullopt;
+                }
+            }
+            return bytes;
+        }
+        InspectedValue text(std::string bytes) const {
+            InspectedValue value{{type(nvr::TypeKind::Text), 0, true, quoted(bytes), 0}};
+            value.raw.shortened = bytes.size() > 512;
+            return value;
+        }
         std::string name() {
             space();
             const auto start = position;
@@ -1200,6 +1438,25 @@ InspectedValue Adapter::expression(std::string_view text, const FrameRef& select
                 if (adapter.image_->types[i].kind == kind && (width == 0 || adapter.image_->types[i].width == width)) return i;
             return nvr::absent;
         }
+        // An index, which must be an integer below `count`.
+        std::uint64_t integer_index(const InspectedValue& value, std::uint64_t count) const {
+            const auto kind = value.raw.type < adapter.image_->types.size()
+                ? adapter.image_->types[value.raw.type].kind : nvr::TypeKind::Void;
+            // A literal of an image without an integer type of its width has
+            // no type index; its text says it is an integer.
+            const auto& shown = value.raw.text;
+            const bool literal = value.raw.type == nvr::absent && !shown.empty() &&
+                                 std::ranges::all_of(shown, [](char c) { return (c >= '0' && c <= '9') || c == '-'; });
+            if (!value.elements.empty() ||
+                (kind != nvr::TypeKind::Signed && kind != nvr::TypeKind::Unsigned && !literal))
+                throw std::runtime_error("an index must be an integer, not " + value.raw.text);
+            std::uint64_t index = 0;
+            const auto& text = value.raw.text;
+            const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), index);
+            if (error != std::errc{} || end != text.data() + text.size() || index >= count)
+                throw std::runtime_error("debug index " + text + " is out of bounds");
+            return index;
+        }
         InspectedValue boolean(bool value) const {
             return {{type(nvr::TypeKind::Bool), value ? 1U : 0U, true, value ? "true" : "false", 0}};
         }
@@ -1215,11 +1472,26 @@ InspectedValue Adapter::expression(std::string_view text, const FrameRef& select
             if (raw.layout == nvr::absent || !adapter.names_ || raw.layout >= adapter.names_->fields.size())
                 throw std::runtime_error("only direct object storage can be inspected; getters are not evaluated");
             const WordNames names = adapter.names_->fields[raw.layout];
+            // A getter runs program code, which the evaluator never does;
+            // the storage behind it is not the field's value.
             auto found = std::ranges::find(names, field);
             const bool marked = found == names.end();
             if (marked) found = std::ranges::find(names, field + std::string(any_marker));
-            if (found == names.end()) throw std::runtime_error("unknown stored field: " + field);
             const auto index = static_cast<std::size_t>(found - names.begin());
+            const auto refuse = [&] {
+                throw std::runtime_error("the field '" + field + "' is read through its getter, which a debug "
+                                         "expression does not call");
+            };
+            if (found != names.end() && adapter.getter_reads_.contains({raw.layout, static_cast<std::uint32_t>(index)}))
+                refuse();
+            if (raw.layout < adapter.names_->layouts.size()) {
+                const auto& layout = adapter.names_->layouts[raw.layout];
+                if (adapter.getters_.contains(layout + "." + field) ||
+                    std::ranges::find(adapter.names_->functions, layout + ".$get_" + field) !=
+                        adapter.names_->functions.end())
+                    refuse();
+            }
+            if (found == names.end()) throw std::runtime_error("unknown stored field: " + field);
             const auto values = adapter.execution_->debug_children(raw.type, raw.bits, index, marked ? any_words + 1 : 2);
             const auto tail = names.subspan(index);
             const auto width = marked ? adapter.any_width(tail, values.size(), [&](auto i) { return values[i].type; }) : 0;
@@ -1251,6 +1523,63 @@ InspectedValue Adapter::expression(std::string_view text, const FrameRef& select
                     return stored_field(*receiver, field);
             return std::nullopt;
         }
+        // A tuple local is stored as one slot for each of its words, named
+        // `pair.0`, `pair.1` and, for a tuple inside it, `pair.0.1`
+        // (docs/Backend.md, Tuples and enums are words): the name reads them
+        // back as a tuple, which an index reads.
+        std::optional<InspectedValue> tuple_local(const std::string& identifier) const {
+            const auto& f = adapter.snapshot_.threads.at(frame.thread).frames.at(frame.frame);
+            if (!adapter.names_ || f.function >= adapter.names_->slots.size()) return std::nullopt;
+            const WordNames names = adapter.names_->slots[f.function];
+            const DebugWords slots = f.slots;
+            std::map<std::vector<std::size_t>, InspectedValue> leaves;
+            const auto prefix = identifier + ".";
+            adapter.bindings(names, slots.size(), [&](auto i) { return slots[i].type; },
+                             [&](std::size_t i, std::string_view name, std::size_t width) {
+                if (!name.starts_with(prefix)) return;
+                std::vector<std::size_t> path;
+                for (auto rest = name.substr(prefix.size());;) {
+                    const auto dot = rest.find('.');
+                    const auto part = rest.substr(0, dot);
+                    std::size_t index = 0;
+                    const auto [end, error] = std::from_chars(part.data(), part.data() + part.size(), index);
+                    if (part.empty() || error != std::errc{} || end != part.data() + part.size()) return;
+                    path.push_back(index);
+                    if (dot == std::string_view::npos) break;
+                    rest = rest.substr(dot + 1);
+                }
+                // A later assigned shadow occupies later slots.
+                auto item = adapter.inspect(slots.subspan(i), names.subspan(i), width);
+                const auto found = leaves.find(path);
+                if (found == leaves.end()) leaves.emplace(std::move(path), std::move(item));
+                else if (item.raw.initialized) found->second = std::move(item);
+            });
+            if (leaves.empty()) return std::nullopt;
+            const auto build = [&](auto& self, const std::vector<std::size_t>& at) -> InspectedValue {
+                if (const auto leaf = leaves.find(at); leaf != leaves.end()) {
+                    if (!leaf->second.raw.initialized) throw std::runtime_error(identifier + " is not initialized");
+                    return leaf->second;
+                }
+                std::vector<InspectedValue> elements;
+                for (std::size_t index = 0;; ++index) {
+                    auto next = at;
+                    next.push_back(index);
+                    const auto below = leaves.lower_bound(next);
+                    if (below == leaves.end() || below->first.size() < next.size() ||
+                        !std::equal(next.begin(), next.end(), below->first.begin()))
+                        break;
+                    elements.push_back(self(self, next));
+                }
+                if (elements.empty()) throw std::runtime_error("unknown variable: " + identifier);
+                std::string shown = "(";
+                for (std::size_t i = 0; i < elements.size(); ++i) shown += (i ? ", " : "") + elements[i].raw.text;
+                shown += elements.size() == 1 ? ",)" : ")";
+                InspectedValue tuple{{type(nvr::TypeKind::Aggregate), 0, true, std::move(shown), 0}};
+                tuple.elements = std::move(elements);
+                return tuple;
+            };
+            return build(build, {});
+        }
         InspectedValue lookup(const std::string& identifier) const {
             const auto& f = adapter.snapshot_.threads.at(frame.thread).frames.at(frame.frame);
             std::optional<InspectedValue> found;
@@ -1269,6 +1598,7 @@ InspectedValue Adapter::expression(std::string_view text, const FrameRef& select
                 if (!found->raw.initialized) throw std::runtime_error(identifier + " is not initialized");
                 return *found;
             }
+            if (auto tuple = tuple_local(identifier)) return std::move(*tuple);
             // A local of a generator body whose scope contains a `yield`
             // lives in the generator's state as `$local<M>:<name>`
             // (docs/design/Lifetime030.md, Lowering): in its `$resume`
@@ -1293,9 +1623,74 @@ InspectedValue Adapter::expression(std::string_view text, const FrameRef& select
         InspectedValue primary() {
             if (++depth > 32) throw std::runtime_error("debug expression nesting limit exceeded");
             InspectedValue result;
+            // A tuple written in parentheses (docs/lang/Types.md, Tuples):
+            // its elements, which an index reads.
             if (take("(")) {
-                result = logical_or();
+                if (take(")")) throw std::runtime_error("'()' is not a value");
+                result = expression();
+                if (take(",")) {
+                    std::vector<InspectedValue> elements{std::move(result)};
+                    while (!take(")")) {
+                        elements.push_back(expression());
+                        if (!take(",")) {
+                            if (!take(")")) throw std::runtime_error("expected ')'");
+                            break;
+                        }
+                    }
+                    std::string shown = "(";
+                    for (std::size_t i = 0; i < elements.size(); ++i)
+                        shown += (i ? ", " : "") + elements[i].raw.text;
+                    shown += elements.size() == 1 ? ",)" : ")";
+                    result = {{type(nvr::TypeKind::Aggregate), 0, true, std::move(shown), 0}};
+                    result.elements = std::move(elements);
+                } else if (!take(")")) throw std::runtime_error("expected ')'");
+            } else if (keyword("if")) {
+                // The value `if (c) a else b` (docs/lang/CoreLanguage.md,
+                // Conditional values): the arm not taken is read for its
+                // syntax only, and each arm extends as far right as it can.
+                if (!take("(")) throw std::runtime_error("expected '(' after 'if'");
+                const auto condition = expression();
                 if (!take(")")) throw std::runtime_error("expected ')'");
+                const bool parent = evaluating;
+                const bool chosen = parent && truth(condition);
+                evaluating = parent && chosen;
+                auto taken = expression();
+                if (!keyword("else")) {
+                    // Name what stands where `else` was expected: a call,
+                    // which the evaluator never makes, or another token.
+                    space();
+                    if (position == input.size()) throw std::runtime_error("an 'if' value needs 'else' and a value");
+                    if (input[position] == '(')
+                        throw std::runtime_error("'(' after a value in an 'if' value: a debug expression calls "
+                                                 "nothing");
+                    auto end = position + 1;
+                    if (word_char(input[position]))
+                        while (end < input.size() && word_char(input[end])) ++end;
+                    throw std::runtime_error("unexpected '" + std::string(input.substr(position, end - position)) +
+                                             "' in an 'if' value, where 'else' and a value are expected");
+                }
+                evaluating = parent && !chosen;
+                auto other = expression();
+                evaluating = parent;
+                result = !parent ? boolean(false) : chosen ? std::move(taken) : std::move(other);
+            } else if (space(), input.substr(position, 2) == "$\"") {
+                throw std::runtime_error("an interpolated string is not evaluated in a debug expression");
+            } else if (space(), position < input.size() && input[position] == '"') {
+                // A string literal; an interpolated one would evaluate its holes.
+                auto close = position + 1;
+                while (close < input.size() && input[close] != '"') close += input[close] == '\\' ? 2 : 1;
+                const auto literal = input.substr(position, std::min(close + 1, input.size()) - position);
+                std::vector<Token> tokens;
+                try {
+                    tokens = lex(literal, "<expression>");
+                } catch (const Diagnostic&) {
+                }
+                if (tokens.size() != 2 || tokens.front().kind != TokenKind::String)
+                    throw std::runtime_error("invalid string literal");
+                if (tokens.front().parts)
+                    throw std::runtime_error("an interpolated string is not evaluated in a debug expression");
+                position += literal.size();
+                result = text(decode_string_literal(literal));
             } else {
                 space();
                 const bool byte = position + 1 < input.size() && input[position] == 'b' && input[position + 1] == '\'';
@@ -1350,7 +1745,18 @@ InspectedValue Adapter::expression(std::string_view text, const FrameRef& select
                 }
             }
             for (;;) {
-                if (take(".")) {
+                if (at_operator("..")) break;
+                const bool tuple = !result.elements.empty();
+                if (tuple && take(".")) throw std::runtime_error("a tuple has no fields; index it, as in t[0]");
+                if (tuple && take("[")) {
+                    const auto index_value = expression();
+                    if (!take("]")) throw std::runtime_error("expected ']'");
+                    std::uint64_t index = 0;
+                    if (evaluating) index = integer_index(index_value, result.elements.size());
+                    // An element keeps its own elements, so that a tuple
+                    // inside a tuple is indexed in turn.
+                    result = evaluating ? InspectedValue(result.elements[static_cast<std::size_t>(index)]) : boolean(false);
+                } else if (take(".")) {
                     const auto field = name();
                     if (!evaluating) continue;
                     const auto& raw = result.raw;
@@ -1362,14 +1768,10 @@ InspectedValue Adapter::expression(std::string_view text, const FrameRef& select
                     }
                     result = stored_field(result, field);
                 } else if (take("[")) {
-                    const auto index_value = logical_or();
+                    const auto index_value = expression();
                     if (!take("]")) throw std::runtime_error("expected ']'");
                     if (!evaluating) continue;
-                    std::uint64_t index = 0;
-                    const auto& index_text = index_value.raw.text;
-                    const auto [end, error] = std::from_chars(index_text.data(), index_text.data() + index_text.size(), index);
-                    if (error != std::errc{} || end != index_text.data() + index_text.size() || index >= result.raw.children)
-                        throw std::runtime_error("debug index is out of bounds");
+                    const auto index = integer_index(index_value, result.raw.children);
                     const auto values = adapter.execution_->debug_children(result.raw.type, result.raw.bits, static_cast<std::size_t>(index), 1);
                     if (values.empty() || !values.front().initialized) throw std::runtime_error("element is not initialized");
                     result = {values.front()};
@@ -1383,15 +1785,57 @@ InspectedValue Adapter::expression(std::string_view text, const FrameRef& select
                 const auto operand = unary();
                 return boolean(evaluating && !truth(operand));
             }
+            // `&` marks a place bound as a reference, only where a reference
+            // is bound (docs/lang/Types.md, Primitive references); a debug
+            // expression binds none.
+            if (at_operator("&", "&&"))
+                throw std::runtime_error("'&' marks a place bound as a reference, which a debug expression never "
+                                         "binds; write the place without it");
             return primary();
         }
+        // `+` joins two strings (docs/lang/CoreLanguage.md, String chains);
+        // arithmetic is not evaluated, and `..` makes ranges only.
+        InspectedValue additive() {
+            auto result = unary();
+            for (;;) {
+                if (at_operator("..")) {
+                    take("..");
+                    if (at_operator("=")) throw std::runtime_error("assignments are disabled in a debug expression");
+                    const auto right = unary();
+                    if (evaluating && (is_text(result) || is_text(right)))
+                        throw std::runtime_error("the string chain '..' is retired; join strings with '+'");
+                    throw std::runtime_error("a range is not evaluated in a debug expression");
+                }
+                if (!at_operator("+", "++") || at_operator("+=")) return result;
+                take("+");
+                const auto right = unary();
+                if (!evaluating) continue;
+                if (!is_text(result) || !is_text(right))
+                    throw std::runtime_error(is_text(result) || is_text(right)
+                        ? "'+' joins a string only with a string"
+                        : "arithmetic is not evaluated in a debug expression");
+                const auto left_bytes = unquoted(result.raw), right_bytes = unquoted(right.raw);
+                if (!left_bytes || !right_bytes)
+                    throw std::runtime_error("a string shown shortened, or held in a storage region, is not joined "
+                                             "in a debug expression");
+                result = text(*left_bytes + *right_bytes);
+            }
+        }
+        // An expression of the debugger's subset. The conditional operator
+        // `c ? a : b` is retired for `if (c) a else b`.
+        InspectedValue expression() {
+            auto result = logical_or();
+            if (at_operator("?", "?.") && !at_operator("??"))
+                throw std::runtime_error("the conditional operator 'c ? a : b' is retired; write 'if (c) a else b'");
+            return result;
+        }
         InspectedValue comparison() {
-            auto left = unary();
+            auto left = additive();
             std::string_view op;
             for (auto candidate : {std::string_view("=="), std::string_view("!="), std::string_view("<="), std::string_view(">="), std::string_view("<"), std::string_view(">")})
                 if (take(candidate)) { op = candidate; break; }
             if (op.empty()) return left;
-            const auto right = unary();
+            const auto right = additive();
             if (!evaluating) return boolean(false);
             // Exact decimal integer comparison without floating conversion:
             // this remains precise for uint64 even on hosts with 64-bit
@@ -1441,7 +1885,7 @@ InspectedValue Adapter::expression(std::string_view text, const FrameRef& select
         }
     };
     Parser parser{*this, text, selected};
-    auto result = parser.logical_or();
+    auto result = parser.expression();
     parser.space();
     if (parser.position != text.size()) throw std::runtime_error("unsupported debug expression; calls and assignments are disabled");
     return result;
@@ -1563,7 +2007,7 @@ void Adapter::handle(const Json& request) {
         else if (command == "exceptionInfo") {
             if (!trap_) throw std::runtime_error("the program is not stopped on a trap");
             response(request, Json{{"exceptionId", nvm::describe(trap_->kind)},
-                {"description", nvm::describe(*trap_, *image_)}, {"breakMode", "unhandled"},
+                {"description", trap_text(*trap_)}, {"breakMode", "unhandled"},
                 {"details", Json{{"message", trap_->detail}, {"typeName", nvm::describe(trap_->kind)}}}});
         } else throw std::runtime_error("unsupported debug request: " + command);
     }

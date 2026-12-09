@@ -20,7 +20,9 @@ export let MlKemCore = module (
         let zetas: int32[list] = new;
         /// @brief zeta^(2 BitRev7(i) + 1) for i < 128.
         let gammas: int32[list] = new;
-        /// @brief The Keccak functions of FIPS 203, section 4.1, reset for each message.
+        /// @brief The Keccak functions of FIPS 203, section 4.1, reset for each message and cleared at the end of
+        /// each `keygen`, `encaps` and `decaps`, since a finished sponge holds its last output (a seed, a key or a
+        /// shared secret).
         let xof128: pqc_keccak.Xof = new(168, 31);
         let xof256: pqc_keccak.Xof = new(136, 31);
         let hash256: pqc_keccak.Xof = new(136, 6);
@@ -390,7 +392,16 @@ export let MlKemCore = module (
         // ---- ML-KEM internal algorithms (16 to 18) and input checks (section 7) ----
 
         /// @brief ML-KEM.KeyGen_internal(d, z): [ek, dk].
+        /// @brief Zeroes the four sponges.
+        let clear_state = func {
+            xof128.reset();
+            xof256.reset();
+            hash256.reset();
+            hash512.reset();
+        };
+
         export let keygen = func(d: uint8[list], z: uint8[list]) -> uint8[list][list] {
+            defer clear_state();
             last pair = pke_keygen(d);
             last ek = pair[0];
             let dk = pair[1];
@@ -402,6 +413,7 @@ export let MlKemCore = module (
 
         /// @brief ML-KEM.Encaps_internal(ek, m): [K, c].
         export let encaps = func(ek: uint8[list], m: uint8[list]) -> uint8[list][list] {
+            defer clear_state();
             last g = sha3_512(words.concat(m, sha3_256(ek)));
             last key = words.slice(g, 0, 32);
             last r = words.slice(g, 32, 64);
@@ -414,6 +426,7 @@ export let MlKemCore = module (
         /// @brief ML-KEM.Decaps_internal(dk, c): K, or the implicit-rejection key J(z || c) when the
         /// re-encryption differs. The comparison and the choice are branch-free in source.
         export let decaps = func(dk: uint8[list], c: uint8[list]) -> uint8[list] {
+            defer clear_state();
             last ek = words.slice(dk, 384 * k, 768 * k + 32);
             last h = words.slice(dk, 768 * k + 32, 768 * k + 64);
             last z = words.slice(dk, 768 * k + 64, 768 * k + 96);

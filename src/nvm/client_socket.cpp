@@ -279,6 +279,12 @@ NativeSocket connect(const std::string& host, std::int32_t port, Clock::time_poi
         error = host_error::unsupported;
         return invalid_native_socket;
 #else
+        // Text the library does not parse as an address is a name, never
+        // an inet_aton shorthand (numeric_shorthand).
+        if (numeric_shorthand(host)) {
+            error = host_error::not_found;
+            return invalid_native_socket;
+        }
         resolution = resolve(host, port, deadline, error, cancelled);
         if (!resolution) return invalid_native_socket;
         found = resolution->addresses;

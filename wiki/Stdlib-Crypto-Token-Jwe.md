@@ -111,47 +111,47 @@ The following public declarations are taken from the module source; each links t
   An RSA private key bound to RSA-OAEP-256 and one content encryption algorithm. Tagged `.Final`. Since 0.3.0.
 - **Jwe.RsaUnwrappingKey** · [`export last encryption: ContentEncryption`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L464)
   The expected content encryption algorithm. Since 0.3.0.
-- **Jwe.RsaUnwrappingKey** · [`export let init = func(enc: ContentEncryption, rsa_key: rsa.RsaPrivateKey)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L470)
-  Retains the private key. A modulus shorter than 2048 bits traps. Since 0.3.0.
-- **Jwe.RsaUnwrappingKey** · [`export let open = func(compact: string) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L482)
-  Authenticates and decrypts an RSA-OAEP-256 compact JWE. Traps after the underlying key is wiped. On failure to recover the expected CEK, it still checks content authentication using a pseudorandom substitute derived under the private key, and returns the same authentication error. Tagged `.NoDiscard`. Since 0.3.0.
-- **Jwe.RsaUnwrappingKey** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L528)
+- **Jwe.RsaUnwrappingKey** · [`export let init = func(enc: ContentEncryption, rsa_key: rsa.RsaPrivateKey)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L473)
+  Retains the private key, with blinding factors from `Entropy.os_bytes`, or (since 0.3.1) from the given generator. A modulus shorter than 2048 bits traps. Since 0.3.0.
+- **Jwe.RsaUnwrappingKey** · [`export let open = func(compact: string) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L494)
+  Authenticates and decrypts an RSA-OAEP-256 compact JWE. Traps after the underlying key is wiped. On failure to recover the expected CEK, it still checks content authentication using a pseudorandom substitute derived under the private key, and returns the same authentication error. Since 0.3.1 the RSA private operation is blinded: without a generator this first draws 32 bytes from `Entropy.os_bytes` and returns that call's error, before reading the token, when it fails. Tagged `.NoDiscard`. Since 0.3.0.
+- **Jwe.RsaUnwrappingKey** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L550)
   A fixed placeholder for the key. Since 0.3.0.
-- **Jwe** · [`export let EcdhEncryptionKey = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L572)
+- **Jwe** · [`export let EcdhEncryptionKey = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L594)
   A P-256, P-384, or P-521 recipient public key bound to ECDH-ES and the expected content algorithm. Tagged `.Final`. Since 0.3.0.
-- **Jwe.EcdhEncryptionKey** · [`export last public_key: ecdsa.EcPublicKey`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L576)
+- **Jwe.EcdhEncryptionKey** · [`export last public_key: ecdsa.EcPublicKey`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L598)
   The recipient's public key. Since 0.3.0.
-- **Jwe.EcdhEncryptionKey** · [`export last algorithm: EcdhAlgorithm`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L581)
+- **Jwe.EcdhEncryptionKey** · [`export last algorithm: EcdhAlgorithm`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L603)
   Whether the derived key encrypts content directly or first wraps a CEK. Since 0.3.0.
-- **Jwe.EcdhEncryptionKey** · [`export last encryption: ContentEncryption`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L586)
+- **Jwe.EcdhEncryptionKey** · [`export last encryption: ContentEncryption`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L608)
   The expected content encryption algorithm. Since 0.3.0.
-- **Jwe.EcdhEncryptionKey** · [`export let init = func(key: ecdsa.EcPublicKey, alg: EcdhAlgorithm, enc: ContentEncryption)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L591)
+- **Jwe.EcdhEncryptionKey** · [`export let init = func(key: ecdsa.EcPublicKey, alg: EcdhAlgorithm, enc: ContentEncryption)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L613)
   Binds the recipient public key to one key-management and one content encryption algorithm. Since 0.3.0.
-- **Jwe.EcdhEncryptionKey** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L601)
+- **Jwe.EcdhEncryptionKey** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L623)
   Whether the recipient and both algorithms are equal. Since 0.3.0.
-- **Jwe.EcdhEncryptionKey** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L611)
+- **Jwe.EcdhEncryptionKey** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L633)
   A hash of the recipient and both algorithms. Since 0.3.0.
-- **Jwe.EcdhEncryptionKey** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L617)
+- **Jwe.EcdhEncryptionKey** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L639)
   The configured algorithm names. Since 0.3.0.
-- **Jwe** · [`export let EcdhDecryptionKey = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L624)
+- **Jwe** · [`export let EcdhDecryptionKey = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L646)
   An ECDH-ES recipient private key with a bound key-management and content algorithm. Tagged `.Final`. Since 0.3.0.
-- **Jwe.EcdhDecryptionKey** · [`export last algorithm: EcdhAlgorithm`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L630)
+- **Jwe.EcdhDecryptionKey** · [`export last algorithm: EcdhAlgorithm`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L652)
   The expected key-management algorithm. Since 0.3.0.
-- **Jwe.EcdhDecryptionKey** · [`export last encryption: ContentEncryption`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L635)
+- **Jwe.EcdhDecryptionKey** · [`export last encryption: ContentEncryption`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L657)
   The expected content encryption algorithm. Since 0.3.0.
-- **Jwe.EcdhDecryptionKey** · [`export let init = func(recipient: ecdsa.EcPrivateKey, alg: EcdhAlgorithm, enc: ContentEncryption)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L640)
+- **Jwe.EcdhDecryptionKey** · [`export let init = func(recipient: ecdsa.EcPrivateKey, alg: EcdhAlgorithm, enc: ContentEncryption)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L662)
   Retains the recipient's private key. Wiping that key also disables this decryption key. Since 0.3.0.
-- **Jwe.EcdhDecryptionKey** · [`export let open = func(compact: string) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L650)
+- **Jwe.EcdhDecryptionKey** · [`export let open = func(compact: string) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L672)
   Authenticates and decrypts a compact JWE. Traps after the underlying private key is wiped. Tagged `.NoDiscard`. Since 0.3.0.
-- **Jwe.EcdhDecryptionKey** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L688)
+- **Jwe.EcdhDecryptionKey** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L710)
   A fixed placeholder for the key. Since 0.3.0.
-- **Jwe** · [`export let seal_with = func(key: DirectKey, plaintext: uint8[list], iv: uint8[list]) -> Result<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L1218)
+- **Jwe** · [`export let seal_with = func(key: DirectKey, plaintext: uint8[list], iv: uint8[list]) -> Result<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L1240)
   Deterministic compact encryption with a caller-supplied IV, and a CEK when using a wrapping key. The RSA-OAEP-256 overload also takes a 32-byte seed. Never reuse an IV under the same CEK. With a caller-supplied protected JSON header, its exact UTF-8 bytes are authenticated, and a malformed or mismatching header returns an error. ECDH-ES takes a fresh private ephemeral key on the recipient curve for each message. The direct mode derives its CEK and the wrapping modes take one. Party information is supplied as bytes, with an empty value omitted. For exact protected JSON, the header's epk must match the supplied ephemeral key. AES-GCM key wrapping takes a separate 12-byte wrapping IV and binds it and its tag in the header. An AES-GCM wrapping key must differ from the content encryption key. PBES2 takes fresh salt input of at least eight bytes and an iteration count of at least 1000 within the recipient's limit. An incorrect length or out-of-policy sealing count traps. Tagged `.NoDiscard`. Since 0.3.0.
-- **Jwe** · [`export let seal = func(key: DirectKey, plaintext: uint8[list]) -> Result<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L1305)
+- **Jwe** · [`export let seal = func(key: DirectKey, plaintext: uint8[list]) -> Result<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L1327)
   Compact encryption with fresh IV and, for a wrapping key, a fresh CEK. An OS entropy failure is returned to the caller. A direct AES-GCM key using random IVs is limited to 2^32 seal operations across all users of that key. Overloads accept a caller's DRBG. ECDH-ES generates a fresh ephemeral key each time and accepts optional producer and recipient information as separate byte strings. AES-GCM wrapping generates a separate fresh wrapping IV. PBES2 generates a 16-byte salt input and takes an explicit sealing count. Tagged `.NoDiscard`. Since 0.3.0.
-- **Jwe** · [`export let open = func(key: DirectKey, compact: string) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L1365)
+- **Jwe** · [`export let open = func(key: DirectKey, compact: string) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L1387)
   Authenticates and decrypts a compact JWE using the caller's expected algorithms. Malformed input and an algorithm mismatch return crypto.invalid_jwe. Integrity and decryption failures return crypto.authentication_failed, with no unauthenticated plaintext. Tagged `.NoDiscard`. Since 0.3.0.
-- **Jwe** · [`export let open_json = func(key: DirectKey, serialized: string, recipient_index: int, aad: uint8[list]) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L1385)
+- **Jwe** · [`export let open_json = func(key: DirectKey, serialized: string, recipient_index: int, aad: uint8[list]) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L1407)
   Authenticates and decrypts one explicitly selected recipient in flattened or general JWE JSON. The recipient index is zero-based and must be zero for flattened JWE. Supply the expected external AAD as bytes, or omit it when the expected AAD is empty. Mismatching AAD returns crypto.authentication_failed. The caller's key fixes both algorithms. Header key identifiers and locators do not choose keys or grant trust. The encoded protected and external AAD segments are authenticated as received. The profile accepts up to 4 MiB of serialized JSON, 64 recipients and 64 members per combined JOSE header. The protected segment may contain up to 64 KiB, and each JSON parse accepts up to 16,384 structural tokens. Tagged `.NoDiscard`. Since 0.3.0.
 <!-- END SOURCE API -->
 

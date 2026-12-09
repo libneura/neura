@@ -14,6 +14,7 @@
 #include "nvm/generation_internal.hpp"
 #include "nvm/secret_services.hpp"
 #include "nvm/sql_services.hpp"
+#include "nvm/provider_internal.hpp"
 #include "nvm/providers.hpp"
 #include "nvm/trace.hpp"
 #include "nvm/trace_file.hpp"
@@ -51,6 +52,8 @@
 #include <sys/stat.h>
 #include <sys/wait.h>
 #ifdef __linux__
+#include <linux/magic.h>
+#include <sys/statfs.h>
 #include <sys/syscall.h>
 #endif
 #include <unistd.h>
@@ -812,6 +815,21 @@ NEURA_TEST(host, socket_services_report_error_codes) {
     expect_error(host.call("neura.net.connect", {text("127.0.0.1"), i32(70000), i64(0)}), host_error::invalid_input,
                  "port out of range");
     expect_error(host.call("neura.net.connect", {text(""), i32(80), i64(0)}), host_error::invalid_input, "no host");
+    // Only inet_pton's forms are numeric addresses; an inet_aton shorthand is
+    // a host name, which no name service answers, so it never reaches the
+    // listener on 127.0.0.1.
+    const auto listening_port = host.call("neura.net.local_port", {i64(listener)});
+    for (const char* shorthand : {"127.1", "2130706433", "0x7f.0.0.1", "0177.0.0.1", "127.0.1"}) {
+        expect_error(host.call("neura.net.connect", {text(shorthand), listening_port.value, i64(2'000'000'000)}),
+                     host_error::not_found, shorthand);
+        expect_error(host.call("neura.net.resolve", {text(shorthand), i32(0)}), host_error::not_found, shorthand);
+        expect_error(host.call("neura.net.listen", {text(shorthand), i32(0)}), host_error::not_found, shorthand);
+    }
+    check(neura::nvm::provider::numeric_shorthand("127.1"), "shorthand");
+    check(!neura::nvm::provider::numeric_shorthand("127.0.0.1"), "dotted quad");
+    check(!neura::nvm::provider::numeric_shorthand("::ffff:127.0.0.1"), "mapped");
+    check(!neura::nvm::provider::numeric_shorthand("fe80::1%lo"), "zoned");
+    check(!neura::nvm::provider::numeric_shorthand("localhost"), "a name");
     expect_error(host.call("neura.net.listen", {text("127.0.0.1"), i32(-1)}), host_error::invalid_input, "port -1");
 
     // The peer closed: the stream ends, and writes soon fail with a reset.
@@ -1544,6 +1562,248 @@ NEURA_TEST(host, datagram_and_unix_socket_services) {
     host.services.end_run();
     check_equal(host.services.open_sockets(), std::size_t{0}, "datagram and unix sockets closed with the run");
 }
+
+// A pathname Unix-domain socket names a file, so every service that binds or
+// reaches one needs the file grant for its path as well as the network
+// grant; an abstract name needs only the network grant. A path outside the
+// --allow-fs prefixes is CapabilityDenied whether or not it exists.
+NEURA_TEST(host, unix_socket_paths_need_the_file_grant) {
+    TemporaryDirectory dir("unixgrant");
+    const auto allowed = dir.path() / "allowed";
+    const auto outside = dir.path() / "outside";
+    fs::create_directories(allowed);
+    fs::create_directories(outside);
+    const auto at = [](const fs::path& p) { return text(p.string()); };
+
+    // A socket outside the prefix, made by a host with the whole file grant.
+    Host maker(everything());
+    const auto outside_stream = maker.call("neura.net.unix.listen", {at(outside / "s.sock")});
+    expect_ok(outside_stream, "listen outside, with the whole grant");
+
+    // The network grant alone reaches no pathname socket.
+    nvm::Capabilities net_only;
+    net_only.net = true;
+    {
+        Host host(net_only);
+        expect_error(host.call("neura.net.unix.connect", {at(outside / "s.sock")}), host_error::capability_denied,
+                     "connect without the file grant");
+        expect_error(host.call("neura.net.unix.listen", {at(allowed / "n.sock")}), host_error::capability_denied,
+                     "listen without the file grant");
+        check(!fs::exists(allowed / "n.sock"), "a refused listen makes no file");
+        expect_error(host.call("neura.net.unix.connect", {text(std::string(200, 'x'))}), host_error::invalid_input,
+                     "a path too long is refused before the grant");
+#ifndef _WIN32
+        expect_error(host.call("neura.net.unix.datagram", {at(allowed / "d.sock")}), host_error::capability_denied,
+                     "datagram bind without the file grant");
+        const auto unbound = host.call("neura.net.unix.datagram", {text("")});
+        expect_ok(unbound, "an unbound datagram socket names no file");
+        expect_error(host.call("neura.net.unix.send_to", {unbound.value, at(outside / "s.sock"), bytes("x")}),
+                     host_error::capability_denied, "send_to without the file grant");
+#endif
+#ifdef __linux__
+        expect_error(host.call("neura.net.unix.seqpacket.listen", {at(allowed / "q.sock")}),
+                     host_error::capability_denied, "seqpacket listen without the file grant");
+        expect_error(host.call("neura.net.unix.seqpacket.connect", {at(outside / "s.sock")}),
+                     host_error::capability_denied, "seqpacket connect without the file grant");
+        const auto abstract_name = "@neura-grant-test-" + std::to_string(::getpid());
+        const auto abstract = host.call("neura.net.unix.listen", {text(abstract_name)});
+        expect_ok(abstract, "an abstract name needs only the network grant");
+        expect_ok(host.call("neura.net.unix.connect", {text(abstract_name)}), "abstract connect, network grant only");
+        const auto abstract_datagram = host.call("neura.net.unix.datagram", {text(abstract_name + "-d")});
+        expect_ok(abstract_datagram, "abstract datagram bind, network grant only");
+        expect_ok(host.call("neura.net.unix.send_to", {unbound.value, text(abstract_name + "-d"), bytes("x")}),
+                  "abstract send_to, network grant only");
+#endif
+    }
+
+    nvm::Capabilities limited;
+    limited.net = limited.fs = true;
+    limited.fs_prefixes = {allowed.string()};
+    Host host(limited);
+    // Inside the prefix every service works.
+    const auto inside = host.call("neura.net.unix.listen", {at(allowed / "s.sock")});
+    expect_ok(inside, "listen inside the prefix");
+    expect_ok(host.call("neura.net.unix.connect", {at(allowed / "s.sock")}), "connect inside the prefix");
+    expect_error(host.call("neura.net.unix.connect", {at(allowed / "none.sock")}), host_error::not_found,
+                 "a missing socket inside the prefix is NotFound");
+    // Outside it nothing does: an existing socket, a missing path and a
+    // missing directory give the same answer, and a refused bind makes no file.
+    for (const auto& target : {outside / "s.sock", outside / "none.sock", outside / "none" / "x.sock",
+                               allowed / ".." / "outside" / "s.sock"}) {
+        expect_error(host.call("neura.net.unix.connect", {at(target)}), host_error::capability_denied,
+                     "connect outside: " + target.string());
+    }
+    expect_error(host.call("neura.net.unix.listen", {at(outside / "planted.sock")}), host_error::capability_denied,
+                 "listen outside the prefix");
+    check(!fs::exists(outside / "planted.sock"), "a listen outside the prefix makes no file");
+#ifndef _WIN32
+    // A link inside the prefix that leads outside is followed by connect.
+    fs::create_symlink(outside / "s.sock", allowed / "link.sock");
+    expect_error(host.call("neura.net.unix.connect", {at(allowed / "link.sock")}), host_error::capability_denied,
+                 "connect through a link that leads outside");
+    fs::create_directory_symlink(outside, allowed / "escape");
+    expect_error(host.call("neura.net.unix.listen", {at(allowed / "escape" / "e.sock")}),
+                 host_error::capability_denied, "listen through a directory link that leads outside");
+    check(!fs::exists(outside / "e.sock"), "no file through the link");
+
+    const auto receiver = host.call("neura.net.unix.datagram", {at(allowed / "d.sock")});
+    expect_ok(receiver, "datagram bind inside the prefix");
+    const auto sender = host.call("neura.net.unix.datagram", {text("")});
+    expect_ok(sender, "unbound datagram socket");
+    check_equal(as_i32(host.call("neura.net.unix.send_to", {sender.value, at(allowed / "d.sock"), bytes("dg")}).value),
+                2, "send_to inside the prefix");
+    expect_error(host.call("neura.net.unix.datagram", {at(outside / "d.sock")}), host_error::capability_denied,
+                 "datagram bind outside the prefix");
+    check(!fs::exists(outside / "d.sock"), "a datagram bind outside makes no file");
+    const auto outside_datagram = maker.call("neura.net.unix.datagram", {at(outside / "od.sock")});
+    expect_ok(outside_datagram, "datagram outside, with the whole grant");
+    for (const auto& target : {outside / "od.sock", outside / "none.sock"}) {
+        expect_error(host.call("neura.net.unix.send_to", {sender.value, at(target), bytes("x")}),
+                     host_error::capability_denied, "send_to outside: " + target.string());
+    }
+#endif
+#ifdef __linux__
+    const auto packets = host.call("neura.net.unix.seqpacket.listen", {at(allowed / "q.sock")});
+    expect_ok(packets, "seqpacket listen inside the prefix");
+    expect_ok(host.call("neura.net.unix.seqpacket.connect", {at(allowed / "q.sock")}), "seqpacket connect inside");
+    const auto outside_packets = maker.call("neura.net.unix.seqpacket.listen", {at(outside / "q.sock")});
+    expect_ok(outside_packets, "seqpacket listen outside, with the whole grant");
+    for (const auto& target : {outside / "q.sock", outside / "none.sock"}) {
+        expect_error(host.call("neura.net.unix.seqpacket.connect", {at(target)}), host_error::capability_denied,
+                     "seqpacket connect outside: " + target.string());
+    }
+    expect_error(host.call("neura.net.unix.seqpacket.listen", {at(outside / "q2.sock")}),
+                 host_error::capability_denied, "seqpacket listen outside");
+    check(!fs::exists(outside / "q2.sock"), "a seqpacket listen outside makes no file");
+#endif
+
+    // A relative path whose resolved form is too long for sun_path still
+    // works inside a relative prefix.
+#ifndef _WIN32
+    const auto deep = allowed / std::string(60, 'd') / std::string(60, 'e');
+    fs::create_directories(deep);
+    const auto previous = fs::current_path();
+    fs::current_path(deep);
+    {
+        nvm::Capabilities relative;
+        relative.net = relative.fs = true;
+        relative.fs_prefixes = {"."};
+        Host inner(relative);
+        check((deep / "r.sock").string().size() >= 108, "the resolved path does not fit in sun_path");
+        expect_ok(inner.call("neura.net.unix.listen", {text("r.sock")}), "relative listen, long resolved path");
+        expect_ok(inner.call("neura.net.unix.connect", {text("r.sock")}), "relative connect, long resolved path");
+        expect_error(inner.call("neura.net.unix.connect", {text("../x.sock")}), host_error::capability_denied,
+                     "relative path outside a relative prefix");
+    }
+    fs::current_path(previous);
+#endif
+}
+
+#ifdef __linux__
+// neura.net.ebpf.prog_attach cannot run here (it needs CAP_BPF and a loaded
+// program), so its two checks are tested as the service calls them.
+NEURA_TEST(host, ebpf_attach_targets_are_checked) {
+    using Object = nvm::StandardServices::Tables::EbpfObject;
+    TemporaryDirectory dir("ebpfgrant");
+    const auto allowed = dir.path() / "allowed";
+    fs::create_directories(allowed);
+    const auto fifo = allowed / "fifo";
+    check(::mkfifo(fifo.c_str(), 0600) == 0, "make a FIFO");
+    nvm::Capabilities whole;
+    whole.fs = whole.net = whole.ebpf = true;
+    const std::vector<nvm::ResolvedPath> none;
+    const auto closes = [](const nvm::provider::EbpfTarget& opened) {
+        if (opened.descriptor >= 0) ::close(opened.descriptor);
+        return opened.error;
+    };
+
+    // The type check: a cgroup v2 directory for target 0, an nsfs file for
+    // target 2. A FIFO is opened without blocking (no writer is waiting) and
+    // refused.
+    check_equal(closes(nvm::provider::open_ebpf_target(whole, none, allowed.string(), 0)), host_error::invalid_input,
+                "a plain directory is not a cgroup");
+    check_equal(closes(nvm::provider::open_ebpf_target(whole, none, fifo.string(), 2)), host_error::invalid_input,
+                "a FIFO is not a namespace");
+    check_equal(closes(nvm::provider::open_ebpf_target(whole, none, (allowed / "missing").string(), 2)),
+                host_error::not_found, "a missing file, with the whole grant");
+    const auto namespace_file = nvm::provider::open_ebpf_target(whole, none, "/proc/self/ns/net", 2);
+    check_equal(closes(namespace_file), std::uint32_t{0}, "a network namespace file");
+    check(namespace_file.inode != 0, "its identity");
+    struct statfs cgroups {};
+    const bool cgroup2 = ::statfs("/sys/fs/cgroup", &cgroups) == 0 && cgroups.f_type == CGROUP2_SUPER_MAGIC;
+    if (cgroup2) {
+        check_equal(closes(nvm::provider::open_ebpf_target(whole, none, "/sys/fs/cgroup", 0)), std::uint32_t{0},
+                    "the cgroup v2 root");
+    }
+    check_equal(closes(nvm::provider::open_ebpf_target(whole, none, "/proc/self/ns/net", 0)),
+                host_error::not_a_directory, "a namespace file is no cgroup");
+
+    // The file grant, as for a Unix socket path: none, or a prefix the path
+    // is outside of, is CapabilityDenied whether or not the path exists.
+    nvm::Capabilities no_files = whole;
+    no_files.fs = false;
+    check_equal(closes(nvm::provider::open_ebpf_target(no_files, none, "/proc/self/ns/net", 2)),
+                host_error::capability_denied, "without the file grant");
+    const std::vector<nvm::ResolvedPath> limited{nvm::resolve_path(allowed.string(), true)};
+    check_equal(closes(nvm::provider::open_ebpf_target(whole, limited, "/proc/self/ns/net", 2)),
+                host_error::capability_denied, "outside the prefix");
+    check_equal(closes(nvm::provider::open_ebpf_target(whole, limited, (dir.path() / "missing").string(), 2)),
+                host_error::capability_denied, "a missing path outside the prefix");
+    check_equal(closes(nvm::provider::open_ebpf_target(whole, limited, fifo.string(), 2)), host_error::invalid_input,
+                "inside the prefix the type check follows");
+    fs::create_symlink("/proc/self/ns/net", allowed / "escape");
+    check_equal(closes(nvm::provider::open_ebpf_target(whole, limited, (allowed / "escape").string(), 2)),
+                host_error::capability_denied, "a link inside the prefix that leads outside");
+    check_equal(closes(nvm::provider::open_ebpf_target(whole, none, "", 2)), host_error::invalid_input, "no path");
+    // Inside a prefix the targets open: a namespace file is a link the
+    // kernel resolves itself (net:[inode]), and a cgroup a plain directory.
+    const std::vector<nvm::ResolvedPath> namespaces{nvm::resolve_path("/proc/self/ns", true)};
+    check_equal(closes(nvm::provider::open_ebpf_target(whole, namespaces, "/proc/self/ns/net", 2)), std::uint32_t{0},
+                "a namespace file inside the prefix");
+    check_equal(closes(nvm::provider::open_ebpf_target(whole, limited, "/proc/self/ns/net", 2)),
+                host_error::capability_denied, "the namespace link outside the prefix");
+    // An ordinary link to a namespace file is followed and checked as usual.
+    check_equal(closes(nvm::provider::open_ebpf_target(whole, limited, (allowed / "escape").string(), 2)),
+                host_error::capability_denied, "a planted link to a namespace file");
+    // The same link outside procfs is not taken as a namespace link.
+    fs::create_symlink("net:[4026531840]", allowed / "magic-looking");
+    check_equal(closes(nvm::provider::open_ebpf_target(whole, limited, (allowed / "magic-looking").string(), 2)),
+                host_error::not_found, "a link whose text looks like a namespace's, outside procfs");
+    if (cgroup2) {
+        const std::vector<nvm::ResolvedPath> cgroup_prefix{nvm::resolve_path("/sys/fs/cgroup", true)};
+        check_equal(closes(nvm::provider::open_ebpf_target(whole, cgroup_prefix, "/sys/fs/cgroup", 0)),
+                    std::uint32_t{0}, "a cgroup inside the prefix");
+    }
+
+    // At most 64 attachments per program, and none twice.
+    Object program;
+    program.program = true;
+    const auto file = [](std::uint64_t inode) {
+        Object::Attachment attachment;
+        attachment.device = 7;
+        attachment.inode = inode;
+        return attachment;
+    };
+    Object::Attachment map;
+    map.map = 3;
+    check(!nvm::provider::ebpf_attachment_refusal(program, file(1)).has_value(), "the first attachment");
+    program.attachments.push_back(file(1));
+    program.attachments.push_back(map);
+    check_equal(nvm::provider::ebpf_attachment_refusal(program, file(1)).value_or(0), host_error::already_exists,
+                "the same file again");
+    check_equal(nvm::provider::ebpf_attachment_refusal(program, map).value_or(0), host_error::already_exists,
+                "the same map again");
+    Object::Attachment other_map;
+    other_map.map = 4;
+    check(!nvm::provider::ebpf_attachment_refusal(program, other_map).has_value(), "another map");
+    check(!nvm::provider::ebpf_attachment_refusal(program, file(2)).has_value(), "another file");
+    while (program.attachments.size() < nvm::provider::max_ebpf_attachments) {
+        program.attachments.push_back(file(100 + program.attachments.size()));
+    }
+    check_equal(nvm::provider::ebpf_attachment_refusal(program, file(2)).value_or(0), host_error::other,
+                "a 65th attachment");
+}
+#endif
 
 // UDP segmentation offload and receive coalescing, Multipath TCP, and
 // splice through a pipe (src/nvm/socket_provider.cpp). Each is a Linux

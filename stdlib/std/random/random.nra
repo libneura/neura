@@ -3,12 +3,15 @@ import Std.Core.Internal.HostError as host_error;
 import Std.Math.Math as maths;
 import * from Std.Core.Result;
 import Std.Core.UInt64 as uint64s;
+import * from Std.Random.RandomSource;
 
-/// @brief A seeded pseudo-random generator: xoshiro256** over four uint64 words, seeded by SplitMix64
-/// (Stdlib.md section 12.2).
+/// @brief A pseudo-random generator: xoshiro256** over four uint64 words (Stdlib.md section 12.2).
 ///
 /// Every wrapping operation follows the uint64 recipes of section 7.2. The same seed gives the same results
-/// from every member on every runtime. Not suitable for secrets.
+/// from every member on every runtime, and no member makes a host request, so a `Random` works inside a
+/// parallel map and anywhere else host requests are refused. It is not suitable for secrets or for any value a
+/// peer must not predict: four consecutive outputs reveal its whole state, and with it every earlier and later
+/// output. For those, pass `Std.Random.SecureRandom.create()` where a `RandomSource` is taken.
 /// @see [Std.Random.Random](https://github.com/libneura/neura/wiki/Stdlib-Random-Random)
 .Since("0.1.0")
 export let Random = module (
@@ -17,7 +20,7 @@ export let Random = module (
 
     /// @brief A deterministic xoshiro256** generator with an optional cached normal sample.
     .[Final, NotThreadSafe]
-    export let Random = class (
+    export let Random = class implements RandomSource (
         /// @brief The first word of the xoshiro256** state.
         let s0: uint64;
         /// @brief The second word of the xoshiro256** state.
@@ -186,30 +189,46 @@ export let Random = module (
     /// @brief Requests the specified byte count from the entropy provider.
     let fill_entropy = func(count: int) -> FillOutcome host("neura.entropy.fill", 1);
 
-    /// @brief Seeds with 8 bytes from neura.entropy.fill, read as a little-endian uint64. Needs the entropy
+    /// @brief A xoshiro256** generator whose four state words are 32 bytes from neura.entropy.fill, each read as a
+    /// little-endian uint64 (all zero, which xoshiro256** cannot leave, is InvalidData). Each run gets other
+    /// output, but the generator is not cryptographic and not suitable for secrets or for values a peer must not
+    /// predict: four consecutive outputs reveal its state. Use `SecureRandom.create()` for those. Needs the entropy
     /// capability; a denied or failed request is an Io error (CapabilityDenied when denied).
     .NoDiscard
-    export let from_entropy = func -> Result<Random> => match (fill_entropy(8)) {
+    export let from_entropy = func -> Result<Random> => match (fill_entropy(32)) {
         FillOutcome.Ok(bytes) => seeded_from(bytes),
         FillOutcome.Error(code) => Result<Random>.Err(host_error.io(code, "entropy request failed", "")),
     };
 
-    /// @brief Interprets eight entropy bytes as a little-endian seed.
+    /// @brief Interprets 32 entropy bytes as the four state words.
     let seeded_from = func(bytes: uint8[list]) -> Result<Random> {
-        if (bytes.length != 8) {
-            last wrong = Error.Io {
-                kind: IoErrorKind.InvalidData, message: "entropy source returned " + bytes.length.to_string() + " bytes",
-                path: ""
-            };
-            return Result<Random>.Err(wrong);
+        if (bytes.length != 32) {
+            return Result<Random>.Err(invalid_entropy("entropy source returned " + bytes.length.to_string()
+                + " bytes"));
         }
-        let seed: uint64 = 0;
-        let i = 7;
-        while (i >= 0) {
-            seed = (seed << 8) | (bytes[i] as uint64);
+        last a = little_endian(bytes, 0);
+        last b = little_endian(bytes, 8);
+        last c = little_endian(bytes, 16);
+        last d = little_endian(bytes, 24);
+        if ((a | b | c | d) == 0) {
+            return Result<Random>.Err(invalid_entropy("entropy source returned only zero bytes"));
+        }
+        return Result<Random>.Ok(new Random(Seal.Token, a, b, c, d));
+    };
+
+    /// @brief An InvalidData error for an unusable entropy response.
+    let invalid_entropy = func(message: string) -> Error => Error.Io { kind: IoErrorKind.InvalidData, message: message,
+        path: "" };
+
+    /// @brief Eight bytes from `start` as a little-endian uint64.
+    let little_endian = func(bytes: uint8[list], start: int) -> uint64 {
+        let word: uint64 = 0;
+        let i = start + 7;
+        while (i >= start) {
+            word = (word << 8) | (bytes[i] as uint64);
             i--;
         }
-        return Result<Random>.Ok(seeded(seed));
+        return word;
     };
 
     /// @brief The SplitMix64 output function for a state.

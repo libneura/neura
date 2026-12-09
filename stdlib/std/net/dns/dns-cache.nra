@@ -1,6 +1,7 @@
 import * from Std.Time.Clock;
 import Std.Time.Duration as durations;
 import Std.Net.Dns.Message as messages;
+import Std.Net.Dns.Name as names;
 import * from Std.Core.Result;
 import Std.Collections.TreeMap as tree_maps;
 import Std.Text.Strings as strings;
@@ -178,7 +179,7 @@ export let DnsCache = module (
         /// has no SOA and nothing was stored.
         export let put_negative = func(question: messages.Question, name_error: bool,
             authority: messages.ResourceRecord[list]) -> int64 {
-            last ttl = negative_ttl(authority);
+            last ttl = negative_ttl(question.name, authority);
             if (ttl < 0) {
                 return -1;
             }
@@ -291,14 +292,19 @@ export let DnsCache = module (
         };
     );
 
-    /// @brief The negative TTL of an authority section: the smaller of the first SOA record's TTL and its
-    /// MINIMUM (RFC 2308 sections 3 and 5), or -1 when there is no SOA.
+    /// @brief The negative TTL of an authority section for `name`: the smaller of the TTL and the MINIMUM of the
+    /// first SOA record whose owner is `name` or an ancestor of it (RFC 2308 sections 3 and 5), or -1 when there is
+    /// no such SOA. An SOA for another zone does not count. A MINIMUM with the top bit set counts as 0, as such a
+    /// TTL does (RFC 2181 section 8).
     .NoDiscard
-    export let negative_ttl = func(authority: messages.ResourceRecord[list]) -> int64 {
+    export let negative_ttl = func(name: names.DnsName, authority: messages.ResourceRecord[list]) -> int64 {
         for (let resource_record in authority) {
             match (resource_record.data) {
                 messages.RecordData.Soa { mname, rname, serial, refresh, retry, expire, minimum } => {
-                    return if (resource_record.ttl < minimum) resource_record.ttl else minimum;
+                    if (name.is_within(resource_record.name)) {
+                        last floor = if (minimum > 2147483647) 0 else minimum;
+                        return if (resource_record.ttl < floor) resource_record.ttl else floor;
+                    }
                 },
                 _ => {
                 },

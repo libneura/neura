@@ -431,6 +431,8 @@ struct DebugValue {
     std::string text;
     std::size_t children = 0;
     std::uint32_t layout = nvr::absent;
+    // Set when `text` shows only the start of a string.
+    bool shortened = false;
 };
 
 struct DebugFrame {

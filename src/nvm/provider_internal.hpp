@@ -94,6 +94,10 @@ struct StandardServices::Tables {
             bool link = false;
             // The map's ID when the target is a map (SkMsg), or 0.
             std::int64_t map = 0;
+            // The file a cgroup or namespace target named (st_dev, st_ino),
+            // which a second attachment to it repeats.
+            std::uint64_t device = 0;
+            std::uint64_t inode = 0;
         };
         int descriptor = -1;
         bool program = false;
@@ -200,6 +204,32 @@ bool readable_now(NativeSocket socket);
 // it; a service that takes a path without prefixes applies it itself.
 std::uint32_t windows_path_error(std::string_view path);
 #endif
+
+// A file-system path that a service other than the file services names: a
+// pathname Unix-domain socket, an eBPF attach target. `path` is the text to
+// hand to the system, or `error` says why the file grant refuses it.
+struct GrantedPath {
+    std::string path;
+    std::uint32_t error = 0;
+};
+// The file grant's check for such a path, made before any system call uses
+// it: without the fs capability CapabilityDenied; text the system cannot take
+// InvalidInput; under --allow-fs prefixes the path is resolved (resolve_path,
+// the resolver of the file services) and must lie within a prefix, or the
+// answer is CapabilityDenied whether or not the path exists. `follow_last` is
+// false for a name the call creates (a socket bind) and true for one it
+// opens or reaches (a connect). With prefixes, `path` is the resolved text.
+GrantedPath granted_path(const Capabilities& capabilities, const std::vector<ResolvedPath>& prefixes,
+                         const std::string& path, bool follow_last);
+
+// Whether the system's resolver would read `host` as a numeric address that
+// the library's parsers (Std.Net.Core.IpAddr) do not accept: the inet_aton
+// shorthands such as "127.1", "2130706433", "0x7f.0.0.1" or "0177.0.0.1".
+// The address services treat such text as a host name, which no name
+// service answers (NotFound), so a program that checked a host with the
+// library reaches only what it checked. The forms inet_pton takes, an IPv6
+// address with a "%zone" included, are numeric addresses as before.
+bool numeric_shorthand(const std::string& host);
 
 using Adder = std::function<void(HostSignature, FunctionService::Handler)>;
 // Adds version 1 and cancellable version 2, or a later version alone.
@@ -313,17 +343,46 @@ std::optional<std::pair<std::string, std::int32_t>> socket_address_text(const vo
 // neura.net.unix.seqpacket.*: Unix-domain SOCK_SEQPACKET sockets, on Linux;
 // Unsupported elsewhere. `cancellable` adds a service as it is given, at its
 // own version, overlapping and cancellable.
+// A pathname socket also needs the file grant for its path (granted_path);
+// `prefixes` must outlive the services.
 void add_seqpacket_services(const Adder& add, const OverlapAdder& cancellable, StandardServices::Tables& tables,
-                            const Capabilities& capabilities);
+                            const Capabilities& capabilities, const std::vector<ResolvedPath>& prefixes);
 void add_socket_services(const Adder& add, const OverlapAdder& overlap, StandardServices::Tables& tables,
-                         const Capabilities& capabilities);
+                         const Capabilities& capabilities, const std::vector<ResolvedPath>& prefixes);
 // TLS client and server streams (OpenSSL when built with NEURA_NVM_TLS).
 void add_tls_services(const Adder& add, const OverlapAdder& cancellable, StandardServices::Tables& tables,
                       const Capabilities& capabilities,
                       const std::vector<ResolvedPath>& prefixes);
 void close_tls(StandardServices::Tables& tables);
 // neura.net.ebpf.* (ebpf and net groups; Linux, Unsupported elsewhere).
-void add_ebpf_services(const Adder& add, StandardServices::Tables& tables, const Capabilities& capabilities);
+void add_ebpf_services(const Adder& add, StandardServices::Tables& tables, const Capabilities& capabilities,
+                       const std::vector<ResolvedPath>& prefixes);
+
+// The most attachments one eBPF program holds; another is refused (Other).
+inline constexpr std::size_t max_ebpf_attachments = 64;
+
+// The cgroup directory (target 0) or network namespace file (target 2) of
+// neura.net.ebpf.prog_attach, opened: the descriptor and the file's identity,
+// or the error. The path needs the file grant as a Unix socket path does
+// (granted_path, which is where a descriptor-based check plugs in); it is
+// opened without blocking (a FIFO cannot stall the call) and must be a
+// cgroup v2 directory or an nsfs file (4 otherwise). A /proc/<pid>/ns link,
+// which resolves to no path, is checked at its own place in procfs. Linux
+// only.
+struct EbpfTarget {
+    int descriptor = -1;
+    std::uint64_t device = 0;
+    std::uint64_t inode = 0;
+    std::uint32_t error = 0;
+};
+EbpfTarget open_ebpf_target(const Capabilities& capabilities, const std::vector<ResolvedPath>& prefixes,
+                            const std::string& path, std::int32_t target);
+
+// Why a program may not take `candidate`: Other when it holds
+// max_ebpf_attachments already, AlreadyExists when it is attached to the same
+// map or file already; nothing when it may.
+std::optional<std::uint32_t> ebpf_attachment_refusal(const StandardServices::Tables::EbpfObject& program,
+                                                     const StandardServices::Tables::EbpfObject::Attachment& candidate);
 void close_ebpf(StandardServices::Tables& tables);
 // The hand-off of accepted connections between tasks (neura.net.handoff.*).
 void add_handoff_services(const Adder& add, StandardServices::Tables& tables, const Capabilities& capabilities);

@@ -298,6 +298,8 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 
 ### Security
 
+- `Std.Net.Rpc.Deadline.after` and `of_request` clamp a deadline to the clock's largest reading, and `Deadline.remaining` to `Duration.Max`, so a `grpc-timeout` of `99999999H` (or `2562047H` once the monotonic clock has run for 47 minutes) gives the latest deadline. The addition overflowed, and that trap ended the server.
+
 ### Known limitations
 
 - This version carries the first part of the language revision: tags without `#`, the modifier words, import statements, the constructor and override rules, the expression forms, byte literals, parenthesised tuples, comparisons written out, `&` marks and `+` for strings. The second part is not in it and will change valid programs again: class types that exclude `nil` with `T?` for the optional, value and anonymous records, the removal of hooks, one `match`, the concrete collection types, and the meanings of `const`, `let` and `last`. [Feature status](docs/lang/Status.md)

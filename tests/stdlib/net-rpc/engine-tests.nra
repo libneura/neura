@@ -22,6 +22,7 @@ import Std.Net.Service as services;
 import Std.Net.Rpc.Status as statuses;
 import Std.Text.Strings as strings;
 import Std.Test as test;
+import Std.Net.Rpc.Timeout as timeouts;
 import Std.Core.Unit as unit;
 import Std.Net.Rpc.GrpcWeb as web;
 
@@ -355,6 +356,28 @@ let EngineTests = module (
         last server_deadline = test.assert_some<deadlines.Deadline>(test.assert_ok<optional.Optional<deadlines.Deadline>>(
             deadlines.of_request(clock, incoming)));
         test.assert_equal_int64(2000, test.assert_ok<duration.Duration>(server_deadline.remaining(clock)).to_millis());
+    };
+
+    // The largest grpc-timeout a peer may send, and one just under the clamp after the monotonic clock has run for
+    // an hour, give the latest deadline instead of overflowing the reading.
+    export let test_deadline_of_extreme_timeouts = func {
+        last clock = fixed_clock.of(instant.of_epoch_seconds(1700000000, 0));
+        clock.advance(duration.of_hours(1));
+        for (let text in ["99999999H", "2562047H", "99999999M"]) {
+            last span = test.assert_ok<duration.Duration>(timeouts.parse(text));
+            last incoming = calls.unary_request(echo_path(), new, meta.empty(), optional.Optional<duration.Duration>.Some(span));
+            last deadline = test.assert_some<deadlines.Deadline>(test.assert_ok<optional.Optional<deadlines.Deadline>>(
+                deadlines.of_request(clock, incoming)));
+            test.assert(!test.assert_ok<bool>(deadline.is_expired(clock)));
+            test.assert(test.assert_ok<duration.Duration>(deadline.remaining(clock)).to_nanos() > 0);
+        }
+        last latest = test.assert_ok<deadlines.Deadline>(deadlines.after(clock, duration.Max));
+        test.assert(latest.at.equals(duration.Max));
+        test.assert(test.assert_ok<duration.Duration>(latest.remaining(clock)).equals(duration.Max.minus(duration.of_hours(1))));
+        // A deadline at the earliest reading has passed, and what is left of it is the most negative duration.
+        last earliest = test.assert_ok<deadlines.Deadline>(deadlines.after(clock, duration.Min));
+        test.assert(test.assert_ok<bool>(earliest.is_expired(clock)));
+        test.assert(test.assert_ok<duration.Duration>(earliest.remaining(clock)).equals(duration.Min));
     };
 
     export let test_deadline_over_channel = func {

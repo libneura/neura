@@ -220,7 +220,8 @@ Status migrate(Pool& pool, const std::vector<Migration>& migrations, bool apply,
     }
 }
 
-LocalSql::LocalSql(const std::vector<std::string>& options) {
+LocalSql::LocalSql(const std::vector<std::string>& options, const std::optional<std::string>& memory_bytes) {
+    if (memory_bytes) set_memory_bytes(parse_memory_bytes("--sql-memory-bytes", *memory_bytes));
     if (options.empty()) return;
     std::vector<PoolConfig> pools;
     std::map<std::string, fs::path, std::less<>> directories;

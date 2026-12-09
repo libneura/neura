@@ -78,6 +78,8 @@ struct Options {
     bool task_safety = false;
     // run and test: --sql-pool <name>=<url> (docs/runtime/Sql.md).
     std::vector<std::string> sql_pools;
+    // run and test: --sql-memory-bytes <n>, the bound on SQLite's memory.
+    std::optional<std::string> sql_memory_bytes;
     // check --show-derived[=Name]: print the derived codec modules (empty: all of them).
     std::optional<std::string> show_derived;
     // check --fix: apply machine-applicable suggestions in place.

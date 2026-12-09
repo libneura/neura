@@ -1470,7 +1470,7 @@ if(BUILD_TESTING AND NEURA_SDK)
         endif()
         target_include_directories(neura_worker_call_fuzz PRIVATE src)
         neura_target_defaults(neura_worker_call_fuzz)
-        add_test(NAME server-worker-call-fuzz COMMAND neura_worker_call_fuzz run --seed 1 --iterations 20000)
+        add_test(NAME server-worker-call-fuzz COMMAND neura_worker_call_fuzz run --seed 1 --iterations 20000 --large-values)
         set_tests_properties(server-worker-call-fuzz PROPERTIES TIMEOUT 300)
     endif()
 

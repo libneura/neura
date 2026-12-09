@@ -15,9 +15,11 @@
 
 #include <sqlite3.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <mutex>
+#include <stdexcept>
 
 namespace neura::sql {
 
@@ -343,7 +345,8 @@ public:
         case SQLITE_NOMEM:
             return Status::failure(host_error::too_large,
                                    "the statement needs more memory than SQLite may hold in this host (" +
-                                       std::to_string(sqlite_heap_bytes) + " bytes for every pool together)");
+                                       std::to_string(sqlite3_hard_heap_limit64(-1)) +
+                                       " bytes for every pool together)");
         case SQLITE_ERROR:
         case SQLITE_MISMATCH:
         case SQLITE_RANGE:
@@ -588,7 +591,7 @@ std::string sqlite_path(const PoolConfig& config) { return config.url.substr(7);
 
 } // namespace
 
-// SQLite's memory in this host is bounded as a whole (sqlite_heap_bytes):
+// SQLite's memory in this host is bounded as a whole (set_memory_bytes):
 // SQLite counts its allocations only with its memory statistics on, which
 // the build leaves off by default, so they are turned on before SQLite is
 // first used. The bound is process-wide, the only form SQLite has: a
@@ -606,10 +609,24 @@ static bool bound_sqlite_memory() {
         void* probe = sqlite3_malloc(64);
         bounded = probe && sqlite3_memory_used() > 0;
         sqlite3_free(probe);
-        sqlite3_hard_heap_limit64(static_cast<sqlite3_int64>(sqlite_heap_bytes));
-        sqlite3_soft_heap_limit64(static_cast<sqlite3_int64>(sqlite_heap_bytes / 2));
+        sqlite3_hard_heap_limit64(static_cast<sqlite3_int64>(default_memory_bytes));
+        sqlite3_soft_heap_limit64(static_cast<sqlite3_int64>(default_memory_bytes / 2));
     });
     return bounded;
+}
+
+void set_memory_bytes(std::uint64_t bytes) {
+    if (!bound_sqlite_memory()) throw std::runtime_error("SQLite's memory cannot be bounded in this process");
+    const auto limit = static_cast<sqlite3_int64>(std::clamp(bytes, min_memory_bytes, max_memory_bytes));
+    // The soft limit first, so it never stands above the hard one, which
+    // would leave it without effect.
+    if (limit < sqlite3_hard_heap_limit64(-1)) {
+        sqlite3_soft_heap_limit64(limit / 2);
+        sqlite3_hard_heap_limit64(limit);
+    } else {
+        sqlite3_hard_heap_limit64(limit);
+        sqlite3_soft_heap_limit64(limit / 2);
+    }
 }
 
 Status open_sqlite(const PoolConfig& config, const Wait& wait, std::unique_ptr<Connection>& connection) {

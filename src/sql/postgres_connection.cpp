@@ -360,6 +360,12 @@ public:
         Status status;
         affected = 0;
         while (PGresult* result = next(wait, status)) {
+            if (status.ok() && PQresultStatus(result) == PGRES_SINGLE_TUPLE) {
+                if (auto refused = refuse_row(result); !refused.ok()) {
+                    PQclear(result);
+                    return refused;
+                }
+            }
             if (status.ok()) {
                 status = check(result, wait);
                 // INSERT, UPDATE, DELETE and MERGE count their rows, with or
@@ -373,6 +379,21 @@ public:
             PQclear(result);
         }
         return status;
+    }
+
+    // libpq receives a whole row before returning it, and keeps an input
+    // buffer as large as the largest message it received until the
+    // connection closes. A row larger than the pool's bound on one value is
+    // TooLarge, and the connection is not used again, so the pool closes it
+    // and the memory is given back.
+    Status refuse_row(PGresult* row) {
+        std::size_t size = 0;
+        for (int i = 0; i < PQnfields(row); ++i) size += static_cast<std::size_t>(PQgetlength(row, 0, i));
+        if (size <= max_value_bytes_) return Status::success();
+        broken_ = true;
+        return Status::failure(host_error::too_large, "a row holds more than the pool's bound on one value, " +
+                                                          std::to_string(max_value_bytes_) +
+                                                          " bytes; the connection is closed to give back its memory");
     }
 
     Status open(std::string_view sql, const std::vector<Value>& parameters, const Wait& wait,
@@ -713,7 +734,14 @@ Status PostgresCursor::fetch(std::size_t max, std::size_t budget, const Wait& wa
         if (rows > 0 && bytes + size > budget) break;
         if (size > budget) {
             // One row larger than a page: refused before it is converted,
-            // and skipped, so a cursor goes on with the next row.
+            // and skipped, so a cursor goes on with the next row, unless it
+            // is above the bound on one value.
+            if (auto refused = connection_.refuse_row(pending_); !refused.ok()) {
+                PQclear(pending_);
+                pending_ = nullptr;
+                done_ = true;
+                return refused;
+            }
             PQclear(pending_);
             pending_ = nullptr;
             Status status;

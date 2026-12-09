@@ -274,16 +274,22 @@ std::vector<Sequence> recorded() {
     };
 }
 
-// Calls a hostile worker would choose, run with --large-values: values as
-// large as SQLite allows, built inside the host. They fail the allocation
-// bound while the SQLite connections keep SQLite's default value length
-// (1,000,000,000 bytes), so the CTest entry leaves them out.
+// Calls a hostile worker would choose, run with --large-values: values of
+// 999,999,999 bytes built inside the host, and a sort of as many rows of
+// 900,000 bytes. The server pool's bound on one value (1,000,000 bytes)
+// refuses the first. The sort is held to the host's bound on SQLite's
+// memory: near its soft limit SQLite writes sorted runs to temporary files,
+// and the session's deadline ends the statement. The fuzz host sets that
+// bound to 32 MiB (sql.memory_bytes), below the 64 MiB this fuzzer reports,
+// so the two agree.
 std::vector<Sequence> directed() {
     using Op = nvm::SqlOperation;
     namespace kind = nvm::sql_kind;
     std::vector<Sequence> out;
     for (const auto* text_of : {"SELECT randomblob($1)", "SELECT zeroblob($1)", "SELECT length(zeroblob($1))",
-                                "SELECT length(randomblob($1))", "SELECT hex(zeroblob($1))"}) {
+                                "SELECT length(randomblob($1))", "SELECT hex(zeroblob($1))",
+                                "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < $1) "
+                                "SELECT randomblob(900000) AS b FROM n ORDER BY b"}) {
         out.push_back({sql(1, Op::Acquire, {text("main"), word(0)}),
                        statement(2, Op::Query, 1, text_of, {{kind::integer, 999'999'999, {}}}, 1),
                        sql(3, Op::Release, {word(1)})});
@@ -410,6 +416,7 @@ public:
 #ifdef NEURA_HAS_SQL
         pools.push_back("main=sqlite:" + (directory / "fuzz.sqlite").string());
         settings["sql.main.max_connections"] = "32";
+        settings["sql.memory_bytes"] = std::to_string(32u << 20);
 #endif
         sql_ = std::make_unique<neura::server::SqlHost>(pools, settings, directory);
         std::vector<std::string> messages;

@@ -8,6 +8,7 @@
 #endif
 
 #include <algorithm>
+#include <optional>
 #include <stdexcept>
 
 namespace neura::server {
@@ -45,13 +46,16 @@ SqlHost::SqlHost(const std::vector<std::string>& pool_options, std::map<std::str
             problems += std::string("\n  ") + error.what();
         }
     }
+    std::optional<std::uint64_t> memory_bytes;
     for (auto it = config.begin(); it != config.end();) {
         if (!it->first.starts_with("sql.")) {
             ++it;
             continue;
         }
         try {
-            sql::apply_pool_setting(pools, std::string_view(it->first).substr(4), it->second, base);
+            // The one setting of the process rather than of a pool.
+            if (it->first == "sql.memory_bytes") memory_bytes = sql::parse_memory_bytes(it->first, it->second);
+            else sql::apply_pool_setting(pools, std::string_view(it->first).substr(4), it->second, base);
         } catch (const std::exception& error) {
             problems += std::string("\n  ") + error.what();
         }
@@ -71,6 +75,7 @@ SqlHost::SqlHost(const std::vector<std::string>& pool_options, std::map<std::str
     }
     if (problems.empty()) {
         try {
+            if (memory_bytes) sql::set_memory_bytes(*memory_bytes);
             engine_ = std::make_unique<sql::Engine>(std::move(list));
         } catch (const std::exception& error) {
             problems += std::string("\n  ") + error.what();

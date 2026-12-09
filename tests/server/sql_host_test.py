@@ -259,6 +259,16 @@ def probe_journey(args, port, label, host=None):
         for size in ("1000001", "999999999"):
             status, body = call(args, port, "GET", f"/blob?{size}")
             check(status == 200 and body == b"sql.too_large", f"{label} a {size}-byte value: {status} {body!r}")
+    if host is not None and "sqlite" not in label:
+        # libpq receives a whole row; one above the bound on one value is
+        # refused and its connection closed, and the pool's one connection
+        # is opened again for the next request.
+        status, body = call(args, port, "GET", "/repeat?1000")
+        check(status == 200 and body == b"1000", f"{label} a 1,000-byte text: {status} {body!r}")
+        status, body = call(args, port, "GET", "/repeat?2000000")
+        check(status == 200 and body == b"sql.too_large", f"{label} a 2,000,000-byte row: {status} {body!r}")
+        status, body = call(args, port, "GET", "/count")
+        check(status == 200 and body == b"1", f"{label} the pool works after the row: {status} {body!r}")
     status, body = call(args, port, "GET", "/pool?main")
     check(status == 200, f"{label} pool lookup: {status} {body!r}")
     status, body = call(args, port, "GET", "/pool?other")
@@ -300,7 +310,7 @@ def test_sqlite_probes(args):
     env = {**os.environ, "SQLPROBE_sql.main.url": "leak", "SQLPROBE_sql.main.password": "leak"}
     host = Host(args, image, "--request-timeout", str(PROBE_DEADLINE), "--sql-pool", f"main=sqlite:{database}",
                 "--config", "sql.main.max_connections=1", "--config", "sql.main.acquire_timeout=1",
-                "--config-env-prefix", "SQLPROBE_", env=env)
+                "--config", "sql.memory_bytes=33554432", "--config-env-prefix", "SQLPROBE_", env=env)
     try:
         probe_journey(args, host.port, "sqlite", host)
         started = time.time()

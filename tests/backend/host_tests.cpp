@@ -2622,6 +2622,52 @@ NEURA_TEST(host, sql_sqlite_memory_is_bounded) {
     check_equal(pool.open_connections(), std::size_t{1}, "and kept");
 }
 
+// The bound on SQLite's memory is the process's, set with sql.memory_bytes
+// or --sql-memory-bytes: a statement above a small bound is TooLarge, and
+// the next statement on the same pool and on another works.
+NEURA_TEST(host, sql_sqlite_memory_bound_is_a_setting) {
+    struct Restore {
+        ~Restore() { sql::set_memory_bytes(sql::default_memory_bytes); }
+    } restore;
+    check_equal(sql::parse_memory_bytes("sql.memory_bytes", "8388608"), std::uint64_t{8'388'608}, "the least");
+    for (const std::string text : {"8388607", "17179869185", "x", ""}) {
+        bool refused = false;
+        try {
+            (void)sql::parse_memory_bytes("sql.memory_bytes", text);
+        } catch (const std::exception&) {
+            refused = true;
+        }
+        check(refused, "'" + text + "' is refused");
+    }
+    SqliteFilePool first("sql-heap-setting-a", false, 1'000'000);
+    SqliteFilePool second("sql-heap-setting-b", false, 1'000'000);
+    const auto one = first.acquire();
+    const auto two = second.acquire();
+    std::string wide = "SELECT randomblob(900000)";
+    for (int i = 1; i < 24; ++i) wide += ", randomblob(900000)";
+    check(first.execute(one, wide).completion.success, "21 MB under the default bound");
+    {
+        TemporaryDirectory directory("sql-heap-setting-local");
+        sql::LocalSql local({"main=sqlite:" + (directory / "local.db")}, std::string("16777216"));
+    }
+    const auto answer = first.execute(one, wide);
+    expect_error(answer.completion, host_error::too_large, "21 MB above a bound of 16 MiB");
+    check(answer.detail.find("16777216 bytes for every pool together") != std::string::npos,
+          "names the bound: " + answer.detail);
+    check_equal(first.number(one, "SELECT 1"), std::int64_t{1}, "the same pool works next");
+    check_equal(second.number(two, "SELECT 2"), std::int64_t{2}, "and another pool");
+    first.release(one);
+    second.release(two);
+    check_equal(first.open_connections() + second.open_connections(), std::size_t{2}, "both connections are kept");
+    bool refused = false;
+    try {
+        sql::LocalSql local({}, std::string("1024"));
+    } catch (const std::exception& error) {
+        refused = std::string(error.what()).find("--sql-memory-bytes") != std::string::npos;
+    }
+    check(refused, "--sql-memory-bytes below its range is refused by name");
+}
+
 // A row larger than a page is refused before it is copied: a query fails
 // with TooLarge, and a cursor skips the row and goes on.
 NEURA_TEST(host, sql_sqlite_refuses_a_row_above_a_page) {

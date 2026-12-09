@@ -56,7 +56,8 @@ std::vector<std::optional<IrType>> Lowering::listed_types(const Statement& stmt,
 // name is bound, in order, to its value, so no name is in scope in the
 // values and every value is computed before any name is bound. Each value
 // is a statement of its own, not an element of one tuple, so the count of
-// names has no limit but the file's.
+// names has no limit but the file's. At file level each global is
+// initialized by its value directly, as a single declaration's is.
 void Lowering::listed_declaration(std::vector<IrNode>& instructions, const Statement& stmt, Context& context,
                                   const std::vector<SymbolId>* globals) {
     const auto names = stmt.bindings.size();
@@ -126,11 +127,15 @@ void Lowering::listed_declaration(std::vector<IrNode>& instructions, const State
             continue;
         }
         value_types[index] = types[index].value_or(element.type);
+        // At file level, each global is initialized by its own value, as
+        // the single declarations `let a = x; let b = y;` would be, in the
+        // order of their positions (initialization_order): a value that is a
+        // constant is set before any initializer runs, as for `let a = 5;`.
+        if (globals) {
+            values[index] = std::move(element);
+            continue;
+        }
         values[index] = save_temporary(std::move(element), instructions, context, "$value");
-        // A file's statements run in the order of their positions
-        // (initialization_order): each temporary is set where the statement
-        // begins, before the names, which are bound at their own positions.
-        if (globals) instructions.back().span = stmt.span;
     }
     for (std::size_t index = 0; index < names; ++index) {
         if (!values[index]) continue;

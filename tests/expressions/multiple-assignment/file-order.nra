@@ -1,0 +1,26 @@
+import Std.Io.Console as console;
+import Std.Program as program;
+
+// File-level initializers run in the order of their positions. `early`
+// reads `e` and `f` before their declaration: they are constants, set
+// before any initializer runs, as they would be if declared one by one;
+// `g` and `h` are not, and are read after they are set. A single tuple is
+// evaluated where its declaration stands.
+let note = func(text: string, value: int) -> int {
+    console.print_line(text);
+    return value;
+};
+
+let peek = func() -> int => e + f;
+let early = note("early", peek());
+let e, f = 5, 6;
+let g, h = note("g", 7), note("h", 8);
+let late = note("late", g + h);
+let i, j = (note("tuple", 9), 10);
+
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        console.print_line($"{early} {e} {f} {g} {h} {late} {i} {j}");
+        return program.ExitCode.Ok;
+    };
+);

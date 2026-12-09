@@ -1627,7 +1627,18 @@ NEURA_TEST(format, exit_validation) {
     mutate_logic([](nvr::Image& i) { i.functions[0].blocks[1].exits[0].assignments.push_back({1, {ValueKind::Constant, 1, 0}}); },
                  "a trap exit has no assignments");
     mutate_logic([](nvr::Image& i) { i.functions[0].blocks[1].exits[0].reason = 0; }, "trap reason 0 is not defined");
-    mutate_logic([](nvr::Image& i) { i.functions[0].blocks[1].exits[0].reason = 7; }, "trap reason 7 is not defined");
+    // Reasons 7 and 8 (NVR 1.15) raise the minor version the writer emits,
+    // so the first reason past them is undefined in every version, and 7 is
+    // undefined in an image that declares 1.14.
+    mutate_logic([](nvr::Image& i) { i.functions[0].blocks[1].exits[0].reason = 9; }, "trap reason 9 is not defined");
+    {
+        auto image = logic_model();
+        image.functions[0].blocks[1].exits[0].reason = 7;
+        auto bytes = nvr::encode(image);
+        check_equal(bytes[6], static_cast<std::uint8_t>(nvr::optional_minor_version), "reason 7 is written as 1.15");
+        bytes[6] = nvr::optional_minor_version - 1;
+        expect_rejected(bytes, Kind::Malformed, "declares 1.14");
+    }
     mutate_logic([](nvr::Image& i) {
         auto& exit = i.functions[0].blocks[1].exits[1];
         exit.assignments = {{1, {ValueKind::Constant, 1, 0}}, {1, {ValueKind::Slot, 1, 1}}};
@@ -1812,8 +1823,24 @@ export let Main = module:program.Entry (
     };
 );
 )";
-    const auto image = build_program({path});
-    check_equal(image.minor_version, std::uint16_t{10}, "a list run declares 1.10");
+    auto image = build_program({path});
+    // The library's optional unwraps trap with reasons 7 and 8, which NVR
+    // 1.15 adds. Read as program failures they need nothing newer, and what
+    // remains needs only what a list run needs.
+    bool optional_traps = false;
+    for (auto& function : image.functions)
+        for (auto& block : function.blocks)
+            for (auto& exit : block.exits)
+                if (exit.kind == nvr::ExitKind::Trap &&
+                    exit.reason >= static_cast<std::uint32_t>(nvr::TrapReason::NilReference)) {
+                    exit.reason = static_cast<std::uint32_t>(nvr::TrapReason::ProgramFailure);
+                    optional_traps = true;
+                }
+    check_equal(image.minor_version,
+                optional_traps ? nvr::optional_minor_version : nvr::append_run_minor_version,
+                "the built image declares what its traps and list runs need");
+    image.minor_version = 0;
+    check_equal(nvr::required_minor_version(image), std::uint16_t{10}, "a list run declares 1.10");
     const auto binary = nvr::encode(image);
     check_equal(binary[6], std::uint8_t{10}, "the writer emits 1.10");
     check(nvr::encode(nvr::load(binary)) == binary, "a list run round trips through the loader");

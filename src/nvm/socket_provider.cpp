@@ -125,6 +125,24 @@ HostType option_values() { return HostType(Kind::List, std::vector<HostType>{int
 
 } // namespace
 
+GrantedPath granted_path(const Capabilities& capabilities, const std::vector<ResolvedPath>& prefixes,
+                         const std::string& path, bool follow_last) {
+    if (!capabilities.fs) return {{}, host_error::capability_denied};
+    if (!usable_text(path)) return {{}, host_error::invalid_input};
+    if (prefixes.empty()) {
+#ifdef _WIN32
+        if (const auto refused = windows_path_error(path); refused != 0) return {{}, refused};
+#endif
+        return {path, 0};
+    }
+    const auto resolved = resolve_path(path, follow_last);
+    if (resolved.error != 0) return {{}, resolved.error};
+    for (const auto& prefix : prefixes) {
+        if (resolved.within(prefix)) return {resolved.text(), 0};
+    }
+    return {{}, host_error::capability_denied};
+}
+
 #ifdef _WIN32
 
 // Winsock 2 (W14). UDP, Unix-domain streams (AF_UNIX, Windows 10 1803 and
@@ -203,6 +221,20 @@ std::optional<std::uint32_t> unix_address(const std::string& path, sockaddr_un& 
     if (path.front() == '@' || !platform::is_valid_utf8(path)) return host_error::unsupported;
     std::memcpy(out.sun_path, path.data(), path.size());
     length = static_cast<int>(offsetof(sockaddr_un, sun_path) + path.size() + 1);
+    return std::nullopt;
+}
+
+// unix_address for a service that names a path, after the file grant's check
+// (granted_path): `creating` for bind and listen, which make the name. The
+// system is given the path as the program wrote it: Windows AF_UNIX takes
+// the UTF-8 text, and the check resolved the same text an instant before.
+std::optional<std::uint32_t> granted_unix_address(const Capabilities& capabilities,
+                                                  const std::vector<ResolvedPath>& prefixes, const std::string& path,
+                                                  bool creating, sockaddr_un& out, int& length) {
+    if (const auto failure = unix_address(path, out, length)) return failure;
+    if (const auto granted = granted_path(capabilities, prefixes, path, !creating); granted.error != 0) {
+        return granted.error;
+    }
     return std::nullopt;
 }
 
@@ -325,9 +357,11 @@ bool unsupported_option_error(int error) { return error == WSAENOPROTOOPT || err
 
 } // namespace
 
-void add_socket_transport_services(const Adder& add, StandardServices::Tables& tables, const Capabilities& capabilities) {
+void add_socket_transport_services(const Adder& add, StandardServices::Tables& tables, const Capabilities& capabilities,
+                                   const std::vector<ResolvedPath>& prefixes_in) {
     auto* sockets = &tables;
     const auto* granted = &capabilities;
+    const auto* prefixes = &prefixes_in;
     const auto remember = [sockets](NativeSocket socket, bool listener, bool datagram) {
         const auto id = sockets->next_socket++;
         sockets->sockets[id] = {socket, listener, datagram};
@@ -437,7 +471,9 @@ void add_socket_transport_services(const Adder& add, StandardServices::Tables& t
         const auto& path = request.arguments.at(0).bytes;
         sockaddr_un address{};
         int length = 0;
-        if (const auto failure = unix_address(path, address, length)) return fail(*failure);
+        if (const auto failure = granted_unix_address(*granted, *prefixes, path, false, address, length)) {
+            return fail(*failure);
+        }
         if (const auto failure = start_sockets()) return fail(*failure);
         if (full()) return fail(host_error::other);
         const auto socket = new_socket(AF_UNIX, SOCK_STREAM);
@@ -459,7 +495,10 @@ void add_socket_transport_services(const Adder& add, StandardServices::Tables& t
         if (!granted->net) return denied();
         sockaddr_un address{};
         int length = 0;
-        if (const auto failure = unix_address(request.arguments.at(0).bytes, address, length)) return fail(*failure);
+        if (const auto failure =
+                granted_unix_address(*granted, *prefixes, request.arguments.at(0).bytes, true, address, length)) {
+            return fail(*failure);
+        }
         if (const auto failure = start_sockets()) return fail(*failure);
         if (full()) return fail(host_error::other);
         const auto socket = new_socket(AF_UNIX, SOCK_STREAM);
@@ -761,6 +800,31 @@ HostCompletion unix_address_failure(const std::string& path) {
     return fail(host_error::invalid_input);
 }
 
+// unix_address for a service that names a path, with the file grant's check
+// for a pathname socket (granted_path); an abstract name needs only the
+// network grant. `creating` for bind and listen, which make the name, so its
+// final component is not followed. This is the one place the socket services
+// check a path. Under prefixes the system is given the resolved text the
+// check approved; when that is too long for sun_path, which the program's
+// relative text may not be, it is given the program's text, which names the
+// same object unless the file system changes between the two lookups.
+std::optional<HostCompletion> granted_unix_address(const Capabilities& capabilities,
+                                                   const std::vector<ResolvedPath>& prefixes,
+                                                   const std::string& path, bool creating, sockaddr_un& out,
+                                                   socklen_t& length) {
+    if (!unix_address(path, out, length)) return unix_address_failure(path);
+    if (path.front() == '@') return std::nullopt;
+    const auto granted = granted_path(capabilities, prefixes, path, !creating);
+    if (granted.error != 0) return fail(granted.error);
+    sockaddr_un resolved{};
+    socklen_t resolved_length = 0;
+    if (granted.path != path && unix_address(granted.path, resolved, resolved_length)) {
+        out = resolved;
+        length = resolved_length;
+    }
+    return std::nullopt;
+}
+
 std::string unix_path(const sockaddr_un& address, socklen_t length) {
     const auto offset = offsetof(sockaddr_un, sun_path);
     if (length <= offset) return {};
@@ -869,9 +933,11 @@ int wait_for_events(int descriptor, short events, std::int64_t timeout_nanos) {
 
 } // namespace
 
-void add_socket_transport_services(const Adder& add, StandardServices::Tables& tables, const Capabilities& capabilities) {
+void add_socket_transport_services(const Adder& add, StandardServices::Tables& tables, const Capabilities& capabilities,
+                                   const std::vector<ResolvedPath>& prefixes_in) {
     auto* sockets = &tables;
     const auto* granted = &capabilities;
+    const auto* prefixes = &prefixes_in;
     const auto remember = [sockets](int descriptor, bool listener, bool datagram) {
         const auto id = sockets->next_socket++;
         sockets->sockets[id] = {descriptor, listener, datagram};
@@ -975,8 +1041,9 @@ void add_socket_transport_services(const Adder& add, StandardServices::Tables& t
         if (!granted->net) return denied();
         sockaddr_un address{};
         socklen_t length = 0;
-        if (!unix_address(request.arguments.at(0).bytes, address, length)) {
-            return unix_address_failure(request.arguments.at(0).bytes);
+        if (auto failure =
+                granted_unix_address(*granted, *prefixes, request.arguments.at(0).bytes, false, address, length)) {
+            return *failure;
         }
         if (full()) return fail(host_error::other);
         const int descriptor = new_socket(AF_UNIX, SOCK_STREAM);
@@ -997,8 +1064,9 @@ void add_socket_transport_services(const Adder& add, StandardServices::Tables& t
         if (!granted->net) return denied();
         sockaddr_un address{};
         socklen_t length = 0;
-        if (!unix_address(request.arguments.at(0).bytes, address, length)) {
-            return unix_address_failure(request.arguments.at(0).bytes);
+        if (auto failure =
+                granted_unix_address(*granted, *prefixes, request.arguments.at(0).bytes, true, address, length)) {
+            return *failure;
         }
         if (full()) return fail(host_error::other);
         const int descriptor = new_socket(AF_UNIX, SOCK_STREAM);
@@ -1016,7 +1084,10 @@ void add_socket_transport_services(const Adder& add, StandardServices::Tables& t
         const auto& path = request.arguments.at(0).bytes;
         sockaddr_un address{};
         socklen_t length = 0;
-        if (!path.empty() && !unix_address(path, address, length)) return unix_address_failure(path);
+        // An empty path is an unbound socket, which names no file.
+        if (!path.empty()) {
+            if (auto failure = granted_unix_address(*granted, *prefixes, path, true, address, length)) return *failure;
+        }
         if (full()) return fail(host_error::other);
         const int descriptor = new_socket(AF_UNIX, SOCK_DGRAM);
         if (descriptor < 0) return errno_failure();
@@ -1034,8 +1105,9 @@ void add_socket_transport_services(const Adder& add, StandardServices::Tables& t
         sockaddr_un address{};
         socklen_t length = 0;
         if (!socket || !socket->datagram || socket->raw) return fail(host_error::invalid_input);
-        if (!unix_address(request.arguments.at(1).bytes, address, length)) {
-            return unix_address_failure(request.arguments.at(1).bytes);
+        if (auto failure =
+                granted_unix_address(*granted, *prefixes, request.arguments.at(1).bytes, false, address, length)) {
+            return *failure;
         }
         const auto& bytes = request.arguments.at(2).bytes;
         ssize_t sent;
@@ -2122,8 +2194,8 @@ std::optional<std::pair<std::string, std::int32_t>> socket_address_text(const vo
 }
 
 void add_socket_services(const Adder& add, const OverlapAdder& overlap, StandardServices::Tables& tables,
-                         const Capabilities& capabilities) {
-    add_socket_transport_services(add, tables, capabilities);
+                         const Capabilities& capabilities, const std::vector<ResolvedPath>& prefixes) {
+    add_socket_transport_services(add, tables, capabilities, prefixes);
     auto* table = &tables;
     const auto* granted = &capabilities;
     const auto find = [table](const HostValue& id, bool raw = false) -> StandardServices::Tables::Socket* {
@@ -2412,13 +2484,14 @@ void add_socket_services(const Adder& add, const OverlapAdder& overlap, Standard
 
 
 void add_seqpacket_services(const Adder& add, const OverlapAdder& cancellable, StandardServices::Tables& tables,
-                            const Capabilities& capabilities) {
+                            const Capabilities& capabilities, const std::vector<ResolvedPath>& prefixes_in) {
     const auto listen_signature = signature("neura.net.unix.seqpacket.listen", {text()}, int64());
     const auto connect_signature = signature("neura.net.unix.seqpacket.connect", {text()}, int64());
     const auto receive_signature =
         signature("neura.net.unix.seqpacket.receive", {int64(), int32(), int64()}, tuple({byte_list(), boolean()}));
     auto* table = &tables;
     const auto* granted = &capabilities;
+    [[maybe_unused]] const auto* prefixes = &prefixes_in;
 #ifdef _WIN32
     // Windows AF_UNIX serves streams only.
     const FunctionService::Handler unsupported = [=](const HostRequest&) {
@@ -2468,7 +2541,7 @@ void add_seqpacket_services(const Adder& add, const OverlapAdder& cancellable, S
         const auto& path = request.arguments.at(0).bytes;
         sockaddr_un address{};
         socklen_t length = 0;
-        if (!unix_address(path, address, length)) return unix_address_failure(path);
+        if (auto failure = granted_unix_address(*granted, *prefixes, path, true, address, length)) return *failure;
         if (full()) return fail(host_error::other);
         int descriptor = -1;
         if (auto failure = open_socket(descriptor)) return *failure;
@@ -2490,7 +2563,7 @@ void add_seqpacket_services(const Adder& add, const OverlapAdder& cancellable, S
         const auto& path = request.arguments.at(0).bytes;
         sockaddr_un address{};
         socklen_t length = 0;
-        if (!unix_address(path, address, length)) return unix_address_failure(path);
+        if (auto failure = granted_unix_address(*granted, *prefixes, path, false, address, length)) return *failure;
         if (full()) return fail(host_error::other);
         int descriptor = -1;
         if (auto failure = open_socket(descriptor)) return *failure;

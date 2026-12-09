@@ -1378,6 +1378,142 @@ NEURA_TEST(host, datagram_and_unix_socket_services) {
     check_equal(host.services.open_sockets(), std::size_t{0}, "datagram and unix sockets closed with the run");
 }
 
+// A pathname Unix-domain socket names a file, so every service that binds or
+// reaches one needs the file grant for its path as well as the network
+// grant; an abstract name needs only the network grant. A path outside the
+// --allow-fs prefixes is CapabilityDenied whether or not it exists.
+NEURA_TEST(host, unix_socket_paths_need_the_file_grant) {
+    TemporaryDirectory dir("unixgrant");
+    const auto allowed = dir.path() / "allowed";
+    const auto outside = dir.path() / "outside";
+    fs::create_directories(allowed);
+    fs::create_directories(outside);
+    const auto at = [](const fs::path& p) { return text(p.string()); };
+
+    // A socket outside the prefix, made by a host with the whole file grant.
+    Host maker(everything());
+    const auto outside_stream = maker.call("neura.net.unix.listen", {at(outside / "s.sock")});
+    expect_ok(outside_stream, "listen outside, with the whole grant");
+
+    // The network grant alone reaches no pathname socket.
+    nvm::Capabilities net_only;
+    net_only.net = true;
+    {
+        Host host(net_only);
+        expect_error(host.call("neura.net.unix.connect", {at(outside / "s.sock")}), host_error::capability_denied,
+                     "connect without the file grant");
+        expect_error(host.call("neura.net.unix.listen", {at(allowed / "n.sock")}), host_error::capability_denied,
+                     "listen without the file grant");
+        check(!fs::exists(allowed / "n.sock"), "a refused listen makes no file");
+        expect_error(host.call("neura.net.unix.connect", {text(std::string(200, 'x'))}), host_error::invalid_input,
+                     "a path too long is refused before the grant");
+#ifndef _WIN32
+        expect_error(host.call("neura.net.unix.datagram", {at(allowed / "d.sock")}), host_error::capability_denied,
+                     "datagram bind without the file grant");
+        const auto unbound = host.call("neura.net.unix.datagram", {text("")});
+        expect_ok(unbound, "an unbound datagram socket names no file");
+        expect_error(host.call("neura.net.unix.send_to", {unbound.value, at(outside / "s.sock"), bytes("x")}),
+                     host_error::capability_denied, "send_to without the file grant");
+#endif
+#ifdef __linux__
+        expect_error(host.call("neura.net.unix.seqpacket.listen", {at(allowed / "q.sock")}),
+                     host_error::capability_denied, "seqpacket listen without the file grant");
+        expect_error(host.call("neura.net.unix.seqpacket.connect", {at(outside / "s.sock")}),
+                     host_error::capability_denied, "seqpacket connect without the file grant");
+        const auto abstract_name = "@neura-grant-test-" + std::to_string(::getpid());
+        const auto abstract = host.call("neura.net.unix.listen", {text(abstract_name)});
+        expect_ok(abstract, "an abstract name needs only the network grant");
+        expect_ok(host.call("neura.net.unix.connect", {text(abstract_name)}), "abstract connect, network grant only");
+        const auto abstract_datagram = host.call("neura.net.unix.datagram", {text(abstract_name + "-d")});
+        expect_ok(abstract_datagram, "abstract datagram bind, network grant only");
+        expect_ok(host.call("neura.net.unix.send_to", {unbound.value, text(abstract_name + "-d"), bytes("x")}),
+                  "abstract send_to, network grant only");
+#endif
+    }
+
+    nvm::Capabilities limited;
+    limited.net = limited.fs = true;
+    limited.fs_prefixes = {allowed.string()};
+    Host host(limited);
+    // Inside the prefix every service works.
+    const auto inside = host.call("neura.net.unix.listen", {at(allowed / "s.sock")});
+    expect_ok(inside, "listen inside the prefix");
+    expect_ok(host.call("neura.net.unix.connect", {at(allowed / "s.sock")}), "connect inside the prefix");
+    expect_error(host.call("neura.net.unix.connect", {at(allowed / "none.sock")}), host_error::not_found,
+                 "a missing socket inside the prefix is NotFound");
+    // Outside it nothing does: an existing socket, a missing path and a
+    // missing directory give the same answer, and a refused bind makes no file.
+    for (const auto& target : {outside / "s.sock", outside / "none.sock", outside / "none" / "x.sock",
+                               allowed / ".." / "outside" / "s.sock"}) {
+        expect_error(host.call("neura.net.unix.connect", {at(target)}), host_error::capability_denied,
+                     "connect outside: " + target.string());
+    }
+    expect_error(host.call("neura.net.unix.listen", {at(outside / "planted.sock")}), host_error::capability_denied,
+                 "listen outside the prefix");
+    check(!fs::exists(outside / "planted.sock"), "a listen outside the prefix makes no file");
+#ifndef _WIN32
+    // A link inside the prefix that leads outside is followed by connect.
+    fs::create_symlink(outside / "s.sock", allowed / "link.sock");
+    expect_error(host.call("neura.net.unix.connect", {at(allowed / "link.sock")}), host_error::capability_denied,
+                 "connect through a link that leads outside");
+    fs::create_directory_symlink(outside, allowed / "escape");
+    expect_error(host.call("neura.net.unix.listen", {at(allowed / "escape" / "e.sock")}),
+                 host_error::capability_denied, "listen through a directory link that leads outside");
+    check(!fs::exists(outside / "e.sock"), "no file through the link");
+
+    const auto receiver = host.call("neura.net.unix.datagram", {at(allowed / "d.sock")});
+    expect_ok(receiver, "datagram bind inside the prefix");
+    const auto sender = host.call("neura.net.unix.datagram", {text("")});
+    expect_ok(sender, "unbound datagram socket");
+    check_equal(as_i32(host.call("neura.net.unix.send_to", {sender.value, at(allowed / "d.sock"), bytes("dg")}).value),
+                2, "send_to inside the prefix");
+    expect_error(host.call("neura.net.unix.datagram", {at(outside / "d.sock")}), host_error::capability_denied,
+                 "datagram bind outside the prefix");
+    check(!fs::exists(outside / "d.sock"), "a datagram bind outside makes no file");
+    const auto outside_datagram = maker.call("neura.net.unix.datagram", {at(outside / "od.sock")});
+    expect_ok(outside_datagram, "datagram outside, with the whole grant");
+    for (const auto& target : {outside / "od.sock", outside / "none.sock"}) {
+        expect_error(host.call("neura.net.unix.send_to", {sender.value, at(target), bytes("x")}),
+                     host_error::capability_denied, "send_to outside: " + target.string());
+    }
+#endif
+#ifdef __linux__
+    const auto packets = host.call("neura.net.unix.seqpacket.listen", {at(allowed / "q.sock")});
+    expect_ok(packets, "seqpacket listen inside the prefix");
+    expect_ok(host.call("neura.net.unix.seqpacket.connect", {at(allowed / "q.sock")}), "seqpacket connect inside");
+    const auto outside_packets = maker.call("neura.net.unix.seqpacket.listen", {at(outside / "q.sock")});
+    expect_ok(outside_packets, "seqpacket listen outside, with the whole grant");
+    for (const auto& target : {outside / "q.sock", outside / "none.sock"}) {
+        expect_error(host.call("neura.net.unix.seqpacket.connect", {at(target)}), host_error::capability_denied,
+                     "seqpacket connect outside: " + target.string());
+    }
+    expect_error(host.call("neura.net.unix.seqpacket.listen", {at(outside / "q2.sock")}),
+                 host_error::capability_denied, "seqpacket listen outside");
+    check(!fs::exists(outside / "q2.sock"), "a seqpacket listen outside makes no file");
+#endif
+
+    // A relative path whose resolved form is too long for sun_path still
+    // works inside a relative prefix.
+#ifndef _WIN32
+    const auto deep = allowed / std::string(60, 'd') / std::string(60, 'e');
+    fs::create_directories(deep);
+    const auto previous = fs::current_path();
+    fs::current_path(deep);
+    {
+        nvm::Capabilities relative;
+        relative.net = relative.fs = true;
+        relative.fs_prefixes = {"."};
+        Host inner(relative);
+        check((deep / "r.sock").string().size() >= 108, "the resolved path does not fit in sun_path");
+        expect_ok(inner.call("neura.net.unix.listen", {text("r.sock")}), "relative listen, long resolved path");
+        expect_ok(inner.call("neura.net.unix.connect", {text("r.sock")}), "relative connect, long resolved path");
+        expect_error(inner.call("neura.net.unix.connect", {text("../x.sock")}), host_error::capability_denied,
+                     "relative path outside a relative prefix");
+    }
+    fs::current_path(previous);
+#endif
+}
+
 // UDP segmentation offload and receive coalescing, Multipath TCP, and
 // splice through a pipe (src/nvm/socket_provider.cpp). Each is a Linux
 // feature; elsewhere the services answer unsupported.

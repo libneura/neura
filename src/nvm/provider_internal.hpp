@@ -197,6 +197,23 @@ bool readable_now(NativeSocket socket);
 std::uint32_t windows_path_error(std::string_view path);
 #endif
 
+// A file-system path that a service other than the file services names: a
+// pathname Unix-domain socket, an eBPF attach target. `path` is the text to
+// hand to the system, or `error` says why the file grant refuses it.
+struct GrantedPath {
+    std::string path;
+    std::uint32_t error = 0;
+};
+// The file grant's check for such a path, made before any system call uses
+// it: without the fs capability CapabilityDenied; text the system cannot take
+// InvalidInput; under --allow-fs prefixes the path is resolved (resolve_path,
+// the resolver of the file services) and must lie within a prefix, or the
+// answer is CapabilityDenied whether or not the path exists. `follow_last` is
+// false for a name the call creates (a socket bind) and true for one it
+// opens or reaches (a connect). With prefixes, `path` is the resolved text.
+GrantedPath granted_path(const Capabilities& capabilities, const std::vector<ResolvedPath>& prefixes,
+                         const std::string& path, bool follow_last);
+
 using Adder = std::function<void(HostSignature, FunctionService::Handler)>;
 // Adds version 1 and cancellable version 2, or a later version alone.
 using OverlapAdder = std::function<void(HostSignature, FunctionService::Handler, FunctionService::Begin)>;
@@ -258,10 +275,12 @@ std::optional<std::pair<std::string, std::int32_t>> socket_address_text(const vo
 // neura.net.unix.seqpacket.*: Unix-domain SOCK_SEQPACKET sockets, on Linux;
 // Unsupported elsewhere. `cancellable` adds a service as it is given, at its
 // own version, overlapping and cancellable.
+// A pathname socket also needs the file grant for its path (granted_path);
+// `prefixes` must outlive the services.
 void add_seqpacket_services(const Adder& add, const OverlapAdder& cancellable, StandardServices::Tables& tables,
-                            const Capabilities& capabilities);
+                            const Capabilities& capabilities, const std::vector<ResolvedPath>& prefixes);
 void add_socket_services(const Adder& add, const OverlapAdder& overlap, StandardServices::Tables& tables,
-                         const Capabilities& capabilities);
+                         const Capabilities& capabilities, const std::vector<ResolvedPath>& prefixes);
 // TLS client and server streams (OpenSSL when built with NEURA_NVM_TLS).
 void add_tls_services(const Adder& add, const OverlapAdder& cancellable, StandardServices::Tables& tables,
                       const Capabilities& capabilities,

@@ -259,7 +259,16 @@ public:
     CheckedPath(CheckedPath&& other) noexcept
         : directory(std::exchange(other.directory, AT_FDCWD)), name(std::move(other.name)), error(other.error),
           restricted(other.restricted) {}
-    CheckedPath& operator=(CheckedPath&&) = delete;
+    CheckedPath& operator=(CheckedPath&& other) noexcept {
+        if (this != &other) {
+            if (directory >= 0) ::close(directory);
+            directory = std::exchange(other.directory, AT_FDCWD);
+            name = std::move(other.name);
+            error = other.error;
+            restricted = other.restricted;
+        }
+        return *this;
+    }
     ~CheckedPath() {
         if (directory >= 0) ::close(directory);
     }
@@ -363,8 +372,9 @@ inline constexpr std::size_t max_ebpf_attachments = 64;
 
 // The cgroup directory (target 0) or network namespace file (target 2) of
 // neura.net.ebpf.prog_attach, opened: the descriptor and the file's identity,
-// or the error. The path needs the file grant as a Unix socket path does
-// (granted_path, which is where a descriptor-based check plugs in); it is
+// or the error. The path needs the file grant as a Unix socket path does:
+// under prefixes it is walked with check_path_at and opened from the checked
+// directory; it is
 // opened without blocking (a FIFO cannot stall the call) and must be a
 // cgroup v2 directory or an nsfs file (4 otherwise). A /proc/<pid>/ns link,
 // which resolves to no path, is checked at its own place in procfs. Linux

@@ -49,6 +49,7 @@
 #include <poll.h>
 #include <sys/ioctl.h>
 #include <sys/socket.h>
+#include <sys/un.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #ifdef __linux__
@@ -1699,6 +1700,69 @@ NEURA_TEST(host, unix_socket_paths_need_the_file_grant) {
 #endif
 }
 
+#if defined(__linux__) || defined(__APPLE__)
+// Under prefixes a pathname socket is checked as the file services check a
+// path: a directory of the path replaced by a link after the resolution is
+// refused when it is walked, and one replaced after the walk is not followed,
+// because bind and connect are given the name below the walked directory's
+// descriptor. Either way no socket is made or reached beside the link's
+// target.
+NEURA_TEST(host, unix_socket_paths_refuse_a_directory_swapped_after_the_check) {
+    TemporaryDirectory dir("unixswap");
+    const auto allowed = dir.path() / "allowed";
+    const auto outside = dir.path() / "outside";
+    fs::create_directories(allowed / "d");
+    fs::create_directories(outside);
+    const auto at = [](const fs::path& p) { return text(p.string()); };
+    const auto swap_d = [&] {
+        fs::rename(allowed / "d", allowed / "d.checked");
+        fs::create_directory_symlink(outside, allowed / "d");
+    };
+    const auto restore_d = [&] {
+        fs::remove(allowed / "d");
+        fs::rename(allowed / "d.checked", allowed / "d");
+    };
+    Host maker(everything());
+    expect_ok(maker.call("neura.net.unix.listen", {at(outside / "c.sock")}), "a socket outside, whole grant");
+
+    nvm::Capabilities limited;
+    limited.net = limited.fs = true;
+    limited.fs_prefixes = {allowed.string()};
+    Host host(limited);
+    // Swapped between the resolution and the walk.
+    for (const auto* service : {"neura.net.unix.listen", "neura.net.unix.datagram", "neura.net.unix.connect"}) {
+        const auto name = std::string(service).ends_with("connect") ? "c.sock" : "b.sock";
+        {
+            SwapAfterCheck swap(std::string("d/") + name, swap_d);
+            expect_error(host.call(service, {at(allowed / "d" / name)}), host_error::capability_denied,
+                         std::string(service) + ", swapped after the check");
+        }
+        restore_d();
+        check(!fs::exists(outside / "b.sock"), std::string("no socket beside the link's target: ") + service);
+    }
+    // Swapped after the walk: the address the services hand to bind names
+    // the walked directory, so the socket is made there.
+    const std::vector<nvm::ResolvedPath> resolved_prefixes{nvm::resolve_path(allowed.string(), true)};
+    auto held = nvm::provider::check_path_at(limited, resolved_prefixes, (allowed / "d" / "g.sock").string(), false);
+    check_equal(held.error, 0u, "check of g.sock");
+    swap_d();
+    const auto through = held.descriptor_path();
+    sockaddr_un address{};
+    address.sun_family = AF_UNIX;
+    check(!through.empty() && through.size() < sizeof address.sun_path, "a descriptor path that fits");
+    std::memcpy(address.sun_path, through.c_str(), through.size() + 1);
+    const int socket = ::socket(AF_UNIX, SOCK_STREAM, 0);
+    check(::bind(socket, reinterpret_cast<sockaddr*>(&address), sizeof address) == 0, "bind through the descriptor");
+    ::close(socket);
+    check(fs::exists(allowed / "d.checked" / "g.sock"), "the socket is in the walked directory");
+    check(!fs::exists(outside / "g.sock"), "and not beside the link's target");
+    restore_d();
+    // Unchanged paths still work.
+    expect_ok(host.call("neura.net.unix.listen", {at(allowed / "d" / "f.sock")}), "listen, unchanged");
+    expect_ok(host.call("neura.net.unix.connect", {at(allowed / "d" / "f.sock")}), "connect, unchanged");
+}
+#endif
+
 #ifdef __linux__
 // neura.net.ebpf.prog_attach cannot run here (it needs CAP_BPF and a loaded
 // program), so its two checks are tested as the service calls them.
@@ -1769,6 +1833,22 @@ NEURA_TEST(host, ebpf_attach_targets_are_checked) {
     fs::create_symlink("net:[4026531840]", allowed / "magic-looking");
     check_equal(closes(nvm::provider::open_ebpf_target(whole, limited, (allowed / "magic-looking").string(), 2)),
                 host_error::not_found, "a link whose text looks like a namespace's, outside procfs");
+    // A directory of the path replaced by a link after the check, here to a
+    // directory outside whose entry leads to a namespace file: the target is
+    // opened from the walked directory without following a link, so it is
+    // refused instead of opened.
+    fs::create_directories(allowed / "sub");
+    fs::create_directories(dir.path() / "elsewhere");
+    ::mkfifo((allowed / "sub" / "target").c_str(), 0600);
+    fs::create_symlink("/proc/self/ns/net", dir.path() / "elsewhere" / "target");
+    {
+        SwapAfterCheck swap("sub/target", [&] {
+            fs::rename(allowed / "sub", allowed / "sub.checked");
+            fs::create_directory_symlink(dir.path() / "elsewhere", allowed / "sub");
+        });
+        check_equal(closes(nvm::provider::open_ebpf_target(whole, limited, (allowed / "sub" / "target").string(), 2)),
+                    host_error::capability_denied, "a directory swapped for a link after the check");
+    }
     if (cgroup2) {
         const std::vector<nvm::ResolvedPath> cgroup_prefix{nvm::resolve_path("/sys/fs/cgroup", true)};
         check_equal(closes(nvm::provider::open_ebpf_target(whole, cgroup_prefix, "/sys/fs/cgroup", 0)),

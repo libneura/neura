@@ -784,8 +784,8 @@ CheckedPath provider::check_path_at(const Capabilities& capabilities, const std:
         checked.error = host_error::invalid_input;
         return checked;
     }
-    if (!walk) return checked;
     if (prefixes.empty()) {
+        if (!walk) return checked;
         checked.name = path;
         if (fs_checked_hook) fs_checked_hook(path);
         return checked;

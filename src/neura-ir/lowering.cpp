@@ -4430,6 +4430,15 @@ SymbolId Lowering::select_overload(SymbolId group, const Expr& expr, std::size_t
         }
         return strictly_better;
     };
+    // An argument is converted only where no alternative takes the
+    // arguments as written (Types.md, Conversions): an alternative that
+    // needs no conversion wins, and one that needs one is chosen, with
+    // E0584, only where none applies without.
+    const auto converts = [](const Match& match) {
+        return std::ranges::any_of(match.casts, [](SymbolId cast) { return cast != no_symbol; });
+    };
+    if (std::ranges::any_of(matches, [&](const Match& match) { return !converts(match); }))
+        std::erase_if(matches, converts);
     std::vector<const Match*> best;
     for (const auto& match : matches) {
         if (std::ranges::none_of(matches, [&](const Match& other) { return better(other, match); }))

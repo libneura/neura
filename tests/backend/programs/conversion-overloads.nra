@@ -1,0 +1,37 @@
+// An argument is converted only where no alternative takes it as
+// written: an alternative that applies without a conversion wins.
+import { Convertible } from Std.Core.Convertible;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Meters = class implements Convertible<int64> (
+    export let init = func() {};
+
+    export let convert = func() -> int64 => 3;
+);
+
+let Shape = class (
+    export let init = func() {};
+);
+
+let Square = class:Shape implements Convertible<int64> (
+    export let init = func() {
+        super.init();
+    };
+
+    export let convert = func() -> int64 => 4;
+);
+
+let log = func(value: int64) -> string => "int64"
+    or func(value: any) -> string => "any";
+let see = func(value: int64) -> string => "int64"
+    or func(value: Shape) -> string => "shape";
+
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        console.print_line(log(new Meters()));
+        console.print_line(see(new Square()));
+        console.print_line(log(new Meters() as int64));
+        return program.ExitCode.Ok;
+    };
+);

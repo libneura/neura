@@ -680,11 +680,15 @@ A class hook clause is a rule about every reference of a class: a `get` clause r
 ```neura
 import Std.Core.Failure as failure;
 
+let Sessions = module (
+    export let open: bool = true;
+);
+
 let Session = class (
     | get: instance;
     | set: {
-        if (value == nil) {
-            failure.trap("a Session reference is never nil");
+        if (!Sessions.open) {
+            failure.trap("no Session is stored once sessions are closed");
         }
         return value;
     };
@@ -708,9 +712,9 @@ let Admin = class:Session (
 - Interfaces, modules, enums and anonymous classes cannot declare clauses (`E0216`), nor can a class with `synchronized` methods or whose base has one (`E0541`). A clause of a class that is not `#Final` cannot return a `new` object (`E0543`), and a hook cannot use the scheduler (`E0544`).
 - A field or static field of an optional class type, `C?`, whose class has a `set` clause needs an initializer (`E0545`), since it would otherwise start absent without the setter seeing it; `= nil` is one, which the setter then admits. Storage of `C` itself has no default to admit: a constructor assigns it ([definite initialization](ObjectLifecycle.md#definite-initialization)) or a static field has an initializer (`E0595`).
 
-A live object's dynamic class selects its hook. A nil keeps the class policy of the admission or getter that produced it. If an incoming nil has no policy, a setter uses the previous stored value's policy, then the declared class. A getter of a plain nil also falls back to the declared class. An empty interface or umbrella `class` binding supplies no fallback class of its own. All nils compare equal and fail a type test. A checked cast of a typed nil uses its policy to decide whether that cast is valid.
+A live object's dynamic class selects its hook. In this release the hooks also run on the absent value of storage of an optional class type `C?`, which reaches them as nil although `instance` and `value` have the type `C`: a clause that reads a member of either traps there. A nil keeps the class policy of the admission or getter that produced it. If an incoming nil has no policy, a setter uses the previous stored value's policy, then the declared class. A getter of a plain nil also falls back to the declared class. An empty interface or umbrella `class` binding supplies no fallback class of its own. All nils compare equal and fail a type test. A checked cast of a typed nil uses its policy to decide whether that cast is valid.
 
-The setter receives nil as its previous instance on a first initialization, parameter or result admission, or if the previous object is outside the clause's declaring class. Its result must be nil or an object of exactly the selected class. A trap preserves the previous destination. The right-hand side and the hook keep any effects they already performed. Each written argument is admitted before the next one is evaluated, and a result is admitted before the function leaves its scopes. A debugger can show `nil (policy Admin)` from raw storage.
+The setter receives nil as its previous instance on a first initialization, parameter or result admission, or if the previous object is outside the clause's declaring class. Its result must be an object of exactly the selected class; `return nil` is [E0425](../diagnostics/E0425.md), since the clause's type is never absent. A trap preserves the previous destination. The right-hand side and the hook keep any effects they already performed. Each written argument is admitted before the next one is evaluated, and a result is admitted before the function leaves its scopes. A debugger can show `nil (policy Admin)` from raw storage.
 
 The compiler records clauses in NeuraIR 1.11 and derives events after linking. A library can therefore acquire a hooked subclass from its importer. The compiled NVR 1.8 image runs independently of either source file. [Hook event rules](../design/Hooks030.md#events) · [Runnable class hook example](../../examples/types/class-hooks.nra)
 

@@ -199,10 +199,12 @@ Every message and code below was produced by `neura check --error-format=short` 
 | `E0446` `'init' may end without assigning 'last' field 'name'` | Every `init` must assign every `last` field without an initializer, on every path. |
 | `E0445` `cannot assign to 'last' field 'year' here` | A `last` field is assigned only by its class's `init`. |
 | `E0447` `a deferred 'last' binding must be a local or an instance field` | Module, file, and static bindings need their value at the declaration. |
-| `E0536` `a destructuring declaration cannot use 'last'` | `last (a, b) = ...;` → `const (a, b) = ...;`. |
+| `E0536` `a destructuring declaration cannot use 'last'` | `last (a, b) = pair;` → `const (a, b) = pair;`; `last (a, b) = x, y;` → `last a, b = x, y;`. |
 | `E0402` `a captured binding cannot be reassigned` | Lambdas capture values. Share mutable state through an object: `let count = cells.of<int>(0);` (`Std.Core.Cell`) and then `count.value += 1` inside the lambda. |
 | `E0420` `target-typed 'new' needs a concrete class type here` | `let a = new;` has no type to construct: annotate the binding (`let a: Point = new;`) or write `new Point()`. |
-| `E0436` `3 values for 2 names` | A listed destructuring needs one value per name. |
+| `E0436` `3 values for 2 names` | A multiple declaration or assignment needs one value per name or place, or one tuple. |
+| `E0224` `a destructuring with one value per name is retired` | Write `let a, b = x, y;` without parentheses (`neura check --fix`). |
+| `E0598` `'a' is assigned twice in one multiple assignment` | Assign each place once. |
 
 **Classes, accessors, and anonymous classes**
 

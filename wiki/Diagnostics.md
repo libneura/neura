@@ -51,6 +51,7 @@ Errors about the grammar.
 | [E0220](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0220.md) | malformed using statement |
 | [E0221](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0221.md) | malformed generator or yield |
 | [E0222](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0222.md) | yield outside a generator |
+| [E0224](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0224.md) | retired listed destructuring |
 | [E0225](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0225.md) | positional argument after a named argument |
 | [E0226](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0226.md) | default value on a parameter that takes none |
 | [E0227](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0227.md) | malformed interpolated string |
@@ -290,6 +291,7 @@ Errors about inheritance, interfaces, construction, destruction, field accessors
 | [E0579](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0579.md) | unknown or misplaced derivation |
 | [E0590](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0590.md) | unsupported JSON codec shape |
 | [E0591](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0591.md) | override on a member that replaces nothing |
+| [E0598](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0598.md) | a place assigned twice in one multiple assignment |
 | [E0580](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0580.md) | type is not deeply immutable |
 | [E0581](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0581.md) | frozen storage is exposed or changed |
 

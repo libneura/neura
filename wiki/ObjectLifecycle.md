@@ -115,7 +115,7 @@ After `new`, an opening parenthesis always begins the constructor arguments, and
 
 The class to construct is the expected type of the `new`, which comes from:
 
-- the annotation of the binding or field it initializes, including an element of a [typed destructuring declaration](Types#typed-and-listed-destructuring);
+- the annotation of the binding or field it initializes, including a name of a [multiple declaration](CoreLanguage#multiple-declarations) and an element of a [typed destructuring declaration](Types#typed-destructuring);
 - the declared type of the variable, field, or element that an assignment stores to;
 - the declared result type of the function, for the value of a `return`;
 - the parameter, for a call argument, once the callee is known. Among overloads, a target-typed `new` fits every alternative whose parameter is a class it can construct, as a contextual argument, and an ambiguity is the usual [overload error](CoreLanguage#function-overloads);

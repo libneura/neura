@@ -280,7 +280,7 @@ let timeout_ms = func(retrying: bool, attempts: int) -> int {
 
   let origin: Point = new;
   let corner = new Point(3, 4);
-  let (start, end): (Point, Point) = new, new(10, 10);
+  let start, end: Point = new, new(10, 10);
   ```
 - When a constructor only stores each parameter in the field of the same name, write the shorthand `init = func(x, y: int) => set;` and give the parameters the fields' names. Otherwise name the parameters of `init` differently from the fields they set (`left`, not `x`), so the body assigns each field by its bare name.
 

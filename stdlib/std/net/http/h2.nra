@@ -1002,8 +1002,8 @@ export let H2 = module (
         /// @brief Makes each read that `next` and `send` do for this stream wait at most `timeout`, on a connection
         /// over a `TcpTransport` or a `TlsStream`; other transports keep their own waits. A read that times out
         /// fails with an Io error of kind TimedOut and leaves the connection usable. Zero restores the transport's
-        /// own read timeout, when the program set one (not zero), and otherwise reads wait without limit; the
-        /// transport's timeout is put back after each read. A negative timeout traps with "invalid argument:
+        /// own read timeout: a TCP stream's when it is not zero (otherwise reads wait without limit), a TLS stream's,
+        /// whose zero is its 30-second default; the transport's timeout is put back after each read. A negative timeout traps with "invalid argument:
         /// negative timeout".
         .Since("0.3.1")
         export let set_read_timeout = func(timeout: duration.Duration) {
@@ -1259,8 +1259,9 @@ export let H2 = module (
         /// other than `trailers`) are left out. Informational responses are skipped. Response fields that
         /// `Headers` cannot hold fail with `PROTOCOL_ERROR`; a body past `max_body` with `http.body_limit`.
         ///
-        /// Each read waits at most the transport's own read timeout, when the program set one (not zero), and
-        /// otherwise without limit; the form with `timeout` bounds the whole exchange.
+        /// Each read waits at most the transport's own read timeout: a TCP stream's when it is not zero (otherwise
+        /// without limit), a TLS stream's, whose zero is its 30-second default. The form with `timeout` bounds the
+        /// whole exchange.
         .NoDiscard
         export let exchange = func(request: messages.HttpRequest<uint8[list]>, max_body: int)
             -> Result<messages.HttpResponse<uint8[list]>> {
@@ -1367,7 +1368,7 @@ export let H2 = module (
     /// @brief An `Http.Transport` over one `H2Client`, so that `Http.Client` runs over HTTP/2. It sends each
     /// request on a new stream of the connection; a request for another origin than the connection's fails with
     /// the Custom error `h2.authority`. A request's deadline, when it has one, bounds its exchange, and each read
-    /// waits at most the connection transport's own read timeout, when the program set one. Response bodies are
+    /// waits at most the connection transport's own read timeout, as `H2Client.exchange` says. Response bodies are
     /// limited to `max_body` octets.
     .[Final, NotThreadSafe, Since("0.3.1")]
     export let H2Transport = class implements http.Transport (
@@ -1603,9 +1604,11 @@ export let H2 = module (
     /// wait (`set_read_timeout`) bounds the reads made for it too, and a stream's deadline (`set_deadline`) bounds
     /// them by what is left of it, as well as the writes made meanwhile over a `TcpTransport` or a `TlsStream`. With
     /// streams open, a header block left incomplete is timed from its first read, a send waiting for window from when
-    /// it blocked or the window last rose, and on a server each request body from its last DATA with content; a
+    /// it blocked or the window last rose, and on a server each request body from its last DATA with content (a
+    /// `serve_streams` stream's from its last DATA either way, by the stream-idle timeout); a
     /// limit that passes resets its stream with CANCEL, except the header block's, which ends the connection. A
-    /// client's read with no stream wait also waits at most the transport's own read timeout when it is not zero.
+    /// client's read with no stream wait also waits at most the transport's own read timeout (a TCP stream's zero is
+    /// no limit, a TLS stream's its 30-second default).
     /// The transport's read timeout is put back after each read. Without the clock the limits apply per read, the
     /// preface may take at most 16 reads, and a connection with no stream open at most 64.
     .[Final, NotThreadSafe]
@@ -1792,14 +1795,12 @@ export let H2 = module (
                     limit = own_limit(limit, wait);
                 },
                 Optional.None => {
-                    // A client's read without a stream wait waits at most the transport's own read timeout, when
-                    // the program set one.
+                    // A client's read without a stream wait waits at most the transport's own read timeout, as the
+                    // transport means it: a TCP stream's zero is no limit, a TLS stream's is its 30-second default.
                     if (!serving) {
-                        match (read_timeout_of(wire)) {
+                        match (client_read_timeout(wire)) {
                             Optional.Some(own) => {
-                                if (!own.is_zero()) {
-                                    limit = own_limit(limit, own);
-                                }
+                                limit = own_limit(limit, own);
                             },
                             Optional.None => {},
                         }
@@ -1985,6 +1986,23 @@ export let H2 = module (
         }
         return Optional<duration.Duration>.None;
     };
+
+    /// @brief The read timeout a client's read without a stream wait keeps: a `TcpTransport`'s stream's when it is
+    /// not zero (no limit), a `TlsStream`'s, its zero being `TlsDefaultReadTimeout`; `None` otherwise.
+    let client_read_timeout = func(transport: Transport<uint8[list], uint8[list]>) -> Optional<duration.Duration> {
+        if (transport is tcp_wire: TcpTransport) {
+            last own = tcp_wire.stream.read_timeout;
+            return if (own.is_zero()) Optional<duration.Duration>.None else Optional<duration.Duration>.Some(own);
+        }
+        if (transport is tls_wire: tls_stream.TlsStream) {
+            last own = tls_wire.read_timeout();
+            return Optional<duration.Duration>.Some(if (own.is_zero()) TlsDefaultReadTimeout else own);
+        }
+        return Optional<duration.Duration>.None;
+    };
+
+    /// @brief What a `TlsStream`'s read timeout of zero means: its thirty-second default.
+    const TlsDefaultReadTimeout: duration.Duration = duration.of_seconds(30);
 
     /// @brief Sets the read timeout of a `TcpTransport`'s stream or a `TlsStream` as is; other transports are left
     /// alone.
@@ -2354,9 +2372,10 @@ export let H2 = module (
     /// timeout passes: the queued request gets no window until the live call ends. The client's preface and first
     /// SETTINGS must arrive within `settings.preface_timeout`, a connection with no stream open may stay idle for
     /// `settings.idle_timeout`, and a header block must end within `settings.request_head_timeout`; past one of these
-    /// the connection ends with GOAWAY NO_ERROR, as an orderly close. A live stream whose body stalls for
-    /// `settings.body_idle_timeout`, unless its handler set a read timeout or a deadline, or whose response waits
-    /// `settings.window_stall_timeout` for window, is reset with CANCEL.
+    /// the connection ends with GOAWAY NO_ERROR, as an orderly close. A live stream on which no DATA moves either way
+    /// for `settings.stream_idle_timeout` (5 minutes by default), unless its handler set a read timeout or a
+    /// deadline, or whose response waits `settings.window_stall_timeout` for window, is reset with CANCEL: a call that
+    /// may stay quiet longer raises that timeout, sends heartbeats, or sets its own read timeout.
     /// When the handler returns, a response it did not end is reset with INTERNAL_ERROR, and a request it did not read
     /// to its end with NO_ERROR (RFC 9113 section 8.1). A handler `Err` resets the stream, unless the connection
     /// failed, which ends serving. A request whose header list is over the limit is answered with 431. Returns `Ok`

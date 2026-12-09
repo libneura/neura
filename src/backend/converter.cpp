@@ -1999,6 +1999,7 @@ void Converter::names() {
 }
 
 std::optional<bool> Converter::declared_nullability(SymbolId id, const IrType& type) const {
+    if (program_.one_word_optional_seen != no_symbol && id >= program_.one_word_optional_seen) return std::nullopt;
     if (std::ranges::binary_search(program_.one_word_optional_symbols, id)) return true;
     const std::function<bool(const IrType&)> referenced = [&](const IrType& candidate) {
         if (candidate.kind == TypeKind::Any || (candidate.kind == TypeKind::Object && !candidate.name.starts_with('&')))

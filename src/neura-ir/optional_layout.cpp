@@ -61,6 +61,7 @@ public:
             }
             erased_.emplace(instance.instance, std::move(erased));
         }
+        program_.one_word_optional_seen = static_cast<SymbolId>(program_.symbols.size());
         if (erased_.empty()) return;
         for (auto& [_, erased] : erased_) erase(erased.payload);
         for (SymbolId id = 0; id < program_.symbols.size(); ++id) {

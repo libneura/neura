@@ -443,6 +443,10 @@ struct IrProgram {
     // now C), ascending. The converter records them as possibly nil in the
     // image's OPTN section.
     std::vector<SymbolId> one_word_optional_symbols{};
+    // The symbol count when that pass ran, or no_symbol if it did not: a
+    // later symbol, such as one a later pass adds, was not seen by it, and
+    // the converter records no nullability for it.
+    SymbolId one_word_optional_seen = no_symbol;
     // Each specialized instance of a generic class, interface or enum, with
     // the generic declaration it copies and its type arguments, which the
     // instance's own type no longer carries, and each class that holds a

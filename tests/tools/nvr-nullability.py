@@ -41,6 +41,10 @@ let pick = func(first: any, second: any?, shape: Shape?) -> int32 {
     return 0;
 };
 
+let boxes = iterator() -> Box? {
+    yield nil;
+};
+
 let measure = func(box: Box, spare: Box?) -> Box? {
     if (spare != nil) {
         return spare;
@@ -54,6 +58,14 @@ export let Main = module:program.Entry (
         let found = measure(holder.box, holder.spare);
         console.print_line(if (found != nil) found.size.to_string() else "nil");
         console.print_line(pick(1, nil, new Square()).to_string());
+        let held: Box? = holder.spare;
+        let firm: Box = holder.box;
+        let peek = func() -> int32 => (held?.size ?? 0) + firm.size;
+        let count = 0;
+        for (let item: Box? in boxes()) {
+            count += if (item == nil) 1 else 0;
+        }
+        console.print_line((peek() + count).to_string());
         return program.ExitCode.Ok;
     };
 );
@@ -103,7 +115,7 @@ with tempfile.TemporaryDirectory(prefix="neura-optn-") as scratch:
     assert "OPTN" in tags, tags
     assert next(flags for tag, flags, _ in parts if tag == "OPTN") == 0, "OPTN is not required for execution"
     expected_run = run("run", built).stdout
-    assert expected_run == "7\n4\n", expected_run
+    assert expected_run == "7\n4\n8\n", expected_run
 
     # With the section: inspect-image lists it, and the decompiler shows the
     # declared nullability of measure's parameters and result and Holder's
@@ -125,6 +137,12 @@ with tempfile.TemporaryDirectory(prefix="neura-optn-") as scratch:
     for key, nil in ((("parameter", "first.$any.tag"), False), (("parameter", "second.tag"), True),
                      (("parameter", "shape"), True)):
         assert declared.get(key) == nil, (key, listed)
+    # A generator's image result is its sequence, never nil, whatever it
+    # yields. A closure's captures keep the nullability of the locals.
+    assert declared.get(("result", "boxes")) is False, listed
+    captures = sorted((record["sub"], record["mayBeNil"]) for record in listed["records"]
+                      if record["kind"] == "field" and record.get("name", "").startswith("$capture"))
+    assert (0, True) in captures and (1, False) in captures, captures
     holder = next(line for line in text.splitlines() if line.startswith("layout") and line.endswith("Holder"))
     assert re.search(r"\{ field0: L\d+, field1: L\d+\? \}", holder), holder
 
@@ -142,6 +160,12 @@ with tempfile.TemporaryDirectory(prefix="neura-optn-") as scratch:
     assert line.count(UNKNOWN) == 3 and "?" not in line, line
     plain = run("decompile", "--no-provenance", built).stdout
     assert plain == run("decompile", "--no-provenance", stripped).stdout, "metadata changed a decompilation without it"
+    # With every optional section removed, decompile prints what
+    # --no-provenance prints.
+    bare_parts = [part for part in parts if part[1] & 1]
+    no_metadata = root / "no-metadata.nvr"
+    no_metadata.write_bytes(image(header, bare_parts))
+    assert run("decompile", no_metadata).stdout == plain, "decompiling without metadata differs from --no-provenance"
 
     # A tampered section: a record names a function the image does not have.
     # Both tools refuse it; the runtime never reads it.

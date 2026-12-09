@@ -1,0 +1,19 @@
+// run-options: --replay @AREA_DIR@/programs/fork-safe-reseed.trace
+import Std.Io.Console as console;
+import Std.Crypto.Random.ChaCha20Drbg as drbg;
+import Std.Encoding.Hex as hex;
+import Std.Program as program;
+import Std.Core.Result as result;
+
+// A fork-safe generator answered from a generated trace (scripts/crypto-vectors/gen-drbg.py): the host
+// generation changes between the first and second output, so the generator reseeds from the operating system
+// before the second output and not before the third. The replay fails if the program makes any other request.
+export let ForkSafeReseed = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let generator = result.expect<drbg.ChaCha20Drbg>(drbg.fork_safe(), "fork_safe");
+        for (let i in 0 .. 3) {
+            console.print_line(hex.encode(generator.fill(16)));
+        }
+        return program.ExitCode.Ok;
+    };
+);

@@ -6,8 +6,10 @@ import Std.Core.Optional as optionals;
 import * from Std.Random.Random;
 import Std.Net.Http.Internal.RequestTarget as targets;
 import * from Std.Core.Result;
+import Std.Net.Realtime.Ws.Extensions as extension_syntax;
 import Std.Net.Realtime.Ws.Internal.Sha1 as sha1_digest;
 import Std.Text.Strings as strings;
+import * from Std.Core.Unit;
 
 /// @brief The WebSocket opening handshake over HTTP/1.1 (RFC 6455 section 4), on plain header lists.
 ///
@@ -100,7 +102,31 @@ export let Handshake = module (
             return list;
         };
 
-        /// @brief The HTTP/1.1 request head, ending with the empty line.
+        /// @brief Checks the parts before they are written: the path is visible ASCII (origin or absolute form),
+        /// the host a host and port without userinfo, each protocol a token (RFC 6455 section 4.1), and the
+        /// extension offer the Sec-WebSocket-Extensions syntax (RFC 6455 section 9.1). A failure is the Custom
+        /// error `ws.handshake`.
+        .[NoDiscard, Since("0.3.1")]
+        export let check = func -> Result<Unit> {
+            return unless (is_visible(path)) fail<Unit>("the path must be visible ASCII without spaces");
+            return unless (host.byte_length > 0 && targets.is_host_value(host)) fail<Unit>("the host must be a host and port");
+            for (let name in protocols) {
+                return unless (extension_syntax.is_token(name)) fail<Unit>("the protocol \"" + name + "\" is not a token");
+            }
+            if (extensions.byte_length > 0) {
+                match (extension_syntax.parse(extensions)) {
+                    Result.Ok(_) => {},
+                    Result.Err(problem) => {
+                        return fail<Unit>("the extension offer is malformed: " + errors.message(problem));
+                    },
+                }
+            }
+            return unless (is_field_value(key)) fail<Unit>("the key must be a field value");
+            return Result<Unit>.Ok(Unit.Value);
+        };
+
+        /// @brief The HTTP/1.1 request head, ending with the empty line. Parts `check` refuses trap with "invalid
+        /// argument: header value", as `request_text` does.
         .NoDiscard
         export let to_text = func -> string => request_text("GET", path, headers());
 
@@ -441,24 +467,60 @@ export let Handshake = module (
         return names;
     };
 
-    /// @brief An HTTP/1.1 request head: request line, header lines and the empty line, each ending in CRLF.
+    /// @brief An HTTP/1.1 request head: request line, header lines and the empty line, each ending in CRLF. A
+    /// method or header name that is not a token, a target that is not visible ASCII, or a header value with a
+    /// control byte (CR, LF and NUL among them; HTAB is allowed) traps with "invalid argument: header value", as
+    /// `Std.Net.Http.Headers` does, so no value can end a line or start another.
     .[NoDiscard, Pure]
     export let request_text = func(method: string, target: string, headers: Header[list]) -> string {
+        if (!extension_syntax.is_token(method) || !is_visible(target)) {
+            trap_with_message("invalid argument: header value");
+        }
         let text = method + " " + target + " HTTP/1.1\r\n";
+        return text + header_lines(headers);
+    };
+
+    /// @brief An HTTP/1.1 response head with the status and reason, ending with the empty line. A status outside
+    /// 100 through 999, a reason with a control byte, or a header `request_text` refuses traps with "invalid
+    /// argument: header value".
+    .[NoDiscard, Pure]
+    export let response_text = func(status: int, reason: string, headers: Header[list]) -> string {
+        if (status < 100 || status > 999 || !is_field_value(reason)) {
+            trap_with_message("invalid argument: header value");
+        }
+        let text = "HTTP/1.1 " + status.to_string() + " " + reason + "\r\n";
+        return text + header_lines(headers);
+    };
+
+    /// @brief The header lines and the empty line; trapping as `request_text` says.
+    let header_lines = func(headers: Header[list]) -> string {
+        let text = "";
         for (let header in headers) {
+            if (!extension_syntax.is_token(header.name) || !is_field_value(header.value)) {
+                trap_with_message("invalid argument: header value");
+            }
             text += header.name + ": " + header.value + "\r\n";
         }
         return text + "\r\n";
     };
 
-    /// @brief An HTTP/1.1 response head with the status and reason, ending with the empty line.
-    .[NoDiscard, Pure]
-    export let response_text = func(status: int, reason: string, headers: Header[list]) -> string {
-        let text = "HTTP/1.1 " + status.to_string() + " " + reason + "\r\n";
-        for (let header in headers) {
-            text += header.name + ": " + header.value + "\r\n";
+    /// @brief Whether `text` is non-empty and visible ASCII (33 through 126).
+    let is_visible = func(text: string) -> bool {
+        return unless (text.byte_length > 0) false;
+        for (let i = 0; i < text.byte_length; i++) {
+            last b = text.byte_at(i);
+            return unless (b > 32 && b < 127) false;
         }
-        return text + "\r\n";
+        return true;
+    };
+
+    /// @brief Whether `text` has no control byte but HTAB (RFC 9110 section 5.5: VCHAR, SP, HTAB, obs-text).
+    let is_field_value = func(text: string) -> bool {
+        for (let i = 0; i < text.byte_length; i++) {
+            last b = text.byte_at(i);
+            return unless ((b >= 32 && b != 127) || b == 9) false;
+        }
+        return true;
     };
 
     /// @brief The byte offset just past the first CRLF CRLF in `bytes` (the end of an HTTP head), or -1.

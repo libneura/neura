@@ -551,11 +551,17 @@ export let WebSocket = module (
     /// (`Handshake.validate_server_response`), and returns the open connection. When the options enable
     /// permessage-deflate and the request offered it, a response that agrees to it is checked with
     /// `PermessageDeflate.validate_response`; a response that agrees to any other extension, or to
-    /// permessage-deflate when the options do not enable it, fails with status 1010. On failure the transport is
-    /// closed.
+    /// permessage-deflate when the options do not enable it, fails with status 1010. A request that
+    /// `ClientRequest.check` refuses fails before anything is sent. On failure the transport is closed.
     .NoDiscard
     export let connect = func(bytes: Transport<uint8[list], uint8[list]>, request: handshake.ClientRequest,
         random: Random, options: WebSocketOptions) -> Result<WebSocket> {
+        match (request.check()) {
+            Result.Err(problem) => {
+                return abandon<WebSocket>(bytes, problem);
+            },
+            Result.Ok(_) => {},
+        }
         last sent = bytes.send(strings.to_bytes(request.to_text()));
         match (sent) {
             Result.Err(problem) => {

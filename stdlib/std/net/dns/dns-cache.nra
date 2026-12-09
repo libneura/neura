@@ -1,8 +1,10 @@
 import * from Std.Time.Clock;
 import Std.Time.Duration as durations;
 import Std.Net.Dns.Message as messages;
+import Std.Net.Dns.Name as names;
 import * from Std.Core.Result;
-import Std.Collections.StringMap as string_maps;
+import Std.Collections.TreeMap as tree_maps;
+import Std.Text.Strings as strings;
 import * from Std.Core.Optional;
 
 /// @brief A TTL cache of DNS answers over an injected clock, with negative caching (RFC 2308) and a size bound.
@@ -16,8 +18,8 @@ import * from Std.Core.Optional;
 ///   `max_negative_ttl`. A name error (NXDOMAIN) is keyed by `<QNAME, QCLASS>` and so answers every type; a no-data
 ///   answer (NODATA) is keyed by `<QNAME, QTYPE, QCLASS>`. A negative response without an SOA is not cached.
 /// - **Size**: at most `capacity` entries. Inserting into a full cache first drops expired entries, then the
-///   least recently used entry (a hit counts as a use). Eviction order is an explicit recency list, never the
-///   hash table's order.
+///   least recently used entry (a hit counts as a use). Eviction order is an explicit recency list. The entries
+///   are held in a map ordered by key, so a lookup costs the same whatever hash codes the names share.
 ///
 /// A clock failure makes `get` miss and `put_*` store nothing.
 /// @see [Std.Net.Dns.DnsCache](https://github.com/libneura/neura/wiki/Stdlib-Net-Dns-DnsCache)
@@ -75,7 +77,7 @@ export let DnsCache = module (
         /// @brief The cap on negative TTLs in seconds.
         export last max_negative_ttl: int64;
         /// @brief The entries by key.
-        last entries: string_maps.StringMap<Entry> = string_maps.create<Entry>();
+        last entries: tree_maps.TreeMap<string, Entry> = tree_maps.create<string, Entry>(strings.compare);
         /// @brief The keys from least to most recently used.
         let recency: string[list] = new;
         /// @brief Lookups that found an entry.
@@ -177,7 +179,7 @@ export let DnsCache = module (
         /// has no SOA and nothing was stored.
         export let put_negative = func(question: messages.Question, name_error: bool,
             authority: messages.ResourceRecord[list]) -> int64 {
-            last ttl = negative_ttl(authority);
+            last ttl = negative_ttl(question.name, authority);
             if (ttl < 0) {
                 return -1;
             }
@@ -290,14 +292,19 @@ export let DnsCache = module (
         };
     );
 
-    /// @brief The negative TTL of an authority section: the smaller of the first SOA record's TTL and its
-    /// MINIMUM (RFC 2308 sections 3 and 5), or -1 when there is no SOA.
+    /// @brief The negative TTL of an authority section for `name`: the smaller of the TTL and the MINIMUM of the
+    /// first SOA record whose owner is `name` or an ancestor of it (RFC 2308 sections 3 and 5), or -1 when there is
+    /// no such SOA. An SOA for another zone does not count. A MINIMUM with the top bit set counts as 0, as such a
+    /// TTL does (RFC 2181 section 8).
     .NoDiscard
-    export let negative_ttl = func(authority: messages.ResourceRecord[list]) -> int64 {
+    export let negative_ttl = func(name: names.DnsName, authority: messages.ResourceRecord[list]) -> int64 {
         for (let resource_record in authority) {
             match (resource_record.data) {
                 messages.RecordData.Soa { mname, rname, serial, refresh, retry, expire, minimum } => {
-                    return if (resource_record.ttl < minimum) resource_record.ttl else minimum;
+                    if (name.is_within(resource_record.name)) {
+                        last floor = if (minimum > 2147483647) 0 else minimum;
+                        return if (resource_record.ttl < floor) resource_record.ttl else floor;
+                    }
                 },
                 _ => {
                 },

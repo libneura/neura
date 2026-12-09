@@ -62,6 +62,7 @@ ir-optimization-structure 310  # measured: Tier 1 Windows shards, run 4621658389
 backend-nir 309  # measured: Tier 1 Windows shard 2, run 47196522613 (2f17f3ae)
 lifecycle-bootstrap 306  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 stdlib-net-dns-doq-loopback 300  # estimate: not yet measured on Windows; registered only with the server components
+stdlib-net-dns-deadline 60  # estimate: not yet measured on Windows; six runs of a one-second exchange
 backend-conversion 260  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 lifecycle-update 258  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 concurrency-tiers-parallel 256  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
@@ -207,6 +208,7 @@ stdlib-tree-set 27  # measured: Tier 1 Windows shards, run 46216583896 (a664b732
 concurrency-schedules 26  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 hook-operations 26  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 stdlib-random 26  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
+stdlib-random-prediction 60  # estimate: not yet measured on Windows; seven runs of a small program
 stdlib-ui-commands 26  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 parser-if-initializers 25  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 stdlib-sequence 25  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)

@@ -114,6 +114,7 @@ expressions-range-loop-stack
 expressions-string-joins
 expressions-returned-conditionals
 frontend
+fs-prefix-race
 hook-operations
 hook-references
 host-mdns-admission
@@ -301,6 +302,7 @@ stdlib-character-exhaustive
 stdlib-character-names
 stdlib-clock
 stdlib-collections-to-string
+stdlib-colliding-keys
 stdlib-comparators
 stdlib-concurrent
 stdlib-console
@@ -377,6 +379,7 @@ stdlib-net
 stdlib-net-contracts
 stdlib-net-core
 stdlib-net-dns
+stdlib-net-dns-deadline
 stdlib-net-dns-doq-loopback
 stdlib-net-dtls-loopback
 stdlib-net-http
@@ -416,6 +419,7 @@ stdlib-priority-queue
 stdlib-process
 stdlib-program
 stdlib-random
+stdlib-random-prediction
 stdlib-reflect
 stdlib-reflect-codec
 stdlib-reflect-core

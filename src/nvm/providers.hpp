@@ -178,6 +178,13 @@ struct ResolvedPath {
 };
 ResolvedPath resolve_path(std::string_view path, bool follow_last);
 
+// A test seam of the file services. When set, it is called with a path after
+// the service checked it against the prefixes and before the service uses
+// it (the resolved text under prefixes, the argument otherwise), and by
+// neura.fs.remove_tree with each directory below its root before it opens
+// it. Tests set it to change the tree in between; no tool sets it.
+extern std::function<void(const std::string&)> fs_checked_hook;
+
 // Source of console input.
 class ConsoleSource {
 public:
@@ -303,6 +310,7 @@ private:
 //   neura.fs.make_directory(string path) -> void
 //   neura.fs.remove(string path, bool directory) -> void
 //   neura.fs.rename(string from, string to) -> void
+//   neura.fs.remove_tree(string path) -> void
 //   neura.clock.wall() -> [int64 seconds, int32 nanos]
 //   neura.clock.monotonic() -> int64 nanos
 //   neura.clock.sleep(int64 nanos) -> void            (overlapping; version 2 cancellable)

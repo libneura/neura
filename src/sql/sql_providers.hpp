@@ -16,6 +16,17 @@ Status open_postgres(const PoolConfig& config, const Wait& wait, std::unique_ptr
 // holds no password, and it lowers sslmode only for a loopback host.
 Status check_postgres_url(const PoolConfig& config);
 
+// The fields of a PostgreSQL error result, and the Status the provider
+// answers for them. 57014 (query canceled) is Cancelled here; the provider
+// answers TimedOut or Cancelled from its wait instead.
+struct PostgresError {
+    std::string state;
+    std::string message;
+    std::string constraint;
+    std::string column;
+};
+Status classify_postgres_error(const PostgresError& error);
+
 // Whether the URL names an SQLite database.
 inline bool is_sqlite_url(std::string_view url) { return url.starts_with("sqlite:"); }
 

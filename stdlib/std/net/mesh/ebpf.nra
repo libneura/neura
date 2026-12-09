@@ -261,7 +261,10 @@ export let Ebpf = module (
         };
     };
 
-    /// @brief Attaches a SockOps program to the cgroup at `cgroup_path` (cgroup v2). Needs the host's eBPF service.
+    /// @brief Attaches a SockOps program to the cgroup at `cgroup_path` (cgroup v2). Needs the host's eBPF service
+    /// and the file capability for the path (`CapabilityDenied` outside an `--allow-fs` prefix); a path that is not
+    /// a cgroup v2 directory is `InvalidInput`, a cgroup the program is attached to already `AlreadyExists`, and a
+    /// program holds at most 64 attachments.
     .NoDiscard
     export let attach_cgroup = func(program: LoadedProgram, cgroup_path: string) -> Result<Unit> {
         expect_point(program, AttachPoint.SockOps)?;
@@ -269,7 +272,8 @@ export let Ebpf = module (
         return done(host_attach(program.handle, 0, cgroup_path, -1), "ebpf: attach failed", cgroup_path);
     };
 
-    /// @brief Attaches an SkMsg program to a redirect map. Needs the host's eBPF service.
+    /// @brief Attaches an SkMsg program to a redirect map. Needs the host's eBPF service; a map the program is
+    /// attached to already is `AlreadyExists`.
     .NoDiscard
     export let attach_map = func(program: LoadedProgram, map: LoadedMap) -> Result<Unit> {
         expect_point(program, AttachPoint.SkMsg)?;
@@ -277,7 +281,8 @@ export let Ebpf = module (
     };
 
     /// @brief Attaches an SkLookup program to the network namespace at `netns_path` (such as
-    /// "/proc/self/ns/net"). Needs the host's eBPF service.
+    /// "/proc/self/ns/net"). Needs the host's eBPF service and the file capability for the path, as
+    /// `attach_cgroup` does; a path that is not a namespace file is `InvalidInput`.
     .NoDiscard
     export let attach_netns = func(program: LoadedProgram, netns_path: string) -> Result<Unit> {
         expect_point(program, AttachPoint.SkLookup)?;

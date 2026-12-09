@@ -54,6 +54,7 @@ Minor version 14 adds started host requests: the scheduler operations 26 through
 | `CALB` | Callback records (1.4); present only when the image has callbacks | Yes, when present |
 | `CONS` | Constant records | Yes |
 | `FUNC` | Function, frame, block, and exit records | Yes |
+| `GETR` | Fields the program reads through a getter, for the debugger (checked by the loader; never read by execution) | Optional |
 | `GLOB` | Global slot declarations | Yes |
 | `GRPH` | Neuron graph records | Yes |
 | `IMPT` | Host import declarations | Yes |
@@ -471,6 +472,12 @@ The optional `NAME` section gives tools the source names of image entities. It i
 Names are qualified source names, such as `Objects.Counter.bump`, or descriptions of generated functions, such as `Counter.init` and `string +`.
 
 Every record must name an entity of the image: `index` is below the image's count of functions, layouts or globals, a field's `sub` is below its layout's field count, a slot's `sub` is below its function's frame size, and `sub` is zero for the other kinds. A section with a record that does not, or that is truncated, has trailing bytes or an unknown kind, is unreadable as a whole, and tools show no names. The loader does not check the section, so the image loads and runs the same either way.
+
+### Getter reads
+
+The optional `GETR` section tells the debugger which fields the program reads through a getter, so that a watch expression, which never calls a getter, refuses such a field instead of showing its storage ([Tooling](../lang/Tooling.md#editor-tooling)). It is needed because the image keeps a getter only when the program calls it. `neura build` writes the section together with `NAME`, only when the program has such a field, and `--no-source-map` omits it, so an image built without debugging data, or for a program without getters, has the same bytes as before the section existed. It raises no format version, and a loader that does not know it keeps it as an unknown optional section, so an older runtime runs the image and an older debugger shows the stored value as before.
+
+All integers are little-endian. The section contains `version:u32` (1), `count:u32`, and that many records `layout:u32, field:u32` in strictly ascending order: a layout and the index of the first word of one of its fields, own or inherited. A field that a subclass inherits is listed again under the subclass's layout. The loader checks a version-1 section after the layouts: the count must be nonzero and within the load limit, the records must fit the section exactly and be strictly ascending, and each must name a layout of the image and a field index below its field count. A section that fails any of these checks, or that sets the required flag, makes the image malformed, so `neura inspect-image`, `neura run` and the debugger refuse it. A section of another version is kept as opaque bytes and read by no tool. Execution never reads the section, so removing it changes nothing but what the debugger refuses.
 
 ### Lift hints
 

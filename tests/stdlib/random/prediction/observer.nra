@@ -1,0 +1,67 @@
+// What an observer of one program sees: two traceparent headers, then the IDs of five DNS queries and one version
+// 4 UUID, all drawn from one Random. prediction.py recovers the generator's state from the headers and predicts
+// the rest. The argument picks the generator: `entropy` (Random.from_entropy) or `secure` (SecureRandom.create).
+import Std.Io.Console as console;
+import Std.Program as program;
+import * from Std.Core.Result;
+import Std.Core.Error as errors;
+import Std.Net.Dns.DnsCache as caches;
+import Std.Net.Dns.DnsTransport as transports;
+import Std.Net.Dns.HostsFile as hosts_files;
+import Std.Net.Dns.Message as messages;
+import Std.Net.Dns.ResolvConf as resolv_confs;
+import Std.Net.Dns.StubResolver as resolvers;
+import Std.Net.Mesh.TraceParent as parents;
+import Std.Random.Random as randoms;
+import * from Std.Random.RandomSource;
+import Std.Random.SecureRandom as secure_randoms;
+import Std.Random.Uuid as uuids;
+import Std.Time.FixedClock as fixed_clock;
+import Std.Time.Instant as instant;
+
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let source: RandomSource = randoms.seeded(0);
+        if (args[0] == "secure") {
+            match (secure_randoms.create()) {
+                Result.Ok(generator) => {
+                    source = generator;
+                },
+                Result.Err(problem) => {
+                    console.print_line("error " + errors.message(problem));
+                    return program.ExitCode.Failure;
+                },
+            }
+        } else {
+            match (randoms.from_entropy()) {
+                Result.Ok(generator) => {
+                    source = generator;
+                },
+                Result.Err(problem) => {
+                    console.print_line("error " + errors.message(problem));
+                    return program.ExitCode.Failure;
+                },
+            }
+        }
+        console.print_line("traceparent " + parents.start(source, true).to_header());
+        console.print_line("traceparent " + parents.start(source, true).to_header());
+        last server = new transports.MemoryTransport("upstream", false);
+        last servers: resolvers.Upstream[list] = new;
+        servers.append(new resolvers.Upstream(server));
+        last resolver = new resolvers.StubResolver(resolv_confs.defaults(), hosts_files.empty(),
+            new caches.DnsCache(fixed_clock.of(instant.of_epoch_seconds(1700000000, 0))), servers, source);
+        for (let name in ["a.example.", "b.example.", "c.example.", "d.example.", "e.example."]) {
+            match (resolver.lookup(name, messages.TypeA)) {
+                Result.Ok(_) => {
+                },
+                Result.Err(_) => {
+                },
+            }
+        }
+        for (let query in server.received) {
+            console.print_line("dns-id " + query.header.id.to_string());
+        }
+        console.print_line("uuid " + uuids.random(source).to_string());
+        return program.ExitCode.Ok;
+    };
+);

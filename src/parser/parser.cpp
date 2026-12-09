@@ -3059,6 +3059,10 @@ private:
         std::optional<std::string> declined;
         if (brackets) declined = "the square brackets are E0276; apply its fix first";
         else if (!counted) declined = "the annotation's count differs from the names'";
+        // With another number of values the declaration would still be
+        // wrong, with another error (E0201 or E0436).
+        else if (result.expressions.size() != names.size())
+            declined = "the number of values differs from the number of names";
         std::vector<DiagnosticEdit> edits;
         if (!declined) {
             const auto& first = names.front().span;

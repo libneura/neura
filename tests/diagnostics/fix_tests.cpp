@@ -115,10 +115,10 @@ void array_probe(const neura::Expr& expr) {
 // choose (Calls030.md).
 constexpr std::string_view program = R"(import Std.Program as program;
 
-let pick = func(a: int) -> int => a
+const pick = func(a: int) -> int => a
     or func(a: string) -> int => 0;
-let identity = func<T>(value: T) -> T => value;
-let apply = func(f: func(int) -> int) -> int => f(1)
+const identity = func<T>(value: T) -> T => value;
+const apply = func(f: func(int) -> int) -> int => f(1)
     or func(f: func(int, int) -> int) -> int => f(1, 2);
 
 let Main = module:program.Entry (
@@ -139,7 +139,7 @@ let Main = module:program.Entry (
 // code that instantiates it. VARY is a site with two different fixes.
 constexpr std::string_view generic_program = R"(import Std.Program as program;
 
-let twice = func<T>(value: T) -> int => retired_value;
+const twice = func<T>(value: T) -> int => retired_value;
 let retired_value = 1;
 let current_value = 1;
 let varying_value = 1;
@@ -499,11 +499,11 @@ int retired_suite(const fs::path& directory, const fs::path& library) {
     // through the sink, so it pays nothing per literal.
     neura::set_lowering_probe_for_testing(array_probe);
     const auto arrays = directory / "arrays.nra";
-    write(arrays, "let sum = func(xs: int32[]) -> int32 => xs[0] + xs[1];\n"
+    write(arrays, "const sum = func(xs: int32[]) -> int32 => xs[0] + xs[1];\n"
                   "let grid: int32[][] = [[1, 2], [3]];\n"
                   "let pairs: (int32, int32)[] = [(1, 2), (3, 4)];\n"
-                  "let make = func() -> int32[] {\n    return [5, 6];\n};\n"
-                  "let run = func() -> int32 {\n    let xs = [7, 8];\n    let ys: int32[] = [9];\n"
+                  "const make = func() -> int32[] {\n    return [5, 6];\n};\n"
+                  "const run = func() -> int32 {\n    let xs = [7, 8];\n    let ys: int32[] = [9];\n"
                   "    return sum([1, 2]) + sum(xs) + ys[0] + grid[1][0] + pairs[0][0] + make()[0];\n};\n");
     arrays_file = arrays.string();
     const auto checked_arrays = run({"check", "--color=never", arrays_file}, neura::cli::check);

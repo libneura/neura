@@ -222,8 +222,8 @@ def retired_tuples(root):
     # A tuple in square brackets in a standalone template file: the type (E0276) stops the parse, and after its
     # fix lowering reports the literal it makes a tuple (E0288); `check --fix` writes parentheses for each.
     source = root / "tuples.nra"
-    reader = ('let id = func<T>(value: T) -> T => value;\n'
-              'let take = func(p: (int32, string)) -> int32 => p[0];\n'
+    reader = ('const id = func<T>(value: T) -> T => value;\n'
+              'const take = func(p: (int32, string)) -> int32 => p[0];\n'
               'let view = html(count: int32) from "./tuples.html";\n')
     source.write_text(reader, encoding="utf-8")
     template = root / "tuples.html"

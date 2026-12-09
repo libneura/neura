@@ -64,7 +64,7 @@ class RefactorTests(unittest.TestCase):
         return updated
 
     def test_extract_whole_return_expression(self):
-        source = 'let compute = func(left: int, right: int) -> int {\n    return left + right;\n};\n'
+        source = 'const compute = func(left: int, right: int) -> int {\n    return left + right;\n};\n'
         actions = self.actions(source, 'left + right', 'refactor.extract.variable')
         self.assertEqual(len(actions), 1)
         updated = self.assert_compiles_after(source, actions[0])
@@ -72,7 +72,7 @@ class RefactorTests(unittest.TestCase):
         self.assertIn('return extracted_value;', updated)
 
     def test_extract_local_function(self):
-        source = 'let compute = func(left: int) -> int {\n    return left * 2;\n};\n'
+        source = 'const compute = func(left: int) -> int {\n    return left * 2;\n};\n'
         actions = self.actions(source, 'left * 2', 'refactor.extract.function')
         self.assertEqual(len(actions), 1)
         updated = self.assert_compiles_after(source, actions[0])
@@ -80,11 +80,11 @@ class RefactorTests(unittest.TestCase):
         self.assertIn('return extracted_function();', updated)
 
     def test_no_extraction_that_reorders_a_subexpression(self):
-        source = 'let compute = func(left: int, right: int) -> int { return left + right; };'
+        source = 'const compute = func(left: int, right: int) -> int { return left + right; };'
         self.assertEqual(self.actions(source, 'right', 'refactor.extract.variable', occurrence=1), [])
 
     def test_inline_literal_retains_explicit_type(self):
-        source = 'let compute = func -> int64 {\n    last value: int64 = 42;\n    return value;\n};\n'
+        source = 'const compute = func -> int64 {\n    last value: int64 = 42;\n    return value;\n};\n'
         actions = self.actions(source, 'value', 'refactor.inline')
         self.assertEqual(len(actions), 1)
         updated = self.assert_compiles_after(source, actions[0])
@@ -92,7 +92,7 @@ class RefactorTests(unittest.TestCase):
         self.assertNotIn('last value', updated)
 
     def test_inline_rejects_effectful_initializer(self):
-        source = 'let other = func -> int => 1;\nlet compute = func -> int { last value = other(); return value; };'
+        source = 'const other = func -> int => 1;\nconst compute = func -> int { last value = other(); return value; };'
         self.assertEqual(self.actions(source, 'value', 'refactor.inline'), [])
 
     def test_accessor_generation(self):
@@ -153,8 +153,8 @@ class RefactorTests(unittest.TestCase):
         self.assertTrue(any(item['title'] == 'Generate read-only getter' for item in actions))
 
     def test_exhaustive_enum_statement(self):
-        source = ('let Choice = enum (One, Two(int), Three { name: string });\n'
-                  'let handle = func(choice: Choice) {\n'
+        source = ('const Choice = enum (One, Two(int), Three { name: string });\n'
+                  'const handle = func(choice: Choice) {\n'
                   '    match (choice) { Choice.One => { return; } }\n};\n')
         actions = self.actions(source, 'match', 'quickfix')
         action = next(item for item in actions if item['title'] == 'Add missing enum match arms')
@@ -166,7 +166,7 @@ class RefactorTests(unittest.TestCase):
         (self.root / 'alpha.nra').write_text('let Alpha = module (export let value = 1;);')
         (self.root / 'beta.nra').write_text('let Beta = module (export let value = 2;);')
         source = ('import Beta as beta;\nimport Alpha as alpha;\n'
-                  'let sum = func -> int => alpha.value + beta.value;\n')
+                  'const sum = func -> int => alpha.value + beta.value;\n')
         actions = self.actions(source, 'beta', 'source.organizeImports')
         self.assertEqual(len(actions), 1)
         updated = self.assert_compiles_after(source, actions[0])
@@ -176,13 +176,13 @@ class RefactorTests(unittest.TestCase):
         (self.root / 'alpha.nra').write_text('let Alpha = module (export let value = 1;);')
         (self.root / 'beta.nra').write_text('let Beta = module (export let make = func -> int => 2; export let value = make(););')
         source = ('import Beta as beta;\nimport Alpha as alpha;\n'
-                  'let sum = func -> int => alpha.value + beta.value;\n')
+                  'const sum = func -> int => alpha.value + beta.value;\n')
         self.assertEqual(self.actions(source, 'beta', 'source.organizeImports'), [])
 
     def test_resolved_call_hierarchy(self):
-        source = 'let leaf = func -> int => 1;\nlet caller = func -> int => leaf();\n'
+        source = 'const leaf = func -> int => 1;\nconst caller = func -> int => leaf();\n'
         self.client.open(self.path, source)
-        prepared = self.client.request('textDocument/prepareCallHierarchy', params(self.path, 1, 5))
+        prepared = self.client.request('textDocument/prepareCallHierarchy', params(self.path, 1, 7))
         self.assertEqual(prepared[0]['name'], 'caller')
         outgoing = self.client.request('callHierarchy/outgoingCalls', {'item': prepared[0]})
         self.assertEqual([item['to']['name'] for item in outgoing], ['leaf'])
@@ -205,9 +205,9 @@ class RefactorTests(unittest.TestCase):
         module.write_text('let Library = module (export let Base = class (); export let leaf = func -> int => 1;);')
         source = ('import Library as library;\n'
                   'let Child = class:library.Base ();\n'
-                  'let caller = func -> int => library.leaf();\n')
+                  'const caller = func -> int => library.leaf();\n')
         self.client.open(self.path, source)
-        outgoing = self.client.request('textDocument/prepareCallHierarchy', params(self.path, 2, 5))
+        outgoing = self.client.request('textDocument/prepareCallHierarchy', params(self.path, 2, 7))
         leaf = self.client.request('callHierarchy/outgoingCalls', {'item': outgoing[0]})[0]['to']
         incoming = self.client.request('callHierarchy/incomingCalls', {'item': leaf})
         self.assertIn('caller', [item['from']['name'] for item in incoming])

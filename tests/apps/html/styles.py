@@ -65,7 +65,7 @@ const Again = css {
     .icon { mask: url(data:image/gif;base64,R0lGOD==); filter: url(#glow); }
 };
 
-let early = func() -> string => Later.class_name("late");
+const early = func() -> string => Later.class_name("late");
 
 let card = html(title: string) {
     <div class={ Local.class_name("row") }>

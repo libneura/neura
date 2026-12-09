@@ -51,11 +51,11 @@ UNCALLED = """\
 import Std.Io.Console as console;
 import Std.Program as program;
 
-let pick = func<T>(x: T, y: T, c: int) -> T {
+const pick = func<T>(x: T, y: T, c: int) -> T {
     if (c == 0 || c == 1) { return x; }
     return y;
 };
-let unused = func(c: int) -> bool { for (let d in [0, 1]) { if (c == d) { return true; } } return false; };
+const unused = func(c: int) -> bool { for (let d in [0, 1]) { if (c == d) { return true; } } return false; };
 
 let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
@@ -71,7 +71,7 @@ RESPELLED = """\
 import Std.Io.Console as console;
 import Std.Program as program;
 
-let either = func<T>(flag: bool, x: T, y: T) -> T {
+const either = func<T>(flag: bool, x: T, y: T) -> T {
     if (!flag) { return y; }
     return x;
 };
@@ -91,13 +91,13 @@ import Std.Io.Console as console;
 import Std.Program as program;
 
 .Pure
-let total = func(n: int) -> int {
+const total = func(n: int) -> int {
     if (n == 0) { return 0; }
     return n + total(n - 1);
 };
 
 .Pure
-let unused = func(n: int) -> int => n + 1;
+const unused = func(n: int) -> int => n + 1;
 
 .Stable
 let Point = class (
@@ -248,7 +248,7 @@ def main() -> int:
         # Tags respelled from `.Name` to a group of one, `.[Name]` (the `#` sigil this case first respelled is
         # retired, E0272, so a program written with it no longer builds at the base).
         grouped = TAGGED.replace(".Pure", ".[Pure]").replace(".Stable", ".[Stable]")
-        called, uncalled_tag = line_of(grouped, "let total") - 1, line_of(grouped, "let unused") - 1
+        called, uncalled_tag = line_of(grouped, "const total") - 1, line_of(grouped, "const unused") - 1
         class_tag = line_of(grouped, ".[Stable]")
         base = commit(repository, stdlib, {"tests/program.nra": TAGGED}, "tags")
         tip = commit(repository, base, {"tests/program.nra": grouped}, "tags, respelled")

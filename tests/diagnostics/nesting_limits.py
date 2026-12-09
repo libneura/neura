@@ -67,7 +67,7 @@ def lambdas(n):
 
 def calls(n):
     return entry("let v = " + "f(0, " * n + "0" + ")" * n + "; console.print_line(v.to_string());",
-                 "let f = func(a: int, b: int) -> int => a + b + 1;\n")
+                 "const f = func(a: int, b: int) -> int => a + b + 1;\n")
 
 
 def blocks(n):
@@ -83,24 +83,24 @@ def not_chain(n):
 
 
 def tuple_type(n):
-    return "let f = func(x: " + "(" * n + "int" + ",)" * n + ") -> int => 0;\n"
+    return "const f = func(x: " + "(" * n + "int" + ",)" * n + ") -> int => 0;\n"
 
 
 def pattern(n):
     return entry("let x = Ints.Nil; let r = match (x) { " + "Ints.Cons(_, " * n + "Ints.Nil" + ")" * n +
-                 " => 1, _ => 0, }; console.print_line(r.to_string());", "let Ints = enum (Nil, Cons(int, Ints));\n")
+                 " => 1, _ => 0, }; console.print_line(r.to_string());", "const Ints = enum (Nil, Cons(int, Ints));\n")
 
 
 def group_pattern(n):
     # A whole pattern in n parentheses: each group is a level, and telling a group from a tuple pattern does not
     # rescan to the closing parenthesis once per level.
     return entry("let x = Ints.Nil; let r = match (x) { " + "(" * n + "Ints.Nil" + ")" * n +
-                 " => 1, _ => 0, }; console.print_line(r.to_string());", "let Ints = enum (Nil, Cons(int, Ints));\n")
+                 " => 1, _ => 0, }; console.print_line(r.to_string());", "const Ints = enum (Nil, Cons(int, Ints));\n")
 
 
 def group_payload_pattern(n):
     return entry("let x = Ints.Nil; let r = match (x) { Ints.Cons(_, " + "(" * n + "Ints.Nil" + ")" * n +
-                 ") => 1, _ => 0, }; console.print_line(r.to_string());", "let Ints = enum (Nil, Cons(int, Ints));\n")
+                 ") => 1, _ => 0, }; console.print_line(r.to_string());", "const Ints = enum (Nil, Cons(int, Ints));\n")
 
 
 def header_default(n):
@@ -131,25 +131,25 @@ def constant_chain(n):
 
 
 def enum_chain(n):
-    return HEAD + "".join(f"let E{i} = enum (Stop{i}, X{i}(E{i + 1}, int));\n" for i in range(n)) + \
-        f"let E{n} = enum (Stop{n});\n"
+    return HEAD + "".join(f"const E{i} = enum (Stop{i}, X{i}(E{i + 1}, int));\n" for i in range(n)) + \
+        f"const E{n} = enum (Stop{n});\n"
 
 
 def enum_cycle(n):
-    return HEAD + "".join(f"let E{i} = enum (Stop{i}, X{i}(E{(i + 1) % n}, int));\n" for i in range(n))
+    return HEAD + "".join(f"const E{i} = enum (Stop{i}, X{i}(E{(i + 1) % n}, int));\n" for i in range(n))
 
 
 def deep_types(n):
     # Each enum's payload names the next enum 2,000 tuples deep, before that enum is declared: lowering resolves it
     # there, so the n payload types nest inside one another.
     k = 2000
-    return HEAD + "".join(f"let E{i} = enum (Stop, X(" + "(" * k + f"E{i + 1}" + ", int)" * k + "));\n" for i in range(n)) + \
-        f"let E{n} = enum (Stop);\n"
+    return HEAD + "".join(f"const E{i} = enum (Stop, X(" + "(" * k + f"E{i + 1}" + ", int)" * k + "));\n" for i in range(n)) + \
+        f"const E{n} = enum (Stop);\n"
 
 
 def wide_match(n):
-    return HEAD + "let E = enum (" + ", ".join(f"V{i}" for i in range(n)) + ");\n" + \
-        "let pick = func(v: E) -> int => match (v) { " + "".join(f"E.V{i} => {i}, " for i in range(n)) + "};\n"
+    return HEAD + "const E = enum (" + ", ".join(f"V{i}" for i in range(n)) + ");\n" + \
+        "const pick = func(v: E) -> int => match (v) { " + "".join(f"E.V{i} => {i}, " for i in range(n)) + "};\n"
 
 
 def comparison_chain(n):
@@ -180,7 +180,7 @@ def for_each_loops(n):
 
 def matches(n):
     return entry("let b = Ints.Nil; let v = " + "match (b) { Ints.Nil => " * n + "1" + ", _ => 0, }" * n +
-                 "; console.print_line(v.to_string());", "let Ints = enum (Nil, Cons(int, Ints));\n")
+                 "; console.print_line(v.to_string());", "const Ints = enum (Nil, Cons(int, Ints));\n")
 
 
 def while_loops(n):
@@ -198,14 +198,14 @@ def cast_chain(n):
 
 def deferred_blocks(n):
     return entry("let v: int = 0; " + "{ defer f(); " * n + "v = 1; " + "} " * n + "console.print_line(v.to_string());",
-                 "let f = func() -> void { };\n")
+                 "const f = func() -> void { };\n")
 
 
 def constant_calls(n):
     # Constants used before their declarations (E0306) are still resolved inside one another first, so lowering
     # nests their initializers, 1,000 calls deep each, until its limit.
     calls = 1000
-    return HEAD + "let f = func(a: int, b: int) -> int => a + b;\n" + "".join(
+    return HEAD + "const f = func(a: int, b: int) -> int => a + b;\n" + "".join(
         f"let c{i}: int = " + "f(0, " * calls + f"c{i + 1}" + ")" * calls + ";\n" for i in range(n)) + f"let c{n}: int = 0;\n"
 
 
@@ -264,13 +264,13 @@ BOUNDARIES = {
     "blocks": (3070, "E0810", (5, 36869)),
     "members": (2045, (5, 24571)),
     "not": (4090, (5, 4107)),
-    "tuple-type": (4093, (1, 4111)),
+    "tuple-type": (4093, (1, 4113)),
     "pattern": (4090, (6, 53227)),
     "modules": (4093, (4097, 20)),
     "interpolation": (4089, (5, 4126)),
     "test-module": (4090, (5, 4108)),
-    "deep-types": (3, (6, 160)),
-    "wide-match": (6141, (4, 102205)),
+    "deep-types": (3, (6, 162)),
+    "wide-match": (6141, (4, 102207)),
     "optional-chain": (3070, "E0810", (6, 43)),
     "for-loops": (3069, "E0810", (5, 140974)),
     "for-each-loops": (3070, "E0810", (5, 72634)),
@@ -280,8 +280,8 @@ BOUNDARIES = {
     "cast-chain": (4090, (5, 28665)),
     "deferred-blocks": (4090, (6, 53204)),
     "alias-chain": (3071, (3074, 13)),
-    "enum-chain": (3071, (3074, 35)),
-    "enum-cycle": (3071, (3074, 35)),
+    "enum-chain": (3071, (3074, 37)),
+    "enum-cycle": (3071, (3074, 37)),
 }
 
 # The depth each shape is guaranteed to reach, from the table in docs/lang/CoreLanguage.md ("Guaranteed
@@ -447,10 +447,10 @@ def check_chain_fix_boundary(neura, directory, problems):
     """Near the syntax limit, a comparison chain (E0292) that 'check --fix' writes out checks clean afterwards: bare,
     with its subject kept in a 'const', and under '!'. A chain past the margin keeps E0292 without a fix."""
     shapes = {
-        "bare": lambda values: f"let f = func(x: int) -> bool => x == {values};\n",
-        "kept": lambda values: ("let next = func() -> int => 3;\n"
-                                f"let f = func() -> bool {{\n    return next() == {values};\n}};\n"),
-        "negated": lambda values: f"let f = func(x: int) -> bool => !(x == {values});\n",
+        "bare": lambda values: f"const f = func(x: int) -> bool => x == {values};\n",
+        "kept": lambda values: ("const next = func() -> int => 3;\n"
+                                f"const f = func() -> bool {{\n    return next() == {values};\n}};\n"),
+        "negated": lambda values: f"const f = func(x: int) -> bool => !(x == {values});\n",
     }
     for label, shape in shapes.items():
         fixed = 0
@@ -479,7 +479,7 @@ def check_character_fix_boundary(neura, directory, problems):
     in nested blocks and in the last arm of the widest match."""
     shapes = {
         "prefix": lambda count: f"let a: int64 = {'~' * count}'A';\n",
-        "calls": lambda count: ("let f = func(x: int64) -> int64 => x;\n"
+        "calls": lambda count: ("const f = func(x: int64) -> int64 => x;\n"
                                 f"let a = {'f(' * count}'A'{')' * count};\n"),
         "byte": lambda count: f"let a = {'(' * count}'A'{')' * count};\n",
     }

@@ -20,7 +20,7 @@ let StaticHolder = class (
 let Shorthand = class (
     export let entry: Entry = new;
     export let init = func(entry: Entry = nil) {
-        instance.entry = entry;
+        instance.entry = entry;  // W0007 entry nil-default
     };
 );
 

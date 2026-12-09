@@ -55,7 +55,7 @@ CASES = {
     'constructor-field': (
         'let count: int = 0; let S = class(| get: { count++; return instance; }; '
         '| set: { count += 10; return value; };); '
-        'let Box = class(export last field: S; export let init = func(field: S) => set;);',
+        'let Box = class(export last field: S; export let init = func(field: S) { instance.field = field; };);',
         'let s: S = nil; let b: Box = new(s); '
         'if (count != 32) { return program.ExitCode.Failure; }', 0, ''),
     'map-nil': ('let S = class(| get: { if (instance == nil) { return shared; } return instance; }; '
@@ -64,8 +64,8 @@ CASES = {
     'nil-field': ('let S = class(| get: instance; export let id: int = 3;);',
                   'let a: S = nil; let value = a.id;', 139, 'nil'),
     'argument-order': ('import Std.Core.Failure as failure; let S = class(| set: { failure.trap("first"); '
-                       'return value; };); let take = func(a: S, b: int) {}; '
-                       'let second = func -> int { failure.trap("second"); return 1; };',
+                       'return value; };); const take = func(a: S, b: int) {}; '
+                       'const second = func -> int { failure.trap("second"); return 1; };',
                        'take(new S(), second());', 134, 'first'),
     'at-limit': ('let depth: int = 0; let S = class(| get: { if (depth < 63) { depth++; '
                  'let next: S = new; next; } return instance; };);',
@@ -75,18 +75,18 @@ CASES = {
                    'let first: S = new; first;', 139, 'class hook nesting limit exceeded'),
     'typed-cast': ('let Base = class(| get: instance;); let A = class:Base(); let B = class:Base();',
                    'let a: A = nil; let b: Base = a; let x = b as B;', 134, 'invalid class cast'),
-    'wrong-result': ('let Base = class(| get: make();); let Guest = class:Base(); let make = func -> Base => new;',
+    'wrong-result': ('let Base = class(| get: make();); let Guest = class:Base(); const make = func -> Base => new;',
                      'let a = new Guest(); a;', 134, 'class hook result is not a Guest'),
     'recursive-get': ('let Session = class(| get: shared;); let shared: Session = nil;',
                       'shared;', 134, 'class hook recursion: get of Session'),
     'recursive-set': ('let Session = class(| set: { shared = value; return value; };); let shared: Session = nil;',
                       '', 134, 'class hook recursion: set of Session'),
     'deferred': ('let Session = class(| set: value;);', 'last a: Session; a = new;', 0, ''),
-    'startup': ('let Session = class(| get: instance; | set: value;); let reader = func -> Session => late; '
+    'startup': ('let Session = class(| get: instance; | set: value;); const reader = func -> Session => late; '
                 'let early: Session = reader(); let late: Session = nil;',
                 '', 139, 'uninitialized global'),
     'generic': ('let Box = class<T>(| get: instance; | set: value; export last x: T; '
-                'export let init = func(x: T) => set;);',
+                'export let init = func(x: T) { instance.x = x; };);',
                 'let i: Box<int> = new(1); let s: Box<string> = new("x"); let x = i.x; let text = s.x;', 0, ''),
 }
 
@@ -203,7 +203,7 @@ def main():
             source = work / 'width.nra'
             annotation = ', '.join(['Session'] * width)
             source.write_text('import Std.Program as program; let Session = class(| get: instance;); '
-                              f'let use = func(value: ({annotation})) {{}};\n' + ENTRY.replace('BODY', ''),
+                              f'const use = func(value: ({annotation})) {{}};\n' + ENTRY.replace('BODY', ''),
                               encoding='utf-8', newline='\n')
             args = ['build', source, '-o', work / 'width.nvr']
             if width == 32:

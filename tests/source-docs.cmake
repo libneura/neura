@@ -39,7 +39,7 @@ export let Example = module (
         or
         func(value: string) -> string => value;
     /// A status enumeration.
-    export let Status = enum (
+    export const Status = enum (
         /// The operation succeeded.
         Ready,
         Failed
@@ -55,7 +55,7 @@ let Wrapped = class (
         or as string = func -> string => value.to_string();
 );
 /// Increments the caller's integer.
-let increment = func(value: &int) {
+const increment = func(value: &int) {
     value += 1;
 };
 ]=])
@@ -373,7 +373,7 @@ expect_json("User" files 0 symbols 2 name)
 expect_json("record" files 0 symbols 2 kind)
 expect_json("User = record implements Named (id: int64, name: string)" files 0 symbols 2 signature)
 expect_json("init" files 0 symbols 3 name)
-expect_json("init = func(id: int64, name: string) => set" files 0 symbols 3 signature)
+expect_json("init = func(id: int64, name: string)" files 0 symbols 3 signature)
 expect_json("User" files 0 symbols 3 scope 0)
 expect_json("" files 0 symbols 3 documentation text)
 expect_json("last id: int64" files 0 symbols 4 signature)

@@ -161,7 +161,7 @@ def public_names():
     names = set()
     for file in (STDLIB / 'std').rglob('*.nra'):
         if not internal_path(file.relative_to(STDLIB).as_posix()):
-            names.update(re.findall(r'export (?:(?:static|override|sealed|synchronized|extension) )*let(?:\.\w+)? (\w+)\b',
+            names.update(re.findall(r'export (?:(?:static|override|sealed|synchronized|extension) )*(?:let|const)(?:\.\w+)? (\w+)\b',
                                     file.read_text(encoding='utf-8')))
     return names
 
@@ -492,7 +492,7 @@ let App = module:program.Entry (
         for file in (STDLIB / 'std').rglob('*.nra'):
             path = file.relative_to(STDLIB).as_posix()
             text = file.read_text(encoding='utf-8')
-            seals += len(re.findall(r'^\s+let Seal = enum', text, re.M))
+            seals += len(re.findall(r'^\s+const Seal = enum', text, re.M))
             # No file re-exports a seal under any name: an exported alias whose right side ends in `.Seal`. This
             # covers the shared seals of Std.Concurrent.Internal.Started and Std.Net.Quic.Internal.HostCalls too.
             self.assertNotRegex(text, r'export let \w+ = (\w+\.)?Seal\s*;', path)

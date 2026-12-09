@@ -42,7 +42,7 @@ class EditorRegressionTests(unittest.TestCase):
                          {'as'})
         self.assertEqual(self.labels('let Base = class ();\nlet Child = class:Base (\n const.<cursor>\n);'),
                          set())
-        self.assertEqual(self.labels('let work = func {\n let.<cursor>\n};'), set())
+        self.assertEqual(self.labels('const work = func {\n let.<cursor>\n};'), set())
 
     def test_std_import_paths_in_import_statements(self):
         self.assertIn('Std', self.labels('import <cursor>'))
@@ -58,7 +58,7 @@ class EditorRegressionTests(unittest.TestCase):
         self.assertNotIn('Console', self.labels('let from = 1;\nlet x = from Std.Io.<cursor>'))
 
     def test_if_initializer_completion_obeys_scope_in_an_incomplete_program(self):
-        source = """let run = func -> int32 {
+        source = """const run = func -> int32 {
     if (let only_outer = true; only_outer) {
         let first = only_outer;
     } else if (let only_nested = false; only_outer || only_nested) {
@@ -80,7 +80,7 @@ class EditorRegressionTests(unittest.TestCase):
 
     def test_if_initializer_shadowing_stays_in_its_branch(self):
         path = self.root / 'if-shadow.nra'
-        source = """let run = func -> int32 {
+        source = """const run = func -> int32 {
     if (let current = true; current) {
         let current = 1;
         let inner = current;
@@ -106,7 +106,7 @@ class EditorRegressionTests(unittest.TestCase):
                   'let Grand = module (export let inherited = func -> int => 1;);\n'
                   'let Base = module:Grand (export let needed = func -> int; export let setting = 1; '
                   'export let Thing = class (); export let View = interface (); '
-                  'export let Mode = enum (One); export let Nested = module (); export let Alias = Shared; '
+                  'export const Mode = enum (One); export let Nested = module (); export let Alias = Shared; '
                   'export last last_value: int = 1; export const Limit = 2; '
                   'let private = 2;);\n'
                   'let App = module:Base (\n export override let inherited = func -> int => 2;\n'
@@ -117,8 +117,9 @@ class EditorRegressionTests(unittest.TestCase):
         path = self.root / 'override-check.nra'
         for definition in ['class ()', 'interface ()', 'enum (One)', 'module ()']:
             with self.subTest(definition=definition):
-                path.write_text(f'let Base = module (export let Thing = {definition};); '
-                                f'let Child = module:Base (export override let Thing = {definition};);')
+                introducer = 'const' if definition.startswith('enum') else 'let'  # An enum is closed (E0582).
+                path.write_text(f'let Base = module (export {introducer} Thing = {definition};); '
+                                f'let Child = module:Base (export override {introducer} Thing = {definition};);')
                 result = subprocess.run([str(BINARY), 'check', str(path), '--error-format=short'],
                                         capture_output=True, text=True)
                 self.assertNotEqual(result.returncode, 0)
@@ -135,7 +136,7 @@ class EditorRegressionTests(unittest.TestCase):
                   'let Base = class (\n export let open = func -> int => 1;\n'
                   ' export const closed = func -> int => 1;\n'
                   ' export let field = 1;\n export let init = func {};\n'
-                  ' export static let utility = func -> int => 1;\n'
+                  ' export static const utility = func -> int => 1;\n'
                   ' export let generic = func<T>(value: T) -> T => value;\n'
                   ' export let overloaded = func(value: int) -> int => value or func(value: string) -> int => 1;\n'
                   ');\nlet Child = class:Base implements View (\n export override let <cursor>\n);')
@@ -172,7 +173,7 @@ class EditorRegressionTests(unittest.TestCase):
     def test_documentation_commands_are_rendered_in_hover_and_completion(self):
         path = self.root / 'docs.nra'
         source = ('/// @brief Doubles a number.\n/// @param[in] value The input.\n'
-                  '/// @return Twice the input.\nlet twice = func(value: int) -> int => value * 2;\n'
+                  '/// @return Twice the input.\nconst twice = func(value: int) -> int => value * 2;\n'
                   'let answer = twice(2);\n')
         self.client.open(path, source)
         hover = self.client.request('textDocument/hover', params(path, 4, 15))['contents']['value']
@@ -188,9 +189,9 @@ class EditorRegressionTests(unittest.TestCase):
 
     def test_outlines_never_expose_unnamed_symbols_or_invalid_ranges(self):
         path = self.root / 'anonymous.nra'
-        source = ('let make = func -> func(int) -> int {\n'
+        source = ('const make = func -> func(int) -> int {\n'
                   ' return func(value: int) -> int => value;\n};\n'
-                  'let id = func<T>(value: T) -> T => value;\n')
+                  'const id = func<T>(value: T) -> T => value;\n')
         self.client.open(path, source)
         def check(items):
             for item in items:
@@ -207,8 +208,8 @@ class EditorRegressionTests(unittest.TestCase):
 
     def test_parameter_instance_and_class_static_members(self):
         declaration = ('let Point = class (export let value: int = 1; export let method = func {}; '
-                       'export static let origin = func -> Point => new;);\n')
-        self.assertEqual(self.labels(declaration + 'let work = func(point: Point) { point.<cursor> };'),
+                       'export static const origin = func -> Point => new;);\n')
+        self.assertEqual(self.labels(declaration + 'const work = func(point: Point) { point.<cursor> };'),
                          {'value', 'method', 'origin', 'equals', 'hash_code', 'to_string'})
         self.assertEqual(self.labels(declaration + 'Point.<cursor>'), {'origin'})
         self.assertEqual(self.labels(declaration + 'let point = new Point();\npoint.<cursor>'),
@@ -227,26 +228,26 @@ class EditorRegressionTests(unittest.TestCase):
         self.assertIn('Zero', self.labels('import * from Std.Time.*;\nlet copy = Z<cursor>;'))
 
     def test_anonymous_class_parameter_members(self):
-        self.assertTrue({'x', 'y'} <= self.labels('let work = func(point: class (export let x: int; '
+        self.assertTrue({'x', 'y'} <= self.labels('const work = func(point: class (export let x: int; '
                                                 'export let y: int;)) { point.<cursor> };'))
 
     def test_optional_access_and_match_is_arms_while_incomplete(self):
         # docs/design/Matching030.md: members after `?.`, and types where a
         # `match.is` arm's pattern begins, in a buffer that does not parse.
         pet = 'let Pet = class (export let age: int = 0; export let name: string = "";);\n'
-        self.assertTrue({'age', 'name'} <= self.labels(pet + 'let read = func(pet: Pet) { let a = pet?.<cursor> };'))
-        self.assertTrue({'age', 'name'} <= self.labels(pet + 'let read = func(pet: Pet) { pet ?. <cursor> };'))
-        self.assertIn('Pet', self.labels(pet + 'let read = func(value: class) { match.is (value) { item: <cursor>'))
+        self.assertTrue({'age', 'name'} <= self.labels(pet + 'const read = func(pet: Pet) { let a = pet?.<cursor> };'))
+        self.assertTrue({'age', 'name'} <= self.labels(pet + 'const read = func(pet: Pet) { pet ?. <cursor> };'))
+        self.assertIn('Pet', self.labels(pet + 'const read = func(value: class) { match.is (value) { item: <cursor>'))
 
     def test_pattern_bindings_hover_with_their_type_and_rename_within_their_arm(self):
-        source = ('let Tree = enum (Leaf(int), Node(Tree, Tree));\n'
+        source = ('const Tree = enum (Leaf(int), Node(Tree, Tree));\n'
                   'let Shape = class ( export let sides: int = 0; );\n'
-                  'let left = func(tree: Tree) -> int => match (tree) {\n'
+                  'const left = func(tree: Tree) -> int => match (tree) {\n'
                   '    Tree.Node(Tree.Leaf(value), _) if value > 0 => value,\n'
                   '    Tree.Leaf(value) => value,\n'
                   '    _ => 0,\n'
                   '};\n'
-                  'let kind = func(v: class) -> int => match.is (v) {\n'
+                  'const kind = func(v: class) -> int => match.is (v) {\n'
                   '    shape: Shape => shape.sides,\n'
                   '    _ => 0,\n'
                   '};\n')
@@ -265,7 +266,7 @@ class EditorRegressionTests(unittest.TestCase):
         # the tested type inside the if.
         source = ('let Shape = class ( export let sides: int = 0; );\n'
                   'let Circle = class : Shape ( export let radius: int = 1; );\n'
-                  'let size = func(value: Shape) -> int {\n'
+                  'const size = func(value: Shape) -> int {\n'
                   '    if (value is circle: Circle && circle.radius > 0) {\n'
                   '        return circle.radius;\n'
                   '    }\n'
@@ -278,34 +279,34 @@ class EditorRegressionTests(unittest.TestCase):
         self.assertTrue({'radius', 'sides'} <= self.labels(source.replace('return circle.radius;', 'return circle.<cursor>;')))
 
     def test_interface_statics_are_only_available_on_declaring_interface(self):
-        declaration = ('let I = interface (static let utility = func -> int => 1; let required = func -> int;);\n'
+        declaration = ('let I = interface (static const utility = func -> int => 1; let required = func -> int;);\n'
                        'let C = class implements I (export let required = func -> int => 1;);\n')
         self.assertEqual(self.labels(declaration + 'I.<cursor>'), {'utility'})
         self.assertEqual(self.labels(declaration + 'C.<cursor>'), set())
-        self.assertEqual(self.labels(declaration + 'let work = func(item: I) { item.<cursor> };'), {'required'})
+        self.assertEqual(self.labels(declaration + 'const work = func(item: I) { item.<cursor> };'), {'required'})
 
     def test_primitive_and_collection_members_during_edits(self):
         for name in ['int8', 'int16', 'int32', 'int64', 'uint8', 'uint16', 'uint32', 'uint64', 'int', 'byte']:
-            labels = self.labels(f'let work = func(value: {name}) {{ value.<cursor> }};')
+            labels = self.labels(f'const work = func(value: {name}) {{ value.<cursor> }};')
             self.assertTrue({'equals', 'hash_code', 'to_string', 'to_string_radix'} <= labels, (name, labels))
             self.assertNotIn('parse', labels)
             self.assertNotIn('Max', labels)
         for name in ['float16', 'float32', 'float64', 'bfloat16', 'float']:
             self.assertTrue({'to_bits', 'is_nan', 'to_string'} <=
-                            self.labels(f'let work = func(value: {name}) {{ value.<cursor> }};'))
+                            self.labels(f'const work = func(value: {name}) {{ value.<cursor> }};'))
         self.assertTrue({'abs', 'parse'} <= self.labels('int32.<cursor>'))
         self.assertNotIn('Max', self.labels('int32.<cursor>'))
         self.assertIn('abs', self.labels('let count = 1;\ncount.<cursor>'))
         self.assertTrue({'byte_length', 'byte_at', 'slice', 'to_upper_case'} <=
-                        self.labels('let work = func(text: string) { text.<cursor> };'))
-        array = self.labels('let work = func(items: int[]) { items.<cursor> };')
+                        self.labels('const work = func(text: string) { text.<cursor> };'))
+        array = self.labels('const work = func(items: int[]) { items.<cursor> };')
         self.assertEqual(array, {'length', 'equals', 'hash_code', 'to_string'})
-        listing = self.complete('let work = func(items: int[list]) { items.<cursor> };')
+        listing = self.complete('const work = func(items: int[list]) { items.<cursor> };')
         self.assertEqual({item['label'] for item in listing},
                          {'length', 'version', 'append', 'remove_at', 'equals', 'hash_code', 'to_string'})
         self.assertEqual(next(item['detail'] for item in listing if item['label'] == 'remove_at'),
                          'remove_at(index: int32) -> void')
-        functions = self.labels('let work = func(items: func() -> int[]) { items.<cursor> };')
+        functions = self.labels('const work = func(items: func() -> int[]) { items.<cursor> };')
         self.assertFalse({'equals', 'hash_code', 'to_string'} & functions)
 
     def test_space_trigger_is_limited_to_override_member_names(self):

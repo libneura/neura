@@ -204,7 +204,7 @@ foreach(word IN ITEMS record last virtual extension defer using scope spawn sele
 endforeach()
 file(WRITE "${TEST_DIR}/reserved.nra"
      "import c(\"reserved-names.h\") as r;\nimport Std.DynamicForeign.MemorySegment as m;\n"
-     "let first = func(s: r.span, at: m.MemorySegment) -> int32 => r.select_(s.last_, at);\n")
+     "const first = func(s: r.span, at: m.MemorySegment) -> int32 => r.select_(s.last_, at);\n")
 neura(reserved_check check reserved.nra)
 if(NOT reserved_check_status STREQUAL "0" OR NOT reserved_check_stderr STREQUAL "")
     message(FATAL_ERROR "a program importing reserved-names.h should check:\n${reserved_check_stderr}")

@@ -64,7 +64,7 @@ with tempfile.TemporaryDirectory(prefix="neura-parallel-globals-") as scratch:
     ):
         source = root / f"{name}.nra"
         source.write_text(application(
-            declarations + f"let work = func(n: int) -> int => n + read_{name}();\n",
+            declarations + f"const work = func(n: int) -> int => n + read_{name}();\n",
             """let result = parallel.map<int, int>([1, 2], work, parallel.limits(100000, 1000));
         console.print_line(result[0].to_string());""",
         ), encoding="utf-8")
@@ -92,7 +92,7 @@ with tempfile.TemporaryDirectory(prefix="neura-parallel-globals-") as scratch:
 .Immutable
 const Fixed = class ( export last value = 7; );
 const fixed = new Fixed();
-let work = func(n: int) -> int => n + fixed.value;
+const work = func(n: int) -> int => n + fixed.value;
 """, """let shared_total = 0;
         scope {
             let monitor_result = spawn read_monitor();

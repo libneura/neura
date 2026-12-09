@@ -67,7 +67,7 @@ let tap = html(on_press: func(ui.ClickEvent) -> void) {
 // given. The click's detail is 1.
 let clicked: ui.ClickEvent[list] = new();
 let typed_in: ui.InputEvent[list] = new();
-let take_events = func {
+const take_events = func {
     let host = new model.Host();
     let top = ui.component<int>(new ui.State<int>(0), new func(value: int) -> ui.View =>
         tap(new func(event: ui.ClickEvent) {}));
@@ -206,7 +206,7 @@ let sized = html(text: string, title: string, link: ui.Url) {
 };
 
 // Validation only: the outcome, or the number of operations.
-let measure = func(r: testing.Reconciler, label: string, view: ui.View) {
+const measure = func(r: testing.Reconciler, label: string, view: ui.View) {
     last plan = r.prepare(view);
     console.print_line("commit " + label);
     if (plan.diagnostic != nil) {
@@ -218,11 +218,11 @@ let measure = func(r: testing.Reconciler, label: string, view: ui.View) {
     r.accept(plan);
 };
 
-let scenario = func(name: string) {
+const scenario = func(name: string) {
     console.print_line("scenario " + name);
 };
 
-let show = func(r: testing.Reconciler, label: string, view: ui.View) {
+const show = func(r: testing.Reconciler, label: string, view: ui.View) {
     last plan = r.prepare(view);
     console.print_line("commit " + label);
     if (plan.diagnostic != nil) {

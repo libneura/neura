@@ -2,7 +2,9 @@
 """The header-or-body decision of a class (docs/lang/Types.md, Class headers).
 
 After `class` and its generics, the first parenthesised group is a header
-exactly when it is not empty and has no ';' at its top level. Checks, with
+exactly when it begins as a header component does (tags, then `export`,
+`let`, both or neither, then a name) and has no ';' at its top level.
+Checks, with
 programs generated here:
 
   * groups written to confuse the decision: each program's reading is shown
@@ -61,7 +63,7 @@ CASES = [
     ("lambda default with a block", "let K = class (f: func() -> int = func() -> int { let x = 1; return x; });\n",
      "E0485"),
     ("html island default",
-     "import Std.Ui as ui;\nlet K = class (view: ui.Html = html() { <p>a; b</p> });\n", "E0485"),
+     "import Std.Ui as ui;\nlet K = class (view: ui.View = html() { <p>a; b</p> });\n", "E0485"),
     # A stylesheet is the whole initializer of a module-level 'const' (E0255),
     # which a component's default is not: the component is still read.
     ("css island default", "let K = class (sheet: string = css { p { color: red; } });\n", "E0255"),

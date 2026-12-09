@@ -412,11 +412,9 @@ import Std.Io.Console as console;
 import Std.Program as program;
 import {source} as numbers;
 
-let Money = class implements numbers.Additive<Money> (
-    export last cents: int64;
-    export let init = func(cents: int64) => set;
-    export static let zero = func() -> Money => new Money(0);
-    export static let add = func(left: Money, right: Money) -> Money => new Money(left.cents + right.cents);
+let Money = class (export cents: int64) implements numbers.Additive<Money> (
+    export static const zero = func() -> Money => new Money(0);
+    export static const add = func(left: Money, right: Money) -> Money => new Money(left.cents + right.cents);
 );
 
 export let Main = module : program.Entry (

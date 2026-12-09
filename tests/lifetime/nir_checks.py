@@ -33,19 +33,19 @@ let Resource = class implements closeable.Closeable (
     export let close = func -> Result<Unit> => Result<Unit>.Ok(Unit.Value);
 );
 let shelf: Resource[list] = new;
-let keep_a = func(target: Resource) -> void {
+const keep_a = func(target: Resource) -> void {
     shelf.append(target);
 };
-let keep_b = func(target: Resource) -> void {};
-let keep_c = func(target: Resource) -> void {};
-let work = func() -> Result<int> {
+const keep_b = func(target: Resource) -> void {};
+const keep_c = func(target: Resource) -> void {};
+const work = func() -> Result<int> {
     using (const source = new Resource()) {
         INSIDE(source);
     }
     OUTSIDE(new Resource());
     return Result<int>.Ok(0);
 };
-let touch = func() {
+const touch = func() {
     keep_a(new Resource());
     keep_b(new Resource());
     keep_c(new Resource());
@@ -61,11 +61,11 @@ let App = module:program.Entry (
 '''
 
 GUARD = '''import Std.Events.Event as events;
-let note_a = func(event: events.Event<int>, value: int) {
+const note_a = func(event: events.Event<int>, value: int) {
     event.emit(value);
 };
-let note_b = func(event: events.Event<int>, value: int) {};
-let note_c = func(event: events.Event<int>, value: int) {};
+const note_b = func(event: events.Event<int>, value: int) {};
+const note_c = func(event: events.Event<int>, value: int) {};
 synchronized let Account = class (
     let balance: int = 0;
     let changed = new events.Event<int>();
@@ -74,10 +74,10 @@ synchronized let Account = class (
         INSIDE(changed, balance);
     };
 );
-let report = func(changed: events.Event<int>) {
+const report = func(changed: events.Event<int>) {
     OUTSIDE(changed, 1);
 };
-let touch = func(changed: events.Event<int>) {
+const touch = func(changed: events.Event<int>) {
     note_a(changed, 1);
     note_b(changed, 1);
     note_c(changed, 1);

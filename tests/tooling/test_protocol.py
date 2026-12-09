@@ -20,7 +20,7 @@ class TestProtocol(unittest.TestCase):
         self.source = self.directory / "suite with spaces.nra"
         self.source.write_text('''import Std.Test as check;
 import Std.Io.Console as console;
-let initialize = func() -> int32 {
+const initialize = func() -> int32 {
     console.print_line("INITIALIZED");
     return 0;
 };
@@ -44,7 +44,7 @@ let Suite = module (
     export let test_generic = func<T>() -> void {};
     export let ordinary_function = func() -> void {};
 );
-export let test_file_level = func() -> void {};
+export const test_file_level = func() -> void {};
 ''', encoding="utf-8")
 
     def tearDown(self):

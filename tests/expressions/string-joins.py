@@ -64,12 +64,12 @@ let Box = class (
 
 let box: Box = new;
 
-let pick = func() -> Box {
+const pick = func() -> Box {
     console.print_line("receiver");
     return box;
 };
 
-let position = func() -> int {
+const position = func() -> int {
     console.print_line("index");
     return 1;
 };
@@ -269,10 +269,10 @@ class StringJoinTests(unittest.TestCase):
 
     def test_a_non_string_operand_keeps_its_diagnostic(self):
         cases = [
-            ('let f = func(a: string) -> string => a + 1;', 'E0403', ':1:42'),
-            ('let f = func(a: string) -> string => a + "x" + 1;', 'E0403', ':1:48'),
-            ('let f = func(a: string) -> string => a .. 1;', 'E1100', ':1:43'),
-            ('let f = func(a: string) -> string { let s = a; s += 1; return s; };', 'E0403', ':1:53'),
+            ('const f = func(a: string) -> string => a + 1;', 'E0403', ':1:44'),
+            ('const f = func(a: string) -> string => a + "x" + 1;', 'E0403', ':1:50'),
+            ('const f = func(a: string) -> string => a .. 1;', 'E1100', ':1:45'),
+            ('const f = func(a: string) -> string { let s = a; s += 1; return s; };', 'E0403', ':1:55'),
         ]
         with tempfile.TemporaryDirectory() as scratch:
             for index, (text, code, where) in enumerate(cases):

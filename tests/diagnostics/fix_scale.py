@@ -33,7 +33,10 @@ counts. The programs:
     8,000 sites with 32,000, where that would take minutes rather than hours;
   * file-level functions declared 'let' (E0582 at each), at 25,000 and at
     100,000 sites, which `neura check --fix` declares 'const', and the
-    fixed file checks clean.
+    fixed file checks clean;
+  * methods of one singleton declared 'let' (E0582 at each), which the fix
+    declares 'const', and the fixed file checks clean;
+  * file-level functions declared 'last' (E0582 at each, with no fix).
 
 It also checks a literal and a pattern nested 500 and 2,000 deep: an
 array, a one-tuple, and a one-tuple pattern that a match takes apart. Each
@@ -73,11 +76,11 @@ def appends(n: int) -> str:
 
 
 def error_chain(n: int, first: str) -> str:
-    return "let f = func(n: int64) -> string => " + " + ".join([first] + ['"a"'] * n) + ";\n"
+    return "const f = func(n: int64) -> string => " + " + ".join([first] + ['"a"'] * n) + ";\n"
 
 
 def arrays(n: int) -> str:
-    return ("let run = func() -> int32 {\n" + "".join(f"    let a{i}: int32[] = [{i}, 1];\n" for i in range(n)) +
+    return ("const run = func() -> int32 {\n" + "".join(f"    let a{i}: int32[] = [{i}, 1];\n" for i in range(n)) +
             "    return 0;\n};\n")
 
 
@@ -86,7 +89,7 @@ def nested_arrays(n: int) -> str:
 
 
 def bracket_tuples(n: int) -> str:
-    return ("let run = func() -> int32 {\n" +
+    return ("const run = func() -> int32 {\n" +
             "".join(f"    let a{i}: (int32, int32) = [{i}, 1];\n" for i in range(n)) + "    return 0;\n};\n")
 
 
@@ -109,7 +112,7 @@ def nested_pattern(n: int) -> str:
 
 
 def characters(n: int) -> str:
-    return "let f = func() {\n" + "".join(f"    let a{i}: int32 = 'A';\n" for i in range(n)) + "};\n"
+    return "const f = func() {\n" + "".join(f"    let a{i}: int32 = 'A';\n" for i in range(n)) + "};\n"
 
 
 def character_list(n: int) -> str:
@@ -122,6 +125,14 @@ def character_holes(n: int) -> str:
 
 def open_functions(n: int) -> str:
     return "".join(f"let f{i} = func -> int => {i};\n" for i in range(n))
+
+
+def singleton_methods(n: int) -> str:
+    return "const One = singleton (\n" + "".join(f"    export let m{i} = func -> int => {i};\n" for i in range(n)) + ");\n"
+
+
+def last_functions(n: int) -> str:
+    return "".join(f"last f{i} = func -> int => {i};\n" for i in range(n))
 
 
 def timed(arguments: list[str]) -> tuple[int, float]:
@@ -191,7 +202,7 @@ def compare(neura: str, directory: Path, name: str, make, fix: bool, problems: l
 def abandoned_sibling(neura: str, directory: Path, problems: list[str]) -> None:
     """The statement before the one that fails keeps its fix; the failing one's literal has none."""
     path = directory / "abandoned-sibling.nra"
-    path.write_text("let f = func() -> int32 {\n"
+    path.write_text("const f = func() -> int32 {\n"
                     "    let a: int32 = 'A';\n"
                     "    let b: int32 = 'B' + missing;\n"
                     "    return a + b;\n"
@@ -253,6 +264,11 @@ def main() -> int:
         fixed = directory / "closed-fix-25000-0.nra"
         if fixed.read_text(encoding="utf-8").count("const f") != 25_000:
             problems.append("closed-fix: the fix did not declare every function 'const'")
+        compare(neura, directory, "singleton-fix", singleton_methods, True, problems)
+        fixed = directory / f"singleton-fix-{SMALL}-0.nra"
+        if fixed.read_text(encoding="utf-8").count("export const m") != SMALL:
+            problems.append("singleton-fix: the fix did not declare every method 'const'")
+        compare(neura, directory, "last-functions", last_functions, False, problems, error="E0582")
     for problem in problems:
         print(f"FAIL: {problem}")
     return 1 if problems else 0

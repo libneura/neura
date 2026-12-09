@@ -123,7 +123,7 @@ if(NOT limited EQUAL 2)
     message(FATAL_ERROR "--max-errors 2 should stop after two errors\n${limited_stderr}")
 endif()
 file(WRITE "${TEST_DIR}/several-syntax.nra" [=[
-let a = func() -> int {
+const a = func() -> int {
     let x = (1 + 2;
     return x;
 };
@@ -144,13 +144,13 @@ if(NOT one EQUAL 1)
     message(FATAL_ERROR "--max-errors=1 should stop after one error\n${one_stderr}")
 endif()
 check_rejection(syntax "let count: int32 = ;" "2:20" "expected")
-check_rejection(old-parameter-syntax "let f = func(int value) {};" "2:18" "expected ':'")
-check_rejection(rest-position "let f = func(args: ..., last: int) {};" "2:23" "variadic parameter must be last")
+check_rejection(old-parameter-syntax "const f = func(int value) {};" "2:20" "expected ':'")
+check_rejection(rest-position "const f = func(args: ..., last: int) {};" "2:25" "variadic parameter must be last")
 check_rejection(range-float "let values = 1.5 .. 4.5;" "2:14" "range requires integer bounds")
 check_rejection(type "let count: int32 = true;" "2:[1-9][0-9]*" "int32|bool|type")
 check_rejection(import "import Missing.Module as missing;" "2:[1-9][0-9]*" "Missing|import")
 check_rejection(return [=[
-let compute = func() -> int32 {
+const compute = func() -> int32 {
     return true;
 };
 ]=] "[23]:[1-9][0-9]*" "int32|bool|type")
@@ -163,7 +163,7 @@ let names: string[] = ["Ada"];
 names.append("Lin");
 ]=] "3:[1-9][0-9]*" "append|list|array|member")
 check_rejection(closure-capture-assignment [=[
-let make = func() -> func() -> int {
+const make = func() -> func() -> int {
     let number = 1;
     return func() -> int {
         number = 2;
@@ -172,7 +172,7 @@ let make = func() -> func() -> int {
 };
 ]=] "5:[1-9][0-9]*" "a captured binding cannot be reassigned")
 check_rejection(closure-argument-type [=[
-let run = func() -> int {
+const run = func() -> int {
     let callback = func(number: int) -> int { return number; };
     return callback(true);
 };
@@ -192,23 +192,23 @@ let Derived = class:Base (
 ]=] "6:[1-9][0-9]*" "super.init must be the first statement")
 
 check_rejection(duplicate-overload [=[
-let identify = func(value: int) -> int => value
+const identify = func(value: int) -> int => value
     or func(other: int32) -> bool => other == 0;
 ]=] "3:[1-9][0-9]*" "duplicate|same parameter")
 check_rejection(ambiguous-overload [=[
-let identify = func(value: int16) -> bool => true
+const identify = func(value: int16) -> bool => true
     or func(value: int64) -> bool => false;
-let use = func -> bool => identify(2);
+const use = func -> bool => identify(2);
 ]=] "4:[1-9][0-9]*" "ambiguous")
 check_rejection(crossed-overload [=[
-let identify = func(first: int32, second: int16) -> bool => true
+const identify = func(first: int32, second: int16) -> bool => true
     or func(first: int16, second: int32) -> bool => false;
-let use = func -> bool => identify(1, 2);
+const use = func -> bool => identify(1, 2);
 ]=] "4:[1-9][0-9]*" "ambiguous")
 check_rejection(no-overload [=[
-let identify = func(value: int16) -> bool => true
+const identify = func(value: int16) -> bool => true
     or func(value: string) -> bool => false;
-let use = func -> bool => identify(nil, nil);
+const use = func -> bool => identify(nil, nil);
 ]=] "4:[1-9][0-9]*" "overload|argument")
 check_rejection(cast-result [=[
 let Box = class (
@@ -230,14 +230,14 @@ check_rejection(private-cast [=[
 let Box = class (
     let.as int64 = func -> int64 => 1;
 );
-let use = func -> int64 => new Box() as int64;
+const use = func -> int64 => new Box() as int64;
 ]=] "5:[1-9][0-9]*" "cast|convert|private|export")
 check_rejection(private-argument-cast [=[
 let Box = class (
     let.as int64 = func -> int64 => 1;
 );
-let accept = func(value: int64) -> int64 => value;
-let use = func -> int64 => accept(new Box());
+const accept = func(value: int64) -> int64 => value;
+const use = func -> int64 => accept(new Box());
 ]=] "6:[1-9][0-9]*" "int64|cast|convert|private|export")
 check_rejection(no-chained-cast [=[
 let Middle = class (
@@ -246,8 +246,8 @@ let Middle = class (
 let Box = class (
     export let.as Middle = func -> Middle => new Middle();
 );
-let accept = func(value: int64) -> int64 => value;
-let use = func -> int64 => accept(new Box());
+const accept = func(value: int64) -> int64 => value;
+const use = func -> int64 => accept(new Box());
 ]=] "9:[1-9][0-9]*" "int64|cast|convert")
 
 check_rejection(reference-nil [=[
@@ -337,18 +337,18 @@ value %= 1.0;
 ]=] "3:1" "operator '%' is not defined for float64")
 check_rejection(bool-conversion "let n: int32 = true as int32;" "2:[1-9][0-9]*" "cannot convert bool to int32")
 check_rejection(string-conversion [=[
-let n = func(text: string) -> int32 {
+const n = func(text: string) -> int32 {
     return text as int32;
 };
 ]=] "3:[1-9][0-9]*" "cannot convert string to int32")
 check_rejection(for-each-scalar [=[
-let f = func(value: int32) -> void {
+const f = func(value: int32) -> void {
     for (let item in value) {
     }
 };
 ]=] "3:22" "for-each requires an array or list or Iterable<T>, got int32")
 check_rejection(for-each-element-type [=[
-let f = func(values: int32[]) -> void {
+const f = func(values: int32[]) -> void {
     for (let item: string in values) {
     }
 };
@@ -357,40 +357,40 @@ check_rejection(for-each-class [=[
 let Bag = class (
     export let size: int32 = 0;
 );
-let f = func(bag: Bag) -> void {
+const f = func(bag: Bag) -> void {
     for (let item in bag) {
     }
 };
 ]=] "6:22" "for-each requires an array or list or Iterable<T>, got Bag")
 check_rejection(for-each-iterable-element-type [=[
 import Std.Core.IntRange as ranges;
-let f = func(r: ranges.IntRange) -> void {
+const f = func(r: ranges.IntRange) -> void {
     for (let item: string in r) {
     }
 };
 ]=] "4:20" "expected string, got int32")
 check_rejection(for-step-break [=[
-let f = func() -> void {
+const f = func() -> void {
     for (let i: int32 = 0; i < 3; break) {
     }
 };
 ]=] "3:35" "a for loop step must be an assignment or an expression")
 check_rejection(for-scope [=[
-let f = func() -> int32 {
+const f = func() -> int32 {
     for (let i: int32 = 0; i < 3; i = i + 1) {
     }
     return i;
 };
 ]=] "5:12" "unknown name 'i'")
 check_rejection(element-scope [=[
-let f = func(values: int32[]) -> int32 {
+const f = func(values: int32[]) -> int32 {
     for (let value in values) {
     }
     return value;
 };
 ]=] "5:12" "unknown name 'value'")
 check_rejection(for-each-const [=[
-let f = func(values: int32[]) -> void {
+const f = func(values: int32[]) -> void {
     for (const value in values) {
         value = 1;
     }
@@ -406,10 +406,10 @@ let Shape = class (
         return 0;
     };
 );
-let count = func<T:Shape>(item: T) -> int32 {
+const count = func<T:Shape>(item: T) -> int32 {
     return item.sides();
 };
-let use = func() -> int32 {
+const use = func() -> int32 {
     return count<int32>(3);
 };
 ]=] "11:18" "type argument int32 does not satisfy the bound Shape of type parameter 'T'")
@@ -435,10 +435,10 @@ let Derived = class:Base (
 # A call writes all of its type arguments or none (docs/design/Calls030.md,
 # Contextual inference); none are inferred, some are an error.
 check_rejection(missing-type-arguments [=[
-let pair = func<A, B>(a: A, b: B) -> B {
+const pair = func<A, B>(a: A, b: B) -> B {
     return b;
 };
-let use = func() -> string {
+const use = func() -> string {
     return pair<int32>(3, "three");
 };
 ]=] "6:12" "expected 2 type argument")
@@ -446,53 +446,53 @@ let use = func() -> string {
 # Enums: variants are qualified values of their enum; only equality and
 # conversion to an integer apply.
 check_rejection(unknown-variant [=[
-let Light = enum (Red, Green);
-let pick = func() -> Light {
+const Light = enum (Red, Green);
+const pick = func() -> Light {
     return Light.Blue;
 };
 ]=] "4:12" "unknown or inaccessible name 'Light.Blue'|unknown or inaccessible member 'Blue'")
-check_rejection(empty-enum "let Nothing = enum ();" "2:21" "an enum needs at least one variant")
+check_rejection(empty-enum "const Nothing = enum ();" "2:23" "an enum needs at least one variant")
 check_rejection(enum-ordering [=[
-let Light = enum (Red, Green);
-let before = func(a: Light, b: Light) -> bool {
+const Light = enum (Red, Green);
+const before = func(a: Light, b: Light) -> bool {
     return a < b;
 };
 ]=] "4:12" "operator '<' is not defined for Light")
 check_rejection(integer-to-enum [=[
-let Light = enum (Red, Green);
-let pick = func() -> Light {
+const Light = enum (Red, Green);
+const pick = func() -> Light {
     return 0 as Light;
 };
 ]=] "4:12" "cannot convert int32 to Light")
-check_rejection(duplicate-variant "let Light = enum (Red, Red);" "2:24" "duplicate declaration of 'Red'")
+check_rejection(duplicate-variant "const Light = enum (Red, Red);" "2:26" "duplicate declaration of 'Red'")
 
 check_rejection(nonexhaustive-match [=[
-let Option = enum (None, Some(int));
-let unwrap = func(value: Option) -> int {
+const Option = enum (None, Some(int));
+const unwrap = func(value: Option) -> int {
     return match (value) { Option.Some(n) => n };
 };
 ]=] "4:12" "non-exhaustive match, missing variant 'None'")
 check_rejection(wrong-payload-type [=[
-let Option = enum (None, Some(int));
+const Option = enum (None, Some(int));
 let result = Option.Some(true);
 ]=] "3:[1-9][0-9]*" "expected int32, got bool")
 check_rejection(wrong-tuple-arity [=[
-let f = func() -> (int, bool) { return [1, true]; };
+const f = func() -> (int, bool) { return [1, true]; };
 let (value,) = f();
 ]=] "3:1" "destructuring requires a tuple with one element per binding")
 
 check_rejection(chain-with-comparison [=[
-let wrong = func(x: int, y: int) -> bool {
+const wrong = func(x: int, y: int) -> bool {
     return x == 0 and y == 1;
 };
 ]=] "3:12" "error\\[E0292\\]: a comparison chain is retired")
 check_rejection(mixed-chain-connectors [=[
-let wrong = func(x: int) -> bool {
+const wrong = func(x: int) -> bool {
     return x == 1 or 2 and 3;
 };
 ]=] "3:12" "error\\[E0292\\]: a comparison chain is retired")
 check_rejection(noninteger-shift-count [=[
-let wrong = func(x: int) -> int {
+const wrong = func(x: int) -> int {
     return x << true;
 };
 ]=] "3:17" "a shift count must be an integer")
@@ -516,7 +516,7 @@ check_rejection(float64-overflow "let big: float64 = 1e309;" "2:20" "float liter
 check_rejection(float32-underflow "let tiny: float32 = 1e-50;" "2:21" "nonzero float literal rounds to zero in float32")
 check_rejection(mixed-float "let x: float32 = 1.0; let y: float64 = x;" "2:40" "expected float64, got float32")
 check_rejection(float-int-mix [=[
-let f = func(x: float32, n: int32) -> float32 {
+const f = func(x: float32, n: int32) -> float32 {
     return x * n;
 };
 ]=] "3:16" "expected float32, got int32")
@@ -535,16 +535,16 @@ let parse_time = parse;
 check_rejection(static-receiver [=[
 let Record = class (
     let value = 1;
-    export static let read = func -> int => value;
+    export static const read = func -> int => value;
 );
-]=] "4:45" "instance member 'value' requires a receiver")
+]=] "4:47" "instance member 'value' requires a receiver")
 check_rejection(static-type-parameter [=[
 let Record = class<T> (
-    export static let read = func(value: T) -> T => value;
+    export static const read = func(value: T) -> T => value;
 );
 ]=] "3:[1-9][0-9]*" "static member cannot use an enclosing class type parameter")
-check_rejection(singleton-new "let one = singleton (); let another = new one();" "2:39" "singleton cannot be constructed")
-check_rejection(singleton-destroy "let one = singleton (); destroy one;" "2:33" "singleton cannot be destroyed")
+check_rejection(singleton-new "const one = singleton (); let another = new one();" "2:41" "singleton cannot be constructed")
+check_rejection(singleton-destroy "const one = singleton (); destroy one;" "2:35" "singleton cannot be destroyed")
 
 # Accessors of exported instance fields (Types.md, Accessors).
 check_rejection(accessor-read-only [=[
@@ -728,7 +728,7 @@ if(NOT last_ir MATCHES "@binding[.]last[(]true[)]" OR NOT last_ir MATCHES "@bind
 endif()
 
 check_rejection(last-twice [=[
-let f = func() -> int {
+const f = func() -> int {
     last x: int;
     x = 10;
     x = 20;
@@ -736,7 +736,7 @@ let f = func() -> int {
 };
 ]=] "5:5" "\\[E0440\\]: cannot assign twice to 'x'")
 check_rejection(last-maybe-twice [=[
-let f = func(flag: bool) -> int {
+const f = func(flag: bool) -> int {
     last x: int;
     if (flag) {
         x = 1;
@@ -746,7 +746,7 @@ let f = func(flag: bool) -> int {
 };
 ]=] "7:5" "\\[E0440\\]: cannot assign twice to 'x'")
 check_rejection(last-update [=[
-let f = func() -> int {
+const f = func() -> int {
     last x: int;
     x = 1;
     x += 1;
@@ -754,13 +754,13 @@ let f = func() -> int {
 };
 ]=] "5:5" "\\[E0440\\]: cannot assign twice to 'x'")
 check_rejection(last-unassigned-read [=[
-let f = func() -> int {
+const f = func() -> int {
     last x: int;
     return x;
 };
 ]=] "4:12" "\\[E0441\\]: 'x' is used before it is assigned")
 check_rejection(last-maybe-read [=[
-let f = func(flag: bool) -> int {
+const f = func(flag: bool) -> int {
     last x: int;
     if (flag) {
         x = 1;
@@ -769,8 +769,8 @@ let f = func(flag: bool) -> int {
 };
 ]=] "7:12" "\\[E0441\\]: 'x' may be used before it is assigned")
 check_rejection(last-match-read [=[
-let Shape = enum(Circle(int), Dot);
-let f = func(shape: Shape) -> int {
+const Shape = enum(Circle(int), Dot);
+const f = func(shape: Shape) -> int {
     last x: int;
     match (shape) {
         Shape.Circle(r) => {
@@ -783,13 +783,13 @@ let f = func(shape: Shape) -> int {
 };
 ]=] "12:12" "\\[E0441\\]: 'x' may be used before it is assigned")
 check_rejection(last-short-circuit-read [=[
-let f = func(flag: bool) -> bool {
+const f = func(flag: bool) -> bool {
     last x: bool;
     return flag && x;
 };
 ]=] "4:20" "\\[E0441\\]")
 check_rejection(last-in-loop [=[
-let f = func(count: int) -> int {
+const f = func(count: int) -> int {
     last x: int;
     while (count > 0) {
         x = count;
@@ -799,7 +799,7 @@ let f = func(count: int) -> int {
 };
 ]=] "5:9" "\\[E0442\\]: 'x' is assigned inside a loop")
 check_rejection(last-early-capture [=[
-let f = func() -> int {
+const f = func() -> int {
     last x: int;
     let read = func() -> int => x;
     x = 1;
@@ -807,14 +807,14 @@ let f = func() -> int {
 };
 ]=] "4:33" "\\[E0443\\]: closure captures 'x' before it is assigned")
 check_rejection(last-without-type [=[
-let f = func() -> int {
+const f = func() -> int {
     last x;
     x = 1;
     return x;
 };
 ]=] "3:10" "\\[E0444\\]: a deferred 'last' binding needs a type")
 check_rejection(last-reassigned [=[
-let f = func() -> int {
+const f = func() -> int {
     last x = 10;
     x = 20;
     return x;
@@ -838,7 +838,7 @@ let Box = class (
         size = initial;
     };
 );
-let resize = func(box: Box) {
+const resize = func(box: Box) {
     box.size = 3;
 };
 ]=] "9:5" "\\[E0445\\]")
@@ -902,7 +902,7 @@ let Counter = class (
 );
 ]=] "3:17" "\\[E0447\\]")
 check_rejection(let-without-value-mentions-last [=[
-let f = func() -> int {
+const f = func() -> int {
     let x: int;
     return 0;
 };
@@ -913,8 +913,8 @@ set(pair_class "let Pair = class (\n    export let left: int = 0;\n    export le
 check_rejection(new-no-expected-type "let a = new;" "2:9" "E0420.*target-typed 'new' needs a concrete class type")
 check_rejection(new-umbrella "let a: class = new;" "2:16" "E0420")
 check_rejection(new-primitive "let a: int = new;" "2:14" "E0420")
-check_rejection(new-type-parameter "let make = func<T>() -> T { return new; };" "2:36" "E0420")
-check_rejection(new-singleton "let one = singleton (); let a: one = new;" "2:38" "E0420")
+check_rejection(new-type-parameter "const make = func<T>() -> T { return new; };" "2:38" "E0420")
+check_rejection(new-singleton "const one = singleton (); let a: one = new;" "2:40" "E0420")
 check_rejection(new-interface [=[
 let Shape = interface (
     let area = func() -> int;
@@ -928,7 +928,7 @@ check_rejection(new-parenthesized-type "${pair_class}let a = new (Pair)(1);" "6:
 check_rejection(new-ambiguous-overload [=[
 let A = class ( export let x: int = 0; );
 let B = class ( export let y: int = 0; );
-let pick = func(a: A) -> int => 1 or func(b: B) -> int => 2;
+const pick = func(a: A) -> int => 1 or func(b: B) -> int => 2;
 let chosen = pick(new);
 ]=] "5:14" "E0409.*ambiguous overload")
 check_rejection(new-abstract [=[
@@ -952,13 +952,13 @@ check_rejection(multi-binding-annotation "let (a, b): int[] = 1, 2;" "2:13" "E04
 check_rejection(multi-binding-element-type "let (a, b): (int, string) = 1, 2;" "2:32" "E0403.*expected string, got int32")
 check_rejection(multi-binding-tuple-type "let (a, b): (int, string) = (1, 2);" "2:33" "E0403.*expected string, got int32")
 check_rejection(multi-binding-names-not-in-scope [=[
-let f = func() -> int {
+const f = func() -> int {
     let (a, b) = 1, a;
     return b;
 };
 ]=] "3:21" "E0304.*unknown name 'a'")
 check_rejection(multi-binding-duplicate [=[
-let f = func() -> int {
+const f = func() -> int {
     let (a, a) = 1, 2;
     return a;
 };
@@ -977,15 +977,15 @@ check_rejection(anonymous-field-type [=[
 let point: class (export let x: int = 0;) = new;
 let wide: class (export let x: int64;) = point;
 ]=] "3:42" "E0403.*expected class[(]x: int64[)], got class[(]x: int32[)]")
-check_rejection(anonymous-initializer-in-parameter "let f = func(p: class (export let x: int = 1;)) -> int => p.x;" "2:44" "E0530")
-check_rejection(anonymous-initializer-in-result "let f = func() -> class (export let x: int = 1;) { return new; };" "2:46" "E0530")
+check_rejection(anonymous-initializer-in-parameter "const f = func(p: class (export let x: int = 1;)) -> int => p.x;" "2:46" "E0530")
+check_rejection(anonymous-initializer-in-result "const f = func() -> class (export let x: int = 1;) { return new; };" "2:48" "E0530")
 check_rejection(anonymous-initializer-in-element "let items: class (export let x: int = 1;)[] = [];" "2:39" "E0530")
-check_rejection(anonymous-type-parameter "let f = func<T>(v: T) -> int { let b: class (export let item: T;) = new; return 0; };" "2:63" "E0531")
+check_rejection(anonymous-type-parameter "const f = func<T>(v: T) -> int { let b: class (export let item: T;) = new; return 0; };" "2:65" "E0531")
 check_rejection(anonymous-unexported "let p: class (let x: int = 1;) = new;" "2:19" "E0532")
 check_rejection(anonymous-assignment-new [=[
 let p: class (export let x: int = 1;) = new;
-let reset = func() { p = new; };
-]=] "3:26" "E0533")
+const reset = func() { p = new; };
+]=] "3:28" "E0533")
 check_rejection(anonymous-element-new "let items: class (export let x: int;)[] = [new];" "2:44" "E0533")
 check_rejection(anonymous-untyped "let p: class (export let x = 1;) = new;" "2:26" "E0534")
 # A `const` or `last` field, or an accessor clause, makes a body a class of its
@@ -1006,9 +1006,9 @@ let p: class (
         id = 4;
     };
 ) = new;
-let f = func() { p.id = 3; };
-]=] "8:18" "E0445")
-check_rejection(anonymous-last-destructuring "let f = func() { last (a, b) = 1, 2; };" "2:18" "E0536")
+const f = func() { p.id = 3; };
+]=] "8:20" "E0445")
+check_rejection(anonymous-last-destructuring "const f = func() { last (a, b) = 1, 2; };" "2:20" "E0536")
 file(WRITE "${TEST_DIR}/anonymous-behaviour.nra" [=[
 let p: class ( export last id: int = 1; ) = new;
 let limits: class (
@@ -1136,27 +1136,27 @@ if(NOT fixed MATCHES "[.]Deprecated[(]use_instead: fresh[)]" OR NOT fixed MATCHE
 endif()
 
 # Tag validation: each rule's code at its span.
-check_rejection(tag-unknown ".Depricated\nlet f = func() -> int32 {\n    return 1;\n};" "2:2" "unknown tag .Depricated")
+check_rejection(tag-unknown ".Depricated\nconst f = func() -> int32 {\n    return 1;\n};" "2:2" "unknown tag .Depricated")
 check_rejection(tag-target ".Inline\nlet Shape = class ();" "2:2" ".Inline does not apply to a class")
-check_rejection(tag-variant-target "let Color = enum (\n    .Final Red\n);" "3:6" ".Final does not apply to an enum variant")
-check_rejection(tag-parameter-target "let f = func(.Deprecated value: int32) -> int32 {\n    return value;\n};" "2:15" ".Deprecated does not apply to a parameter")
-check_rejection(tag-local-target "let f = func() -> int32 {\n    .Stable\n    let value: int32 = 1;\n    return value;\n};" "3:6" ".Stable does not apply to a local binding")
-check_rejection(tag-lambda-parameter "let f = func() -> int32 {\n    let g = func(.Unit(1) value: int32) -> int32 {\n        return value;\n    };\n    return g(1);\n};" "3:24" ".Unit expects a string")
+check_rejection(tag-variant-target "const Color = enum (\n    .Final Red\n);" "3:6" "error\\[E0234\\]: the tag '.Final' is retired")
+check_rejection(tag-parameter-target "const f = func(.Deprecated value: int32) -> int32 {\n    return value;\n};" "2:17" ".Deprecated does not apply to a parameter")
+check_rejection(tag-local-target "const f = func() -> int32 {\n    .Stable\n    let value: int32 = 1;\n    return value;\n};" "3:6" ".Stable does not apply to a local binding")
+check_rejection(tag-lambda-parameter "const f = func() -> int32 {\n    let g = func(.Unit(1) value: int32) -> int32 {\n        return value;\n    };\n    return g(1);\n};" "3:24" ".Unit expects a string")
 check_rejection(tag-too-many ".Since(\"0.1.0\", \"0.2.0\")\nlet x: int32 = 1;" "2:17" ".Since takes 1 argument")
 check_rejection(tag-no-arguments ".Stable(true)\nlet x: int32 = 1;" "2:9" ".Stable takes no arguments")
 check_rejection(tag-list ".Since([\"0.1.0\"])\nlet x: int32 = 1;" "2:8" "found a list")
 check_rejection(tag-integer-range ".Unit(\"ms\")\n.Range(min: 0, max: 99999999999999999999)\nlet x: int32 = 1;" "3:21" "does not fit in 64 bits")
-check_rejection(tag-reserved-memoize ".Memoize\nlet f = func() -> int32 {\n    return 1;\n};" "2:1" ".Memoize is reserved")
+check_rejection(tag-reserved-memoize ".Memoize\nconst f = func() -> int32 {\n    return 1;\n};" "2:1" ".Memoize is reserved")
 check_rejection(tag-reserved-checked "let C = class (\n    .Isolated\n    export let f = func() -> int32 {\n        return 1;\n    };\n);" "3:5" ".Isolated is reserved")
 # The checked tags (Tags.md): each rule's code at its span.
 check_rejection(tag-immutable-target "let C = class (\n    .Immutable\n    let x: int32 = 0;\n);" "3:6" ".Immutable does not apply to a field")
-check_rejection(tag-pure-global "let total: int32 = 0;\n.Pure\nlet f = func() -> int32 {\n    return total;\n};" "3:1" "error\\[E0917\\]: .Pure function 'f' is not pure: it reads the reassignable binding 'total'")
-check_rejection(tag-pure-host "import Std.Io.Console as console;\n.Pure\nlet f = func() {\n    console.print_line(\"x\");\n};" "3:1" "error\\[E0917\\]: .Pure function 'f' is not pure: it reaches '[a-z_]+', which makes the host request neura[.]console")
-check_rejection(tag-pure-closure ".Pure\nlet f = func(g: func(int32) -> int32) -> int32 {\n    return g(1);\n};" "2:1" "E0917.*calls a function value")
+check_rejection(tag-pure-global "let total: int32 = 0;\n.Pure\nconst f = func() -> int32 {\n    return total;\n};" "3:1" "error\\[E0917\\]: .Pure function 'f' is not pure: it reads the reassignable binding 'total'")
+check_rejection(tag-pure-host "import Std.Io.Console as console;\n.Pure\nconst f = func() {\n    console.print_line(\"x\");\n};" "3:1" "error\\[E0917\\]: .Pure function 'f' is not pure: it reaches '[a-z_]+', which makes the host request neura[.]console")
+check_rejection(tag-pure-closure ".Pure\nconst f = func(g: func(int32) -> int32) -> int32 {\n    return g(1);\n};" "2:1" "E0917.*calls a function value")
 # A kernel writes the list it receives for a writable view or a state, so a
 # #Pure function may pass it only a list it allocated (docs/lang/Tags.md).
-check_rejection(tag-pure-kernel-write "import Std.Collections.Sorting as sorting;\n.Pure\nlet f = func(items: int64[list]) -> int64 {\n    sorting.sort_ascending(items);\n    return items[0];\n};" "3:1" "E0917.*it reaches 'sort_ascending', which passes a list it did not allocate to the kernel neura[.]sort[.]i64, which writes it")
-check_rejection(tag-pure-kernel-state "import Std.Digest.Sha256 as sha;\n.Pure\nlet feed = func(hasher: sha.Sha256, data: uint8[list]) -> int {\n    hasher.update(data);\n    return 0;\n};" "3:1" "E0917.*it reaches 'update', which passes a list it did not allocate to the kernel neura[.]digest[.]sha256_update")
+check_rejection(tag-pure-kernel-write "import Std.Collections.Sorting as sorting;\n.Pure\nconst f = func(items: int64[list]) -> int64 {\n    sorting.sort_ascending(items);\n    return items[0];\n};" "3:1" "E0917.*it reaches 'sort_ascending', which passes a list it did not allocate to the kernel neura[.]sort[.]i64, which writes it")
+check_rejection(tag-pure-kernel-state "import Std.Digest.Sha256 as sha;\n.Pure\nconst feed = func(hasher: sha.Sha256, data: uint8[list]) -> int {\n    hasher.update(data);\n    return 0;\n};" "3:1" "E0917.*it reaches 'update', which passes a list it did not allocate to the kernel neura[.]digest[.]sha256_update")
 # A callee that writes only its parameter's objects keeps a caller pure that
 # passes it objects of its own, and makes impure one that passes its own
 # parameter or a value stored into one of its objects.
@@ -1187,8 +1187,8 @@ const filled = func(value: int64) -> int64 {
 };
 ]=])
 run_success(unused check tag-pure-fresh.nra)
-check_rejection(tag-pure-helper-write "let Box = class (\n    export let items: int64[list] = new;\n);\nlet fill = func(box: Box, value: int64) {\n    box.items.append(value);\n};\n.Pure\nlet f = func(box: Box) -> int64 {\n    fill(box, 1);\n    return 0;\n};" "8:1" "E0917.*it reaches 'fill', which changes a list it did not allocate")
-check_rejection(tag-pure-stored-argument "let Box = class (\n    export let inner: int64[list] = new;\n);\n.Pure\nlet f = func(items: int64[list]) -> int64 {\n    let box = new Box();\n    box.inner = items;\n    box.inner.append(1);\n    return 0;\n};" "5:1" "E0917.*changes a list it did not allocate")
+check_rejection(tag-pure-helper-write "let Box = class (\n    export let items: int64[list] = new;\n);\nconst fill = func(box: Box, value: int64) {\n    box.items.append(value);\n};\n.Pure\nconst f = func(box: Box) -> int64 {\n    fill(box, 1);\n    return 0;\n};" "8:1" "E0917.*it reaches 'fill', which changes a list it did not allocate")
+check_rejection(tag-pure-stored-argument "let Box = class (\n    export let inner: int64[list] = new;\n);\n.Pure\nconst f = func(items: int64[list]) -> int64 {\n    let box = new Box();\n    box.inner = items;\n    box.inner.append(1);\n    return 0;\n};" "5:1" "E0917.*changes a list it did not allocate")
 # #Pure on a generic function holds for each specialization, which is checked
 # when the program is built: a call through a type parameter reaches the type
 # argument's member.
@@ -1254,12 +1254,12 @@ check_rejection(tag-immutable-list ".Immutable\nlet P = class (\n    export cons
 # Components030 case 26: a FrozenList of StringBuilder (E0580); case 29: a UI
 # state given to a spawned task (E0602).
 check_rejection(frozen-string-builder "import Std.Collections.Frozen as frozen;\nimport Std.Core.StringBuilder as builder;\nlet parts = frozen.empty<builder.StringBuilder>();" "4:26" "error\\[E0580\\]: type StringBuilder is not deeply immutable")
-check_rejection(spawned-ui-state "import Std.Ui as ui;\nlet read = func(state: ui.State<int32>) -> int32 => state.get();\nlet start = func() -> int32 {\n    let state = new ui.State<int32>(1);\n    scope {\n        let task = spawn read(state);\n        return task.join();\n    }\n};" "7:31" "error\\[E0602\\]")
+check_rejection(spawned-ui-state "import Std.Ui as ui;\nconst read = func(state: ui.State<int32>) -> int32 => state.get();\nconst start = func() -> int32 {\n    let state = new ui.State<int32>(1);\n    scope {\n        let task = spawn read(state);\n        return task.join();\n    }\n};" "7:31" "error\\[E0602\\]")
 check_rejection(tag-immutable-base "let B = class (\n    export let x: int32 = 0;\n);\n.Immutable\nlet P = class:B ();" "5:1" "error\\[E0920\\]: .Immutable class 'P' extends 'B'")
 check_rejection(tag-synchronized-interface "let I = interface (\n    synchronized let f = func() -> int32;\n);" "3:5" "error\\[E0921\\].*interface method")
 check_rejection(tag-synchronized-static "let C = class (\n    export static synchronized let f = func() -> int32 {\n        return 1;\n    };\n);" "3:19" "error\\[E0274\\]: 'synchronized' does not combine with 'static'")
 check_rejection(tag-thread-safe-class ".ThreadSafe\nlet C = class (\n    export let x: int32 = 0;\n);" "2:1" "error\\[E0609\\]: .ThreadSafe class 'C' cannot be shared between tasks")
-check_rejection(tag-not-thread-safe-class ".NotThreadSafe\nlet P = class (\n    export const x: int32 = 0;\n);\nlet use = func(p: P) {};\nlet run = func() {\n    scope {\n        spawn use(new P());\n    }\n};" "9:19" "error\\[E0602\\]: a value of type P is not transferable")
+check_rejection(tag-not-thread-safe-class ".NotThreadSafe\nlet P = class (\n    export const x: int32 = 0;\n);\nconst use = func(p: P) {};\nconst run = func() {\n    scope {\n        spawn use(new P());\n    }\n};" "9:19" "error\\[E0602\\]: a value of type P is not transferable")
 # #NotThreadSafe on a class keeps its instances in one task: it cannot be
 # #Immutable or #Synchronized (E0907), and no class that extends it can be
 # #ThreadSafe (E0610).
@@ -1314,15 +1314,15 @@ run_success(own_output run tag-not-thread-safe-own.nvr)
 if(NOT own_output STREQUAL "6\n2\n")
     message(FATAL_ERROR "Unexpected output of tag-not-thread-safe-own.nvr: ${own_output}")
 endif()
-check_rejection(tag-final-sealed ".Final\nsealed let C = class ();" "3:1" "'sealed' conflicts with .Final")
+check_rejection(tag-final-sealed "sealed const C = class ();" "2:1" "error\\[E0907\\]: 'sealed' conflicts with 'const'")
 # The retired 'law.invariant' (E0273); its fix gives 'invariant law', which
 # is deferred (E1421), so it has no UI test with a fixed source.
 # A '.Final' interface method implemented with 'override': E0913 at the name
 # and E0591 at the word, both reported (the fixed source still has E0913).
-check_rejection(interface-final-word "let Shape = interface (\n    .Final\n    let area = func() -> int;\n);\nlet Square = class implements Shape (\n    export override let area = func() -> int => 4;\n);" "7:25" "error\\[E0913\\]: method 'area' implements a final method")
-check_rejection(interface-final-word-override "let Shape = interface (\n    .Final\n    let area = func() -> int;\n);\nlet Square = class implements Shape (\n    export override let area = func() -> int => 4;\n);" "7:12" "error\\[E0591\\]: 'area' overrides nothing")
+check_rejection(interface-final-word "let Shape = interface (\n    const area = func() -> int;\n);\nlet Square = class implements Shape (\n    export override let area = func() -> int => 4;\n);" "6:25" "error\\[E0913\\]: method 'area' implements a method declared 'const'")
+check_rejection(interface-final-word-override "let Shape = interface (\n    const area = func() -> int;\n);\nlet Square = class implements Shape (\n    export override let area = func() -> int => 4;\n);" "6:12" "error\\[E0591\\]: 'area' overrides nothing")
 check_rejection(retired-law-invariant "let C = class (\n    let Ready = law.invariant (\n        holds: true;\n    );\n);" "3:17" "error\\[E0273\\]: the dot modifier 'law.invariant' is retired; write 'invariant law'")
-check_rejection(tag-hot-cold ".Hot\n.Cold\nlet f = func() -> int32 {\n    return 1;\n};" "3:1" ".Cold conflicts with .Hot")
+check_rejection(tag-hot-cold ".Hot\n.Cold\nconst f = func() -> int32 {\n    return 1;\n};" "3:1" ".Cold conflicts with .Hot")
 check_rejection(tag-discard-name ".Stable\nlet _ = 3;" "2:1" "tags cannot apply to '_'")
 check_rejection(tag-end-of-file "let x: int32 = 1;\n.Stable" "3:8" "expected a declaration after tags")
 check_rejection(tag-deny-code "let Api = module (\n    .Deprecated\n    export let old = func() -> int32 {\n        return 1;\n    };\n);\n.Deny(W0001)\nlet x: int32 = Api.old();" "9:16" "'old' is deprecated")
@@ -1509,7 +1509,7 @@ let Main = module:program.Entry (
 ]=])
 set(line_endings_rejected [=[
 /// Names a count.
-let label = func(count: int32) -> string {
+const label = func(count: int32) -> string {
 
     let text: string = count;
     return text;
@@ -1586,7 +1586,7 @@ const copy = func(target: string, source: string) -> void {
     file(WRITE "${TEST_DIR}/vcruntime-header.nra" [=[
 import c("string.h") as cstr;
 
-let cookie = func() -> void {
+const cookie = func() -> void {
     cstr.__security_init_cookie();
 };
 ]=])
@@ -1602,7 +1602,7 @@ let cookie = func() -> void {
     file(WRITE "${TEST_DIR}/ucrt-printf.nra" [=[
 import c("stdio.h") as cio;
 
-let greet = func() -> void {
+const greet = func() -> void {
     cio.printf("hello\n");
 };
 ]=])

@@ -1222,6 +1222,43 @@ def migrate_reading() -> None:
     same("migrate: the retired Character skips its own tests", str([module.skipped(category, path) for path in (
         "tests/ui/types/retired-character-class.nra", "docs/diagnostics/E0587.md",
         "tests/stdlib/character/character-tests.nra")]), "[True, True, False]")
+    # Where lowering stops in a file that holds the class, the sites after
+    # it are not seen: a value `char` where the class was a reference
+    # (nil, a class bound, an `any` identity, a class-typed slot) needs a
+    # hand, with the reason. A stop in a file without the class does not.
+    with tempfile.TemporaryDirectory() as directory:
+        tree = Path(directory)
+        (tree / "tests").mkdir()
+        (tree / "tests/held.nra").write_text("let c: ch.Character = nil;\n", encoding="utf-8")
+        (tree / "tests/plain.nra").write_text("let x: int32 = \"t\";\n", encoding="utf-8")
+        (tree / "tests/fixed.nra").write_text("let c: char = nil;\n", encoding="utf-8")
+        report = module.Report(category=category)
+        report.read("tests/held.nra", "error E0425 held.nra:1:24 nil requires a class reference type\n",
+                    tree / "tests")
+        report.read("tests/held.nra", "error E0403 held.nra:2:16 expected int32, got string\n", tree / "tests")
+        report.read("tests/plain.nra", "error E0403 plain.nra:1:16 expected int32, got string\n", tree / "tests")
+        # A real run reads the report after the fix is written: the edit in
+        # the same report marks the file.
+        report.read("tests/fixed.nra", 'edit E0587 fixed.nra:1:8 7+12 "char"\n'
+                    "error E0418 fixed.nra:1:8 type argument char does not satisfy the bound class\n"
+                    "error E0493 fixed.nra:1:8 operation is not defined for any\n"
+                    "error E0403 fixed.nra:1:8 expected Base, got char\n"
+                    "error E0999 fixed.nra:1:8 something else\n", tree / "tests")
+        same("migrate: where lowering stops on a former Character", "\n".join(report.hands + ["--"] + report.stopped),
+             "tests/held.nra: E0425 held.nra:1:24 nil requires a class reference type: a char is a value, never "
+             "nil; write Optional<char> or a sentinel character\n"
+             "tests/held.nra: E0403 held.nra:2:16 expected int32, got string: lowering stops here, so the sites "
+             "after it are not seen\n"
+             "tests/fixed.nra: E0418 fixed.nra:1:8 type argument char does not satisfy the bound class: a char is "
+             "a value, not a class reference\n"
+             "tests/fixed.nra: E0493 fixed.nra:1:8 operation is not defined for any: a char in an any has no "
+             "identity; compare the values\n"
+             "tests/fixed.nra: E0403 fixed.nra:1:8 expected Base, got char: a char is a value, not a class "
+             "reference\n"
+             "tests/fixed.nra: E0999 fixed.nra:1:8 something else: lowering stops here, so the sites after it "
+             "are not seen\n"
+             "--\n"
+             "tests/plain.nra: E0403 plain.nra:1:16 expected int32, got string")
 
     # A re-blessed expectation that no source edit reached is kept only where
     # each changed line is the old one with the printed tag form replaced.

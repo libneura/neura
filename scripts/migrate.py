@@ -106,6 +106,13 @@ class Category:
     # old printed form, its replacement), applied line by line to a UI
     # expectation. None when the messages do not change.
     printed: tuple[str, str] | None = None
+    # Where lowering stops at an error of another code in a file that holds
+    # the retired form, the sites after it are not seen, and the rewritten
+    # form may be the cause: such a stop needs a hand, with the reason of
+    # the first (code, word, reason) whose code is the error's and whose word
+    # is in its message (an empty word matches any), or "the sites after it
+    # are not seen". An empty tuple lists a stop only as stopped.
+    stops: tuple[tuple[str, str, str], ...] = ()
 
 
 HISTORY = ("CHANGELOG.md", "docs/design/*030.md", "docs/design/*031.md")
@@ -351,6 +358,11 @@ CATEGORIES = {
         # module, is not it), a `new` of a name that holds Character, and the
         # field read, each as the fix replaces it.
         spelling=r"\b[a-z_]\w*\.Character\b|\bnew\s+(?:\w+\.)?\w*Character\(|\.code_point\b",
+        # A `char` is a value where the class was a reference.
+        stops=(("E0425", "nil", "a char is a value, never nil; write Optional<char> or a sentinel character"),
+               ("E0418", "char", "a char is a value, not a class reference"),
+               ("E0493", "any", "a char in an any has no identity; compare the values"),
+               ("E0403", "char", "a char is a value, not a class reference")),
     ),
 }
 
@@ -393,6 +405,26 @@ class Report:
     # Errors of other codes: a stage stops at one, so sites after it are
     # not seen (many tests fail on purpose).
     stopped: list[str] = dataclasses.field(default_factory=list)
+    # The category whose stops need a hand (Category.stops), if any.
+    category: Category | None = None
+
+    def stop_reason(self, rest: str, base: Path | None, edited: set[str]) -> str | None:
+        """Why the stop `rest` (code, place, message) needs a hand, or None."""
+        if self.category is None or not self.category.stops or base is None:
+            return None
+        code, place, message = (rest.split(" ", 2) + ["", ""])[:3]
+        name = place.rsplit(":", 2)[0]
+        source = base / name
+        if name not in edited:
+            spelling = self.category.spelling
+            try:
+                text = source.read_text(encoding="utf-8")
+            except OSError:
+                return None
+            if not spelling or not re.search(spelling, text):
+                return None
+        return next((reason for known, word, reason in self.category.stops if known == code and word in message),
+                    "lowering stops here, so the sites after it are not seen")
 
     def read(self, where: str, output: str, base: Path | None = None) -> None:
         """Takes in one `check --fix --dry-run` report.
@@ -404,6 +436,7 @@ class Report:
         program's report reaches the file and in whichever round.
         """
         edits = []
+        edited = {line.split(" ")[2].rsplit(":", 2)[0] for line in output.splitlines() if line.startswith("edit ")}
         for line in output.splitlines():
             kind, _, rest = line.partition(" ")
             if kind == "edit":
@@ -422,7 +455,11 @@ class Report:
                     file, line_, column = place.rsplit(":", 2)
                     self.sites.add(("nofix", f"{tree_path(base / file)}:{line_}:{column}", f"{code} {reason}"))
             elif kind == "error":
-                self.stopped.append(f"{where}: {rest}")
+                reason = self.stop_reason(rest, base, edited)
+                if reason is None:
+                    self.stopped.append(f"{where}: {rest}")
+                else:
+                    self.hands.append(f"{where}: {rest}: {reason}")
             elif kind == "refused":
                 self.refused.add(f"{where}: {rest}")
         for file, round_, offset, length, text, code in edits:
@@ -897,7 +934,7 @@ def main() -> int:
     codes = ",".join(category.codes)
     neura = options.neura.resolve()
     files = [path for path in tracked(options.paths) if not skipped(category, path)]
-    report = Report()
+    report = Report(category=category)
 
     library = [path for path in files if path.startswith("stdlib/") and path.endswith(".nra")]
     for path in library:

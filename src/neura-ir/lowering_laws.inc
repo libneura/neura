@@ -63,6 +63,25 @@ LawTerm Lowering::law_nullable_value(const IrNode& input, LawEnvironment& env, c
     return law_term(input, env);
 }
 
+// A `for?` binder is a C?: a side of an equality typed at C must be a C,
+// which an untested binder is not, as where a function takes a C (Laws.md).
+// A bare binder has no test of its own.
+void Lowering::law_binder_side(const Expr& side, const LawEnvironment& env, const IrType* compared) {
+    if (!compared || side.kind != ExprKind::Name) return;
+    for (auto scope = env.context.scopes.rbegin(); scope != env.context.scopes.rend(); ++scope) {
+        const auto found = scope->find(side.text);
+        if (found == scope->end()) continue;
+        const auto& type = symbol(found->second).type;
+        const auto* payload = optional_payload(type);
+        if (payload && *payload == *compared && env.values.contains(found->second))
+            throw Diagnostic(side.span, "a for? binder compared as a " + describe(*compared) + " without a test")
+                .with_code("E1409")
+                .label("'" + side.text + "' is a " + describe(type) + ", which may be nil")
+                .help("compare at " + describe(type) + ", or quantify with 'for' over live instances");
+        return;
+    }
+}
+
 LawTerm Lowering::law_term(const Expr& syntax, LawEnvironment& env, const IrType* expected,
                            const IrType* nullable_class) {
     const Nest nest(*this, syntax.span);
@@ -311,7 +330,9 @@ LawTerm Lowering::law_proposition(const PropositionSyntax& syntax, LawEnvironmen
     switch (syntax.kind) {
     case Kind::Equality: {
         auto expected = syntax.type ? std::optional{type(*syntax.type, env.context)} : std::nullopt;
+        law_binder_side(syntax.expressions[0], env, expected ? &*expected : nullptr);
         auto left = law_term(syntax.expressions[0], env, expected ? &*expected : nullptr);
+        law_binder_side(syntax.expressions[1], env, &left.type);
         auto right = law_term(syntax.expressions[1], env, &left.type);
         auto result_type = expected.value_or(left.type);
         return {LawTermKind::Equal, std::move(result_type), syntax.span, no_symbol, no_symbol, 0,
@@ -843,8 +864,10 @@ LawProof Lowering::law_proof(const ProofSyntax& syntax, LawEnvironment& env, con
     }
     case Kind::Calc:
         proof.kind = LawProofKind::Calc;
+        law_binder_side(*syntax.expression, env, goal && goal->kind == LawTermKind::Equal ? &goal->type : nullptr);
         proof.terms.push_back(law_term(*syntax.expression, env, goal && goal->kind == LawTermKind::Equal ? &goal->type : nullptr));
         for (const auto& step : syntax.children) {
+            law_binder_side(*step.expression, env, &proof.terms.back().type);
             auto next = law_term(*step.expression, env, &proof.terms.back().type);
             LawTerm equality{LawTermKind::Equal, next.type, step.span, no_symbol, no_symbol, 0,
                              {proof.terms.back(), next}};

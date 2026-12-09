@@ -538,6 +538,16 @@ struct LawCheckSession::Checker {
                 const auto right = value(term.terms[1], scope, hole);
                 expect(left, term.type, term.terms[0].span);
                 expect(right, term.type, term.terms[1].span);
+                // A `for?` binder, open and possibly nil, is not a side of an
+                // equality typed at its class until a test proves it present
+                // (Laws.md); lowering reports the same for a source law.
+                if (term.type.kind == TypeKind::Object)
+                    for (std::size_t i = 0; i < 2; ++i) {
+                        const auto side = i == 0 ? left : right;
+                        if (normal(known(side, scope)).head == Head::Open && !non_nil(side, scope))
+                            ill_typed(term.terms[i].span,
+                                      "a for? binder compared as a " + show_type(term.type) + " without a test");
+                    }
                 return equality(left, right);
             }
             case Term::Empty:

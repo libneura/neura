@@ -32,10 +32,13 @@ with tempfile.TemporaryDirectory(prefix="neura-law-exists-") as scratch:
     root = Path(scratch)
     source = root / "exists.nra"
     # A Flag is never absent, so comparing one with nil is already a term
-    # of the wrong type; a nullable `for?` binder is refused as a witness.
+    # of the wrong type; a nullable `for?` binder is refused as a witness,
+    # and compared as a Flag without a test it is a term of the wrong type.
     for clause, claim, witness, reason in (
         ("", "holds: f == nil;", "nil", "nil requires an optional type"),
-        ("for? x: Flag;", "claim: { f == x : Flag };", "x", "requires a non-nil immutable instance"),
+        ("for? x: Flag;", "claim: { f.enabled == f.enabled : bool };", "x", "requires a non-nil immutable instance"),
+        ("for? x: Flag;", "claim: { f == x : Flag };", "x", "a for? binder compared as a Flag without a test"),
+        ("for? x: Flag;", "claim: { x == f : Flag };", "x", "a for? binder compared as a Flag without a test"),
     ):
         source.write_text(FLAG + f"""
     export let Live = law (
@@ -144,4 +147,4 @@ with tempfile.TemporaryDirectory(prefix="neura-law-exists-") as scratch:
         proof="{ if (absent: flag == nil) { {==} } else { {==} } }"), encoding="utf-8")
     assert json.loads(run("prove", "--error-format=json", source).stdout)["proven"] == 1
 
-print("2 possibly nil class witnesses rejected, 2 live instance witnesses and 4 nullable binder laws round-tripped, a for? case split proved")
+print("2 possibly nil class witnesses and 2 for? binders compared as a Flag rejected, 2 live instance witnesses and 4 nullable binder laws round-tripped, a for? case split proved")

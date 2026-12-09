@@ -423,6 +423,7 @@ private:
     LawTerm law_term(const Expr& syntax, LawEnvironment& env, const IrType* expected = nullptr,
                      const IrType* nullable_class = nullptr);
     LawTerm law_term(const IrNode& value, LawEnvironment& env);
+    void law_binder_side(const Expr& side, const LawEnvironment& env, const IrType* compared);
     std::optional<LawTerm> law_nullable_binder(const IrNode& value, const LawEnvironment& env);
     LawTerm law_nullable_value(const IrNode& value, LawEnvironment& env, const IrType& type);
     LawTerm law_proposition(const PropositionSyntax& syntax, LawEnvironment& env);

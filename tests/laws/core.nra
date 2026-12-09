@@ -73,7 +73,7 @@ let Peano = module (
 
     export let NullableFlag = law (
         for? flag: Flag;
-        claim: { flag == flag : Flag };
+        claim: { flag == flag : Flag? };
     );
         | proof: {==};
 

@@ -85,11 +85,11 @@ The following public declarations are taken from the module source; each links t
   Returns the first of the least elements according to `c`, or `None` when empty. Tagged `.NoDiscard`.
 - **Sequence.Sequence** · [`export let max = func(c: func(T, T) -> ordering.Ordering) -> optional.Optional<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L524)
   Returns the first of the greatest elements according to `c`, or `None` when empty. Tagged `.NoDiscard`.
-- **Sequence.Sequence** · [`export let to_set = func -> hash_set.Set<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L529)
-  A Set of the elements in first-occurrence order, by equals and hash_code.
-- **Sequence.Sequence** · [`export let to_map = func<K, V>(key: func(T) -> K, value: func(T) -> V) -> hash_map.Map<K, V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L541)
-  A Map from key(element) to value(element), by the keys' equals and hash_code. Traps with "invalid argument: duplicate key" when two elements give equal keys.
-- **Sequence.Sequence** · [`export let group_by = func<K>(key: func(T) -> K) -> hash_map.Map<K, array_list.ArrayList<T>>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L557)
+- **Sequence.Sequence** · [`export let to_set = func -> hash_set.HashSet<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L529)
+  A HashSet of the elements in first-occurrence order, by equals and hash_code.
+- **Sequence.Sequence** · [`export let to_map = func<K, V>(key: func(T) -> K, value: func(T) -> V) -> hash_map.HashMap<K, V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L541)
+  A HashMap from key(element) to value(element), by the keys' equals and hash_code. Traps with "invalid argument: duplicate key" when two elements give equal keys.
+- **Sequence.Sequence** · [`export let group_by = func<K>(key: func(T) -> K) -> hash_map.HashMap<K, array_list.ArrayList<T>>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L557)
   The elements grouped by key(element), groups in first-seen key order and each group in sequence order.
 - **Sequence.Sequence** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L569)
   Returns `Sequence` without claiming or evaluating the pipeline.
@@ -165,8 +165,8 @@ These are the intended source-module contracts. Compiler support for the operati
 | `Optional<T>`, `Result<T>`, `Error`, `JsonValue` | Built in when each payload supports value members | No | No | |
 | `ArrayList`, `LinkedList` | As lists | No | Yes | `MutableList`; `LinkedList` also `Deque` |
 | `ArrayDeque`, `PriorityQueue` | Identity | No | Yes | `Deque` or `Queue` |
-| `Set`, `TreeSet`, `BitSet` | As sets | No | Yes | `MutableSet`; `TreeSet` also `SortedSet` |
-| `Map`, `TreeMap`, `OrdinalMap` | As maps | No | Yes, of `(K, V)` | `MutableMap`; `TreeMap` also `SortedMap` |
+| `HashSet`, `TreeSet`, `BitSet` | As sets | No | Yes | `MutableSet`; `TreeSet` also `SortedSet` |
+| `HashMap`, `TreeMap`, `OrdinalMap` | As maps | No | Yes, of `(K, V)` | `MutableMap`; `TreeMap` also `SortedMap` |
 | `BigInteger`, `BigDecimal`, `Duration`, `Instant`, the calendar types, `Path`, `Uuid` | Yes, by value | `compare_to` member | No | `Comparable` |
 | `RegexFlags`, `RegexMatch`, `Regex` | By value | No | No | |
 | `StringBuilder`, `ByteBuffer` | Current byte sequence | No | No | |
@@ -209,7 +209,7 @@ The **Needs** column names the compiler facilities of [section 3](Stdlib-Design#
 | `add_first(value)`, `add_last(value)`, `remove_first() → T`, `remove_last() → T`, `first() → T`, `last() → T` | Deques only. | |
 | `peek() → Optional<T>`, `try_dequeue() → Optional<T>` | | G2 |
 
-**Map contract** (`Map`, `TreeMap`, `IntMap`, `StringMap`, `OrdinalMap`)
+**Map contract** (`HashMap`, `TreeMap`, `IntMap`, `StringMap`, `OrdinalMap`)
 
 | Member | Behavior | Needs |
 | --- | --- | --- |
@@ -231,7 +231,7 @@ The **Needs** column names the compiler facilities of [section 3](Stdlib-Design#
 
 `set` and `delete` avoid constructing an `Optional` when the caller does not need the previous value.
 
-**Set contract** (`Set`, `TreeSet`, `BitSet`): `size`, `is_empty`, `clear`, `contains(value)`, `add(value) → bool` (false for a duplicate), `remove(value) → bool`, `to_list`, `iterator`, `add_all(items: T[list])`, and `is_subset_of`, `is_disjoint_from`, `union`, `intersection`, `difference` with a set of the same class (each of the last three returns a new set of that class: this set's elements first, then for `union` the other's new elements). With G1: `for_each`, `remove_if`, `retain_if`. With G3: `equals`, `hash_code`, `to_string`.
+**Set contract** (`HashSet`, `TreeSet`, `BitSet`): `size`, `is_empty`, `clear`, `contains(value)`, `add(value) → bool` (false for a duplicate), `remove(value) → bool`, `to_list`, `iterator`, `add_all(items: T[list])`, and `is_subset_of`, `is_disjoint_from`, `union`, `intersection`, `difference` with a set of the same class (each of the last three returns a new set of that class: this set's elements first, then for `union` the other's new elements). With G1: `for_each`, `remove_if`, `retain_if`. With G3: `equals`, `hash_code`, `to_string`.
 
 **Sorted contract** (`TreeSet`, `TreeMap`): `first`, `last` (trap when empty), `range(from, to)` (a built-in list of the elements or entries from `from` inclusive to `to` exclusive, ascending), `descending()` (a built-in list in descending order), and `remove_first`, `remove_last`. With G2: `floor`, `ceiling`, `lower`, `higher`, and for maps the `_entry` forms, each returning `Optional`.
 
@@ -279,7 +279,7 @@ A sequence is two native function values, and each operation is a closure over t
 | `count() → int`, `for_each(action)` | `count` traps (reason 1) beyond the `int` range. |
 | `any(test)`, `all(test)`, `none(test)` `→ bool` | Stop at the first deciding element. |
 | `reduce(f) → Optional<T>`, `first()`, `last()`, `find(test)`, `min(c)`, `max(c)` | G2. `min` and `max` return the first of several equal extremes. |
-| `to_set()`, `to_map<K, V>(key, value)`, `group_by<K>(key)` | G3, for the default key operations. A duplicate key in `to_map` traps. `group_by` returns a `Map<K, ArrayList<T>>` in first-seen key order. |
+| `to_set()`, `to_map<K, V>(key, value)`, `group_by<K>(key)` | G3, for the default key operations. A duplicate key in `to_map` traps. `group_by` returns a `HashMap<K, ArrayList<T>>` in first-seen key order. |
 
 The module also has functions for sequences of one element type, which a member of a generic class cannot express: `join(s: Sequence<string>, separator: string) → string`, `sum_int32`, `sum_int64` (checked; overflow traps), and `sum_float64` (left-to-right addition).
 

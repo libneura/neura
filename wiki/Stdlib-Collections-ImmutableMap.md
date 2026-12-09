@@ -17,9 +17,9 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **ImmutableMap** · [`export let ImmutableMap = class<K, V> implements MapView<K, V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/immutable-map.nra#L16)
+- **ImmutableMap** · [`export let ImmutableMap = class<K, V> implements Map<K, V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/immutable-map.nra#L16)
   A read-only hash map with entries in construction order. Tagged `.Final`, `.NoDiscard`.
-- **ImmutableMap.ImmutableMap** · [`export let init = func(seal: Seal, contents: hash_map.Map<K, V>)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/immutable-map.nra#L21)
+- **ImmutableMap.ImmutableMap** · [`export let init = func(seal: Seal, contents: hash_map.HashMap<K, V>)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/immutable-map.nra#L21)
   Adopts the privately built table without exposing it for mutation.
 - **ImmutableMap.ImmutableMap** · [`export let size = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/immutable-map.nra#L26)
   Returns the number of entries.

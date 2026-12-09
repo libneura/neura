@@ -37,7 +37,7 @@ The following public declarations are taken from the module source; each links t
   A new list of `count` copies of `value`. Traps with "invalid argument: negative count".
 - **Lists** · [`export let from_array = func<T>(items: T[]) -> T[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/lists.nra#L121)
   A new list with the array's elements.
-- **Lists** · [`export let same_elements = func<T>(a: list.ListView<T>, b: list.ListView<T>) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/lists.nra#L134)
+- **Lists** · [`export let same_elements = func<T>(a: list.List<T>, b: list.List<T>) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/lists.nra#L134)
   Whether two lists of any classes have the same size and equal elements at each position, by equals with the element of `a` first.
 <!-- END SOURCE API -->
 

@@ -16,8 +16,8 @@ The [standard library specification](Stdlib-Design) gives the shared contracts. 
 | [`Std.Collections.Collection`](Stdlib-Collections-Collection) | [Contracts](Stdlib-Collections-Collection#detailed-contracts) | [Declarations](Stdlib-Collections-Collection#exported-declarations) |
 | [`Std.Collections.Deque`](Stdlib-Collections-Deque) | [Contracts](Stdlib-Collections-Deque#detailed-contracts) | [Declarations](Stdlib-Collections-Deque#exported-declarations) |
 | [`Std.Collections.Frozen`](Stdlib-Collections-Frozen) | [Contracts](Stdlib-Collections-Frozen#detailed-contracts) | [Declarations](Stdlib-Collections-Frozen#exported-declarations) |
-| [`Std.Collections.Map`](Stdlib-Collections-Map) | [Contracts](Stdlib-Collections-Map#detailed-contracts) | [Declarations](Stdlib-Collections-Map#exported-declarations) |
-| [`Std.Collections.Set`](Stdlib-Collections-Set) | [Contracts](Stdlib-Collections-Set#detailed-contracts) | [Declarations](Stdlib-Collections-Set#exported-declarations) |
+| [`Std.Collections.HashMap`](Stdlib-Collections-HashMap) | [Contracts](Stdlib-Collections-HashMap#detailed-contracts) | [Declarations](Stdlib-Collections-HashMap#exported-declarations) |
+| [`Std.Collections.HashSet`](Stdlib-Collections-HashSet) | [Contracts](Stdlib-Collections-HashSet#detailed-contracts) | [Declarations](Stdlib-Collections-HashSet#exported-declarations) |
 | [`Std.Collections.ImmutableList`](Stdlib-Collections-ImmutableList) | [Contracts](Stdlib-Collections-ImmutableList#detailed-contracts) | [Declarations](Stdlib-Collections-ImmutableList#exported-declarations) |
 | [`Std.Collections.ImmutableMap`](Stdlib-Collections-ImmutableMap) | [Contracts](Stdlib-Collections-ImmutableMap#detailed-contracts) | [Declarations](Stdlib-Collections-ImmutableMap#exported-declarations) |
 | [`Std.Collections.ImmutableSet`](Stdlib-Collections-ImmutableSet) | [Contracts](Stdlib-Collections-ImmutableSet#detailed-contracts) | [Declarations](Stdlib-Collections-ImmutableSet#exported-declarations) |
@@ -25,9 +25,9 @@ The [standard library specification](Stdlib-Design) gives the shared contracts. 
 | [`Std.Collections.Iterable`](Stdlib-Collections-Iterable) | [Contracts](Stdlib-Collections-Iterable#detailed-contracts) | [Declarations](Stdlib-Collections-Iterable#exported-declarations) |
 | [`Std.Collections.Iterator`](Stdlib-Collections-Iterator) | [Contracts](Stdlib-Collections-Iterator#detailed-contracts) | [Declarations](Stdlib-Collections-Iterator#exported-declarations) |
 | [`Std.Collections.LinkedList`](Stdlib-Collections-LinkedList) | [Contracts](Stdlib-Collections-LinkedList#detailed-contracts) | [Declarations](Stdlib-Collections-LinkedList#exported-declarations) |
-| [`Std.Collections.ListView`](Stdlib-Collections-ListView) | [Contracts](Stdlib-Collections-ListView#detailed-contracts) | [Declarations](Stdlib-Collections-ListView#exported-declarations) |
+| [`Std.Collections.List`](Stdlib-Collections-List) | [Contracts](Stdlib-Collections-List#detailed-contracts) | [Declarations](Stdlib-Collections-List#exported-declarations) |
 | [`Std.Collections.Lists`](Stdlib-Collections-Lists) | [Contracts](Stdlib-Collections-Lists#detailed-contracts) | [Declarations](Stdlib-Collections-Lists#exported-declarations) |
-| [`Std.Collections.MapView`](Stdlib-Collections-MapView) | [Contracts](Stdlib-Collections-MapView#detailed-contracts) | [Declarations](Stdlib-Collections-MapView#exported-declarations) |
+| [`Std.Collections.Map`](Stdlib-Collections-Map) | [Contracts](Stdlib-Collections-Map#detailed-contracts) | [Declarations](Stdlib-Collections-Map#exported-declarations) |
 | [`Std.Collections.Maps`](Stdlib-Collections-Maps) | [Contracts](Stdlib-Collections-Maps#detailed-contracts) | [Declarations](Stdlib-Collections-Maps#exported-declarations) |
 | [`Std.Collections.MutableCollection`](Stdlib-Collections-MutableCollection) | [Contracts](Stdlib-Collections-MutableCollection#detailed-contracts) | [Declarations](Stdlib-Collections-MutableCollection#exported-declarations) |
 | [`Std.Collections.MutableList`](Stdlib-Collections-MutableList) | [Contracts](Stdlib-Collections-MutableList#detailed-contracts) | [Declarations](Stdlib-Collections-MutableList#exported-declarations) |
@@ -37,7 +37,7 @@ The [standard library specification](Stdlib-Design) gives the shared contracts. 
 | [`Std.Collections.PriorityQueue`](Stdlib-Collections-PriorityQueue) | [Contracts](Stdlib-Collections-PriorityQueue#detailed-contracts) | [Declarations](Stdlib-Collections-PriorityQueue#exported-declarations) |
 | [`Std.Collections.Queue`](Stdlib-Collections-Queue) | [Contracts](Stdlib-Collections-Queue#detailed-contracts) | [Declarations](Stdlib-Collections-Queue#exported-declarations) |
 | [`Std.Collections.Sequence`](Stdlib-Collections-Sequence) | [Contracts](Stdlib-Collections-Sequence#detailed-contracts) | [Declarations](Stdlib-Collections-Sequence#exported-declarations) |
-| [`Std.Collections.SetView`](Stdlib-Collections-SetView) | [Contracts](Stdlib-Collections-SetView#detailed-contracts) | [Declarations](Stdlib-Collections-SetView#exported-declarations) |
+| [`Std.Collections.Set`](Stdlib-Collections-Set) | [Contracts](Stdlib-Collections-Set#detailed-contracts) | [Declarations](Stdlib-Collections-Set#exported-declarations) |
 | [`Std.Collections.Sets`](Stdlib-Collections-Sets) | [Contracts](Stdlib-Collections-Sets#detailed-contracts) | [Declarations](Stdlib-Collections-Sets#exported-declarations) |
 | [`Std.Collections.SortedMap`](Stdlib-Collections-SortedMap) | [Contracts](Stdlib-Collections-SortedMap#detailed-contracts) | [Declarations](Stdlib-Collections-SortedMap#exported-declarations) |
 | [`Std.Collections.SortedSet`](Stdlib-Collections-SortedSet) | [Contracts](Stdlib-Collections-SortedSet#detailed-contracts) | [Declarations](Stdlib-Collections-SortedSet#exported-declarations) |

@@ -17,7 +17,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **ImmutableList** · [`export let ImmutableList = class<T> implements ListView<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/immutable-list.nra#L14)
+- **ImmutableList** · [`export let ImmutableList = class<T> implements List<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/immutable-list.nra#L14)
   A positional collection with its own shallow copy of the supplied list. Tagged `.Final`, `.NoDiscard`.
 - **ImmutableList.ImmutableList** · [`export let init = func(values: T[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/immutable-list.nra#L19)
   Copies `values`.

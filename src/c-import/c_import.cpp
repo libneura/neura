@@ -1034,8 +1034,9 @@ private:
     }
 
     std::string result_of(const Mapped& type, const std::string& value) {
-        // The call gives the null pointer as a segment at address 0: it is
-        // absent, and a _Nonnull result that is null traps at the boundary.
+        // The null pointer is the absent segment (a segment at address 0 is
+        // taken as absent too), and a _Nonnull result that is null traps at
+        // the boundary.
         if (type.kind == Mapped::Kind::Pointer) {
             pointer_results_ = true;
             return type.nonnull ? "(neura_pointer(" + value + ") as c_segment.MemorySegment)"
@@ -1279,8 +1280,18 @@ private:
         functions_ << out.str();
     }
 
-    static std::string pack(const Mapped& type, const std::string& value) {
-        if (type.kind == Mapped::Kind::Pointer) return "c_variadic.Argument.Object(" + value + ")";
+    // A _Nonnull pointer argument whose address is 0 traps at the call with
+    // the reason a null _Nonnull result has, `nil class reference`, before
+    // the C function can read through it. The test is the import's own, so
+    // it holds whatever segments the library can make.
+    std::string present(const Mapped& type, const std::string& value) {
+        if (type.kind != Mapped::Kind::Pointer || !type.nonnull) return value;
+        nonnull_arguments_ = true;
+        return "neura_present(" + value + ")";
+    }
+
+    std::string pack(const Mapped& type, const std::string& value) {
+        if (type.kind == Mapped::Kind::Pointer) return "c_variadic.Argument.Object(" + present(type, value) + ")";
         const auto& t = type.scalar.type;
         if (t == "bool") return "c_variadic.Argument.Boolean(" + value + ")";
         if (t == "float32") return "c_variadic.Argument.Floating32(" + value + ")";
@@ -1308,7 +1319,8 @@ private:
                 arguments += "(if (" + parameter + " != nil) c_variadic.Argument.Text(" + parameter +
                              ") else c_variadic.Argument.Object(nil))";
             } else {
-                arguments += parameter;
+                // A `string` is a copy the call makes, never the null pointer.
+                arguments += strings && mapped.c_string ? parameter : present(mapped, parameter);
             }
         }
         const auto call = "neura_call_" + name + "()." + (structs ? "invoke_with(neura_arena" + std::string(parameters.empty() ? "" : ", ") : "invoke(") + arguments + ")";
@@ -1505,8 +1517,12 @@ private:
             << ";\n        neura_lookup = neura_found;\n        return neura_found;\n    };\n\n";
         if (pointer_results_)
             out << "    let neura_pointer = func(value: c_value.ForeignValue) -> c_segment.MemorySegment? {\n"
-                   "        let neura_segment = c_value.as_segment(value) as c_segment.MemorySegment;\n"
-                   "        return if (neura_segment.address() == 0) nil else neura_segment;\n    };\n\n";
+                   "        let neura_segment = c_value.as_segment(value);\n"
+                   "        return if ((neura_segment?.address() ?? 0) == 0) nil else neura_segment;\n    };\n\n";
+        if (nonnull_arguments_)
+            out << "    let neura_present = func(segment: c_segment.MemorySegment) -> c_segment.MemorySegment {\n"
+                   "        let neura_segment: c_segment.MemorySegment? = if (segment.address() == 0) nil else segment;\n"
+                   "        return neura_segment as c_segment.MemorySegment;\n    };\n\n";
         out << constants_.str() << (constants_.str().empty() ? "" : "\n");
         out << records_source_;
         out << functions_.str();
@@ -1520,6 +1536,7 @@ private:
     NeuraLibclang& lib_;
     // Whether a function returns a pointer, which needs neura_pointer.
     bool pointer_results_ = false;
+    bool nonnull_arguments_ = false;
     fs::path header_;
     bool linked_;
     std::string module_name_;

@@ -22,7 +22,7 @@ Native results enter through the host boundary like file contents or clock readi
 | Module | Java counterpart | Contents |
 | --- | --- | --- |
 | `Arena` | `Arena` | `of_confined()`, `of_shared()`, and `global()`; `allocate(size, alignment)`, `allocate(layout)`, `allocate_array`, `allocate_utf8`, `allocate_bytes`, and `close()` |
-| `MemorySegment` | `MemorySegment` | `address()`, `byte_size()`, `reinterpret(size)`, `as_slice`, typed `get_*` and `set_*` for each scalar, `get_utf8` and `set_utf8`, `to_bytes`, `copy_from`, `fill`; `null_segment()` and `of_address(address)` |
+| `MemorySegment` | `MemorySegment` | `address()`, `byte_size()`, `reinterpret(size)`, `as_slice`, typed `get_*` and `set_*` for each scalar, `get_utf8` and `set_utf8`, `to_bytes`, `copy_from`, `fill`; `of_address(address)`, absent for address 0 |
 | `MemoryLayout` | `MemoryLayout` | `value(carrier)`, `struct_layout`, `union_layout`, `sequence_layout`, `padding_layout`; `byte_size`, `byte_alignment`, `with_name`, `byte_offset(path...)`, `element_offset` |
 | `ValueLayout` | `ValueLayout` | `Bool`, `Int8` through `UInt64`, `Float32`, `Float64`, and `Address` |
 | `FunctionDescriptor` | `FunctionDescriptor` | `of(result, arguments...)` and `of_void(arguments...)` |
@@ -52,7 +52,7 @@ arena.close();
 
 An arena owns native memory. Allocation returns zeroed memory aligned as requested, up to 4,096 bytes. Closing a confined arena frees its memory and unloads the libraries loaded through it. The global arena is never closed; its memory and libraries are released when the run ends. Neura has one thread, so `of_shared()` is the same as `of_confined()`. There is no automatic arena: explicit closing follows the [resource rules](Stdlib.md#55-resources) of the standard library.
 
-A segment made from a raw address, such as a symbol, a pointer that native code returned, or `of_address`, has size 0. As in Java, `reinterpret(size)` gives it an extent that native code defines. The library cannot check that extent. Values use the runner's native byte order, and `get_utf8` reads up to a NUL byte that must lie inside the segment.
+A segment made from a raw address, such as a symbol, a pointer that native code returned, or `of_address`, has size 0. The null pointer is never a segment: `of_address(0)`, `get_address` of a null field and a null `Address` result are the absent `MemorySegment?`, and a slice or segment that would start at address 0 traps with `invalid argument: null segment`. As in Java, `reinterpret(size)` gives it an extent that native code defines. The library cannot check that extent. Values use the runner's native byte order, and `get_utf8` reads up to a NUL byte that must lie inside the segment.
 
 ### Layouts
 
@@ -110,7 +110,7 @@ Only declarations written in the imported header itself are imported, not those 
 | C | Neura |
 | --- | --- |
 | `_Bool`, `char`, `short`, `int`, `long`, `long long` and their unsigned forms, `float`, `double` | `bool` and the integer and float types of the same size; a plain `char` follows the platform's signedness |
-| Any pointer, including function pointers | `MemorySegment?` of size 0, absent for the null pointer; a parameter or result declared `_Nonnull` is a `MemorySegment`, and a null result there traps with `nil class reference`. A `const char*` parameter also gets an overload that takes a `string`, or a `string?` passed as the null pointer when absent if it is declared `_Nullable` |
+| Any pointer, including function pointers | `MemorySegment?` of size 0, absent for the null pointer; a parameter or result declared `_Nonnull` is a `MemorySegment`, and a null result there, or an argument there whose address is 0, traps with `nil class reference` at the call; the generated module tests the argument itself, before C can read through it. A `const char*` parameter also gets an overload that takes a `string`, or a `string?` passed as the null pointer when absent if it is declared `_Nullable` |
 | A struct | A class with one field per member, `layout()`, `of(...)`, and `read(segment)` as static functions, and `write_to(segment)`; passed and returned by value, and never absent. A pointer member is a `MemorySegment?` written as 0 when absent, and a struct member starts as a new value of its class |
 | An array member of a struct | A list field of its length |
 | An enumerator | An `export const` of the enum's integer type with the C value |

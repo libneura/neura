@@ -2484,6 +2484,14 @@ void Lowering::resolve_binding(SymbolId id, const Declaration& decl) {
                 .help("give it a value here, or declare it with an optional type, '" + describe(declared) +
                       "?', to start absent");
         entries_[id].initializer = absent_value(declared, decl.span);
+    } else if (symbol(id).kind == SymbolKind::Field && !decl.static_member && !decl.constant && !decl.last &&
+               optional_payload(declared)) {
+        // A `let` instance field of an optional type starts absent: the
+        // object's field initializers store nil before the constructor body
+        // runs, so a constructor that leaves it alone reads nil and never an
+        // unwritten field (ObjectLifecycle.md, Definite initialization). A
+        // `last` one is the constructor's to bind once.
+        entries_[id].initializer = absent_value(declared, decl.span);
     } else if (symbol(id).kind != SymbolKind::Field ||
                (decl.constant && !decl.last && !is_primitive_reference(declared))) {
         throw Diagnostic(decl.span, "binding requires an initializer").with_code("E0404");

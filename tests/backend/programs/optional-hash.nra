@@ -1,0 +1,36 @@
+import Std.Io.Console as console;
+import Std.Program as program;
+
+// Through a type parameter an optional hashes as its payload when present
+// and to 0 when absent, at every layer and for every payload type.
+let Optionals = module:program.Entry (
+    let Box = class (
+        export override let hash_code = func -> uint32 => 7;
+    );
+
+    let Marker = class ();
+
+    let hash = func<T>(value: T) -> uint32 {
+        return value.hash_code();
+    };
+
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let absent_class: class? = nil;
+        let absent_box: Box? = nil;
+        let absent_int: int? = nil;
+        let absent_text: string? = nil;
+        let absent_layer: int?? = nil;
+        let inner_absent: int?? = absent_int;
+        let present_class: class? = new Box();
+        let present_int: int? = 12;
+        let present_layer: int?? = present_int;
+        console.print_line("absent: " + hash<class?>(nil).to_string() + " " + hash<class?>(absent_class).to_string() + " "
+            + hash<Box?>(absent_box).to_string() + " " + hash<Marker?>(nil).to_string() + " "
+            + hash<int?>(absent_int).to_string() + " " + hash<string?>(absent_text).to_string() + " "
+            + hash<int??>(absent_layer).to_string() + " " + hash<int??>(inner_absent).to_string());
+        console.print_line("present: " + hash<class?>(present_class).to_string() + " " + hash<int?>(present_int).to_string()
+            + " " + hash<int??>(present_layer).to_string() + " "
+            + (hash<string?>("ab") == "ab".hash_code()).to_string());
+        return program.ExitCode.Ok;
+    };
+);

@@ -1,12 +1,13 @@
-error[E0297]: the list suffix '[list]' is retired; write 'List<T>'
- --> $DIR/binding.nra:2:18
+error[E0450]: a list is constructed with 'new', and this list literal is not
+ --> $DIR/binding.nra:2:27
   |
 2 | let names: string[list] = ["Ada", "Lin"];
-  |                  ^^^^^^ a list type is written 'List<T>'
+  |                           ^^^^^^^^^^^^^^ the expected type is List<string>
   |
-help: write 'List<T>'
+  = note: a bare literal or range is an array; a list needs 'new'
+help: construct the list with 'new'
   |
-2 | let names: List<string> = ["Ada", "Lin"];
-  |            +++++      ~
+2 | let names: string[list] = new(["Ada", "Lin"]);
+  |                           ++++              +
 
-For more information about this error, try `neura explain E0297`.
+For more information about this error, try `neura explain E0450`.

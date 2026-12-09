@@ -1,2 +1,2 @@
 // A bare range where a list is expected.
-let evens: List<int> = new(0 .. 8 : 2);
+let evens: int[list] = new(0 .. 8 : 2);

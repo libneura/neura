@@ -1,12 +1,13 @@
-error[E0297]: the list suffix '[list]' is retired; write 'List<T>'
- --> $DIR/field.nra:3:26
+error[E0450]: a list is constructed with 'new', and this list literal is not
+ --> $DIR/field.nra:3:35
   |
 3 |     export let items: int[list] = [1, 2, 3]; // keep
-  |                          ^^^^^^ a list type is written 'List<T>'
+  |                                   ^^^^^^^^^ the expected type is List<int32>
   |
-help: write 'List<T>'
+  = note: a bare literal or range is an array; a list needs 'new'
+help: construct the list with 'new'
   |
-3 |     export let items: List<int> = [1, 2, 3]; // keep
-  |                       +++++   ~
+3 |     export let items: int[list] = new([1, 2, 3]); // keep
+  |                                   ++++         +
 
-For more information about this error, try `neura explain E0297`.
+For more information about this error, try `neura explain E0450`.

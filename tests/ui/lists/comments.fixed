@@ -1,5 +1,5 @@
 // The fix keeps the literal's comments and order.
-let values: List<int> = new([
+let values: int[list] = new([
     3, // first
     1, // second
     2 // third

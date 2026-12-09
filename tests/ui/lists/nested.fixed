@@ -1,2 +1,2 @@
 // Each nested list needs its own `new`; the fix is applied outside in.
-let rows: List<List<int>> = new([new([1, 2]), new([3])]);
+let rows: int[list][list] = new([new([1, 2]), new([3])]);

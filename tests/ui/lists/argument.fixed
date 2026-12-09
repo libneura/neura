@@ -1,5 +1,5 @@
 // A bare literal passed to a list parameter.
-let total = func(values: List<int>) -> int {
+let total = func(values: int[list]) -> int {
     return values.length;
 };
 

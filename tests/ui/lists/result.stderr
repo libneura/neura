@@ -1,12 +1,13 @@
-error[E0297]: the list suffix '[list]' is retired; write 'List<T>'
- --> $DIR/result.nra:2:25
+error[E0450]: a list is constructed with 'new', and this list literal is not
+ --> $DIR/result.nra:3:12
   |
-2 | let make = func() -> int[list] {
-  |                         ^^^^^^ a list type is written 'List<T>'
+3 |     return [1, 2, 3];
+  |            ^^^^^^^^^ the expected type is List<int32>
   |
-help: write 'List<T>'
+  = note: a bare literal or range is an array; a list needs 'new'
+help: construct the list with 'new'
   |
-2 | let make = func() -> List<int> {
-  |                      +++++   ~
+3 |     return new([1, 2, 3]);
+  |            ++++         +
 
-For more information about this error, try `neura explain E0297`.
+For more information about this error, try `neura explain E0450`.

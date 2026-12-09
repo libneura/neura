@@ -1,23 +1,13 @@
-error[E0297]: the list suffix '[list]' is retired; write 'List<T>'
- --> $DIR/overloaded-argument.nra:2:29
+error[E0450]: a list is constructed with 'new', and this list literal is not
+ --> $DIR/overloaded-argument.nra:9:18
   |
-2 | let total = func(values: int[list]) -> int {
-  |                             ^^^^^^ a list type is written 'List<T>'
+9 |     return total([1, 2]);
+  |                  ^^^^^^ the expected type is List<int32>
   |
-help: write 'List<T>'
+  = note: a bare literal or range is an array; a list needs 'new'
+help: construct the list with 'new'
   |
-2 | let total = func(values: List<int>) -> int {
-  |                          +++++   ~
+9 |     return total(new([1, 2]));
+  |                  ++++      +
 
-error[E0297]: the list suffix '[list]' is retired; write 'List<T>'
- --> $DIR/overloaded-argument.nra:4:22
-  |
-4 | } or func(values: int[list], extra: int) -> int {
-  |                      ^^^^^^ a list type is written 'List<T>'
-  |
-help: write 'List<T>'
-  |
-4 | } or func(values: List<int>, extra: int) -> int {
-  |                   +++++   ~
-
-For more information about this error, try `neura explain E0297`.
+For more information about this error, try `neura explain E0450`.

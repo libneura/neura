@@ -1,12 +1,13 @@
-error[E0297]: the list suffix '[list]' is retired; write 'List<T>'
- --> $DIR/conditional.nra:2:35
+error[E0450]: a list is constructed with 'new', and this list literal is not
+ --> $DIR/conditional.nra:3:22
   |
-2 | let pick = func(flag: bool) -> int[list] {
-  |                                   ^^^^^^ a list type is written 'List<T>'
+3 |     return if (flag) [1] else [];
+  |                      ^^^ the expected type is List<int32>
   |
-help: write 'List<T>'
+  = note: a bare literal or range is an array; a list needs 'new'
+help: construct the list with 'new'
   |
-2 | let pick = func(flag: bool) -> List<int> {
-  |                                +++++   ~
+3 |     return if (flag) new([1]) else [];
+  |                      ++++   +
 
-For more information about this error, try `neura explain E0297`.
+For more information about this error, try `neura explain E0450`.

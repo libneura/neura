@@ -629,12 +629,21 @@ class Server {
         for (const auto &[path, doc] : session_.documents)
             if (!doc.library || library_symbol) sources.insert_or_assign(path, std::string_view(doc.source));
         rename_scope_ = private_name ? std::set<std::string>{key_file} : files_seeing(key_file, sources);
-        std::vector<std::string> roots;
+        // The user files are analyzed; the library files that spell the
+        // name are read from their syntax, so a request lowers no program of
+        // the library's own (AnalysisSession::library_uses).
+        std::vector<std::string> roots, library_files;
         for (const auto &[path, text] : sources)
             if (rename_scope_.contains(path) &&
                 (text.find(selected.name) != std::string::npos ||
-                 (schema_edits && text.find("derive") != std::string::npos)))
-                roots.push_back(path_uri(path));
+                 (schema_edits && text.find("derive") != std::string::npos))) {
+                const auto document = session_.documents.find(path);
+                if (library_symbol && (session_.in_library(path) ||
+                                       (document != session_.documents.end() && document->second.library)))
+                    library_files.push_back(path);
+                else
+                    roots.push_back(path_uri(path));
+            }
         for (const auto &uri : roots) {
             session_.analyze(uri);
             std::optional<std::size_t> found;
@@ -792,6 +801,9 @@ class Server {
                 if (family.contains(reference.symbol))
                     spans.push_back(reference.span);
         }
+        for (const auto &path : library_files)
+            for (const auto &span : session_.library_uses(path, selected.name, key_file, key_offset))
+                spans.push_back(span);
         // An overload declared after `or` writes no name of its own.
         std::erase_if(spans, [](const Span &span) { return span.length == 0; });
         std::sort(spans.begin(), spans.end(),

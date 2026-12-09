@@ -25,7 +25,7 @@ Both commands accept multiple input paths and resolve imports across the source 
 
 `check --task-safety` validates the linked program, including storage checks and class hook elaboration after specialization, before producing a report. For each function it reports whether a spawned task may call it, the reason when it may not, and whether it can serve as a parallel-map worker. Functions are grouped by source file, with one entry per specialization of a generic function. A completed report ends with totals and returns status 0. The option applies only to `check`. [Concurrency](Concurrency.md#52-task-safe-calls)
 
-`emit-ir` prints optimized IR by default. Pass `--no-optimize` to print the IR exactly as lowered. To see what the optimizer changed, compare the two listings:
+`emit-ir` prints optimized IR by default. Pass `--no-optimize` to print the IR exactly as lowered. In the optimized listing an optional class or interface reference is one word, the reference type itself; a declaration whose type was such a `C?`, a read of one, a call that returns one and `nil` print that type with the `?` it was written with, as in `: Box#12?`. To see what the optimizer changed, compare the two listings:
 
 ```sh
 build/neura emit-ir --no-optimize tests/ir-optimization/fixtures/folding.nra > before.ir

@@ -112,6 +112,7 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 
 ### Changed
 
+- The optimized `emit-ir` listing prints a one-word optional class reference with its `?`: a declaration whose type was `C?`, a read of one, a call that returns one and `nil` (`: Box#12?`). [Tooling](docs/lang/Tooling.md)
 - A `for?` law binder, a `C?`, as a side of an equality typed at its class `C` without a test is E1409, as an argument where a `C` is required is; `{ x == x : C? }` compares the optionals. The proof checker refuses such a statement read from a `.nir` artifact too. [Laws](docs/lang/Laws.md#statements-and-proofs)
 - `?.` and `??` take an optional `T?`, and a class type without `?` is never absent (E0494, E0495). `?.` gives one optional layer and does not wrap a member whose type is already optional, and `??` unwraps exactly one layer, so `Some(nil) ?? d` is `nil`. Reading a member of an optional with `.` is the new E0592, which offers `?.` (on the whole chain of members after it) where an optional can stand, `as T`, and a test.
 - Class and interface types are never absent: `nil` requires an optional type, `C?` for a class, and is E0425 with the new title "nil requires an optional type" anywhere else, an annotation without `?` included.

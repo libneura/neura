@@ -17,7 +17,11 @@ before the trap.
 A suite can record deliberate nil diagnostics in `nil-warnings.json`.
 Map each source name to warning codes with their primary lines and columns.
 
-Usage: equivalence.py <neura> <directory>
+With --every-mode, every program of the directory runs in every mode that
+the `hook-` programs run in (each tier, the JIT on and off, the tier 3
+interpreter and the shadow check), and the directory may have no pairs.
+
+Usage: equivalence.py <neura> <directory> [--every-mode]
 """
 import json
 import os
@@ -29,6 +33,7 @@ import unittest
 
 NEURA = pathlib.Path(sys.argv[1]).resolve()
 DIRECTORY = pathlib.Path(sys.argv[2]).resolve()
+EVERY_MODE = sys.argv[3:] == ['--every-mode']
 
 # Keep Windows' launch environment. POSIX cases use the fixed executable search path.
 BASE_ENV = dict(os.environ) if os.name == 'nt' else {'PATH': '/usr/bin:/bin'}
@@ -55,7 +60,7 @@ class EquivalenceTests(unittest.TestCase):
 
     def test_grouped_and_expanded_forms_build_the_same_image(self):
         pairs = sorted(path for path in DIRECTORY.glob('*.*.nra') if not path.name.endswith('.expanded.nra'))
-        self.assertGreaterEqual(len(pairs), 3)
+        self.assertGreaterEqual(len(pairs), 0 if EVERY_MODE else 3)
         with tempfile.TemporaryDirectory() as scratch:
             for grouped in pairs:
                 expanded = grouped.with_name(grouped.name.split('.')[0] + '.expanded.nra')
@@ -102,7 +107,7 @@ class EquivalenceTests(unittest.TestCase):
                         with pathlib.Path(str(image) + '.nvra').open(encoding='utf-8', newline=None) as stream:
                             self.assertNotIn('section "NAME"', stream.read())
                     modes = [([], {}), (['--tier=0'], {})]
-                    if source.name.startswith('hook-'):
+                    if source.name.startswith('hook-') or EVERY_MODE:
                         modes += [(['--tier=1'], {}), (['--tier=2'], {}), (['--jit=off'], {}),
                                   *([(['--jit=on'], {})] if NATIVE_JIT else []),
                                   ([], {'NEURA_TIER3': 'interp', 'NEURA_TIER_EAGER': '1'}),

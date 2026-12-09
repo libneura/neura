@@ -194,7 +194,8 @@ IrType collection_type(TypeKind kind, const IrType& element) {
 // Tuples): `(A, B)`, or `(A,)` for one element.
 std::string describe(const IrType& type) {
     if (collection(type))
-        return describe(type.arguments.front()) + (type.kind == TypeKind::Array ? "[]" : "[list]");
+        return type.kind == TypeKind::Array ? describe(type.arguments.front()) + "[]"
+                                            : "List<" + describe(type.arguments.front()) + ">";
     if (type.kind == TypeKind::Tuple && !type.arguments.empty()) {
         std::string text = "(";
         for (std::size_t i = 0; i < type.arguments.size(); ++i) text += (i ? ", " : "") + describe(type.arguments[i]);
@@ -1791,6 +1792,15 @@ IrType Lowering::type(const TypeSyntax& syntax, const Context& context) {
         if (!syntax.arguments.empty()) throw Diagnostic(syntax.span, "builtin type takes no arguments")
             .with_code("E0417");
         result = *builtin;
+    } else if (syntax.name == "List") {
+        // The parser makes `List<T>` the element type with a list suffix;
+        // what reaches here is `List` with another number of arguments or
+        // with a reference argument (Collections.md).
+        if (syntax.arguments.size() != 1)
+            throw Diagnostic(syntax.span, "List takes one type argument, its element type").with_code("E0417")
+                .help("write 'List<T>', such as 'List<int>'");
+        throw Diagnostic(syntax.arguments.front().span, "a primitive reference cannot be a type argument")
+            .with_code("E0428");
     } else {
         auto id = qualified(syntax.name, syntax.span, context, true);
         auto kind = symbol(id).kind;

@@ -102,8 +102,9 @@ std::string file_line_ending(const fs::path &path) {
 }
 std::string type_text(const IrType &type) {
     if (type.kind == TypeKind::Array || type.kind == TypeKind::List)
-        return (type.arguments.empty() ? "?" : type_text(type.arguments.front())) +
-               (type.kind == TypeKind::Array ? "[]" : "[list]");
+        return type.kind == TypeKind::Array
+                   ? (type.arguments.empty() ? "?" : type_text(type.arguments.front())) + "[]"
+                   : "List<" + (type.arguments.empty() ? "?" : type_text(type.arguments.front())) + ">";
     // A tuple as it is written (Types.md, Tuples): `(A, B)`, or `(A,)`.
     if (type.kind == TypeKind::Tuple && !type.arguments.empty()) {
         std::string text = "(";
@@ -146,6 +147,17 @@ std::string type_text(const IrType &type) {
     }
     return name;
 }
+// `text` written with the collection suffixes of `type`: `T[]` and
+// `List<T>`, each wrapping the type to its left, with a reference's `&`
+// kept in front.
+std::string collection_syntax(const TypeSyntax &type, std::string text) {
+    const bool reference = type.reference && text.starts_with('&');
+    if (reference)
+        text.erase(0, 1);
+    for (auto kind : type.collections)
+        text = kind == CollectionKind::Array ? text + "[]" : "List<" + text + ">";
+    return (reference ? "&" : "") + text;
+}
 std::string syntax_type(const TypeSyntax &type) {
     std::string name = type.reference ? "&" : "";
     if (type.name == "[tuple]") {
@@ -154,9 +166,7 @@ std::string syntax_type(const TypeSyntax &type) {
         for (std::size_t i = 0; i < type.arguments.size(); ++i)
             name += (i ? ", " : "") + syntax_type(type.arguments[i]);
         name += type.arguments.size() == 1 ? ",)" : ")";
-        for (auto kind : type.collections)
-            name += kind == CollectionKind::Array ? "[]" : "[list]";
-        return name;
+        return collection_syntax(type, std::move(name));
     }
     name += type.name;
     if (!type.arguments.empty()) {
@@ -168,9 +178,7 @@ std::string syntax_type(const TypeSyntax &type) {
         }
         name += '>';
     }
-    for (auto kind : type.collections)
-        name += kind == CollectionKind::Array ? "[]" : "[list]";
-    return name;
+    return collection_syntax(type, std::move(name));
 }
 // The documentation index keeps the original Doxygen text. Editor prose is
 // Markdown, so render its commands rather than displaying their source syntax.

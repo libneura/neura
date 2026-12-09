@@ -1,0 +1,10 @@
+error[E0403]: expected List<int32>, got List<int32>
+  --> $DIR/list-type-not-own.nra:14:33
+   |
+12 | let size = func(items: List<int>) -> int => items.length;
+   |                 ----- parameter 'items' is declared here
+13 |
+14 | let wrong = func -> int => size(new Shapes.List<int>(7));
+   |                                 ^^^^^^^^^^^^^^^^^^^^^^^ expected List<int32>, found List<int32>
+
+For more information about this error, try `neura explain E0403`.

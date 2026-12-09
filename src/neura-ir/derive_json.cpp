@@ -73,7 +73,7 @@ private:
              << " + " << literal(": " + std::string(code)) << "));";
     }
 
-    static std::string list_type(bool named) { return named ? "(string, CodecJson)[list]" : "CodecJson[list]"; }
+    static std::string list_type(bool named) { return named ? "List<(string, CodecJson)>" : "List<CodecJson>"; }
 
     std::size_t temporary_{};
 
@@ -95,7 +95,7 @@ private:
         const auto array = "elements" + number;
         if (encoding) {
             out_ << "        last " << tuple << " = " << value << ";\n"
-                 << "        last " << array << ": CodecJson[list] = new;\n";
+                 << "        last " << array << ": List<CodecJson> = new;\n";
         } else {
             out_ << "        last " << tuple << ": " << shape.spelling << ";\n"
                  << "        match (" << value << ") { CodecJson.Array(" << array << ") => {\n"
@@ -151,7 +151,7 @@ private:
 
     void encode(const CodecShape& s) {
         if (s.type.kind == TypeKind::Enum) {
-            out_ << "        last object: (string, CodecJson)[list] = new;\n        match (value) {\n";
+            out_ << "        last object: List<(string, CodecJson)> = new;\n        match (value) {\n";
             for (const auto& v : s.variants) {
                 out_ << "        " << s.spelling.substr(0, s.spelling.find('<')) << "." << v.name << variant_args(v) << " => {\n"
                      << "        object.append((\"variant\", CodecJson.Text(" << literal(v.wire) << ")));\n";

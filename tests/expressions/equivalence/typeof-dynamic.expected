@@ -1,7 +1,7 @@
 interface value: Class Ring Shapes.Ring
 enum: Enum Color Shapes.Color
 optional: Enum Optional<int32> Optional.Optional<int32>
-list: List int32[list] int32[list]
+list: List List<int32> List<int32>
 function: Function func(int32) -> int32 func(int32) -> int32
 T: Float float64 float64
 T class: Interface Named Shapes.Named

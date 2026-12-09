@@ -1,0 +1,2 @@
+// `List` alone is not a type: it needs its element type.
+let count = func(items: List) -> int => 0;

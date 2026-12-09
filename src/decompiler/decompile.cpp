@@ -34,7 +34,7 @@ std::string type_name(const nvr::Image& image, std::uint32_t index, std::vector<
     case nvr::TypeKind::Bytes: return "bytes";
     case nvr::TypeKind::Object: return "L" + std::to_string(t.reference);
     case nvr::TypeKind::Array: return type_name(image, t.reference, naming) + "[]";
-    case nvr::TypeKind::List: return type_name(image, t.reference, naming) + "[list]";
+    case nvr::TypeKind::List: return "List<" + type_name(image, t.reference, naming) + ">";
     case nvr::TypeKind::Float: return "float" + std::to_string(t.width);
     case nvr::TypeKind::BFloat: return "bfloat16";
     case nvr::TypeKind::Aggregate: {

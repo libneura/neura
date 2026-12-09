@@ -2006,6 +2006,16 @@ if(BUILD_TESTING AND NEURA_SDK)
     set(NEURA_EXPRESSIONS_EQUIVALENCE_TEST_TIMEOUT 300 CACHE STRING
         "Time limit in seconds of the expressions-equivalence test, before NEURA_TEST_TIMEOUT_SCALE")
     set_tests_properties(expressions-equivalence PROPERTIES TIMEOUT "${NEURA_EXPRESSIONS_EQUIVALENCE_TEST_TIMEOUT}")
+    # Collection programs (docs/lang/Collections.md), each in every tier,
+    # with the JIT on and off, optimized or not, and from a .nir module.
+    add_test(NAME collections-equivalence COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/parameters/equivalence.py" "$<TARGET_FILE:neura>"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/collections/equivalence" --every-mode)
+    set_tests_properties(collections-equivalence PROPERTIES TIMEOUT 300)
+    # Building, lookup, iteration and removal grow linearly, by step counts.
+    add_test(NAME collections-scale COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/collections/scale.py" "$<TARGET_FILE:neura>")
+    set_tests_properties(collections-scale PROPERTIES TIMEOUT 300)
     add_test(NAME expressions-nil-narrowing COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/nil-narrowing.py" "$<TARGET_FILE:neura>"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/nil-narrowing.nra")

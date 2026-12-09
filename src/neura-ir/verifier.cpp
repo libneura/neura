@@ -50,7 +50,8 @@ std::string_view kind_name(TypeKind kind) {
 
 std::string describe(const IrType& type) {
     if ((type.kind == TypeKind::Array || type.kind == TypeKind::List) && type.arguments.size() == 1) {
-        return describe(type.arguments.front()) + (type.kind == TypeKind::Array ? "[]" : "[list]");
+        return type.kind == TypeKind::Array ? describe(type.arguments.front()) + "[]"
+                                            : "List<" + describe(type.arguments.front()) + ">";
     }
     if (is_function_value(type)) {
         std::string result = "func(";

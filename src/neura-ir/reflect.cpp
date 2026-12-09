@@ -794,10 +794,10 @@ private:
         case TypeKind::Void: return {Kind::Nil, "nil", "nil"};
         case TypeKind::Array:
         case TypeKind::List: {
-            const auto suffix = type.kind == TypeKind::Array ? "[]" : "[list]";
+            // `T[]` and `List<T>`, as the source writes them.
             const auto element = type.arguments.empty() ? Parts{} : describe(type.arguments.front());
-            return {type.kind == TypeKind::Array ? Kind::Array : Kind::List, element.name + suffix,
-                    element.qualified + suffix};
+            if (type.kind == TypeKind::Array) return {Kind::Array, element.name + "[]", element.qualified + "[]"};
+            return {Kind::List, "List<" + element.name + ">", "List<" + element.qualified + ">"};
         }
         case TypeKind::Tuple: {
             // As the source spells it: `(A, B)`, and `(A,)` for one element.

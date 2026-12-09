@@ -1,4 +1,4 @@
-error[E0919]: field 'steps' of .Immutable class 'Path' has the mutable type int32[list]
+error[E0919]: field 'steps' of .Immutable class 'Path' has the mutable type List<int32>
  --> $DIR/immutable-field-type.nra:6:17
   |
 3 | .Immutable

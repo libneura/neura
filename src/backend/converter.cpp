@@ -4478,7 +4478,8 @@ Values FunctionCompiler::dispatch_call(SymbolId cls, SymbolId method, std::vecto
 // The source spelling of a value member's operand type, for diagnostics.
 std::string describe_value_type(const IrType& type) {
     if ((type.kind == TypeKind::Array || type.kind == TypeKind::List) && type.arguments.size() == 1) {
-        return describe_value_type(type.arguments.front()) + (type.kind == TypeKind::Array ? "[]" : "[list]");
+        return type.kind == TypeKind::Array ? describe_value_type(type.arguments.front()) + "[]"
+                                            : "List<" + describe_value_type(type.arguments.front()) + ">";
     }
     if (type.kind == TypeKind::Tuple) {
         std::string text = "(";

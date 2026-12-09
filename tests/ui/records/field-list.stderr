@@ -1,4 +1,4 @@
-error[E0571]: field 'items' has type 'int32[list]', which a record cannot hold
+error[E0571]: field 'items' has type 'List<int32>', which a record cannot hold
  --> $DIR/field-list.nra:2:24
   |
 2 | let P = record (items: int[list]);

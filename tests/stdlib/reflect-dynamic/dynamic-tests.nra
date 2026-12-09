@@ -75,7 +75,7 @@ let DynamicTests = module (
         counter.names.append("b");
         last value = variants.of(counter);
         last names = value.field_named("names");
-        test.assert_equal_string("string[list]", names.descriptor().name);
+        test.assert_equal_string("List<string>", names.descriptor().name);
         test.assert_equal_int32(2, names.length());
         test.assert_equal_string("b", names.element(1).get<string>());
         last pair = value.field_named("pair");

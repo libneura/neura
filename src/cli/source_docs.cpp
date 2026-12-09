@@ -261,8 +261,11 @@ private:
             list(type.arguments, type.arguments.size());
             result += '>';
         }
-        for (const auto suffix : type.collections) result += suffix == CollectionKind::Array ? "[]" : "[list]";
-        return result;
+        const bool reference = type.reference;
+        if (reference) result.erase(0, 1);
+        for (const auto suffix : type.collections)
+            result = suffix == CollectionKind::Array ? result + "[]" : "List<" + result + ">";
+        return (reference ? "&" : "") + result;
     }
 
     // A field's accessor clauses (Types.md, Accessors), getter first.

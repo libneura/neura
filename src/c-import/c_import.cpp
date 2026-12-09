@@ -911,7 +911,7 @@ private:
         out << "    export let " << record.name << " = class (\n";
         for (const auto& field : record.fields) {
             if (field.count >= 0) {
-                out << "        export let " << field.name << ": " << neura_type(field.type) << "[list] = new;\n";
+                out << "        export let " << field.name << ": List<" << neura_type(field.type) << "> = new;\n";
             } else {
                 out << "        export let " << field.name << ": " << neura_type(field.type) << " = "
                     << default_value(field.type) << ";\n";
@@ -933,8 +933,8 @@ private:
         out << "        export static let of = func(";
         bool first = true;
         for (const auto& field : record.fields) {
-            out << (first ? "" : ", ") << field.name << "_value: " << neura_type(field.type)
-                << (field.count >= 0 ? "[list]" : "");
+            out << (first ? "" : ", ") << field.name << "_value: "
+                << (field.count >= 0 ? "List<" + neura_type(field.type) + ">" : neura_type(field.type));
             first = false;
         }
         out << ") -> " << record.name << " {\n";
@@ -1201,7 +1201,7 @@ private:
             out << "    export let " << name << " = func(";
             for (const auto& [parameter, mapped] : parameters) out << parameter << ": " << neura_type(mapped) << ", ";
             out << "neura_rest: ...) -> " << result_type << " {\n";
-            out << "        let neura_arguments: c_variadic.Argument[list] = new;\n";
+            out << "        let neura_arguments: List<c_variadic.Argument> = new;\n";
             for (const auto& [parameter, mapped] : parameters) out << "        neura_arguments.append(" << pack(mapped, parameter) << ");\n";
             out << "        for (let neura_argument in neura_rest) {\n            neura_arguments.append(neura_argument);\n        }\n";
             const auto call = "c_method.MethodHandle.call_variadic(" + lookup + ", " + descriptor + ", neura_arguments)";

@@ -1,0 +1,17 @@
+// `List` names the built-in list as `string` names the built-in string: a
+// program may declare its own `List`, which it reaches qualified, while
+// `List<T>` written alone is the built-in list.
+let Shapes = module (
+    export let List = class<T> (
+        export let first: T;
+        export let init = func(value: T) {
+            first = value;
+        };
+    );
+);
+
+let head = func(items: Shapes.List<int>) -> int => items.first;
+
+let size = func(items: List<int>) -> int => items.length;
+
+let mixed = func -> int => head(new Shapes.List<int>(7)) + size(new([1, 2]));

@@ -1,0 +1,2 @@
+// `List` takes exactly one type argument, its element type.
+let pairs = func(items: List<int, string>) -> int => 0;

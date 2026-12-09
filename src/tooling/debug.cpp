@@ -356,6 +356,7 @@ private:
     Json source(const nvr::SourceLocation& location) const;
     std::string function_name(std::uint32_t function) const;
     std::string type_name(const nvm::DebugValue& value) const;
+    std::string image_type_name(std::uint32_t index, unsigned depth) const;
     nvm::DebugValue policy_value(const nvm::DebugValue& value, const nvm::DebugValue* policy,
                                  std::string_view name, std::string_view policy_name) const;
     template <typename TypeAt>
@@ -492,8 +493,16 @@ std::string Adapter::function_name(std::uint32_t function) const {
 std::string Adapter::type_name(const nvm::DebugValue& value) const {
     if (value.layout != nvr::absent && names_ && value.layout < names_->layouts.size() &&
         !names_->layouts[value.layout].empty()) return names_->layouts[value.layout];
-    if (!image_ || value.type >= image_->types.size()) return "value";
-    const auto& type = image_->types[value.type];
+    return image_type_name(value.type, 0);
+}
+
+// The image's type `index` as the source writes it: a list is `List<T>`
+// and an array `T[]` (Collections.md), with their element types. The image
+// does not name an element's class or tuple type, which stay the words
+// `object` and `tuple`.
+std::string Adapter::image_type_name(std::uint32_t index, unsigned depth) const {
+    if (!image_ || index >= image_->types.size() || depth > 16) return "value";
+    const auto& type = image_->types[index];
     switch (type.kind) {
     case nvr::TypeKind::Void: return "void";
     case nvr::TypeKind::Bool: return "bool";
@@ -503,8 +512,8 @@ std::string Adapter::type_name(const nvm::DebugValue& value) const {
     case nvr::TypeKind::BFloat: return "bfloat16";
     case nvr::TypeKind::Text: return "string";
     case nvr::TypeKind::Bytes: return "bytes";
-    case nvr::TypeKind::Array: return "array";
-    case nvr::TypeKind::List: return "list";
+    case nvr::TypeKind::Array: return image_type_name(type.reference, depth + 1) + "[]";
+    case nvr::TypeKind::List: return "List<" + image_type_name(type.reference, depth + 1) + ">";
     case nvr::TypeKind::Object: return "object";
     case nvr::TypeKind::Aggregate: return "tuple";
     }

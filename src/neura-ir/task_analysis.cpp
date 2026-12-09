@@ -41,8 +41,8 @@ bool polled(IrOp op) {
 
 std::string display(const IrType& type) {
     if (type.kind == TypeKind::Array || type.kind == TypeKind::List) {
-        return (type.arguments.empty() ? std::string("?") : display(type.arguments.front())) +
-               (type.kind == TypeKind::Array ? "[]" : "[list]");
+        const auto element = type.arguments.empty() ? std::string("?") : display(type.arguments.front());
+        return type.kind == TypeKind::Array ? element + "[]" : "List<" + element + ">";
     }
     if (type.kind == TypeKind::Tuple) {
         std::string text = "(";

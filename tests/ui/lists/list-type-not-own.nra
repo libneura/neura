@@ -1,0 +1,14 @@
+// A program's own `List` class is not the built-in list: `List<int>` written
+// alone is the built-in list, so the program's class does not convert to it.
+let Shapes = module (
+    export let List = class<T> (
+        export let first: T;
+        export let init = func(value: T) {
+            first = value;
+        };
+    );
+);
+
+let size = func(items: List<int>) -> int => items.length;
+
+let wrong = func -> int => size(new Shapes.List<int>(7));

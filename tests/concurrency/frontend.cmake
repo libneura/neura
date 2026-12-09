@@ -845,7 +845,7 @@ check_rejection(channel_of_array "${channels_import}" [=[
 
 check_rejection(channel_of_list "${channels_import}" [=[
         let (sender, receiver, closer) = channels.open<string[list]>(1);
-]=] "6:42" "a value of type string\\[list\\] is not transferable, so it cannot be a channel's element type")
+]=] "6:42" "a value of type List<string> is not transferable, so it cannot be a channel's element type")
 
 check_rejection(channel_of_task [=[
 import Std.Concurrent.Channel as channels;

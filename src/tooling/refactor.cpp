@@ -67,14 +67,20 @@ std::string type_source(const TypeSyntax& type, const std::map<std::string, std:
         }
         result += '>';
     }
-    for (const auto kind : type.collections) result += kind == CollectionKind::Array ? "[]" : "[list]";
-    return result;
+    // `T[]` and `List<T>` wrap the type to their left; a reference's `&`
+    // stays in front.
+    const bool reference = type.reference && result.starts_with('&');
+    if (reference) result.erase(0, 1);
+    for (const auto kind : type.collections)
+        result = kind == CollectionKind::Array ? result + "[]" : "List<" + result + ">";
+    return (reference ? "&" : "") + result;
 }
 
 std::string ir_type_source(const IrType& type) {
     if (type.kind == TypeKind::Array || type.kind == TypeKind::List) {
-        return type.arguments.empty() ? std::string{} : ir_type_source(type.arguments.front()) +
-            (type.kind == TypeKind::Array ? "[]" : "[list]");
+        if (type.arguments.empty()) return {};
+        return type.kind == TypeKind::Array ? ir_type_source(type.arguments.front()) + "[]"
+                                            : "List<" + ir_type_source(type.arguments.front()) + ">";
     }
     if (type.kind == TypeKind::Callable || type.kind == TypeKind::Tuple) {
         if (type.arguments.empty()) return {};

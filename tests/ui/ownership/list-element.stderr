@@ -2,7 +2,7 @@ error[E0466]: a UniquePointer cannot be an element of an array, a list or a tupl
   --> $DIR/list-element.nra:16:5
    |
 16 |     let owners: UniquePointer<Point>[list] = new;
-   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 'UniquePointer<Point>[list]' would hold an owner the compiler cannot follow
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 'List<UniquePointer<Point>>' would hold an owner the compiler cannot follow
    |
    = note: a container, a tuple or an enum value can be copied with what it holds; a UniquePointer is a local, a parameter, a result, a field or a global, and nil stands for no owner
    = help: keep each owner in a field of a class

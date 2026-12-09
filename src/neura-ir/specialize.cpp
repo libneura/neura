@@ -72,7 +72,8 @@ struct Context {
 
 std::string type_text(const IrType& type) {
     if ((type.kind == TypeKind::Array || type.kind == TypeKind::List) && type.arguments.size() == 1)
-        return type_text(type.arguments.front()) + (type.kind == TypeKind::Array ? "[]" : "[list]");
+        return type.kind == TypeKind::Array ? type_text(type.arguments.front()) + "[]"
+                                            : "List<" + type_text(type.arguments.front()) + ">";
     if (type.kind == TypeKind::Tuple) {
         std::string text = "(";
         for (std::size_t i = 0; i < type.arguments.size(); ++i) text += (i ? ", " : "") + type_text(type.arguments[i]);
@@ -116,7 +117,8 @@ std::string key(const IrType& type) {
 
 std::string display(const IrType& type) {
     if ((type.kind == TypeKind::Array || type.kind == TypeKind::List) && type.arguments.size() == 1) {
-        return display(type.arguments.front()) + (type.kind == TypeKind::Array ? "[]" : "[list]");
+        return type.kind == TypeKind::Array ? display(type.arguments.front()) + "[]"
+                                            : "List<" + display(type.arguments.front()) + ">";
     }
     // A tuple as the source spells it, `(A, B)` and `(A,)`: an instance's
     // name reaches typeof and reflection.

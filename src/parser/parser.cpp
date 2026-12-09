@@ -626,6 +626,16 @@ private:
             if (!at_shift() && match("<")) {
                 result.arguments = type_arguments();
             }
+            // `List<T>` names the built-in growable list (Collections.md),
+            // as `string` names the built-in string: it is the element type
+            // with a list suffix. A qualified `List` is an ordinary name,
+            // and `List` with another number of arguments or with a
+            // reference argument stays a name, which lowering refuses.
+            if (result.name == "List" && result.arguments.size() == 1 && !result.arguments.front().reference) {
+                auto element = std::move(result.arguments.front());
+                result = std::move(element);
+                result.collections.push_back(CollectionKind::List);
+            }
         }
         while (match("[")) {
             const bool list = current().kind == TokenKind::Identifier && current().text == "list";

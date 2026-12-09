@@ -140,8 +140,8 @@ struct Expr {
     // between ',' and ',', or beside its own connector).
     std::vector<Span> chain_connectors{};
     bool chain_bare{};
-    // The chain's own tokens, or a character literal's, which a group
-    // around it does not widen (E0292, E0290).
+    // The chain's own tokens, which a group around it does not widen
+    // (E0292).
     Span chain_span{};
     // Whether its comparisons written out, or a string chain's operands
     // joined with '+', stay within the syntax's nesting limit (E0809); a
@@ -190,22 +190,14 @@ struct Expr {
     // conjunct of the `&&` chain that is the whole condition.
     std::string binding{};
     std::optional<Span> narrowing{};
-    // docs/design/Expressions030.md, Character literals. An Integer written
-    // as a character literal, whose text is its value in decimal; its type
-    // without an expected integer type is `byte`.
+    // docs/lang/Types.md, Characters. An Integer written as a character
+    // literal, whose text is its code point in decimal and whose type is
+    // `char`, whatever the context.
     bool character{};
     // docs/lang/CoreLanguage.md, Byte literals. An Integer written as a byte
     // literal, b'A', whose text is its value in decimal and whose
     // literal_type is `byte`, whatever the context.
     bool byte_literal{};
-    // A character literal that a prefix operator applies to, or that a
-    // member access, index, call, `?`, `<` or postfix update follows: its
-    // typed fix `b'A' as T` is written in parentheses (E0290), unless the
-    // literal is already in a group of its own.
-    bool character_wrapped{};
-    // Whether that fix, a few levels deeper than the literal, stays within
-    // the syntax's nesting limit (E0809); past it the fix is declined.
-    bool character_fits{true};
     // docs/design/Expressions030.md, Ranges with `..=` and String chains. A
     // Range holds two or more bounds and then, when `step_colon` is set, the
     // step written after that colon. `range_operators` are the `..` and `..=`
@@ -655,27 +647,16 @@ struct ParsedFile {
     std::vector<ResolvedImport> imports;
     std::string library_path{};
     std::optional<Span> untyped_variadic{};
-    // The retired character literals of the file (E0290), in source order:
-    // every character-literal token, those of interpolated strings' and
-    // templates' holes included. Lowering reports each one, with a fix
-    // where it typed the literal.
-    std::vector<Span> character_literals{};
     // The retired comparison chains of the file (E0292), in source order,
     // those of templates' holes included. Lowering reports each one, with a
     // fix where it typed the chain.
     std::vector<Span> comparison_chains{};
 };
 
-// Records the character literals among `tokens` (their holes' tokens
-// included) for the file that the parser is reading, if any: the template
-// parser calls it for the tokens of each hole and head.
-void note_character_literals(const std::vector<Token>& tokens);
-// E0290 without a fix for each character literal of `files`, each attached
+// E0292 without a fix for each comparison chain of `files`, each attached
 // to `error` (an error that stops the load before lowering, which would
 // have reported them).
-void attach_character_literals(Diagnostic& error, const std::vector<ParsedFile>& files);
-// The same for the character literals at `sites`, each once.
-void attach_character_literals(Diagnostic& error, const std::vector<Span>& sites);
+void attach_comparison_chains(Diagnostic& error, const std::vector<ParsedFile>& files);
 // E0292 without a fix for each comparison chain at `sites`, each once,
 // attached to `error`.
 void attach_comparison_chains(Diagnostic& error, const std::vector<Span>& sites);

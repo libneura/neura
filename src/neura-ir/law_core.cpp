@@ -2076,6 +2076,7 @@ struct LawCheckSession::Checker {
         case TypeKind::Bool:
         case TypeKind::String:
         case TypeKind::Integer:
+        case TypeKind::Char:
         case TypeKind::Float:
             return true;
         case TypeKind::Tuple:

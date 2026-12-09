@@ -43,7 +43,7 @@ IrNode boolean(const Span& span, bool value) {
 }
 
 bool constant_type(TypeKind kind) {
-    return kind == TypeKind::Bool || kind == TypeKind::Integer ||
+    return kind == TypeKind::Bool || kind == TypeKind::Integer || kind == TypeKind::Char ||
            kind == TypeKind::Float || kind == TypeKind::String;
 }
 
@@ -52,6 +52,7 @@ std::optional<IrNode> default_value(const IrSymbol& field) {
     case TypeKind::Bool: return boolean(field.span, false);
     case TypeKind::Object: return operation(IrOp::Nil, field.span, field.type);
     case TypeKind::Integer:
+    case TypeKind::Char:
     case TypeKind::Float: {
         const bool floating = field.type.kind == TypeKind::Float;
         auto result = operation(floating ? IrOp::Float : IrOp::Integer, field.span, field.type);

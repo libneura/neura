@@ -61,7 +61,7 @@ constexpr std::uint8_t poll_bit = 0x80;
 constexpr std::uint16_t task_minor = 9;
 // NeuraIR 1.10 adds symbol attributes and deferred initialization.
 constexpr std::uint16_t attribute_minor = 10;
-constexpr std::uint16_t newest_node_minor = nir_started_minor;
+constexpr std::uint16_t newest_node_minor = nir_char_minor;
 // NeuraIR 1.20: a starting host binding sets this bit of its version word.
 constexpr std::uint32_t started_binding_bit = 0x80000000U;
 
@@ -118,6 +118,7 @@ bool may_poll(IrOp op) {
 }
 
 std::uint16_t type_minor(const IrType& type) {
+    if (type.kind == TypeKind::Char) return nir_char_minor;
     if (type.kind == TypeKind::Any) return nir_any_minor;
     if (type.kind == TypeKind::Object && type.name.starts_with('&')) return 7;
     if (is_function_value(type) || (type.kind == TypeKind::Enum && !type.arguments.empty())) return 3;
@@ -190,7 +191,8 @@ std::uint16_t required_minor(const std::vector<IrNode>& nodes) {
     std::uint16_t version = 0;
     for (const auto& node : nodes) {
         const auto op = static_cast<std::uint8_t>(node.op);
-        if (started_request_node(node)) return nir_started_minor;
+        // A started request needs 1.20; a character elsewhere may need more.
+        if (started_request_node(node)) version = std::max(version, nir_started_minor);
         if (node.op == IrOp::RegisterSoftCell) version = std::max(version, nir_soft_minor);
         if (node.op == IrOp::RetainObjectStorage) version = std::max(version, nir_object_storage_minor);
         if (node.op == IrOp::RetainCellStorage || (node.op == IrOp::Fail && node.text != "iteration"))
@@ -801,7 +803,8 @@ public:
         constexpr std::uint8_t operation_limits[]{
             max_op_1_0, max_op_1_1, max_op_1_2, max_op_1_3, max_op_1_4, max_op_1_4, max_op_1_4, max_op_1_7,
             max_op_1_7, max_op_1_9, max_op_1_9, max_op_1_9, max_op_1_12, max_op_records, max_op_1_14,
-            max_op_expressions, max_op_expressions, max_op_pointer, max_op_object_storage, max_op_soft, max_op_soft};
+            max_op_expressions, max_op_expressions, max_op_pointer, max_op_object_storage, max_op_soft, max_op_soft,
+            max_op_soft};
         static_assert(std::size(operation_limits) == nir_minor_version + 1);
         max_op_ = operation_limits[minor_];
         latches_ = minor_ > 0;
@@ -1096,7 +1099,10 @@ private:
     IrType type(std::size_t depth) {
         enter(depth);
         IrType value;
-        const auto max_kind = minor_ >= nir_any_minor ? TypeKind::Any : aggregates_ ? TypeKind::Tuple : TypeKind::Callable;
+        const auto max_kind = minor_ >= nir_char_minor ? TypeKind::Char
+                            : minor_ >= nir_any_minor  ? TypeKind::Any
+                            : aggregates_              ? TypeKind::Tuple
+                                                       : TypeKind::Callable;
         value.kind = static_cast<TypeKind>(tag(static_cast<std::uint8_t>(max_kind), "type kind"));
         value.name = text();
         value.symbol = reference();

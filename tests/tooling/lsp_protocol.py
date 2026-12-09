@@ -1726,33 +1726,28 @@ class LanguageServerTests(unittest.TestCase):
         self.assertEqual(tokens.get((3, 4)), (4, 18))    # b'"'
         self.assertNotIn((0, 9), tokens)
 
-    def test_character_literal_is_published_with_its_byte_literal_fix(self):
-        # A retired character literal is E0290; its quick fix writes the byte
-        # literal that lowering's type gives it: b'A' for a byte, and
-        # b'A' as T for another integer type.
+    def test_character_literal_is_a_char(self):
+        # A character literal is a `char` (docs/lang/Types.md, Characters):
+        # no diagnostic, hover names the type, and the literal is one number
+        # token.
         path = self.root / 'characters.nra'
-        source = "let letter: byte = 'A';\nlet code: int32 = 'B';\n"
+        source = "let letter: char = '\u00e9';\n"
         self.client.open(path, source)
         self.client.request('textDocument/documentSymbol', params(path))
         diagnostics = [n['params']['diagnostics'] for n in self.client.notifications
                        if n.get('method') == 'textDocument/publishDiagnostics'
                        and n['params']['uri'] == path.as_uri()][-1]
-        self.assertEqual([(d['code'], d['range']['start']) for d in diagnostics],
-                         [('E0290', {'line': 0, 'character': 19}), ('E0290', {'line': 1, 'character': 18})])
-
-        def fix(line, character):
-            position = {'line': line, 'character': character}
-            actions = self.client.request('textDocument/codeAction', {
-                **params(path), 'range': {'start': position, 'end': position},
-                'context': {'diagnostics': diagnostics}})
-            edits = [edit for action in actions if action['kind'] == 'quickfix' and 'edit' in action
-                     for change in action['edit']['documentChanges'] for edit in change['edits']]
-            self.assertEqual(len(edits), 1, actions)
-            return edits[0]
-
-        self.assertEqual(fix(0, 20), {'range': {'start': {'line': 0, 'character': 19},
-                                                'end': {'line': 0, 'character': 22}}, 'newText': "b'A'"})
-        self.assertEqual(fix(1, 19)['newText'], "b'B' as int32")
+        self.assertEqual(diagnostics, [])
+        hover = self.client.request('textDocument/hover', params(path, 0, 5))
+        self.assertIn('char', hover['contents']['value'])
+        data = self.client.request('textDocument/semanticTokens/full', params(path))['data']
+        line = column = 0
+        tokens = {}
+        for index in range(0, len(data), 5):
+            line += data[index]
+            column = data[index + 1] if data[index] else column + data[index + 1]
+            tokens[(line, column)] = (data[index + 2], data[index + 3])
+        self.assertEqual(tokens.get((0, 19)), (3, 18))
 
     def test_comparison_chain_is_published_with_its_fix(self):
         # A retired comparison chain is E0292, one diagnostic for the chain;
@@ -1919,7 +1914,6 @@ class LanguageServerTests(unittest.TestCase):
                   'let run = func {\n    let count = 1;\n    increment(count);\n};\n'),
         ('E0287', 'let greet = func(name: string) -> string => "Hello, " .. name;\n'),
         ('E0288', 'let p: (int32, string) = [1, "a"];\n'),
-        ('E0290', "let letter: byte = 'A';\n"),
         ('E0291', 'let Shape = class (\n    export let sides: int = 0;\n);\n'
                   'let Circle = class : Shape (\n    export let radius: int = 1;\n);\n'
                   'let plain = func(shape: Shape) -> bool => shape is not Circle;\n'),

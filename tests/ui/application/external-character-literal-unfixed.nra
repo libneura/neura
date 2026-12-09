@@ -1,5 +1,0 @@
-// A template file whose parse stops at another error (E0277) still reports
-// its character literals, without a fix since lowering did not run; so does
-// the file that reads it.
-let initial: byte = 'C';
-let view = html(on: bool) from "./view.html";

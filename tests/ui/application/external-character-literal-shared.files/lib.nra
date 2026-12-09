@@ -1,3 +1,0 @@
-export let Lib = module (
-    export let view = html() from "./view.html";
-);

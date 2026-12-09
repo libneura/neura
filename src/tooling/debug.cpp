@@ -28,6 +28,7 @@
 #include "util/sha256.hpp"
 #include "util/source_map.hpp"
 
+#include <cstdio>
 #include <algorithm>
 #include <atomic>
 #include <charconv>
@@ -96,6 +97,34 @@ std::string read_text(const fs::path& path) {
 // so a file that differs from it only in those is unchanged.
 bool changed_since_compilation(const fs::path& path, const SourceFile& compiled) {
     return util::normalize_crlf(read_text(path)) != compiled.text();
+}
+
+// A character's display: the character in quotes when it is printable, and
+// its code point. The value is a Unicode scalar value (lowering lets no
+// other value be a `char`); any other word shows as its code point alone.
+std::string character_text(std::uint32_t code) {
+    char point[16];
+    std::snprintf(point, sizeof point, "U+%04X", static_cast<unsigned>(code));
+    if (code > 0x10FFFF || (code >= 0xD800 && code <= 0xDFFF)) return std::string(point) + " <not a scalar value>";
+    if (code < 0x20 || code == 0x7F || (code >= 0x80 && code < 0xA0)) return point;
+    std::string text = "\'";
+    if (code == '\'' || code == '\\') text += '\\';
+    if (code < 0x80) {
+        text += static_cast<char>(code);
+    } else if (code < 0x800) {
+        text += static_cast<char>(0xC0 | (code >> 6));
+        text += static_cast<char>(0x80 | (code & 0x3F));
+    } else if (code < 0x10000) {
+        text += static_cast<char>(0xE0 | (code >> 12));
+        text += static_cast<char>(0x80 | ((code >> 6) & 0x3F));
+        text += static_cast<char>(0x80 | (code & 0x3F));
+    } else {
+        text += static_cast<char>(0xF0 | (code >> 18));
+        text += static_cast<char>(0x80 | ((code >> 12) & 0x3F));
+        text += static_cast<char>(0x80 | ((code >> 6) & 0x3F));
+        text += static_cast<char>(0x80 | (code & 0x3F));
+    }
+    return text + "\' " + point;
 }
 
 // The SHA-256 a source reports in DAP Source.checksums. It describes the
@@ -582,7 +611,7 @@ InspectedValue Adapter::inspect(DebugWords words, WordNames names, std::size_t w
     // conversion through host floating point.
     constexpr std::string_view types[]{"", "bool", "int8", "int16", "int32", "int64",
                                       "uint8", "uint16", "uint32", "uint64",
-                                      "float16", "bfloat16", "float32", "float64", "string"};
+                                      "float16", "bfloat16", "float32", "float64", "string", "char"};
     const auto tag = words[0].bits;
     if (tag == any_reference_tag) {
         auto value = width > any_words ? policy_value(words[3], &words[4], names[3], names[4]) : words[3];
@@ -603,6 +632,8 @@ InspectedValue Adapter::inspect(DebugWords words, WordNames names, std::size_t w
         if (tag < 6 && (raw & (std::uint64_t{1} << (size - 1)))) {
             payload = "-" + std::to_string((std::uint64_t{0} - raw) & mask);
         } else payload = std::to_string(raw);
+    } else if (tag == 15) {
+        payload = character_text(static_cast<std::uint32_t>(bits));
     } else if (tag < 14) {
         const std::size_t digits = tag <= 11 ? 4 : tag == 12 ? 8 : 16;
         constexpr std::string_view hex = "0123456789abcdef";
@@ -1712,16 +1743,17 @@ InspectedValue Adapter::expression(std::string_view text, const FrameRef& select
                     }
                     if (tokens.size() != 2 || !(is_character_literal(tokens.front()) || is_byte_literal(tokens.front())))
                         throw std::runtime_error("invalid character literal");
-                    // A character literal is retired (E0290): the
-                    // evaluator has no expected type, so it names the
-                    // byte literal and evaluates nothing.
-                    if (!byte)
-                        throw std::runtime_error("a character literal is retired; write the byte literal " +
-                                                 byte_literal_spelling(literal));
                     position += width;
-                    // A `byte`, which the image stores as uint8.
-                    const auto value = decode_character_literal(literal);
-                    result = {{type(nvr::TypeKind::Unsigned, 8), value, true, std::to_string(value), 0}};
+                    if (!byte) {
+                        // A `char`, which the image stores as its code
+                        // point, one uint32 word.
+                        const auto value = decode_scalar_literal(literal);
+                        result = {{type(nvr::TypeKind::Unsigned, 32), value, true, std::to_string(value), 0}};
+                    } else {
+                        // A `byte`, which the image stores as uint8.
+                        const auto value = decode_character_literal(literal);
+                        result = {{type(nvr::TypeKind::Unsigned, 8), value, true, std::to_string(value), 0}};
+                    }
                 } else if (position < input.size() && ((input[position] >= '0' && input[position] <= '9') || input[position] == '-')) {
                     const auto start = position;
                     if (input[position] == '-') ++position;

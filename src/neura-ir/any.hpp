@@ -13,6 +13,11 @@ namespace neura {
 
 // Tag 0 is a class or interface reference, or nil.
 inline constexpr std::uint32_t any_reference_tag = 0;
+// Tag 15 is a character (NeuraIR 1.21), so that `a is char` and `a is
+// uint32` stay distinct; its scalar word holds the code point.
+inline constexpr std::uint32_t any_char_tag = 15;
+// The highest tag.
+inline constexpr std::uint32_t any_last_tag = any_char_tag;
 
 // The tag of a value of `type` held in an `any`, or none when an `any`
 // cannot hold such a value. A class reference is any object type except a
@@ -38,6 +43,8 @@ inline std::optional<std::uint32_t> any_tag(const IrType& type) {
         return std::nullopt;
     case TypeKind::String:
         return 14;
+    case TypeKind::Char:
+        return any_char_tag;
     default:
         return std::nullopt;
     }

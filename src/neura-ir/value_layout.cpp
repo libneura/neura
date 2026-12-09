@@ -85,6 +85,9 @@ std::string ValueLayouts::word_key(const IrType& word) {
         return "?" + word.name;
     case TypeKind::Bool:
         return "b";
+    case TypeKind::Char:
+        // A character is one uint32 word.
+        return "u32";
     case TypeKind::String:
         return "t";
     case TypeKind::Enum:

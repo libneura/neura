@@ -1,6 +1,0 @@
-// Inside a function body: the statement that holds the literal fails after
-// it, so the literal has no fix (E0290).
-let f = func(s: string) -> bool {
-    let m: bool = ('A' as int32) == s;
-    return m;
-};

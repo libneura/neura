@@ -193,25 +193,18 @@ def file_boundaries(root):
 
 def retired_forms(root):
     # A retired form in a standalone template file is reported in the template's coordinates, and
-    # `check --fix` rewrites the template: the 'not' (E0277), and the character literal (E0290), whose
-    # typed fix needs lowering, which runs only once the template parses.
+    # `check --fix` rewrites the template: the 'not' (E0277). The character literal beside it is a
+    # `char` and stays.
     source = root / "retired.nra"
     source.write_text('let view = html(on: bool) from "./retired.html";\n', encoding="utf-8")
     template = root / "retired.html"
     template.write_text("<p>{'A'.to_string()} @if (not on) {<b>x</b>}</p>\n", encoding="utf-8")
     message = neura(root, "check", "--error-format=short", source.name, error="E0277")
-    for expected in ("retired.html:1:27: error[E0277]", "retired.html:1:5: error[E0290]"):
-        if expected not in message:
-            raise AssertionError(f"expected {expected}\n{message}")
-    neura(root, "check", "--fix", "--fix-only=E0277", source.name, error="E0290")
+    if "retired.html:1:27: error[E0277]" not in message or "error[E0290]" in message:
+        raise AssertionError(f"expected E0277 alone\n{message}")
+    neura(root, "check", "--fix", source.name)
     if template.read_text(encoding="utf-8") != "<p>{'A'.to_string()} @if (!on) {<b>x</b>}</p>\n":
         raise AssertionError(f"E0277's fix in the template\n{template.read_text(encoding='utf-8')}")
-    message = neura(root, "check", "--error-format=short", source.name, error="E0290")
-    if "retired.html:1:5: error[E0290]" not in message:
-        raise AssertionError(f"expected E0290 in the template\n{message}")
-    neura(root, "check", "--fix", source.name)
-    if template.read_text(encoding="utf-8") != "<p>{b'A'.to_string()} @if (!on) {<b>x</b>}</p>\n":
-        raise AssertionError(f"E0290's fix in the template\n{template.read_text(encoding='utf-8')}")
     neura(root, "check", source.name)
     if source.read_text(encoding="utf-8") != 'let view = html(on: bool) from "./retired.html";\n':
         raise AssertionError("the fixes changed the file that reads the template")

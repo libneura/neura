@@ -546,14 +546,14 @@ private:
         return kind;
     }
 
-    // Character literals (docs/design/Expressions030.md, Character
-    // literals): one printable ASCII byte or one escape between single
-    // quotes. The token is an Integer whose text is the literal as written,
-    // so the formatter writes it back; decode_character_literal gives its
+    // Character literals (docs/lang/Types.md, Characters): one Unicode
+    // scalar value between single quotes, written as itself or as one
+    // escape. The token is an Integer whose text is the literal as written,
+    // so the formatter writes it back; decode_scalar_literal gives its
     // value.
     static constexpr std::string_view character_escapes =
-        "the escapes are \\n, \\r, \\t, \\0, \\\\, \\', \\\", \\xHH with two hexadecimal digits, and "
-        "\\u{H} with one to six hexadecimal digits and a value up to FF";
+        "the escapes are \\n, \\r, \\t, \\0, \\\\, \\', \\\", \\xHH with two hexadecimal digits up to 7F, "
+        "and \\u{H} with one to six hexadecimal digits";
     static constexpr std::string_view byte_escapes =
         "the escapes are \\n, \\r, \\t, \\0, \\\\, \\', \\\", and \\xHH with two hexadecimal digits";
     static constexpr std::string_view string_escapes =
@@ -581,9 +581,9 @@ private:
     }
 
     // A character literal 'A', or with `byte` a byte literal b'A': the
-    // same body after the `b`, without \u{...} escapes (Expressions.md,
-    // Byte literals). The token is an Integer whose text is the literal as
-    // written.
+    // same body after the `b`, without \u{...} escapes and limited to one
+    // byte (CoreLanguage.md, Byte literals). The token is an Integer whose
+    // text is the literal as written.
     TokenKind character(Span start, bool byte = false) {
         const std::string noun = byte ? "byte literal" : "character literal";
         const std::string prefix = byte ? "b" : "";
@@ -670,11 +670,13 @@ private:
                     .note(std::string(escapes)));
                 break;
             }
-            if (read.scalar && read.value > 0xFF) {
-                malformed(Diagnostic(literal, "character literal is not one byte").with_code("E0260")
-                    .label("this escape is U+" + hex_digits(read.value, 4) + ", above U+00FF")
-                    .help("use Std.Core.Character for a Unicode code point, such as Character.of(0x" +
-                          hex_digits(read.value, 1) + "), or a string literal for text")
+            // A character's \x escape is an ASCII character: a byte above 7F
+            // is no scalar value on its own.
+            if (!byte && read.byte && read.value > 0x7F) {
+                malformed(Diagnostic(escape, "\\x escape above 7F in a character literal").with_code("E0261")
+                    .label("a character literal's \\x escape names an ASCII character")
+                    .help("write the code point as a Unicode escape, \\u{" + hex_digits(read.value, 2) +
+                          "}, or use a byte literal, b'\\x" + hex_digits(read.value, 2) + "', for the byte")
                     .note(std::string(escapes)));
             }
             if (content.size() == read.width) {
@@ -687,14 +689,13 @@ private:
                 finish();
                 // Invalid UTF-8 is E0102, which advance_text reported.
                 if (errors_.size() != before) throw Skipped{};
-                auto error = Diagnostic(literal, noun + " is not one byte").with_code("E0260")
-                    .label("this character is not ASCII");
-                if (byte)
-                    error.help("use a string literal for text").note("a byte literal names one byte; \\xHH writes any byte");
-                else
-                    error.help("use Std.Core.Character for a Unicode code point, or a string literal for text")
-                        .note("a character literal names one byte; \\xHH writes any byte");
-                report(std::move(error));
+                // One character outside ASCII is a character literal.
+                if (!byte) return TokenKind::Integer;
+                report(Diagnostic(literal, noun + " is not one byte").with_code("E0260")
+                    .label("this character is not ASCII")
+                    .help("use a character literal, without the b, for a Unicode character, or a string literal "
+                          "for text")
+                    .note("a byte literal names one byte; \\xHH writes any byte"));
                 throw Skipped{};
             }
         } else if (first < 0x20 || first == 0x7F) {
@@ -1148,40 +1149,20 @@ std::uint8_t decode_character_literal(std::string_view literal) {
     if (literal.starts_with('b')) literal.remove_prefix(1);
     const auto text = literal.substr(1, literal.size() - 2);
     if (text.front() != '\\') return static_cast<std::uint8_t>(text.front());
-    // The lexer accepted the literal, so its escape is valid and, for a
-    // Unicode escape, at most U+00FF.
+    // The lexer accepted the literal, so its escape is a valid byte escape.
     return static_cast<std::uint8_t>(read_escape(text).value);
 }
 
-std::string byte_literal_spelling(std::string_view literal) {
-    std::string result = "b";
-    for (std::size_t i = 0; i < literal.size(); ++i) {
-        if (literal[i] == '\\' && i + 1 < literal.size() && literal[i + 1] == 'u') {
-            const auto read = read_escape(literal.substr(i));
-            result += "\\x" + hex_digits(read.value, 2);
-            i += read.width - 1;
-            continue;
-        }
-        if (literal[i] == '\\' && i + 1 < literal.size()) result += literal[i++];
-        result += literal[i];
-    }
-    return result;
-}
-
-Diagnostic retired_character_literal(const Span& span, std::string_view literal, const std::string* fix,
-                                     const std::string& reason) {
-    const auto spelling = byte_literal_spelling(literal);
-    auto error = Diagnostic(span, "a character literal is retired; write a byte literal").with_code("E0290");
-    if (fix) {
-        error.label("write " + *fix)
-            .suggest("write the byte literal", span, *fix, Applicability::MachineApplicable);
-        return error;
-    }
-    error.label("write " + spelling + ", with 'as' where the literal stands for another integer type")
-        .help("write " + spelling + " where the literal is a 'byte', and " + spelling +
-              " as T where it stands for another integer type T, as in " + spelling + " as int32");
-    if (!reason.empty()) error.note(reason);
-    return error;
+std::uint32_t decode_scalar_literal(std::string_view literal) {
+    const auto text = literal.substr(1, literal.size() - 2);
+    const auto lead = static_cast<unsigned char>(text.front());
+    if (lead == '\\') return read_escape(text).value;
+    if (lead < 0x80) return lead;
+    // The lexer accepted one well-formed UTF-8 sequence.
+    const auto width = lead >= 0xF0 ? 4U : lead >= 0xE0 ? 3U : 2U;
+    std::uint32_t value = lead & (0x7FU >> width);
+    for (std::size_t i = 1; i < width; ++i) value = (value << 6) | (static_cast<unsigned char>(text[i]) & 0x3FU);
+    return value;
 }
 
 std::string numeric_literal_text(const Token& token) {

@@ -48,6 +48,7 @@ bool EscapeWalker::can_hold(const IrType& type) {
     case TypeKind::Void:
     case TypeKind::Bool:
     case TypeKind::Integer:
+    case TypeKind::Char:
     case TypeKind::Float:
     case TypeKind::String:
     case TypeKind::Module:

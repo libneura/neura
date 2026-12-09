@@ -263,7 +263,8 @@ bool default_shape(const Expr& expr) {
     case ExprKind::Nil:
         return true;
     case ExprKind::Unary:
-        return expr.text == "-" && (expr.operands.front().kind == ExprKind::Integer ||
+        return expr.text == "-" && ((expr.operands.front().kind == ExprKind::Integer &&
+                                     !expr.operands.front().character) ||
                                     expr.operands.front().kind == ExprKind::Float);
     case ExprKind::Member: {
         const auto* prefix = &expr.operands.front();
@@ -335,15 +336,6 @@ void Lowering::record_defaults(SymbolId function, const Declaration& decl, Conte
         };
         if (!default_shape(written)) throw not_constant();
         auto lowered = value(written, context, &type);
-        // A retired character literal as the default of a parameter that
-        // is not a `byte`: its fix `b'A' as T` is not a constant (E0485),
-        // so it gets none (E0290).
-        const Expr* character = written.character ? &written
-                              : written.kind == ExprKind::Unary && written.operands.front().character
-                                  ? &written.operands.front() : nullptr;
-        if (character && type.name != uint8_type.name)
-            decline_character_fix(*character, "a default is a constant, and 'b'A' as T' is not one; write the "
-                                              "integer that the literal stands for");
         auto& target = symbol(params[i]);
         std::uint64_t kind = 0;
         IrAttributeValue literal;
@@ -693,9 +685,7 @@ Substitution Lowering::infer_type_arguments(SymbolId target, const Expr& expr, s
         if (untyped_lambda_expr(input)) continue;
         if (contextual_argument(input)) {
             if (const auto* literal = numeric_literal(input); literal && declared.kind == TypeKind::TypeParameter)
-                literals.emplace_back(first + i, literal->kind == ExprKind::Float ? float64_type
-                                                 : input.character               ? uint8_type
-                                                                                 : int32_type);
+                literals.emplace_back(first + i, literal->kind == ExprKind::Float ? float64_type : int32_type);
             continue;
         }
         if (input.kind == ExprKind::Lambda && input.lambda) {

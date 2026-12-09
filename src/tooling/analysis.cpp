@@ -3087,7 +3087,8 @@ Json AnalysisSession::completion(const EditorDocument &doc, std::size_t offset, 
             {"bool", "Bool"}, {"string", "String"}, {"int8", "Int8"}, {"int16", "Int16"},
             {"int32", "Int32"}, {"int64", "Int64"}, {"uint8", "UInt8"}, {"uint16", "UInt16"},
             {"uint32", "UInt32"}, {"uint64", "UInt64"}, {"float16", "Float16"},
-            {"bfloat16", "BFloat16"}, {"float32", "Float32"}, {"float64", "Float64"}};
+            {"bfloat16", "BFloat16"}, {"float32", "Float32"}, {"float64", "Float64"},
+            {"char", "Character"}};
         struct ValueType { TypeSyntax syntax; bool value{true}; };
         std::function<std::optional<ValueType>(const Expr &, const EditorDocument &, unsigned)> expression_type;
         std::function<std::optional<ValueType>(Target, unsigned)> declared_type;
@@ -3118,7 +3119,7 @@ Json AnalysisSession::completion(const EditorDocument &doc, std::size_t offset, 
             TypeSyntax type;
             switch (value.kind) {
             case Expr::Kind::Integer:
-                type.name = value.literal_type.empty() ? (value.character ? "byte" : "int32") : value.literal_type;
+                type.name = value.literal_type.empty() ? (value.character ? "char" : "int32") : value.literal_type;
                 break;
             case Expr::Kind::Float:
                 type.name = value.literal_type.empty() ? "float64" : value.literal_type;

@@ -17,7 +17,7 @@ namespace {
 // The ordinals of Std.Reflect.Type.TypeKind, in declaration order.
 enum class Kind : int {
     Nil, Bool, Integer, Float, String, Class, Interface, Record, Enum, Tuple, Array, List, Function, Any,
-    TypeParameter, Other
+    TypeParameter, Other, Char
 };
 
 struct Parts {
@@ -129,6 +129,7 @@ private:
         switch (type.kind) {
         case TypeKind::Bool: return {Kind::Bool, "bool", "bool"};
         case TypeKind::Integer: return {Kind::Integer, type.name, type.name};
+        case TypeKind::Char: return {Kind::Char, "char", "char"};
         case TypeKind::Float: return {Kind::Float, type.name, type.name};
         case TypeKind::String: return {Kind::String, "string", "string"};
         case TypeKind::Any: return {Kind::Any, "any", "any"};
@@ -251,6 +252,8 @@ private:
         }
         constexpr const char* scalars[]{"bool", "int8", "int16", "int32", "int64", "uint8", "uint16", "uint32",
                                         "uint64", "float16", "bfloat16", "float32", "float64", "string"};
+        // Tag 15 is a character, which the scalar names above do not hold.
+        result = select(tag_is(any_char_tag), tuple({Kind::Char, "char", "char"}, span), std::move(result), span);
         for (std::uint32_t tag = 14; tag >= 1; --tag) {
             const std::string name = scalars[tag - 1];
             const auto kind = tag == 1 ? Kind::Bool : tag <= 9 ? Kind::Integer : tag <= 13 ? Kind::Float : Kind::String;

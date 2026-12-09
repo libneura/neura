@@ -50,7 +50,8 @@ bool pure_and_total(const IrProgram& program, const IrNode& node) {
             return false;
         }
         const auto kind = node.operands.front().type.kind;
-        return (kind == TypeKind::Bool || kind == TypeKind::Integer) && all_operands(node.operands);
+        return (kind == TypeKind::Bool || kind == TypeKind::Integer || kind == TypeKind::Char) &&
+               all_operands(node.operands);
     }
     case IrOp::ShortCircuit:
         return all_operands(node.operands) && all_operands(node.body);

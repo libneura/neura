@@ -395,7 +395,7 @@ Lowering::CoverPattern Lowering::element_pattern(const PatternSyntax& pattern, I
 void Lowering::is_subject(const IrNode& subject) const {
     const auto& type = subject.type;
     if (class_reference(type) || type.kind == TypeKind::Any || type.kind == TypeKind::Bool || type.kind == TypeKind::Integer ||
-        type.kind == TypeKind::Float || type.kind == TypeKind::String)
+        type.kind == TypeKind::Float || type.kind == TypeKind::String || type.kind == TypeKind::Char)
         return;
     auto error = Diagnostic(subject.span, "match.is cannot test a value of type " + describe(type)).with_code("E0411")
         .label("the subject has type " + describe(type));
@@ -410,7 +410,7 @@ void Lowering::is_subject(const IrNode& subject) const {
 
 bool Lowering::scalar_subject(const IrType& type) const {
     return type.kind == TypeKind::Bool || type.kind == TypeKind::Integer || type.kind == TypeKind::Float ||
-           type.kind == TypeKind::String;
+           type.kind == TypeKind::String || type.kind == TypeKind::Char;
 }
 
 // One `match.is` pattern: the tests and the binding of its arm, and what it

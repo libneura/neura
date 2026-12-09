@@ -44,6 +44,7 @@ std::string_view spelling(TypeKind kind) {
     case TypeKind::Callable: return "callable";
     case TypeKind::Tuple: return "tuple";
     case TypeKind::Any: return "any";
+    case TypeKind::Char: return "char";
     }
     return "<invalid>";
 }

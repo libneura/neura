@@ -1,3 +1,0 @@
-// A character literal in a standalone template file is E0290, reported in
-// the template's coordinates, with the fix lowering gives it there.
-let view = html(on: bool) from "./view.html";

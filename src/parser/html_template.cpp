@@ -147,8 +147,6 @@ private:
             throw error;
         }
         for (auto& token : tokens) relocate(token, begin);
-        // Its character literals are the file's (E0290).
-        note_character_literals(tokens);
         return tokens;
     }
 

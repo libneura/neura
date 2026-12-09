@@ -150,12 +150,14 @@ let App = module:program.Entry (
         self.assertEqual(self.client.request('evaluate', {'frameId': frame['id'], 'expression': 'true || missing == 0'})['result'], 'true')
         self.assertEqual(self.client.request('evaluate', {'frameId': frame['id'], 'expression': 'false && missing.field[999] == 0 || true'})['result'], 'true')
         self.assertEqual(self.client.request('evaluate', {'frameId': frame['id'], 'expression': 'true || (false && missing.field[999] == 0)'})['result'], 'true')
-        # A character literal is retired (E0290): the evaluator names the
-        # byte literal and evaluates nothing.
-        retired = self.client.request('evaluate', {'frameId': frame['id'], 'expression': "'A'"}, success=False)
-        self.assertIn("write the byte literal b'A'", json.dumps(retired))
-        retired = self.client.request('evaluate', {'frameId': frame['id'], 'expression': "counter < '\\u{2}'"}, success=False)
-        self.assertIn("write the byte literal b'\\\\x02'", json.dumps(retired))
+        # A character literal is a `char`, which the image holds as its code
+        # point, one uint32 word (docs/lang/Types.md, Characters), so a
+        # watch compares a `char` variable with a literal.
+        character = self.client.request('evaluate', {'frameId': frame['id'], 'expression': "'A'"})
+        self.assertEqual((character['result'], character['type']), ('65', 'uint32'))
+        character = self.client.request('evaluate', {'frameId': frame['id'], 'expression': "'\\u{1F600}'"})
+        self.assertEqual(character['result'], '128512')
+        self.assertEqual(self.client.request('evaluate', {'frameId': frame['id'], 'expression': "counter < '\\u{2}'"})['result'], 'true')
         self.client.request('evaluate', {'frameId': frame['id'], 'expression': "'ab'"}, success=False)
         # So is a byte literal (docs/lang/CoreLanguage.md, Byte literals).
         byte = self.client.request('evaluate', {'frameId': frame['id'], 'expression': "b'A'"})

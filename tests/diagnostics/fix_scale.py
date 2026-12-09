@@ -24,13 +24,9 @@ counts. The programs:
     for the retired tuple spelling (E0288);
   * tuple literals in square brackets (E0288 at each), which `neura check
     --fix` writes in parentheses, and the fixed file checks clean;
-  * character literals (E0290 at each), one per statement, all in one list
-    and all in the holes of one interpolated string, which `neura check`
-    reports, each with its fix, and which `neura check --fix` writes as byte
-    literals, after which the file checks clean. A diagnostic shows the line
-    that holds its literal, so on one line of n literals a renderer that
-    walks the line for each takes time n squared; those two shapes compare
-    8,000 sites with 32,000, where that would take minutes rather than hours;
+  * character literals, one per statement, all in one list and all in the
+    holes of one interpolated string: a valid program, each literal a
+    `char` (docs/lang/Types.md, Characters);
   * `import { ... } from M;` listing 4,000 and 16,000 exports of a module,
     with and without `as`, and a use of each listed name: a valid program.
 
@@ -41,10 +37,6 @@ type, so these take time quadratic in the depth: the deeper must take less
 than 32 times as long as the shallower. Sixteen is quadratic, and 64 is
 cubic, as checking each level's type by copying or keying the whole of it
 at each of its own levels was.
-
-It also checks that `neura check --fix` writes the fix of a character
-literal in a statement that completed, beside one in a statement that
-lowering left at an error, whose literal it leaves as written.
 
 Usage: fix_scale.py <neura>
 """
@@ -108,11 +100,11 @@ def nested_pattern(n: int) -> str:
 
 
 def characters(n: int) -> str:
-    return "let f = func() {\n" + "".join(f"    let a{i}: int32 = 'A';\n" for i in range(n)) + "};\n"
+    return "let f = func() {\n" + "".join(f"    let a{i}: char = 'A';\n" for i in range(n)) + "};\n"
 
 
 def character_list(n: int) -> str:
-    return "let a: int64[] = [" + ", ".join(["'A'"] * n) + "];\n"
+    return "let a: char[] = [" + ", ".join(["'A'"] * n) + "];\n"
 
 
 def character_holes(n: int) -> str:
@@ -164,51 +156,15 @@ def measure(neura: str, directory: Path, name: str, source, fix: bool, problems:
     return best
 
 
-def reported(neura: str, directory: Path, name: str, source: str, sites: int, problems: list[str]) -> float:
-    """`neura check` of a file with `sites` retired character literals: it fails with E0290 at each, and no other
-    error."""
-    best = None
-    for attempt in range(2):
-        path = directory / f"{name}-{attempt}.nra"
-        path.write_text(source, encoding="utf-8")
-        start = time.monotonic()
-        result = subprocess.run([neura, "check", "--color=never", str(path)], capture_output=True, text=True,
-                                timeout=600)
-        seconds = time.monotonic() - start
-        found = result.stderr.count("error[E0290]")
-        if result.returncode != 1 or found != sites or result.stderr.count("error[") != sites:
-            problems.append(f"{name}: check exited {result.returncode} with {found} of {sites} E0290 errors")
-        best = seconds if best is None else min(best, seconds)
-    return best
-
-
 def compare(neura: str, directory: Path, name: str, make, fix: bool, problems: list[str],
-            sizes: tuple[int, int] = (SMALL, LARGE), error: str = "", errors: bool = False) -> None:
+            sizes: tuple[int, int] = (SMALL, LARGE), error: str = "") -> None:
     low, high = sizes
-    if errors:
-        small = reported(neura, directory, f"{name}-{low}", make(low), low, problems)
-        large = reported(neura, directory, f"{name}-{high}", make(high), high, problems)
-    else:
-        small = measure(neura, directory, f"{name}-{low}", make(low), fix, problems, error)
-        large = measure(neura, directory, f"{name}-{high}", make(high), fix, problems, error)
+    small = measure(neura, directory, f"{name}-{low}", make(low), fix, problems, error)
+    large = measure(neura, directory, f"{name}-{high}", make(high), fix, problems, error)
     ratio = large / max(small, 1e-3)
     print(f"{name}: {low} sites {small:.2f} s, {high} sites {large:.2f} s, ratio {ratio:.1f}")
     if ratio >= RATIO:
         problems.append(f"{name}: {high} sites take {ratio:.1f} times as long as {low}, not about four")
-
-
-def abandoned_sibling(neura: str, directory: Path, problems: list[str]) -> None:
-    """The statement before the one that fails keeps its fix; the failing one's literal has none."""
-    path = directory / "abandoned-sibling.nra"
-    path.write_text("let f = func() -> int32 {\n"
-                    "    let a: int32 = 'A';\n"
-                    "    let b: int32 = 'B' + missing;\n"
-                    "    return a + b;\n"
-                    "};\n", encoding="utf-8")
-    subprocess.run([neura, "check", "--fix", str(path)], capture_output=True, timeout=600)
-    text = path.read_text(encoding="utf-8")
-    if "let a: int32 = b'A' as int32;" not in text or "let b: int32 = 'B' + missing;" not in text:
-        problems.append(f"abandoned-sibling: --fix wrote\n{text}")
 
 
 def main() -> int:
@@ -248,16 +204,9 @@ def main() -> int:
             if ratio >= 32.0:
                 problems.append(f"{name}: depth 2000 takes {ratio:.1f} times as long as depth 500, not about 16")
         lines = (8_000, 32_000)
-        compare(neura, directory, "characters", characters, False, problems, errors=True)
-        compare(neura, directory, "character-list", character_list, False, problems, lines, errors=True)
-        compare(neura, directory, "character-holes", character_holes, False, problems, lines, errors=True)
-        compare(neura, directory, "characters-fix", characters, True, problems)
-        fixed = directory / f"characters-fix-{SMALL}-0.nra"
-        if fixed.read_text(encoding="utf-8").count("= b'A' as int32;") != SMALL:
-            problems.append("characters-fix: the fix did not rewrite every literal")
-        compare(neura, directory, "character-list-fix", character_list, True, problems, lines)
-        compare(neura, directory, "character-holes-fix", character_holes, True, problems, lines)
-        abandoned_sibling(neura, directory, problems)
+        compare(neura, directory, "characters", characters, False, problems)
+        compare(neura, directory, "character-list", character_list, False, problems, lines)
+        compare(neura, directory, "character-holes", character_holes, False, problems, lines)
         compare(neura, directory, "listed-imports", lambda n: listed_imports(directory, n, False), False, problems,
                 (4_000, 16_000))
         compare(neura, directory, "listed-import-aliases", lambda n: listed_imports(directory, n, True), False,

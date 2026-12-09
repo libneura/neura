@@ -1,6 +1,6 @@
 // run-options: --max-heap-cells 9500
 import Std.Io.Console as console;
-import Std.Collections.HashMap as hash_map;
+import Std.Collections.Map as hash_map;
 import Std.Program as program;
 
 // Releasing the last entry removes it and the dead entries before it from

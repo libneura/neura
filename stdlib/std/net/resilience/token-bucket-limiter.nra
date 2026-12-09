@@ -1,6 +1,6 @@
 import * from Std.Time.Clock;
 import Std.Time.Duration as durations;
-import Std.Collections.HashMap as hash_maps;
+import Std.Collections.Map as hash_maps;
 import Std.Core.Optional as optional;
 import Std.Net.Resilience.RateLimiter as limiters;
 import * from Std.Core.Result;
@@ -23,7 +23,7 @@ export let TokenBucketLimiter = module (
         /// @brief The clock every bucket reads.
         last clock: Clock;
         /// @brief The bucket of each key seen.
-        last buckets_by_key: hash_maps.HashMap<string, buckets.TokenBucket> =
+        last buckets_by_key: hash_maps.Map<string, buckets.TokenBucket> =
             hash_maps.create<string, buckets.TokenBucket>();
 
         /// @brief A limiter whose buckets hold `size` tokens and gain `refill` tokens per `refill_period`. The

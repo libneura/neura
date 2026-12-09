@@ -217,14 +217,14 @@ let Shape = enum (Circle(int), Dot);
 ]=] "7:30" "spawn requires a call of a function, a method, or a function value")
 
 check_rejection(argument_not_transferable_map [=[
-import Std.Collections.HashMap as maps;
-let update = func(cache: maps.HashMap<string, string>) { };
+import Std.Collections.Map as maps;
+let update = func(cache: maps.Map<string, string>) { };
 ]=] [=[
         let cache = maps.create<string, string>();
         scope {
             spawn update(cache);
         }
-]=] "9:26" "HashMap<string, string> is not transferable")
+]=] "9:26" "Map<string, string> is not transferable")
 
 check_rejection(argument_not_transferable_array "let total = func(items: int[]) -> int => items.length;\n" [=[
         let items: int[] = [1, 2, 3];
@@ -546,7 +546,7 @@ endif()
 # function that a spawned task can no longer call.
 file(WRITE "${TEST_DIR}/audit.nra" "import Std.Io.Console as console;
 import Std.Program as program;
-import Std.Collections.HashMap as maps;
+import Std.Collections.Map as maps;
 import Std.Collections.ArrayList as lists;
 import Std.Collections.TreeMap as trees;
 import Std.Core.Float64 as floats;

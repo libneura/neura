@@ -1,5 +1,5 @@
 import * from Std.Collections.Iterator;
-import * from Std.Collections.List;
+import * from Std.Collections.ListView;
 import Std.Core.Optional as optional;
 import Std.Core.Ordering as ordering;
 import Std.Collections.Sorting as sorting;
@@ -11,7 +11,7 @@ import Std.Collections.Sorting as sorting;
 export let ImmutableList = module (
     /// @brief A positional collection with its own shallow copy of the supplied list.
     .[Final, NoDiscard]
-    export let ImmutableList = class<T> implements List<T> (
+    export let ImmutableList = class<T> implements ListView<T> (
         /// @brief The privately owned shallow copy of the supplied list.
         last storage: T[list];
 

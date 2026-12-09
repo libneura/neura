@@ -8,7 +8,7 @@
 // print the same line.
 import Std.Core.StringBuilder as builders;
 import Std.Io.Console as console;
-import Std.Collections.HashMap as hash_map;
+import Std.Collections.Map as hash_map;
 import Std.Core.Int32 as int32s;
 import Std.Core.Int64 as int64s;
 import Std.Collections.Lists as lists;
@@ -143,7 +143,7 @@ export let OrderLedger = module:program.Entry (
         };
     );
 
-    let totals_for = func(table: hash_map.HashMap<string, Totals>, key: string) -> Totals =>
+    let totals_for = func(table: hash_map.Map<string, Totals>, key: string) -> Totals =>
         table.get_or_put(key, func() -> Totals => new Totals(key));
 
     let by_key = func(a: Totals, b: Totals) -> ordering.Ordering => strings.compare(a.key, b.key);
@@ -182,7 +182,7 @@ export let OrderLedger = module:program.Entry (
         return orders;
     };
 
-    let sorted_totals = func(table: hash_map.HashMap<string, Totals>) -> Totals[list] {
+    let sorted_totals = func(table: hash_map.Map<string, Totals>) -> Totals[list] {
         last values = table.values();
         sorting.sort<Totals>(values, by_key);
         return values;

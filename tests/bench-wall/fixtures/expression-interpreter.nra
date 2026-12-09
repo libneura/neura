@@ -10,7 +10,7 @@
 // held-out/csharp/ExpressionInterpreter.cs print the same line.
 import Std.Core.StringBuilder as builders;
 import Std.Io.Console as console;
-import Std.Collections.HashMap as hash_map;
+import Std.Collections.Map as hash_map;
 import Std.Core.Int32 as int32s;
 import Std.Program as program;
 import Std.Core.Result as result;

@@ -1,4 +1,4 @@
-import Std.Collections.List as list;
+import Std.Collections.ListView as list;
 
 /// @brief Helpers for built-in lists (Stdlib.md section 9.11) and the comparison of
 /// list collections of different classes (section 9.10). An index outside a
@@ -131,7 +131,7 @@ export let Lists = module (
 
     /// @brief Whether two lists of any classes have the same size and equal elements
     /// at each position, by equals with the element of `a` first.
-    export let same_elements = func<T>(a: list.List<T>, b: list.List<T>) -> bool {
+    export let same_elements = func<T>(a: list.ListView<T>, b: list.ListView<T>) -> bool {
         if (a.size() != b.size()) {
             return false;
         }

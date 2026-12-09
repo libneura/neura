@@ -1,9 +1,9 @@
 import Std.Core.Cell as cell;
-import Std.Collections.HashMap as hash_map;
+import Std.Collections.Map as hash_map;
 import Std.Collections.ImmutableMap as immutable_map;
 import Std.Collections.IntMap as int_map;
 import Std.Core.Int32 as int32;
-import Std.Collections.Map as map_interface;
+import Std.Collections.MapView as map_interface;
 import Std.Collections.Maps as maps;
 import Std.Random.Random as random;
 import Std.Test as test;
@@ -100,7 +100,7 @@ let ImmutableMapTests = module (
         test.assert(!maps.same_entries<int, string>(hashed, sorted));
         hashed.set(4, "c");
         test.assert(!maps.same_entries<int, string>(hashed, sorted));
-        let view: map_interface.Map<int, string> = fixed;
+        let view: map_interface.MapView<int, string> = fixed;
         test.assert_equal_int32(2, view.size());
     };
 

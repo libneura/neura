@@ -11,7 +11,7 @@ import Std.Core.Hash as hashing;
 import Std.Encoding.Hex as hex;
 import Std.Crypto.Internal.Mp as mp;
 import Std.Crypto.Core.SecretBytes as secret;
-import Std.Collections.HashSet as sets;
+import Std.Collections.Set as sets;
 import Std.Crypto.Internal.Words as words;
 
 /// @brief RFC 9591 FROST two-round threshold signatures (Stdlib.md section 21.13).
@@ -367,7 +367,7 @@ export let Frost = module (
         last group: SigningGroup;
         last member: Member;
         last owner: Owner = new;
-        last seen: sets.HashSet<string> = sets.create<string>();
+        last seen: sets.Set<string> = sets.create<string>();
 
         .[Internal, Hidden]
         export let init = func(secret_key: uint8[list], parameters: SigningGroup, participant: Member) {

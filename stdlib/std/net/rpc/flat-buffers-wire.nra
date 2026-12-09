@@ -24,7 +24,8 @@ import Std.Text.Strings as strings;
 ///
 /// Since references may share their targets, a small buffer can describe a large tree. The reads of one buffer
 /// therefore share a `ReadBudget` of a nesting depth and of work units: each table, vector or string a read
-/// reaches costs one unit, and each byte a string or `to_bytes` copies one more. `root` sets it to `MaxDepth`
+/// reaches costs one unit, a vector or string one more per element, and each byte a string or `to_bytes` copies
+/// one more. `root` sets it to `MaxDepth`
 /// (64) tables and `ReadFactor` (8) units per buffer byte, at least `MinReadBudget` (65,536); past either a read
 /// is a Parse error, as past Cap'n Proto's traversal limit, and `root_within` sets other limits. A program that
 /// reads a field many times should keep the table, vector or string it got rather than fetch it again, since
@@ -45,7 +46,8 @@ export let FlatBuffersWire = module (
     export const ReadFactor: int64 = 8;
 
     /// @brief What the reads of one buffer may still do: the deepest table nesting, and the work units left. A
-    /// table, vector or string a read reaches costs one unit, and each byte copied out one more.
+    /// table, vector or string a read reaches costs one unit, a vector or string one more per element, and each
+    /// byte copied out one more.
     .[Final, NotThreadSafe, Since("0.3.1")]
     export let ReadBudget = class (
         /// @brief The deepest nesting of tables, the root at depth 0.
@@ -777,6 +779,8 @@ export let FlatBuffersWire = module (
         if (at + 4 + count > size) {
             return Result<FlatVector>.Err(truncated(at as int, "vector past the end"));
         }
+        // Its elements are read without further charge, so the vector pays for them when it is reached.
+        budget.take(at as int, depth, count)?;
         return Result<FlatVector>.Ok(new FlatVector(buffer, (at as int) + 4, count as int, budget, depth));
     };
 

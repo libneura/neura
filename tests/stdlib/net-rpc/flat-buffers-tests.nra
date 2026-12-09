@@ -329,7 +329,7 @@ let FlatBuffersTests = module (
         test.assert(strings.contains(errors.message(problem), "nested deeper than 64"));
     };
 
-    // Strings copied out count by their bytes: one long string behind 100 references is not read 100 times.
+    // Strings count by their bytes: one long string behind 100 references is not read 100 times.
     export let test_copied_bytes_are_charged = func {
         last builder = new flat.FlatBuilder();
         last text = builder.create_string(strings.repeat("a", 30000));
@@ -356,7 +356,39 @@ let FlatBuffersTests = module (
             }
         }
         test.assert(failed);
-        test.assert(read >= 4 && read < 10);
+        // Each read costs about twice the string's 30,000 bytes against eight units per buffer byte.
+        test.assert(read >= 3 && read < 10);
+        // Vectors count by their elements: one table with a vector of 4,000 int32 behind 200 references.
+        last shared = new flat.FlatBuilder();
+        last numbers: int32[list] = new;
+        for (let i = 0; i < 4000; i++) {
+            numbers.append(i as int32);
+        }
+        last values = shared.create_int32_vector(numbers);
+        shared.start_table(1);
+        shared.add_offset(0, values);
+        last inner = shared.end_table();
+        last refs: int[list] = new;
+        for (let i = 0; i < 200; i++) {
+            refs.append(inner);
+        }
+        last outer_list = shared.create_offset_vector(refs);
+        shared.start_table(1);
+        shared.add_offset(0, outer_list);
+        last outer = test.assert_ok<flat.FlatTable>(flat.root(shared.finish(shared.end_table())));
+        last tables = test.assert_some<flat.FlatVector>(test.assert_ok<optional.Optional<flat.FlatVector>>(outer.vector_at(0)));
+        let vectors = 0;
+        for (let i = 0; i < tables.length; i++) {
+            match (test.assert_ok<flat.FlatTable>(tables.table_at(i)).vector_at(0)) {
+                result.Result.Ok(_) => {
+                    vectors++;
+                },
+                result.Result.Err(_) => {
+                    break;
+                },
+            }
+        }
+        test.assert(vectors >= 20 && vectors < 60);
         // The reference buffer reads in full twice over.
         check_monster(test.assert_ok<flat.FlatTable>(flat.root(bytes_of(Reference))));
         check_monster(test.assert_ok<flat.FlatTable>(flat.root(bytes_of(Reference))));

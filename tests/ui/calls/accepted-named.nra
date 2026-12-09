@@ -1,5 +1,7 @@
 // Named arguments that are accepted (docs/design/Calls030.md, edge cases
 // 1, 8, 9, 10, 12, 17, 32 and 36).
+import { Convertible } from Std.Core.Convertible;
+
 let three = func(a: int, b: int, c: int) -> int => a + b + c;
 let pick = func(flag: bool, r: int[list]) -> int => r.length;
 let one = func(value: int) -> int => value;
@@ -20,8 +22,8 @@ let Point3 = class : Point (
     };
 );
 
-let Label = class (
-    export let.as int = func -> int => 1;
+let Label = class implements Convertible<int> (
+    export let convert = func -> int => 1;
 );
 
 let mixed = func(a: int, b: string) -> int => a
@@ -39,5 +41,5 @@ let use = func(count: int, ok: bool, label: Label) {
     let same = tally(count: count);
     let point = new Point(y: 2, x: 1);
     let chosen = mixed(b: "x", a: 1);
-    let cast = one(value: label);
+    let cast = one(value: label as int32);
 };

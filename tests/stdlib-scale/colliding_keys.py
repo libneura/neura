@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Peer-chosen keys cost the same whatever their hash codes.
 
-Json.parse's index of member names, InMemoryRateStore and TokenBucketLimiter
-keep peer-chosen keys in maps ordered by key. This builds
+Json.parse's index of member names, InMemoryRateStore, TokenBucketLimiter,
+DnsCache and the DNS wire compression table keep peer-chosen keys in maps
+ordered by key, and DnsCache keeps its recency order in one too. This builds
 tests/stdlib-scale/colliding-keys.nra and counts the steps (`--stats`) of each
 structure for 2^8 and 2^10 keys that share one string hash code and for keys
 that do not:
@@ -43,7 +44,7 @@ def main():
                                timeout=TIMEOUT)
         if built.returncode != 0:
             sys.exit(f'build failed:\n{built.stdout}{built.stderr}')
-        for kind in ('json', 'store', 'limiter'):
+        for kind in ('json', 'store', 'limiter', 'dns', 'wire'):
             counts = {(mode, bits): steps(image, kind, mode, bits)
                       for mode in ('plain', 'collide') for bits in (SMALL, LARGE)}
             growth = counts[('collide', LARGE)] / counts[('collide', SMALL)]

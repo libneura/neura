@@ -98,8 +98,8 @@ export let Logger = module (
     export let create_timed = func(name: string, sink: func(string) -> void, level: LogLevel, source: Clock) -> Logger =>
         new(name, sink, level, source);
 
-    /// @brief `text` with each control character, DEL, U+2028 and U+2029 written as `\u` and four uppercase
-    /// hexadecimal digits; `text` itself when it has none.
+    /// @brief `text` with each backslash doubled and each control character, DEL, U+2028 and U+2029 written as
+    /// `\u` and four uppercase hexadecimal digits; `text` itself when it has none.
     let one_line = func(text: string) -> string {
         last count = text.byte_length;
         let first = -1;
@@ -124,8 +124,13 @@ export let Logger = module (
                 i++;
                 continue;
             }
-            // \u, then 00XX for a single byte, or 2028 or 2029.
             out.append(92);
+            if (text.byte_at(i) == 92) {
+                out.append(92);
+                i++;
+                continue;
+            }
+            // \u, then 00XX for a single byte, or 2028 or 2029.
             out.append(117);
             if (width == 1) {
                 last b = text.byte_at(i);
@@ -145,11 +150,11 @@ export let Logger = module (
         return escaped;
     };
 
-    /// @brief The byte length of the character at byte `i` when it is escaped (1 for a control character or DEL,
-    /// 3 for U+2028 or U+2029), otherwise 0.
+    /// @brief The byte length of the character at byte `i` when it is escaped (1 for a backslash, a control
+    /// character or DEL, 3 for U+2028 or U+2029), otherwise 0.
     let escaped_width = func(text: string, count: int, i: int) -> int {
         last b = text.byte_at(i);
-        if (b < 32 || b == 127) {
+        if (b < 32 || b == 92 || b == 127) {
             return 1;
         }
         if (b == 226 && i + 2 < count && text.byte_at(i + 1) == 128) {

@@ -8,6 +8,7 @@ import * from Std.Core.Ordering;
 import * from Std.Core.Result;
 import Std.Collections.Sorting as sorting;
 import Std.Collections.StringMap as string_maps;
+import Std.Collections.TreeMap as tree_maps;
 import Std.Text.Strings as strings;
 import * from Std.Collections.StringMap;
 
@@ -245,11 +246,11 @@ export let Json = module (
         JsonValue.Object(members) => object_hash(members),
     };
 
-    /// @brief A StringMap from each member name to its value, in member order. For a repeated name the last
-    /// value wins and the name keeps its first position, as in parse.
+    /// @brief A TreeMap from each member name to its value, ordered by `Strings.compare`, so a lookup costs
+    /// O(log n) whatever the names' hash codes. For a repeated name the last value wins, as in parse.
     .ThreadSafe
-    export let index = func(members: (string, JsonValue)[list]) -> StringMap<JsonValue> {
-        last map = string_maps.create<JsonValue>();
+    export let index = func(members: (string, JsonValue)[list]) -> tree_maps.TreeMap<string, JsonValue> {
+        last map = tree_maps.create<string, JsonValue>(strings.compare);
         for (let entry in members) {
             map.set(entry[0], entry[1]);
         }

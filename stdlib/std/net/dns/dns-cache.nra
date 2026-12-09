@@ -4,6 +4,8 @@ import Std.Net.Dns.Message as messages;
 import Std.Net.Dns.Name as names;
 import * from Std.Core.Result;
 import Std.Collections.TreeMap as tree_maps;
+import Std.Core.Int64 as int64s;
+import Std.Core.Ordering as ordering;
 import Std.Text.Strings as strings;
 import * from Std.Core.Optional;
 
@@ -18,8 +20,9 @@ import * from Std.Core.Optional;
 ///   `max_negative_ttl`. A name error (NXDOMAIN) is keyed by `<QNAME, QCLASS>` and so answers every type; a no-data
 ///   answer (NODATA) is keyed by `<QNAME, QTYPE, QCLASS>`. A negative response without an SOA is not cached.
 /// - **Size**: at most `capacity` entries. Inserting into a full cache first drops expired entries, then the
-///   least recently used entry (a hit counts as a use). Eviction order is an explicit recency list. The entries
-///   are held in a map ordered by key, so a lookup costs the same whatever hash codes the names share.
+///   least recently used entry (a hit counts as a use). The entries are held in maps ordered by key, by last use
+///   and by expiry, so a lookup, a store and an eviction each cost a few ordered-map operations, whatever the
+///   capacity and whatever hash codes the names share.
 ///
 /// A clock failure makes `get` miss and `put_*` store nothing.
 /// @see [Std.Net.Dns.DnsCache](https://github.com/libneura/neura/wiki/Stdlib-Net-Dns-DnsCache)
@@ -45,6 +48,17 @@ export let DnsCache = module (
         NoData
     );
 
+    /// @brief Orders by the first number, then the second.
+    let earlier = func(a: (int64, int64), b: (int64, int64)) -> ordering.Ordering {
+        if (a[0] != b[0]) {
+            return if (a[0] < b[0]) ordering.Ordering.Less else ordering.Ordering.Greater;
+        }
+        if (a[1] != b[1]) {
+            return if (a[1] < b[1]) ordering.Ordering.Less else ordering.Ordering.Greater;
+        }
+        return ordering.Ordering.Equal;
+    };
+
     /// @brief One cached entry.
     .[Final, NotThreadSafe]
     let Entry = class (
@@ -54,12 +68,18 @@ export let DnsCache = module (
         export last stored_at: int64;
         /// @brief The monotonic time it expires, in nanoseconds.
         export last expires_at: int64;
+        /// @brief Its number in store order, which tells apart entries that expire at the same time.
+        export last serial: int64;
+        /// @brief Its place in the recency order: higher is more recently used.
+        export let used: int64;
 
         /// @brief An entry.
-        export let init = func(found: CacheResult, stored: int64, expires: int64) {
+        export let init = func(found: CacheResult, stored: int64, expires: int64, number: int64) {
             result = found;
             stored_at = stored;
             expires_at = expires;
+            serial = number;
+            used = number;
         };
 
         /// @brief Text such as "Entry(expires 300000000000)".
@@ -81,8 +101,12 @@ export let DnsCache = module (
         export last max_negative_ttl: int64;
         /// @brief The entries by key.
         last entries: tree_maps.TreeMap<string, Entry> = tree_maps.create<string, Entry>(strings.compare);
-        /// @brief The keys from least to most recently used.
-        let recency: string[list] = new;
+        /// @brief The keys by last use, least recent first.
+        last recency: tree_maps.TreeMap<int64, string> = tree_maps.create<int64, string>(int64s.compare);
+        /// @brief The keys by expiry time and serial, soonest first.
+        last by_expiry: tree_maps.TreeMap<(int64, int64), string> = tree_maps.create<(int64, int64), string>(earlier);
+        /// @brief The next use number; it orders stores and hits alike.
+        let next_use: int64 = 0;
         /// @brief Lookups that found an entry; this and the other counts stop at the largest int.
         let hit_count: int = 0;
         /// @brief Lookups that found none.
@@ -139,7 +163,7 @@ export let DnsCache = module (
             last name_key = name_error_key(question);
             match (live(name_key, now)) {
                 Optional.Some(entry) => {
-                    touch(name_key);
+                    touch(name_key, entry);
                     hit_count = more(hit_count);
                     return entry.result;
                 },
@@ -149,7 +173,7 @@ export let DnsCache = module (
             last type_key = answer_key(question);
             match (live(type_key, now)) {
                 Optional.Some(entry) => {
-                    touch(type_key);
+                    touch(type_key, entry);
                     hit_count = more(hit_count);
                     return match (entry.result) {
                         CacheResult.Answer(records) => CacheResult.Answer(aged(records, now - entry.stored_at)),
@@ -202,7 +226,8 @@ export let DnsCache = module (
         /// @brief Drops everything.
         export let clear = func {
             entries.clear();
-            recency = new;
+            recency.clear();
+            by_expiry.clear();
         };
 
         /// @brief Text such as "DnsCache(3 of 1024 entries)".
@@ -241,59 +266,50 @@ export let DnsCache = module (
             if (entries.size() >= capacity) {
                 drop_expired(now);
             }
-            while (entries.size() >= capacity && recency.length > 0) {
-                last oldest = recency[0];
+            while (entries.size() >= capacity && recency.size() > 0) {
+                const (_, oldest) = recency.first();
                 drop(oldest);
                 eviction_count = more(eviction_count);
             }
-            entries.set(key, new Entry(found, now, now + ttl * 1000000000));
-            recency.append(key);
+            last number = next_use;
+            next_use++;
+            last entry = new Entry(found, now, now + ttl * 1000000000, number);
+            entries.set(key, entry);
+            recency.set(number, key);
+            by_expiry.set((entry.expires_at, number), key);
             return ttl;
         };
 
-        /// @brief Drops every expired entry.
+        /// @brief Drops every expired entry, soonest first.
         let drop_expired = func(now: int64) {
-            last keys: string[list] = new;
-            for (let key in recency) {
-                keys.append(key);
-            }
-            for (let key in keys) {
-                match (entries.get(key)) {
-                    Optional.Some(entry) => {
-                        if (now >= entry.expires_at) {
-                            drop(key);
-                        }
-                    },
-                    Optional.None => {
-                    },
+            while (by_expiry.size() > 0) {
+                const (when, key) = by_expiry.first();
+                if (now < when[0]) {
+                    return;
                 }
+                drop(key);
             }
         };
 
-        /// @brief Removes a key from the table and the recency list.
+        /// @brief Removes a key from the table and both orders.
         let drop = func(key: string) {
-            if (!entries.delete(key)) {
-                return;
+            match (entries.get(key)) {
+                Optional.Some(entry) => {
+                    entries.delete(key);
+                    recency.delete(entry.used);
+                    by_expiry.delete((entry.expires_at, entry.serial));
+                },
+                Optional.None => {
+                },
             }
-            last kept: string[list] = new;
-            for (let other in recency) {
-                if (other != key) {
-                    kept.append(other);
-                }
-            }
-            recency = kept;
         };
 
-        /// @brief Moves a key to the most recently used end.
-        let touch = func(key: string) {
-            last kept: string[list] = new;
-            for (let other in recency) {
-                if (other != key) {
-                    kept.append(other);
-                }
-            }
-            kept.append(key);
-            recency = kept;
+        /// @brief Makes `entry`, held under `key`, the most recently used.
+        let touch = func(key: string, entry: Entry) {
+            recency.delete(entry.used);
+            entry.used = next_use;
+            next_use++;
+            recency.set(entry.used, key);
         };
     );
 

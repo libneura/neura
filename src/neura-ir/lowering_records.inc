@@ -239,13 +239,16 @@ std::vector<TagSyntax> Lowering::declared_tags(const Declaration& decl, SymbolId
 // level, a static function, an extension function, a function member of a
 // final class or of a `const` module (its constructor and destructor
 // included), and an enum, a record or a singleton are written `const`:
-// `let` there is E0582, whose fix writes `const`. An interface is written
-// `let`: `const` there is E0583, whose fix writes `let`. A `let` function of
-// an open class or module stays open, and nothing here closes it. Both are
-// retired forms: lowering goes on, so one run reports every site.
-void Lowering::check_closed_declaration(const Declaration& decl, SymbolId lexical) {
+// `let` there is E0582, whose fix writes `const`. An interface and an
+// interface's abstract requirement are written `let`: `const` there is
+// E0583, whose fix writes `let`. A `let` function of an open class or module
+// stays open, and nothing here closes it. Both are retired forms, read from
+// the syntax alone before any declaration (check_closed_declarations): an
+// error in one declaration does not hide them in another, so one run
+// reports every site. `owner` is the declaration that holds `decl` as a
+// member, or nullptr at file level.
+void Lowering::check_closed_declaration(const Declaration& decl, const Declaration* owner) {
     if (decl.generated || decl.introducer.length == 0) return;
-    const auto& owner = symbol(lexical);
     // 'last' assigns a value once; it never introduces a function or a type.
     // A local function value (`last f = func ...` in a block) is a value and
     // never reaches here. There is no fix: whether 'const' or 'let' was
@@ -273,6 +276,10 @@ void Lowering::check_closed_declaration(const Declaration& decl, SymbolId lexica
         return;
     }
     if (decl.constant) return;
+    const bool owner_class = owner && owner->kind == DeclKind::Class;
+    const bool final_owner = owner_class && !owner->singleton &&
+        ((owner->constant && !owner->last) || owner->record ||
+         std::ranges::any_of(owner->tags, [](const TagSyntax& tag) { return tag.name == "Final"; }));
     std::string what;
     std::string reason;
     if (decl.kind == DeclKind::Enum) {
@@ -288,17 +295,17 @@ void Lowering::check_closed_declaration(const Declaration& decl, SymbolId lexica
         } else if (decl.static_member) {
             what = "a static function";
             reason = "a static function is never overridden";
-        } else if (owner.kind == SymbolKind::File) {
+        } else if (!owner) {
             what = "a function at file level";
             reason = "a function at file level is never overridden";
-        } else if (owner.kind == SymbolKind::Module && owner.constant) {
+        } else if (owner->kind == DeclKind::Module && owner->constant && !owner->last) {
             what = "a function of a 'const' module";
             reason = "no module extends a 'const' module";
-        } else if (owner.kind == SymbolKind::Class && has_tag(owner, TagId::Final)) {
+        } else if (final_owner) {
             what = decl.name == "init" || decl.name == "deinit" ? "a constructor or destructor of a 'const' class"
                                                                 : "a method of a 'const' class";
             reason = "no class extends a 'const' class";
-        } else if (owner.kind == SymbolKind::Class && owner.singleton_instance != no_symbol) {
+        } else if (owner_class && owner->singleton) {
             what = decl.name == "init" || decl.name == "deinit" ? "a constructor or destructor of a singleton"
                                                                 : "a method of a singleton";
             reason = "a singleton is never extended, so nothing overrides its methods";
@@ -310,6 +317,13 @@ void Lowering::check_closed_declaration(const Declaration& decl, SymbolId lexica
     error.note(reason.empty() ? what + " is closed: nothing extends or overrides it" : reason);
     error.suggest("declare it 'const'", decl.introducer, "const", Applicability::MachineApplicable);
     report_retired_form(std::move(error));
+}
+
+// Every declaration of the files and their members, before any is declared.
+void Lowering::check_closed_declarations(const Declaration& decl, const Declaration* owner) {
+    check_closed_declaration(decl, owner);
+    if (decl.kind != DeclKind::Class && decl.kind != DeclKind::Module && decl.kind != DeclKind::Interface) return;
+    for (const auto& member : decl.members) check_closed_declarations(member, &decl);
 }
 
 // Why a field of type `type` cannot be held by a record, or nothing when it

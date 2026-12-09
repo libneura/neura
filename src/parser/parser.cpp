@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <cctype>
 #include <functional>
 #include <map>
 #include <set>
@@ -3016,7 +3017,8 @@ private:
     // y;`, the node that form builds, with the annotation's elements as the
     // names' types. The fix removes the parentheses and writes each element
     // after its name, one type for a run of names whose elements are written
-    // alike (`let (a, b): (int, int)` is `let a, b: int`). It declines where
+    // alike (`let (a, b): (int, int)` is `let a, b: int`; never an anonymous
+    // class, each of which is a type of its own). It declines where
     // that would drop a comment, where the annotation's count differs from
     // the names' (E0436), and after square brackets, whose own fix (E0276)
     // writes those same tokens.
@@ -3036,10 +3038,22 @@ private:
         const auto between = [&](const Span& from, std::size_t to) {
             return Span{from.file, from.line, from.column + from.length, end(from), to - end(from)};
         };
+        const auto commented = [](const std::string& text) { return text.find("//") != std::string::npos; };
         // Blanks and the tokens `allowed` only: no comment is lost.
-        const auto plain = [](const std::optional<std::string>& text, std::string_view allowed) {
-            return text && text->find("//") == std::string::npos &&
+        const auto plain = [&](const std::optional<std::string>& text, std::string_view allowed) {
+            return text && !commented(*text) &&
                    text->find_first_not_of(" \t\r\n" + std::string(allowed)) == std::string::npos;
+        };
+        // Each anonymous class written is a type of its own, so a run of
+        // elements that hold one is not written as one type.
+        const auto anonymous = [](const std::string& text) {
+            for (auto at = text.find("class"); at != std::string::npos; at = text.find("class", at + 1)) {
+                const auto word = [&](std::size_t i) {
+                    return std::isalnum(static_cast<unsigned char>(text[i])) || text[i] == '_';
+                };
+                if ((at == 0 || !word(at - 1)) && (at + 5 == text.size() || !word(at + 5))) return true;
+            }
+            return false;
         };
         std::optional<std::string> declined;
         if (brackets) declined = "the square brackets are E0276; apply its fix first";
@@ -3056,12 +3070,12 @@ private:
             if (annotation)
                 for (const auto& element : annotation->arguments) {
                     auto text = source_text(element.span);
-                    if (!text || text->find("//") != std::string::npos) break;
+                    if (!text || commented(*text)) break;
                     written.push_back(std::move(*text));
                 }
             const auto tail_text = source_text(tail);
             const bool tail_plain = annotation
-                ? tail_text && tail_text->find("//") == std::string::npos
+                ? tail_text && !commented(*tail_text)
                 : plain(tail_text, ",)");
             if (!plain(source_text(opening), "(") || !tail_plain ||
                 (annotation && written.size() != names.size())) {
@@ -3069,7 +3083,7 @@ private:
             } else {
                 edits.push_back({opening, ""});
                 for (std::size_t i = 0; i + 1 < names.size(); ++i)
-                    if (annotation && written[i] != written[i + 1])
+                    if (annotation && (written[i] != written[i + 1] || anonymous(written[i])))
                         edits.push_back({Span{names[i].span.file, names[i].span.line,
                                               names[i].span.column + names[i].span.length, end(names[i].span), 0},
                                          ": " + written[i]});

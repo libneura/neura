@@ -1243,8 +1243,10 @@ private:
             }
         } while (match(","));
         if (match("=")) {
+            // A value may be marked '&', so that binding it to a name of a
+            // '&T' type is reported by lowering (E0428).
             do {
-                result.expressions.push_back(expression());
+                result.expressions.push_back(marked_expression());
             } while (match(","));
         } else if (result.last_bindings && !result.binding_types.back()) {
             const auto& name = result.bindings[group];

@@ -112,6 +112,7 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 
 ### Changed
 
+- An optional's `hash_code` through a type parameter, or as an element of a tuple, array or list, is 0 when it is absent and its payload's `hash_code()` when it is present; it was the variant's ordinal combined with the payload's hash, so `hash<class?>(nil)` gave 1. [Optional types](docs/lang/Types.md#optional-types)
 - `?.` and `??` take an optional `T?`, and a class type without `?` is never absent (E0494, E0495). `?.` gives one optional layer and does not wrap a member whose type is already optional, and `??` unwraps exactly one layer, so `Some(nil) ?? d` is `nil`. Reading a member of an optional with `.` is the new E0592, which offers `?.`, a test, and `as T`.
 - Class and interface types are never absent: `nil` requires an optional type, `C?` for a class, and is E0425 with the new title "nil requires an optional type" anywhere else, an annotation without `?` included.
 - A condition is a `bool` or an optional class or interface reference, `C?`, which stands for its presence and narrows as `!= nil` does. A class type without `?` is never absent, so it is no longer a condition (E0403); an optional of any other type is not one either, and the error offers `!= nil`. [Nil conditions](docs/lang/CoreLanguage.md#nil-conditions)

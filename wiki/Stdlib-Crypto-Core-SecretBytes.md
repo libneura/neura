@@ -23,19 +23,19 @@ The following public declarations are taken from the module source; each links t
   Copies the material, so the caller can wipe or reuse its own list. Since 0.3.0.
 - **SecretBytes.SecretBytes** · [`export let length = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/core/secret-bytes.nra#L38)
   The retained byte count, including after wiping. Since 0.3.0.
-- **SecretBytes.SecretBytes** · [`export let expose = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/core/secret-bytes.nra#L44)
-  Returns the held list before locking and a new ordinary heap copy after locking. Traps with "invalid state: secret wiped" after wiping. Since 0.3.0.
-- **SecretBytes.SecretBytes** · [`export let wipe = func`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/core/secret-bytes.nra#L63)
+- **SecretBytes.SecretBytes** · [`export let expose = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/core/secret-bytes.nra#L46)
+  Returns the held list itself before locking, a borrow and not a copy: a change to the returned list changes the secret, and zeroing it zeroes the secret without marking it wiped. A caller that edits or wipes what it gets copies it first. After locking it returns a new ordinary heap copy, which the caller may wipe. Traps with "invalid state: secret wiped" after wiping. Since 0.3.0.
+- **SecretBytes.SecretBytes** · [`export let wipe = func`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/core/secret-bytes.nra#L65)
   Overwrites the held heap bytes or releases the locked host buffer once. Since 0.3.0.
-- **SecretBytes.SecretBytes** · [`export let is_wiped = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/core/secret-bytes.nra#L81)
+- **SecretBytes.SecretBytes** · [`export let is_wiped = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/core/secret-bytes.nra#L83)
   Whether wiping has completed. Since 0.3.0.
-- **SecretBytes.SecretBytes** · [`export let try_lock = func -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/core/secret-bytes.nra#L88)
+- **SecretBytes.SecretBytes** · [`export let try_lock = func -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/core/secret-bytes.nra#L90)
   Moves 1 to 65,536 bytes into a locked host buffer. Failure preserves the original material. Repeated successful calls are idempotent. Locking needs the entropy capability and a provider that can exclude the pages from swap, core dumps and forked children. Recording runs refuse it. Tagged `.NoDiscard`. Since 0.3.0.
-- **SecretBytes.SecretBytes** · [`export let lock = func`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/core/secret-bytes.nra#L123)
+- **SecretBytes.SecretBytes** · [`export let lock = func`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/core/secret-bytes.nra#L125)
   Moves the held bytes into locked memory and traps if the provider refuses the request. Since 0.3.0.
-- **SecretBytes.SecretBytes** · [`export let ct_equals = func(other: SecretBytes) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/core/secret-bytes.nra#L136)
+- **SecretBytes.SecretBytes** · [`export let ct_equals = func(other: SecretBytes) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/core/secret-bytes.nra#L138)
   Compares secret contents. Either wiped input traps. The software comparison is branch-free in source. The runtime does not guarantee constant time. Tagged `.NoDiscard`. Since 0.3.0.
-- **SecretBytes.SecretBytes** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/core/secret-bytes.nra#L156)
+- **SecretBytes.SecretBytes** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/core/secret-bytes.nra#L158)
   Fixed display for secret bytes. Since 0.3.0.
 <!-- END SOURCE API -->
 

@@ -176,7 +176,7 @@ The following public declarations are taken from the module source; each links t
   A channel over a new HTTP/2 connection to `authority` (`host:port`, or `[ipv6]:port`): TLS with ALPN h2 and system trust when `tls`, h2c with prior knowledge otherwise, with a thirty-second TCP connect for h2c. `Protocol.Http3` fails with a typed `Unsupported`. Needs the net capability, and the clock for TLS. Tagged `.NoDiscard`.
 - **Grpc** · [`export let connect_with = func(authority: string, config: tls_config.TlsConfig, subtype: string) -> Result<GrpcChannel>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L1415)
   As `connect` over TLS, with an explicit client configuration offering exactly ALPN h2. Tagged `.NoDiscard`. Since 0.3.1.
-- **Grpc** · [`export let as_status_error = func(problem: errors.Error) -> errors.Error`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L1458)
+- **Grpc** · [`export let as_status_error = func(problem: errors.Error) -> errors.Error`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L1459)
   The status error of a transport failure: a status error as is, otherwise UNAVAILABLE. Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 

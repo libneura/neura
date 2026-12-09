@@ -534,6 +534,27 @@ def test_postgres(args):
             applied = server.psql("SELECT version || ':' || name FROM neura_migrations ORDER BY version", "parts")
             check(applied.stdout.split() == ["1:create_parts", "2:add_note"], f"{label} neura_migrations: {applied.stdout!r}")
 
+            # A pool's password variable, and libpq's PG* variables, stay in
+            # the host: a program granted --allow-env cannot read them (an
+            # ordinary variable it can), and Context.config does not read them
+            # under the configuration prefix. The pool's settings come from a
+            # file here, as --config-file gives them.
+            settings = Path(args.work) / "pool-settings.conf"
+            settings.write_text("sql.main.password_env=NEURA_SQL_TEST_PASSWORD\n")
+            planted = {**env, "PGPASSWORD": PG_PASSWORD, "PROBE_PLAIN": "plain"}
+            host = Host(args, probe, "--allow-env", "--config-env-prefix", "NEURA_SQL_TEST_", "--sql-pool",
+                        f"main={server.url('probe')}", "--config-file", str(settings), env=planted)
+            try:
+                status, body = call(args, host.port, "GET", "/env?PROBE_PLAIN")
+                check(status == 200 and body == b"plain", f"{label}: an ordinary variable: {status} {body!r}")
+                for name in ("NEURA_SQL_TEST_PASSWORD", "PGPASSWORD"):
+                    status, body = call(args, host.port, "GET", f"/env?{name}")
+                    check(status == 404, f"{label}: {name} reached a worker: {status}")
+                status, body = call(args, host.port, "GET", "/config?PASSWORD")
+                check(body == b"none", f"{label}: a password variable read as configuration: {body!r}")
+            finally:
+                host.stop()
+
             host = Host(args, probe, "--request-timeout", str(PROBE_DEADLINE), "--sql-pool", f"main={server.url('probe')}",
                         "--config", "sql.main.password_env=NEURA_SQL_TEST_PASSWORD",
                         "--config", "sql.main.max_connections=1", "--config", "sql.main.acquire_timeout=1",

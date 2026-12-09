@@ -214,4 +214,43 @@ let ClientTests = module (
         test.assert_none<int>(test.assert_ok<optional.Optional<int>>(typed.next()));
         test.assert_equal_string("TypedEventSource(u)", typed.to_string());
     };
+
+    // A server that sets `retry: 0` and then answers 200 with no event and closes: backoff still waits, from
+    // `MinBackoffBaseMillis` up, and each empty stream counts as a failed attempt, so `max_attempts` ends it.
+    export let test_empty_streams_after_retry_zero_back_off_and_give_up = func {
+        last server = new FakeServer();
+        server.add(ok(new(["retry: 0\n\n"])));
+        for (let i = 0; i < 10; i++) {
+            server.add(ok(new));
+        }
+        last clock = new_clock();
+        last source = client.connect("https://example.test/stream", new bound(server.fetch), clock);
+        source.max_backoff_millis = 60000;
+        source.max_attempts = 3;
+        last problem = test.assert_err<optional.Optional<sse_event.SseEvent>>(source.next());
+        test.assert(strings.contains(errors.message(problem), "gave up after 3 failed attempts"));
+        // Three attempts that gave no event: the first, then two more after 100 and 200 ms.
+        test.assert_equal<int>(3, server.requests.length);
+        test.assert_equal<int64>(300, elapsed_millis(clock));
+        test.assert_equal<int>(3, source.failures);
+    };
+
+    // A `retry` past `max_retry_millis` sets the maximum: 5 minutes unless changed.
+    export let test_retry_is_clamped = func {
+        last server = new FakeServer();
+        server.add(ok(new(["retry: 999999999999\ndata: a\n\n"])));
+        server.add(ok(new(["data: b\n\n"])));
+        last clock = new_clock();
+        last source = client.connect("https://example.test/stream", new bound(server.fetch), clock);
+        test.assert_equal_string("a", next_event(source).data);
+        test.assert_equal<int64>(300000, source.reconnection_millis);
+        test.assert_equal_string("b", next_event(source).data);
+        test.assert_equal<int64>(300000, elapsed_millis(clock));
+        last set = new FakeServer();
+        set.add(ok(new(["retry: 2500\ndata: a\n\n"])));
+        last limited = client.connect("https://example.test/stream", new bound(set.fetch), new_clock());
+        limited.max_retry_millis = 1000;
+        test.assert_equal_string("a", next_event(limited).data);
+        test.assert_equal<int64>(1000, limited.reconnection_millis);
+    };
 );

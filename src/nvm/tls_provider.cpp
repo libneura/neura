@@ -355,7 +355,8 @@ bool valid_versions(std::int32_t low, std::int32_t high) {
 bool init_context(TlsStream& stream, bool server, std::int32_t low, std::int32_t high, bool kernel) {
     stream.context = SSL_CTX_new(server ? TLS_server_method() : TLS_client_method());
     if (!stream.context || SSL_CTX_set_min_proto_version(stream.context, version_code(low)) != 1 ||
-        SSL_CTX_set_max_proto_version(stream.context, version_code(high)) != 1) return false;
+        SSL_CTX_set_max_proto_version(stream.context, version_code(high)) != 1 ||
+        !tls_material::harden(stream.context)) return false;
     if (kernel) SSL_CTX_set_options(stream.context, SSL_OP_ENABLE_KTLS);
     return true;
 }
@@ -456,6 +457,7 @@ ConnectResult open_client(const HostRequest& request, const Capabilities& capabi
     const auto high = extended ? as_int32(args.at(7)) : 13;
     auto certificate = extended ? args.at(8).bytes : std::string();
     auto key = extended ? args.at(9).bytes : std::string();
+    const tls_material::Cleansed scrub_key(key); // Holds the key file's contents once read.
     const bool kernel = extended && as_bool(args.at(10));
     if (!usable_text(host) || !usable_text(name) || port < 1 || port > 65535 || timeout < 0 || !alpn ||
         !valid_versions(low, high) || certificate.empty() != key.empty()) return fail(host_error::invalid_input);
@@ -706,6 +708,7 @@ void add_tls_services(const Adder& add, const OverlapAdder& cancellable, Standar
         const auto listener = state->sockets.find(as_int64(args.at(0)));
         auto certificate = args.at(1).bytes;
         auto key = args.at(2).bytes;
+        const tls_material::Cleansed scrub_key(key); // Holds the key file's contents once read.
         const auto alpn = alpn_wire(args.at(3));
         const auto timeout = as_int64(args.at(4));
         const bool extended = args.size() > 5;
@@ -770,6 +773,7 @@ void add_tls_services(const Adder& add, const OverlapAdder& cancellable, Standar
         const auto socket_id = as_int64(args.at(0));
         auto certificate = args.at(1).bytes;
         auto key = args.at(2).bytes;
+        const tls_material::Cleansed scrub_key(key); // Holds the key file's contents once read.
         const auto alpn = alpn_wire(args.at(3));
         const auto timeout = as_int64(args.at(4));
         const auto low = as_int32(args.at(5));
@@ -874,6 +878,7 @@ void add_tls_services(const Adder& add, const OverlapAdder& cancellable, Standar
         const auto& name = args.at(1).bytes;
         const auto alpn = alpn_wire(args.at(2));
         auto ca = args.at(3).bytes, certificate = args.at(4).bytes, key = args.at(5).bytes;
+        const tls_material::Cleansed scrub_key(key); // Holds the key file's contents once read.
         auto local = datagram_address(args.at(6).bytes, as_int32(args.at(7)));
         auto peer = datagram_address(args.at(8).bytes, as_int32(args.at(9)));
         const auto timeout = as_int64(args.at(10));
@@ -888,6 +893,7 @@ void add_tls_services(const Adder& add, const OverlapAdder& cancellable, Standar
         stream->context = SSL_CTX_new(server ? DTLS_server_method() : DTLS_client_method());
         if (!stream->context || SSL_CTX_set_min_proto_version(stream->context, DTLS1_3_VERSION) != 1 ||
             SSL_CTX_set_max_proto_version(stream->context, DTLS1_3_VERSION) != 1) return fail(host_error::unsupported);
+        if (!tls_material::harden(stream->context)) return fail(host_error::other);
         // No public DTLS resumption API exists. Do not create outstanding ticket
         // flights that an unrelated KeyUpdate can clear in OpenSSL 4.1.0 (#32878).
         SSL_CTX_set_session_cache_mode(stream->context, SSL_SESS_CACHE_OFF);
@@ -1127,6 +1133,7 @@ void add_tls_services(const Adder& add, const OverlapAdder& cancellable, Standar
         auto ca_file = args.at(3).bytes;
         auto certificate = args.at(4).bytes;
         auto key = args.at(5).bytes;
+        const tls_material::Cleansed scrub_key(key); // Holds the key file's contents once read.
         if (!alpn || (!server && !usable_text(name)) || certificate.empty() != key.empty() ||
             (server && certificate.empty())) return fail(host_error::invalid_input);
         if (const auto error = permitted_paths(*granted, *allowed_paths, {&ca_file, &certificate, &key})) return fail(error);

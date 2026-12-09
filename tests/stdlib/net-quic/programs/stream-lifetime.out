@@ -1,0 +1,8 @@
+default: lifetime 100000
+zero: quic.config: the stream lifetime limit must be 1 through 2^60
+above 2^60: quic.config: the stream lifetime limit must be 1 through 2^60
+2^60: lifetime 1152921504606846976
+first: stream 0
+second: stream 2
+third: quic.stream_lifetime: QUIC stream open failed: the connection has taken 2 streams, its stream lifetime limit; open a new connection for more streams
+accept: quic.stream_lifetime: QUIC stream accept failed: the connection has taken 2 streams, its stream lifetime limit; open a new connection for more streams

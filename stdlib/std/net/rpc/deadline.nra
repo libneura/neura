@@ -29,9 +29,10 @@ export let Deadline = module (
             at = when;
         };
 
-        /// @brief The time left on `clock`: zero or negative once passed.
+        /// @brief The time left on `clock`: zero or negative once passed, and at most `Duration.Max`.
         .NoDiscard
-        export let remaining = func(clock: Clock) -> Result<Duration> => Result<Duration>.Ok(at.minus(clock.monotonic()?));
+        export let remaining = func(clock: Clock) -> Result<Duration> =>
+            Result<Duration>.Ok(at.saturating_minus(clock.monotonic()?));
 
         /// @brief Whether the deadline has passed on `clock`.
         .NoDiscard
@@ -55,12 +56,14 @@ export let Deadline = module (
         export override let to_string = func -> string => "Deadline(at " + at.to_string() + ")";
     );
 
-    /// @brief The deadline `budget` after now on `clock`.
+    /// @brief The deadline `budget` after now on `clock`; a budget that reaches past the clock's largest reading,
+    /// such as the 99,999,999 hours a `grpc-timeout` may carry, gives the largest reading.
     .NoDiscard
     export let after = func(clock: Clock, budget: Duration) -> Result<Deadline> =>
-        Result<Deadline>.Ok(new Deadline((clock.monotonic()?).plus(budget)));
+        Result<Deadline>.Ok(new Deadline((clock.monotonic()?).saturating_plus(budget)));
 
-    /// @brief The deadline of an incoming request: its timeout after now, or `None` without a timeout.
+    /// @brief The deadline of an incoming request: its timeout after now, or `None` without a timeout. The timeout
+    /// is the peer's, so any value it can send gives a deadline, at the latest the clock's largest reading.
     .NoDiscard
     export let of_request = func(clock: Clock, request: calls.RpcRequest) -> Result<optional.Optional<Deadline>> =>
         match (request.timeout) {

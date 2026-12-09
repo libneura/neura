@@ -22,9 +22,9 @@ The following public declarations are taken from the module source; each links t
 - **App.Request** · [`export last method: string`](https://github.com/libneura/neura/blob/main/stdlib/std/app.nra#L50)
   The method token, such as GET or POST.
 - **App.Request** · [`export last target: string`](https://github.com/libneura/neura/blob/main/stdlib/std/app.nra#L52)
-  The request target as sent: the path and, after `?`, the query.
+  The request target in origin form, the path and, after `?`, the query: an absolute-form target (`http://h/p?q`) arrives as `/p?q`.
 - **App.Request** · [`export last path: string`](https://github.com/libneura/neura/blob/main/stdlib/std/app.nra#L54)
-  The target up to its first `?`.
+  The target up to its first `?`, starting with `/`: the path the `Std.Net.Http` router matches, undecoded.
 - **App.Request** · [`export last query: string`](https://github.com/libneura/neura/blob/main/stdlib/std/app.nra#L56)
   The target after its first `?`, without it; empty when there is none.
 - **App.Request** · [`export last headers: (string, string)[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/app.nra#L58)

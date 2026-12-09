@@ -12,6 +12,9 @@ import * from Std.Core.Unit;
 /// little-endian. `int32` and `int64` negatives are sign-extended to 10-byte varints; `sint32` and `sint64` use
 /// zigzag. Decoding never traps on input: a truncated value, a varint longer than 10 bytes or above 64 bits, a
 /// field number 0 or above 536870911, a group or unknown wire type, and a length past the end are Parse errors.
+/// `read_message` follows embedded messages at most `DefaultMaxNesting` (100) deep, or the depth the reader was
+/// made with; one deeper is a Parse error of kind `OutOfRange`, so a recursive decoder cannot be led arbitrarily
+/// deep.
 /// @see [Std.Net.Rpc.ProtoWire](https://github.com/libneura/neura/wiki/Stdlib-Net-Rpc-ProtoWire)
 .Since("0.3.0")
 export let ProtoWire = module (
@@ -273,6 +276,10 @@ export let ProtoWire = module (
             "field " + field.to_string() + ", wire type " + wire_type.to_string();
     );
 
+    /// @brief How deep `read_message` follows embedded messages unless a reader is made with another limit.
+    .Since("0.3.1")
+    export const DefaultMaxNesting: int = 100;
+
     /// @brief Reads the fields of one protobuf message in order.
     ///
     /// Call `has_next`, then `read_key`, then the reader that fits the key's wire type, or `skip` for a field the
@@ -285,8 +292,15 @@ export let ProtoWire = module (
         last end: int;
         /// @brief The next unread byte.
         let offset: int;
+        /// @brief How many embedded messages enclose this reader's range.
+        .Since("0.3.1")
+        export last depth: int;
+        /// @brief How deep `read_message` may go.
+        .Since("0.3.1")
+        export last max_nesting: int;
 
-        /// @brief A reader over `data[start, stop)`; a range outside the list traps with "invalid argument: range".
+        /// @brief A reader over `data[start, stop)` that follows embedded messages `DefaultMaxNesting` deep; a range
+        /// outside the list traps with "invalid argument: range".
         export let init = func(bytes: uint8[list], start: int, stop: int) {
             if (start < 0 || stop < start || stop > bytes.length) {
                 trap_with_message("invalid argument: range");
@@ -294,6 +308,37 @@ export let ProtoWire = module (
             data = bytes;
             offset = start;
             end = stop;
+            depth = 0;
+            max_nesting = DefaultMaxNesting;
+        }
+        /// @brief As the other form, following embedded messages `nesting` deep; a negative `nesting` traps with
+        /// "invalid argument: nesting".
+        or func(bytes: uint8[list], start: int, stop: int, nesting: int) {
+            if (start < 0 || stop < start || stop > bytes.length) {
+                trap_with_message("invalid argument: range");
+            }
+            if (nesting < 0) {
+                trap_with_message("invalid argument: nesting");
+            }
+            data = bytes;
+            offset = start;
+            end = stop;
+            depth = 0;
+            max_nesting = nesting;
+        }
+        /// @brief An embedded message's reader at `level` under a reader limited to `nesting`.
+        or func(bytes: uint8[list], start: int, stop: int, nesting: int, level: int) {
+            if (start < 0 || stop < start || stop > bytes.length) {
+                trap_with_message("invalid argument: range");
+            }
+            if (nesting < 0 || level < 0) {
+                trap_with_message("invalid argument: nesting");
+            }
+            data = bytes;
+            offset = start;
+            end = stop;
+            depth = level;
+            max_nesting = nesting;
         };
 
         /// @brief Whether bytes remain.
@@ -420,11 +465,17 @@ export let ProtoWire = module (
             return Result<string>.Ok(decoded[1]);
         };
 
-        /// @brief A reader over an embedded message field, without copying its bytes.
+        /// @brief A reader over an embedded message field, without copying its bytes. A message deeper than
+        /// `max_nesting` is a Parse error of kind `OutOfRange`.
         .NoDiscard
         export let read_message = func -> Result<ProtoReader> {
+            last at = offset;
             last start = read_length()?;
-            return Result<ProtoReader>.Ok(new ProtoReader(data, start, offset));
+            if (depth >= max_nesting) {
+                return Result<ProtoReader>.Err(errors.Error.Parse { kind: errors.ParseErrorKind.OutOfRange, offset: at,
+                    message: "messages nested deeper than " + max_nesting.to_string() });
+            }
+            return Result<ProtoReader>.Ok(new ProtoReader(data, start, offset, max_nesting, depth + 1));
         };
 
         /// @brief Reads a packed repeated varint field.

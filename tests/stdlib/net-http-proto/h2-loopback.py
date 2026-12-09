@@ -177,6 +177,70 @@ def check_overlap(args, root, cert, key):
                 print(f"PASS h2-{case}-replay", flush=True)
 
 
+def quiet_peer(listener, context, release):
+    """Takes one connection (over TLS with `context`), sends SETTINGS after the client's preface, acknowledges the
+    client's SETTINGS and then sends nothing until released or the client closes."""
+    accepted = listener.accept()[0]
+    with accepted:
+        connection = context.wrap_socket(accepted, server_side=True) if context else accepted
+        with connection:
+            connection.settimeout(0.2)
+            buffered = b""
+            sent = False
+            while not release.is_set():
+                try:
+                    chunk = connection.recv(65536)
+                except (TimeoutError, socket.timeout):
+                    continue
+                except (OSError, ssl.SSLError):
+                    return
+                if not chunk:
+                    return
+                buffered += chunk
+                if not sent and len(buffered) >= 24:
+                    assert buffered[:24] == b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n"
+                    buffered = buffered[24:]
+                    connection.sendall(b"\0\0\0\x04\0\0\0\0\0")
+                    sent = True
+                while sent and len(buffered) >= 9:
+                    size = int.from_bytes(buffered[:3], "big")
+                    if len(buffered) < 9 + size:
+                        break
+                    if buffered[3] == 4 and not buffered[4] & 1:
+                        connection.sendall(b"\0\0\0\x04\x01\0\0\0\0")
+                    buffered = buffered[9 + size:]
+
+
+def check_quiet(args, root, cert, key):
+    """An H2Client stream whose server stays silent ends with TimedOut after the transport's own read timeout, the
+    same over h2c and over TLS, and over TLS also when the program leaves the TLS stream's read timeout at zero,
+    which a TLS stream reads as its 30-second default."""
+    image = root / "h2-quiet.nvr"
+    source = pathlib.Path(__file__).with_name("loopback") / "h2-quiet-client.nra"
+    run([str(args.compiler or args.neura), "build", str(source), "-o", str(image)])
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.set_alpn_protocols(["h2"])
+    context.load_cert_chain(cert, key)
+    scenarios = [("tcp", 1000, {"TimedOut 1"}), ("tls", 1000, {"TimedOut 1"}), ("tls", 0, {"TimedOut 29", "TimedOut 30"})]
+    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+        for mode, read_ms, expected in scenarios:
+            with socket.socket() as listener:
+                listener.bind(("127.0.0.1", 0))
+                listener.settimeout(10)
+                listener.listen(1)
+                release = threading.Event()
+                future = pool.submit(quiet_peer, listener, context if mode == "tls" else None, release)
+                address = f"127.0.0.1:{listener.getsockname()[1]}"
+                try:
+                    actual = run([str(args.neura), "run", str(image), "--", mode, address, str(read_ms), str(cert)],
+                                 timeout=45).strip()
+                finally:
+                    release.set()
+                future.result(timeout=5)
+            assert actual in expected, (mode, read_ms, actual, expected)
+            print(f"PASS h2-quiet-{mode}-{read_ms}ms: {actual} s", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--neura", type=pathlib.Path, required=True)
@@ -245,6 +309,7 @@ def main():
             assert run(runner + ["--replay", str(trace)] + codec) == "ok\n"
             print("PASS hpack-denied-all-record-replay", flush=True)
         check_overlap(args, root, cert, key)
+        check_quiet(args, root, cert, key)
 
 
 if __name__ == "__main__":

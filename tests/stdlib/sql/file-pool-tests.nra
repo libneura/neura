@@ -34,7 +34,17 @@ let FilePoolTests = module (
     export let test_vacuum_into_is_refused = func() -> void {
         last connection = test.assert_ok<sql.Connection>(main().acquire());
         refused(connection, "VACUUM main INTO 'outside-vacuumed.db'");
-        refused(connection, "VACUUM");
+        refused(connection, "VACUUM INTO ''");
+        refused(connection, "ATTACH '' AS transient");
+        test.assert_ok<Unit>(connection.close());
+    };
+
+    export let test_plain_vacuum_runs = func() -> void {
+        last pool = main();
+        test.assert_ok<int64>(pool.execute("VACUUM"));
+        test.assert_ok<int64>(pool.execute("vacuum main"));
+        last connection = test.assert_ok<sql.Connection>(pool.acquire());
+        refused(connection, "ATTACH 'outside-after.db' AS after");
         test.assert_ok<Unit>(connection.close());
     };
 

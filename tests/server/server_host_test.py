@@ -467,6 +467,250 @@ def test_limits(args, image):
         host.stop()
 
 
+def test_worker_environment(args, image):
+    # With --allow-env a worker sees the host's variables; without it, only
+    # the runtime's, so nothing else is there to read. (The variables of
+    # pool passwords are left out in both cases: server-sql-postgres.)
+    env = dict(os.environ, AUDIT_SECRET_PASSWORD="hunter2", AUDIT_PLAIN="plain")
+    host = Host(args, image, "--allow-env", env=env)
+    try:
+        status, _, body = request(host.port, "GET", "/env?AUDIT_PLAIN")
+        check(status == 200 and body == b"found plain", f"an allowed variable: {status} {body!r}")
+    finally:
+        host.stop()
+    if LINUX:
+        # Without --allow-env no program can read the environment, and only
+        # the runtime's variables are in the worker's /proc/self/environ.
+        host = Host(args, image, "--ready-workers", "1", env=env)
+        try:
+            check(request(host.port, "GET", "/hello")[0] == 200, "host without --allow-env")
+            deadline = time.time() + 10
+            workers = []
+            while time.time() < deadline and not workers:
+                workers = host.children(running=True)
+                time.sleep(0.1)
+            check(workers, "no ready worker to inspect")
+            read = 0
+            for pid in workers:
+                try:
+                    text = Path(f"/proc/{pid}/environ").read_bytes()
+                except FileNotFoundError:
+                    continue  # Exited meanwhile.
+                read += 1
+                check(b"hunter2" not in text and b"AUDIT_PLAIN" not in text, f"a worker's environment: {text[:200]!r}")
+            check(read > 0, "no worker's environment was read")
+        finally:
+            host.stop()
+
+
+def slow_body(port, size, pause, pieces):
+    """Sends a POST head and then a piece of its body every `pause`
+    seconds; returns the status the host answers, or None."""
+    sock = socket.create_connection(("127.0.0.1", port), timeout=60)
+    try:
+        sock.sendall(f"POST /echo HTTP/1.1\r\nHost: x\r\nContent-Length: {size}\r\n\r\n".encode())
+        for _ in range(pieces):
+            time.sleep(pause)
+            try:
+                sock.sendall(b"y")
+            except OSError:
+                break
+        reply = read_until_close(sock)
+        return int(reply.split(b" ", 2)[1]) if reply.startswith(b"HTTP/1.1 ") else None
+    finally:
+        sock.close()
+
+
+def test_slow_bodies(args, image):
+    if PROTOCOL == "h2c":
+        return  # The HTTP/2 body pace has its own tests (server-http-connection).
+    # S-15: a body that stops is answered 408 at the idle timeout, and one
+    # that trickles below the minimum rate at the time its bytes earn.
+    host = Host(args, image, "--body-idle-timeout", "1", "--min-body-rate", "100", "--request-timeout", "30")
+    try:
+        status = slow_body(host.port, 10, 0, 1)
+        check(status == 408, f"an idle body: {status}")
+        status = slow_body(host.port, 1000, 0.5, 20)
+        check(status == 408, f"a body below the minimum rate: {status}")
+        status, _, _ = request(host.port, "POST", "/echo", body=b"y" * 100000)
+        check(status == 201, f"an ordinary body: {status}")
+    finally:
+        host.stop()
+    # Heads whose bodies never start take no worker: with 8 of them (S-1)
+    # and with 72 (S-1 plus S-3), a request from the same address is
+    # answered while every one of them is still waiting for its body.
+    host = Host(args, image, "--request-timeout", "30")
+    try:
+        for count in (8, 72):
+            held = []
+            for _ in range(count):
+                sock = socket.create_connection(("127.0.0.1", host.port), timeout=30)
+                sock.sendall(b"POST /echo HTTP/1.1\r\nHost: x\r\nContent-Length: 1000\r\n\r\n")
+                held.append(sock)
+            time.sleep(0.5)
+            status, _, _ = request(host.port, "GET", "/hello")
+            check(status == 200, f"behind {count} heads without bodies: {status}")
+            for sock in held:
+                sock.setblocking(False)
+                try:
+                    early = sock.recv(64)
+                except BlockingIOError:
+                    early = None
+                check(early is None, f"a held head was answered before the victim was: {early!r}")
+                sock.close()
+    finally:
+        host.stop()
+    # S-16: slow clients from one address hold at most half of S-1, so a
+    # client from another address is still served at once. (The defaults:
+    # S-15 would end each slow body anyway; here they send just fast enough.)
+    host = Host(args, image, "--max-workers", "4", "--ready-workers", "0", "--max-queue", "64",
+                "--body-idle-timeout", "5", "--min-body-rate", "0")
+    try:
+        holders = [threading.Thread(target=slow_body, args=(host.port, 30, 0.2, 30)) for _ in range(8)]
+        for thread in holders:
+            thread.start()
+        time.sleep(1.0)
+        sock = socket.create_connection(("127.0.0.1", host.port), timeout=10, source_address=("127.0.0.2", 0))
+        try:
+            sock.sendall(b"GET /hello HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
+            reply = read_until_close(sock)
+        finally:
+            sock.close()
+        check(reply.startswith(b"HTTP/1.1 200"), f"another client behind slow bodies: {reply[:40]!r}")
+        for thread in holders:
+            thread.join()
+    finally:
+        host.stop()
+
+
+def test_out_of_descriptors(args, image):
+    # A host out of descriptors closes new connections, logs that once a
+    # period instead of once an accept, and serves again when they free.
+    import resource  # noqa: PLC0415 - POSIX only
+
+    def limit():
+        resource.setrlimit(resource.RLIMIT_NOFILE, (64, 64))
+
+    h2c = ["--h2c"] if PROTOCOL == "h2c" else []
+    command = [args.host, "--listen", "127.0.0.1:0", *h2c, "--no-startup-check", "--max-connections", "1000", str(image)]
+    err = Path(tempfile.mkstemp(prefix="host-", suffix=".err", dir=args.work)[1])
+    with open(err, "w") as stderr:
+        process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=stderr, text=True, preexec_fn=limit)
+    try:
+        port = None
+        while port is None:
+            line = process.stdout.readline()
+            check(line, "the host did not start")
+            if "listening on" in line:
+                port = int(line.strip().rsplit(":", 1)[1])
+        while not process.stdout.readline().strip().endswith("ready"):
+            pass
+        held = []
+        for _ in range(120):
+            try:
+                held.append(socket.create_connection(("127.0.0.1", port), timeout=2))
+            except OSError:
+                break
+        time.sleep(3)
+        text = err.read_text()
+        check("RLIMIT_NOFILE" in text, f"no descriptor-limit warning: {text[:400]}")
+        accept_lines = text.count("accept failed")
+        check(1 <= accept_lines <= 3, f"accept failures logged {accept_lines} times in 3 s")
+        for sock in held:
+            sock.close()
+        time.sleep(1)
+        status, _, _ = request(port, "GET", "/hello")
+        check(status == 200, f"after descriptors were freed: {status}")
+    finally:
+        process.terminate()
+        process.wait(timeout=30)
+
+
+def test_hostile_worker(args, image):
+    if PROTOCOL == "h2c":
+        return  # The same host code; the HTTP/1.1 bytes show smuggling plainly.
+    # A worker that breaks the protocol (the test hook answers /hostile?mode
+    # with bad frames): the client gets 500 or 504 or a closed connection,
+    # never bytes of the worker's choosing as a response, and the host keeps
+    # serving.
+    env = dict(os.environ, NEURA_SERVER_TEST_HOSTILE_WORKER="1")
+    host = Host(args, image, "--request-timeout", "3", "--max-workers", "2", env=env)
+    try:
+        modes = ["oversize", "bad-length", "unknown-kind", "wrong-direction", "head-garbage", "two-heads",
+                 "chunk-first", "done-first", "over-length", "short", "split-header", "framing-header", "die",
+                 "silent", "calls"]
+        for mode in modes:
+            sock = socket.create_connection(("127.0.0.1", host.port), timeout=15)
+            try:
+                sock.sendall(f"GET /hostile?{mode} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n".encode())
+                reply = read_until_close(sock)
+            finally:
+                sock.close()
+            check(reply.count(b"HTTP/1.1 ") <= 1, f"{mode}: a second response in the reply: {reply[:200]!r}")
+            check(b"set-cookie" not in reply.lower(), f"{mode}: a header split in the reply: {reply[:200]!r}")
+            if reply:
+                status = int(reply.split(b" ", 2)[1])
+                head, _, body = reply.partition(b"\r\n\r\n")
+                if status == 200:
+                    # Only a head whose framing the host wrote, and a body
+                    # that matches it or is cut short by the close.
+                    length = [line for line in head.split(b"\r\n") if line.lower().startswith(b"content-length:")]
+                    check(len(length) == 1 and b"transfer-encoding" not in head.lower(),
+                          f"{mode}: response framing {head!r}")
+                    check(len(body) <= int(length[0].split(b":")[1]), f"{mode}: more body than declared: {reply!r}")
+                else:
+                    check(status in (500, 504), f"{mode}: status {status}")
+            status, _, _ = request(host.port, "GET", "/hello")
+            check(status == 200, f"after {mode}: {status}")
+    finally:
+        host.stop()
+
+
+def test_confinement(args, image):
+    # The host is not dumpable: its user's other processes cannot read its
+    # memory or environment. Workers and the zygote have no_new_privs; with
+    # an SQL pool (or a TLS key) loaded they are not dumpable either.
+    def no_new_privs(pid):
+        for line in Path(f"/proc/{pid}/status").read_text().splitlines():
+            if line.startswith("NoNewPrivs:"):
+                return line.split()[1] == "1"
+        return False
+
+    def readable(path):
+        try:
+            Path(path).read_bytes()
+            return True
+        except PermissionError:
+            return False
+
+    for secrets in ([], ["--config", "sql.main.url=sqlite::memory:"]):
+        host = Host(args, image, "--ready-workers", "1", *secrets, expect_ready=not secrets)
+        if not host.ready:  # A build without SQL.
+            host.stop()
+            continue
+        try:
+            check(not readable(f"/proc/{host.process.pid}/environ"), "the host's environment is readable")
+            processes = []
+            deadline = time.time() + 10
+            while time.time() < deadline and len(processes) < 2:
+                processes = host.children(running=True) + host.children(zygote=True, running=True)
+                time.sleep(0.1)
+            check(processes, "no worker or zygote to inspect")
+            inspected = 0
+            for pid in processes:
+                try:
+                    privileges = no_new_privs(pid)
+                    worker_environment = readable(f"/proc/{pid}/environ")
+                except FileNotFoundError:
+                    continue  # Exited meanwhile.
+                inspected += 1
+                check(privileges, f"process {pid} lacks no_new_privs")
+                check(worker_environment != bool(secrets), f"process {pid}: dumpable {worker_environment} with {secrets}")
+            check(inspected > 0, "every process exited before it was inspected")
+        finally:
+            host.stop()
+
+
 def read_until_close(sock):
     chunks = []
     try:
@@ -663,6 +907,11 @@ def test_admin(args, image):
         check("test_requests_total 4" in text and "test_depth -5" in text, f"application metrics: {text[-300:]}")
         check('neura_http_responses_total{class="2xx"}' in text and "neura_ready 1" in text, f"host metrics: {text[:400]}")
         check("# TYPE test_requests_total counter" in text and "# TYPE test_depth gauge" in text, "metric types")
+        # A counter saturates at the largest int64 instead of wrapping.
+        for _ in range(3):
+            status, _, _ = request(host.port, "GET", "/metric-max")
+            check(status == 200, f"/metric-max: {status}")
+        check(metric(admin, "test_big_total") == 9223372036854775807, f"saturated counter: {metric(admin, 'test_big_total')}")
     finally:
         host.stop()
 
@@ -1259,14 +1508,17 @@ def main():
     tests = [test_basic, test_limits, test_step_limit, test_streaming, test_streamed_request_body, test_http_body_adapters,
              test_deadline_from_head, test_keep_alive_latency, test_admin, test_dead_ready_worker, test_refused_assignment, test_zygote_restart,
              test_process_bound, test_drain_completes_responses, test_startup_check, test_host_memory_failure, test_record_replay, test_without_host, test_tls,
-             test_http2_curl, test_http2_streams, test_http2_reload, test_windows_commands]
+             test_http2_curl, test_http2_streams, test_http2_reload, test_windows_commands, test_worker_environment,
+             test_slow_bodies, test_out_of_descriptors, test_hostile_worker,
+             test_confinement]
     # These read /proc or need the worker zygote, which exists on Linux only
     # (docs/runtime/ServerHost.md, "Worker start").
     # test_refused_assignment's hook refuses with shutdown(SHUT_RD), which
     # makes the host's send of the Assign fail on Linux only: on macOS the
     # send succeeds and the request waits for its deadline (504). The retry
     # it checks is the host's own code, the same on every system.
-    linux_only = {"test_dead_ready_worker", "test_zygote_restart", "test_process_bound", "test_refused_assignment"}
+    linux_only = {"test_dead_ready_worker", "test_zygote_restart", "test_process_bound", "test_refused_assignment",
+                  "test_slow_bodies", "test_out_of_descriptors", "test_confinement"}
     # Windows finds the workers in a process snapshot instead of /proc.
     windows_too = {"test_dead_ready_worker", "test_process_bound"}
     for test in tests:

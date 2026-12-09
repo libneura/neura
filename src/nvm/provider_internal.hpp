@@ -5,6 +5,7 @@
 
 #include "providers.hpp"
 
+#include <chrono>
 #include <cstdint>
 #include <climits>
 #include <functional>
@@ -239,6 +240,15 @@ using OverlapAdder = std::function<void(HostSignature, FunctionService::Handler,
 inline std::int64_t deadline_after(std::int64_t now, std::int64_t nanos) {
     return nanos > INT64_MAX - now ? INT64_MAX - 1 : now + nanos;
 }
+// The steady-clock point `nanos` (at least 0) after `now`, or the clock's
+// last point when the sum would pass it: a timeout near INT64_MAX means no
+// practical limit, not an overflow.
+inline std::chrono::steady_clock::time_point steady_deadline(std::chrono::steady_clock::time_point now,
+                                                             std::int64_t nanos) {
+    using Clock = std::chrono::steady_clock;
+    const auto span = std::chrono::duration_cast<Clock::duration>(std::chrono::nanoseconds(nanos));
+    return span > Clock::time_point::max() - now ? Clock::time_point::max() : now + span;
+}
 inline HostCompletion cancelled_answer() { return fail(host_error::cancelled); }
 
 #ifndef _WIN32
@@ -311,6 +321,13 @@ using QuicOverlapAdder =
 void add_quic_services(const QuicAdder& add, const QuicOverlapAdder& overlap, StandardServices::Tables& tables,
                        const Capabilities& capabilities, const std::vector<ResolvedPath>& prefixes);
 void close_quic(StandardServices::Tables& tables);
+// A test seam: how many connections an endpoint holds in their handshake
+// (quic_provider.cpp, HandshakeLimits); -1 for an ID that is not a live
+// endpoint, and in a build without QUIC.
+std::int64_t quic_handshakes_for_testing(StandardServices::Tables& tables, std::int64_t endpoint);
+// A test seam: how many streams a connection holds (not released); -1 for
+// an ID that is not a live connection.
+std::int64_t quic_streams_for_testing(StandardServices::Tables& tables, std::int64_t connection);
 void add_net_services(const Adder& add, const OverlapAdder& overlap, StandardServices::Tables& tables,
                       const Capabilities& capabilities);
 void add_ffi_services(const Adder& add, StandardServices::Tables& tables, const Capabilities& capabilities);

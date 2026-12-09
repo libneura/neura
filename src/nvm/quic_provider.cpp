@@ -30,11 +30,23 @@
 //   one parsed back (d2i_SSL_SESSION) on a new connection with its own
 //   context; lane probe quic_probe7 resumed 2 of 2 that way on both sides.
 // - connect and accept report the peer's address (SSL_get_peer_addr).
+// - A stream is held until the program releases it (stream_release); a
+//   connection holds at most its open-stream limit (1,024 by default), and
+//   at that limit takes no more of the peer's streams, which withholds the
+//   peer's stream credit. Over its life it takes at most its stream lifetime
+//   limit (100,000 by default), opened and accepted together; past it, it
+//   opens none and takes none of the peer's (StreamLimits).
+// - An endpoint takes connections from the listener as they arrive (tend),
+//   holds at most 64 whose handshake has not been accepted and 8 of them
+//   from one source (listen version 3 sets both), refuses the rest at once,
+//   and frees an unfinished handshake at its deadline, from background work
+//   too.
 #include "provider_internal.hpp"
 
 #include "platform/socket.hpp"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <climits>
 #include <cstring>
@@ -61,10 +73,13 @@
 #include <netinet/in.h>
 #include <sys/socket.h>
 #endif
+#include <openssl/crypto.h>
 #include <openssl/err.h>
+#include <openssl/evp.h>
 #include <openssl/quic.h>
 #include <openssl/ssl.h>
 #include <openssl/x509v3.h>
+#include "tls_internal.hpp"
 #include "tls_material.hpp"
 #endif
 
@@ -151,16 +166,64 @@ struct Port {
 
 struct Connection;
 
-// Connections still in their handshake are held at most this many at a time;
-// further ones wait in OpenSSL's own queue.
-constexpr std::size_t max_handshaking = 64;
+// A connection's stream limits (connect version 2, listen version 3).
+//
+// - open: the streams the program has not released (stream_release), opened
+//   and accepted alike, 1 through 65,536. At the limit open_stream answers
+//   StreamLimit and accept_stream takes no stream from the stack, whose queue
+//   then holds the peer's further streams without granting it new stream
+//   credit: OpenSSL extends a peer's MAX_STREAMS only as streams are taken
+//   from its accept queue (ossl_quic_stream_map_remove_from_accept_queue).
+// - lifetime: the streams the connection takes over its life, opened and
+//   accepted together, 1 through 2^60. OpenSSL 4.1 keeps about 0.3 KiB of a
+//   released stream that had a receive side until the connection is freed
+//   (stream_release), so this bounds what a long-lived connection keeps.
+//   Past it open_stream and accept_stream answer StreamLifetime, and no more
+//   of the peer's streams are taken, so the peer gets no further stream
+//   credit: its streams in flight wait unanswered in the accept queue, and
+//   once its credit is spent its stack refuses to open more (STREAMS_BLOCKED).
+//   Rejecting them (SSL_INCOMING_STREAM_POLICY_REJECT) would instead retire
+//   each one's credit (ossl_quic_channel_reject_stream), granting the peer
+//   new streams without end.
+struct StreamLimits {
+    std::size_t open = 1024;
+    std::uint64_t lifetime = 100'000;
+};
+constexpr std::size_t max_open_streams = 65'536;
+constexpr std::uint64_t max_stream_lifetime = std::uint64_t{1} << 60;
+
+// An endpoint holds at most `handshakes` connections whose handshake has not
+// been accepted (64 by default, 1 through 1,024), and at most `per_source`
+// of them from one source (handshake_source; 8 by default, 1 through
+// `handshakes`); further ones wait in OpenSSL's own queue, which holds 256
+// and then drops new clients' Initial packets.
+struct HandshakeLimits {
+    std::size_t handshakes = 64;
+    std::size_t per_source = 8;
+};
+constexpr std::size_t max_handshakes = 1'024;
+
+// A connection taken from the listener whose handshake has not been accepted.
+struct Handshake {
+    std::unique_ptr<Connection> connection;
+    // Taken when it was first held, plus the endpoint's handshake timeout: an
+    // unfinished handshake is freed then.
+    SteadyClock::time_point deadline;
+    std::string source;
+};
 
 struct Endpoint {
     std::shared_ptr<Port> port;
-    // Connections taken from the listener whose handshake has not finished.
-    // An accept completes with whichever finishes first, so one stalled
-    // client never holds up the others.
-    std::vector<std::unique_ptr<Connection>> handshaking;
+    // An accept completes with whichever handshake finishes first, so one
+    // stalled client never holds up the others; one that has not finished by
+    // its deadline is freed, whether or not an accept is pending.
+    std::vector<Handshake> handshaking;
+    // The handshake timeout (listen version 2), or neura.net.tls.accept's
+    // bound of a stalled handshake (30 seconds) when it is zero.
+    std::int64_t handshake_nanos = tls_internal::default_transfer_timeout;
+    HandshakeLimits limits;
+    StreamLimits streams; // Given to each connection it takes.
+    std::int64_t id = 0; // Its own ID, which the connections it takes record.
     bool accepting = false;
 };
 
@@ -172,8 +235,22 @@ struct Connection {
     platform::native_socket socket = platform::invalid_socket;
     std::int64_t endpoint = 0;
     std::unique_ptr<Ssl> ssl;
+    // The streams the program holds: opened or accepted, and not released.
     std::map<std::uint64_t, Stream> streams;
+    // Per stream type (the ID's low two bits), one past the highest stream
+    // number held so far. QUIC numbers each type's streams in order, so a
+    // number below it that is no longer held was released (NotFound), and
+    // any other is not a stream of this connection (InvalidInput), without a
+    // record of every released stream.
+    std::array<std::uint64_t, 4> next_stream{};
+    StreamLimits limits;
+    // The streams it has taken, opened and accepted, over its life.
+    std::uint64_t taken = 0;
     std::string alpn;
+    // A client's SNI (empty for an IP address) and ticket binding
+    // (ticket_binding), stored in each ticket it gives out.
+    std::string sni;
+    std::string binding;
     bool accepting = false;
     ~Connection() {
         streams.clear();
@@ -282,11 +359,65 @@ private:
     std::vector<std::size_t> free_;
 };
 
+// Expires, drops and refills an endpoint's held handshakes (defined below).
+void tend(Endpoint& endpoint);
+
+// The nanoseconds from now until the earliest deadline of a held handshake
+// that has not finished; -1 when there is none.
+std::int64_t nanos_until_handshake_deadline(const Endpoint& endpoint) {
+    std::optional<SteadyClock::time_point> earliest;
+    for (const auto& held : endpoint.handshaking) {
+        if (SSL_is_init_finished(held.connection->ssl->ssl) == 1) continue;
+        if (!earliest || held.deadline < *earliest) earliest = held.deadline;
+    }
+    if (!earliest) return -1;
+    const auto left = std::chrono::duration_cast<std::chrono::nanoseconds>(*earliest - SteadyClock::now()).count();
+    return std::max<std::int64_t>(left, 0);
+}
+
+void hold_stream(Connection& connection, std::uint64_t number, SSL* stream) {
+    connection.streams[number].ssl = std::make_unique<Ssl>(stream);
+    ++connection.taken;
+    auto& next = connection.next_stream[number & 3];
+    next = std::max(next, number + 4);
+}
+
+// The error for a stream number `connection` does not hold: NotFound for one
+// it released, InvalidInput for one it never held.
+std::uint32_t missing_stream(const Connection& connection, std::uint64_t number) {
+    return number < connection.next_stream[number & 3] ? host_error::not_found : host_error::invalid_input;
+}
+
+bool at_stream_limit(const Connection& connection) { return connection.streams.size() >= connection.limits.open; }
+
+// Whether the connection has taken its lifetime's streams.
+bool lifetime_spent(const Connection& connection) { return connection.taken >= connection.limits.lifetime; }
+
+// The stream limits of connect version 2 and listen version 3 at `at` and
+// the next argument; the defaults when the call has none. Nothing when one
+// is out of its bounds.
+std::optional<StreamLimits> stream_limits_of(const std::vector<HostValue>& args, std::size_t at) {
+    StreamLimits limits;
+    if (args.size() <= at + 1) return limits;
+    const auto open = as_int64(args.at(at));
+    const auto lifetime = as_int64(args.at(at + 1));
+    if (open < 1 || static_cast<std::uint64_t>(open) > max_open_streams || lifetime < 1 ||
+        static_cast<std::uint64_t>(lifetime) > max_stream_lifetime) {
+        return std::nullopt;
+    }
+    limits.open = static_cast<std::size_t>(open);
+    limits.lifetime = static_cast<std::uint64_t>(lifetime);
+    return limits;
+}
+
 std::int64_t nanos_until_event(SSL* ssl) {
     timeval timer{};
     int infinite = 1;
     if (!ssl || SSL_get_event_timeout(ssl, &timer, &infinite) != 1 || infinite) return -1;
-    return static_cast<std::int64_t>(timer.tv_sec) * 1'000'000'000 + static_cast<std::int64_t>(timer.tv_usec) * 1'000;
+    // A peer's max_idle_timeout can set a timer of up to 2^62 ms; a wait of a
+    // day is re-polled, so the product below cannot overflow (TLS-OV).
+    const auto seconds = std::min<std::int64_t>(static_cast<std::int64_t>(timer.tv_sec), 86'400);
+    return seconds * 1'000'000'000 + static_cast<std::int64_t>(timer.tv_usec) * 1'000;
 }
 
 PosixWait::Interest interest_of(SSL* ssl, platform::native_socket socket) {
@@ -311,10 +442,12 @@ struct QuicState final : BackgroundWork {
         return out;
     }
 
+    // OpenSSL's next timer, or the earliest deadline of a held handshake,
+    // which run() expires.
     std::int64_t wake_at(std::int64_t now) override {
         auto earliest = none;
         objects.each([&](auto& object) {
-            const auto nanos = nanos_until_event(handle(object));
+            const auto nanos = next_event(object);
             if (nanos >= 0) earliest = std::min(earliest, now + nanos);
         });
         return earliest;
@@ -327,9 +460,18 @@ struct QuicState final : BackgroundWork {
         });
     }
 
+    static std::int64_t next_event(Connection& connection) { return nanos_until_event(handle(connection)); }
+    static std::int64_t next_event(Endpoint& endpoint) {
+        const auto timer = nanos_until_event(handle(endpoint));
+        const auto deadline = nanos_until_handshake_deadline(endpoint);
+        if (timer < 0 || deadline < 0) return std::max(timer, deadline);
+        return std::min(timer, deadline);
+    }
+
     static void handshakes(Connection&) {}
     static void handshakes(Endpoint& endpoint) {
-        for (auto& connection : endpoint.handshaking) static_cast<void>(SSL_handle_events(connection->ssl->ssl));
+        for (auto& held : endpoint.handshaking) static_cast<void>(SSL_handle_events(held.connection->ssl->ssl));
+        tend(endpoint);
     }
 
     static SSL* handle(Endpoint& endpoint) {
@@ -412,20 +554,58 @@ HostValue connection_value(std::int64_t id, const std::string& alpn, SSL* ssl) {
                         bytes_value(host), int32_value(port)});
 }
 
-// A session to resume, from the bytes `session_ticket` gave: it must parse,
-// be a resumable TLS 1.3 session, and have negotiated one of the ALPN
-// protocols offered now. Null otherwise. The bytes hold a resumption secret
-// and the server's identity as first verified: a session resumes without the
-// server's certificate, so only a session this provider issued is safe.
-std::unique_ptr<SSL_SESSION, decltype(&SSL_SESSION_free)> session_of(const std::string& bytes,
-                                                                     const std::string& wire) {
+// What a client's tickets are bound to: SHA-256 over the server name, the
+// verification mode, the CA bundle's bytes, the client certificate's bytes
+// and the offered ALPN list, each length-prefixed. A resumption skips the
+// server's certificate, so a ticket is offered only to a connect whose name
+// and trust configuration equal those of the handshake that verified it.
+// Empty when the digest fails, which matches no ticket.
+std::string ticket_binding(const std::string& name, const std::string& ca_bundle, const std::string& certificate,
+                           const std::string& wire) {
+    std::string input = "neura-quic-ticket-binding-1";
+    for (const std::string* field : {&name, &ca_bundle, &certificate, &wire}) {
+        const auto size = static_cast<std::uint64_t>(field->size());
+        for (int shift = 56; shift >= 0; shift -= 8) input.push_back(static_cast<char>((size >> shift) & 0xff));
+        input += *field;
+    }
+    input += "verify-peer"; // SSL_VERIFY_PEER with the name check: the only mode connect uses.
+    unsigned char digest[EVP_MAX_MD_SIZE];
+    unsigned int length = 0;
+    if (EVP_Digest(input.data(), input.size(), digest, &length, EVP_sha256(), nullptr) != 1) return {};
+    return std::string(reinterpret_cast<const char*>(digest), length);
+}
+
+// A session to resume, from the bytes `session_ticket` gave. Err (nullopt)
+// when they do not parse as a resumable TLS 1.3 session. A null session when
+// it parses but is not for this connect: its SNI is not `name`'s, its
+// binding (ticket_binding) is not `binding`, or it negotiated none of the
+// ALPN protocols offered now; the connect then runs a full handshake. The
+// bytes hold a resumption secret and the server's identity as first
+// verified: a session resumes without the server's certificate, so only a
+// session this provider issued for the same name and trust is offered.
+std::optional<std::unique_ptr<SSL_SESSION, decltype(&SSL_SESSION_free)>> session_of(const std::string& bytes,
+                                                                                    const std::string& name,
+                                                                                    const std::string& binding,
+                                                                                    const std::string& wire) {
     std::unique_ptr<SSL_SESSION, decltype(&SSL_SESSION_free)> none(nullptr, SSL_SESSION_free);
-    if (bytes.empty() || bytes.size() > max_ticket_bytes) return none;
+    if (bytes.empty()) return none;
+    if (bytes.size() > max_ticket_bytes) return std::nullopt;
     const auto* cursor = reinterpret_cast<const unsigned char*>(bytes.data());
     std::unique_ptr<SSL_SESSION, decltype(&SSL_SESSION_free)> session(
         d2i_SSL_SESSION(nullptr, &cursor, static_cast<long>(bytes.size())), SSL_SESSION_free);
-    if (!session || cursor != reinterpret_cast<const unsigned char*>(bytes.data()) + bytes.size()) return none;
+    if (!session || cursor != reinterpret_cast<const unsigned char*>(bytes.data()) + bytes.size()) return std::nullopt;
     if (SSL_SESSION_is_resumable(session.get()) != 1 || SSL_SESSION_get_protocol_version(session.get()) != TLS1_3_VERSION) {
+        return std::nullopt;
+    }
+    // The SNI session_ticket stored (OpenSSL itself records it only when the
+    // server acknowledged it): none for an IP address.
+    const char* hostname = SSL_SESSION_get0_hostname(session.get());
+    const std::string sni = numeric_address(name, 0) ? std::string() : name;
+    if ((hostname ? std::string(hostname) : std::string()) != sni) return none;
+    void* stored = nullptr;
+    std::size_t stored_length = 0;
+    if (binding.empty() || SSL_SESSION_get0_ticket_appdata(session.get(), &stored, &stored_length) != 1 ||
+        stored_length != binding.size() || !stored || CRYPTO_memcmp(stored, binding.data(), binding.size()) != 0) {
         return none;
     }
     const unsigned char* alpn = nullptr;
@@ -479,6 +659,22 @@ std::uint32_t failure_of(SSL* connection) {
     return host_error::connection_reset;
 }
 
+// How a connection that OpenSSL reports terminating or terminated ended, as
+// ending_of reports it; nothing while it is open. A server that refuses a
+// client's certificate does so after a TLS 1.3 client has completed its own
+// handshake, so a client learns of the refusal only here, as a transport
+// close whose code is 0x100 plus the TLS alert (RFC 9001 section 4.8).
+std::optional<std::pair<Ending, std::int64_t>> closed_ending(SSL* connection) {
+    SSL_CONN_CLOSE_INFO info{};
+    if (!connection || SSL_get_conn_close_info(connection, &info, sizeof info) != 1) return std::nullopt;
+    if ((info.flags & SSL_CONN_CLOSE_FLAG_LOCAL) != 0 && info.error_code == OSSL_QUIC_LOCAL_ERR_IDLE_TIMEOUT) {
+        return std::pair{Ending::IdleTimeout, std::int64_t{-1}};
+    }
+    const bool transport = (info.flags & SSL_CONN_CLOSE_FLAG_TRANSPORT) != 0;
+    return std::pair{transport ? Ending::TransportClosed : Ending::PeerClosed,
+                     static_cast<std::int64_t>(info.error_code)};
+}
+
 // How a stream or connection ended, from the peer's side, as [kind, code].
 std::pair<Ending, std::int64_t> ending_of(SSL* connection, SSL* stream, bool reading) {
     const int state = reading ? SSL_get_stream_read_state(stream) : SSL_get_stream_write_state(stream);
@@ -488,20 +684,83 @@ std::pair<Ending, std::int64_t> ending_of(SSL* connection, SSL* stream, bool rea
                                   : SSL_get_stream_write_error_code(stream, &code);
         return {Ending::StreamReset, known == 1 ? static_cast<std::int64_t>(code) : -1};
     }
-    SSL_CONN_CLOSE_INFO info{};
-    if (SSL_get_conn_close_info(connection, &info, sizeof info) == 1) {
-        // The idle timer ended the connection here: reported as TimedOut.
-        if ((info.flags & SSL_CONN_CLOSE_FLAG_LOCAL) != 0 && info.error_code == OSSL_QUIC_LOCAL_ERR_IDLE_TIMEOUT) {
-            return {Ending::IdleTimeout, -1};
-        }
-        const bool transport = (info.flags & SSL_CONN_CLOSE_FLAG_TRANSPORT) != 0;
-        return {transport ? Ending::TransportClosed : Ending::PeerClosed, static_cast<std::int64_t>(info.error_code)};
-    }
-    return {Ending::None, -1};
+    // The idle timer ending the connection here is reported as TimedOut.
+    return closed_ending(connection).value_or(std::pair{Ending::None, std::int64_t{-1}});
 }
 
 HostValue ending_value(HostValue first, Ending ending, std::int64_t code) {
     return tuple_value({std::move(first), int32_value(static_cast<std::int32_t>(ending)), int64_value(code)});
+}
+
+// The source a held handshake counts against: the peer's IPv4 address
+// (also when IPv4-mapped), or the /64 prefix of its IPv6 address, since one
+// host commonly holds a whole /64. Empty when the stack reports none; such
+// connections share one source.
+std::string handshake_source(SSL* ssl) {
+    std::unique_ptr<BIO_ADDR, decltype(&BIO_ADDR_free)> address(BIO_ADDR_new(), BIO_ADDR_free);
+    if (!address || SSL_get_peer_addr(ssl, address.get()) != 1) return {};
+    const int family = BIO_ADDR_family(address.get());
+    // BIO_ADDR_rawaddress does not bound its output by its length argument,
+    // so only the IP families, of at most 16 bytes, reach it.
+    if (family != AF_INET && family != AF_INET6) return {};
+    unsigned char raw[16];
+    std::size_t length = 0;
+    if (BIO_ADDR_rawaddress(address.get(), nullptr, &length) != 1 || length > sizeof raw ||
+        BIO_ADDR_rawaddress(address.get(), raw, &length) != 1) {
+        return {};
+    }
+    constexpr unsigned char mapped[12] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff};
+    if (family == AF_INET6 && length == 16 && std::memcmp(raw, mapped, sizeof mapped) == 0) {
+        return std::string(reinterpret_cast<const char*>(raw) + 12, 4);
+    }
+    if (family == AF_INET6 && length == 16) return "6" + std::string(reinterpret_cast<const char*>(raw), 8);
+    return std::string(reinterpret_cast<const char*>(raw), length);
+}
+
+// Refuses a connection taken from the listener: an immediate
+// CONNECTION_CLOSE, which the stack sends in the handshake as a transport
+// close with APPLICATION_ERROR (RFC 9000 section 10.2.3), so the client's
+// connect fails at once rather than at its timeout; then it is freed.
+void refuse(SSL* incoming) {
+    SSL_SHUTDOWN_EX_ARGS close_args{0, "too many handshakes from this address"};
+    static_cast<void>(SSL_set_blocking_mode(incoming, 0));
+    static_cast<void>(SSL_shutdown_ex(incoming, SSL_SHUTDOWN_FLAG_RAPID | SSL_SHUTDOWN_FLAG_NO_BLOCK, &close_args,
+                                      sizeof close_args));
+    static_cast<void>(SSL_handle_events(incoming));
+    SSL_free(incoming);
+}
+
+void tend(Endpoint& endpoint) {
+    auto* listener = endpoint.port && endpoint.port->listener ? endpoint.port->listener->ssl : nullptr;
+    if (!listener) return;
+    const auto now = SteadyClock::now();
+    // A handshake that failed, or has not finished by its deadline, frees
+    // its slot. A finished one waits for an accept.
+    std::erase_if(endpoint.handshaking, [&](const Handshake& held) {
+        auto* ssl = held.connection->ssl->ssl;
+        if (closed_ending(ssl)) return true;
+        return SSL_is_init_finished(ssl) != 1 && now >= held.deadline;
+    });
+    const auto lifetime = std::chrono::nanoseconds(endpoint.handshake_nanos);
+    while (endpoint.handshaking.size() < endpoint.limits.handshakes) {
+        SSL* incoming = SSL_accept_connection(listener, SSL_ACCEPT_CONNECTION_NO_BLOCK);
+        if (!incoming) break;
+        auto source = handshake_source(incoming);
+        const auto same = std::count_if(endpoint.handshaking.begin(), endpoint.handshaking.end(),
+                                        [&](const Handshake& held) { return held.source == source; });
+        if (static_cast<std::size_t>(same) >= endpoint.limits.per_source) {
+            refuse(incoming);
+            continue;
+        }
+        auto connection = std::make_unique<Connection>();
+        connection->port = endpoint.port;
+        connection->ssl = std::make_unique<Ssl>(incoming);
+        connection->endpoint = endpoint.id;
+        connection->limits = endpoint.streams;
+        static_cast<void>(SSL_set_blocking_mode(incoming, 0));
+        static_cast<void>(SSL_set_default_stream_mode(incoming, SSL_DEFAULT_STREAM_MODE_NONE));
+        endpoint.handshaking.push_back(Handshake{std::move(connection), now + lifetime, std::move(source)});
+    }
 }
 
 // One overlapping operation: attempt it until it finishes, starting from
@@ -511,11 +770,23 @@ struct Operation {
     std::function<HostCompletion(std::uint32_t)> settle; // Ends it early (cancel, deadline, closed).
     std::function<PosixWait::Interest()> interest;
     std::function<SSL*()> engine;                        // Whose timers bound the wait.
+    // A wake-up besides the engine's timers, in nanoseconds from now (-1:
+    // none): an accept's earliest handshake deadline.
+    std::function<std::int64_t()> timer;
     // Whether OpenSSL already reports what the operation waits for. Another
     // operation or the background work can process the datagram that made it
     // ready, so the socket alone cannot be trusted to wake it.
     std::function<bool()> progress;
 };
+
+// The nanoseconds until the operation's next timer: the engine's, or its own
+// when sooner; -1 when there is none.
+std::int64_t next_timer(const Operation& operation) {
+    const auto engine = nanos_until_event(operation.engine());
+    const auto own = operation.timer ? operation.timer() : -1;
+    if (engine < 0 || own < 0) return std::max(engine, own);
+    return std::min(engine, own);
+}
 
 // Whether `ssl` reports any of `events` now, without processing events.
 bool reports(SSL* ssl, std::uint64_t events) {
@@ -542,7 +813,7 @@ PendingOperation pending_of(std::shared_ptr<Operation> operation, std::int64_t n
     pending.expire = [operation] { return operation->settle(host_error::timed_out); };
     pending.wake_at = [operation](std::int64_t at) {
         if (operation->progress && operation->progress()) return at;
-        const auto nanos = nanos_until_event(operation->engine());
+        const auto nanos = next_timer(*operation);
         return nanos < 0 ? none : at + nanos;
     };
     return pending;
@@ -560,7 +831,7 @@ HostCompletion run_blocking(const std::shared_ptr<Operation>& operation, std::in
             if (spent >= timeout) return operation->settle(host_error::timed_out);
             wait_ms = timeout_milliseconds(timeout - spent);
         }
-        const auto timer = nanos_until_event(operation->engine());
+        const auto timer = next_timer(*operation);
         if (timer >= 0) {
             const auto timer_ms = timeout_milliseconds(std::max<std::int64_t>(timer, 1'000'000));
             wait_ms = wait_ms < 0 ? timer_ms : std::min(wait_ms, timer_ms);
@@ -592,10 +863,30 @@ public:
         const auto port = as_int32(args.at(1));
         auto certificate = args.at(2).bytes;
         auto key = args.at(3).bytes;
+        const tls_material::Cleansed scrub_key(key); // Holds the key file's contents once read.
         const auto idle = as_int64(args.at(5));
         const auto payload = as_int32(args.at(6));
         auto client_ca = args.at(7).bytes;
+        // Version 2's handshake timeout; zero, and version 1, take the
+        // default bound. At most a day, so a deadline never overflows.
+        const auto handshake = args.size() > 8 ? as_int64(args.at(8)) : 0;
+        if (handshake < 0) return fail(host_error::invalid_input);
         auto endpoint = std::make_unique<Endpoint>();
+        // Version 3's handshake limits (in total, then per source) and the
+        // stream limits of the connections it accepts.
+        if (args.size() > 10) {
+            const auto total = as_int64(args.at(9));
+            const auto per_source = as_int64(args.at(10));
+            if (total < 1 || static_cast<std::uint64_t>(total) > max_handshakes || per_source < 1 ||
+                per_source > total) {
+                return fail(host_error::invalid_input);
+            }
+            endpoint->limits = {static_cast<std::size_t>(total), static_cast<std::size_t>(per_source)};
+        }
+        const auto streams = stream_limits_of(args, 11);
+        if (!streams) return fail(host_error::invalid_input);
+        endpoint->streams = *streams;
+        if (handshake > 0) endpoint->handshake_nanos = std::min<std::int64_t>(handshake, 86'400 * 1'000'000'000LL);
         endpoint->port = std::make_shared<Port>();
         auto& shared = *endpoint->port;
         shared.alpn_wire = alpn_wire(args.at(4));
@@ -641,8 +932,10 @@ public:
         }
         const auto bound = local_port(shared.socket);
         if (bound < 0) return fail(socket_error());
+        auto* held = endpoint.get();
         const auto id = state_->objects.insert(std::move(endpoint));
         if (!id) return fail(host_error::other);
+        held->id = *id;
         return HostCompletion::ok(tuple_value({int64_value(*id), int32_value(bound)}));
     }
 
@@ -677,37 +970,31 @@ public:
         operation->progress = [state, id]() {
             auto* live = state->objects.find<Endpoint>(id);
             if (!live) return true;
-            for (const auto& connection : live->handshaking) {
-                auto* ssl = connection->ssl->ssl;
+            for (const auto& held : live->handshaking) {
+                auto* ssl = held.connection->ssl->ssl;
                 if (SSL_is_init_finished(ssl) == 1 || reports(ssl, SSL_POLL_EVENT_EC)) return true;
             }
-            return live->handshaking.size() < max_handshaking &&
+            return live->handshaking.size() < live->limits.handshakes &&
                    reports(QuicState::handle(*live), SSL_POLL_EVENT_IC | SSL_POLL_EVENT_EL);
+        };
+        // The earliest handshake deadline, which a retry expires.
+        operation->timer = [state, id]() -> std::int64_t {
+            auto* live = state->objects.find<Endpoint>(id);
+            return live ? nanos_until_handshake_deadline(*live) : -1;
         };
         operation->retry = [state, id, release]() -> std::optional<HostCompletion> {
             auto* live = state->objects.find<Endpoint>(id);
             if (!live) return fail(host_error::not_found);
-            auto* listener = QuicState::handle(*live);
-            static_cast<void>(SSL_handle_events(listener));
-            while (live->handshaking.size() < max_handshaking) {
-                SSL* incoming = SSL_accept_connection(listener, SSL_ACCEPT_CONNECTION_NO_BLOCK);
-                if (!incoming) break;
-                auto connection = std::make_unique<Connection>();
-                connection->port = live->port;
-                connection->ssl = std::make_unique<Ssl>(incoming);
-                connection->endpoint = id;
-                static_cast<void>(SSL_set_blocking_mode(incoming, 0));
-                static_cast<void>(SSL_set_default_stream_mode(incoming, SSL_DEFAULT_STREAM_MODE_NONE));
-                live->handshaking.push_back(std::move(connection));
-            }
+            static_cast<void>(SSL_handle_events(QuicState::handle(*live)));
+            tend(*live);
             // The first connection, in arrival order, whose handshake finished.
             // A failed one is dropped; the endpoint keeps listening.
             for (auto at = live->handshaking.begin(); at != live->handshaking.end();) {
-                auto* ssl = (*at)->ssl->ssl;
+                auto* ssl = at->connection->ssl->ssl;
                 ERR_clear_error();
                 const int done = SSL_accept(ssl);
                 if (done == 1) {
-                    auto connection = std::move(*at);
+                    auto connection = std::move(at->connection);
                     live->handshaking.erase(at);
                     connection->alpn = selected_alpn(connection->ssl->ssl);
                     const auto alpn = connection->alpn;
@@ -744,17 +1031,23 @@ public:
         const auto payload = as_int32(args.at(7));
         auto client_certificate = args.at(8).bytes;
         auto client_key = args.at(9).bytes;
+        const tls_material::Cleansed scrub_key(client_key); // Holds the key file's contents once read.
         const auto& ticket = args.at(10).bytes;
+        const auto limits = stream_limits_of(args, 11); // Version 2's.
+        if (!limits) return fail(host_error::invalid_input);
         if (port < 1 || port > 65535 || timeout < 0 || !usable_text(host) || !usable_text(name) || wire.empty() ||
             client_certificate.empty() != client_key.empty()) {
             return fail(host_error::invalid_input);
         }
-        // A session to resume (no early data: the provider never offers it).
-        auto session = session_of(ticket, wire);
-        if (!ticket.empty() && !session) return fail(host_error::invalid_input);
         if (const auto error = tls_material::read(*granted_, *prefixes_, ca_bundle)) return fail(error);
         if (const auto error = tls_material::read(*granted_, *prefixes_, client_certificate)) return fail(error);
         if (const auto error = tls_material::read(*granted_, *prefixes_, client_key)) return fail(error);
+        // A session to resume (no early data: the provider never offers it),
+        // only when it was issued for this name and trust configuration.
+        auto binding = ticket_binding(name, ca_bundle, client_certificate, wire);
+        auto parsed = session_of(ticket, name, binding, wire);
+        if (!parsed) return fail(host_error::invalid_input);
+        auto session = std::move(*parsed);
         const auto peer = numeric_address(host, port);
         if (!peer) return fail(host_error::invalid_input);
 #ifdef _WIN32
@@ -762,6 +1055,9 @@ public:
 #endif
         auto connection = std::make_shared<std::unique_ptr<Connection>>(std::make_unique<Connection>());
         auto& owned = **connection;
+        owned.limits = *limits;
+        owned.binding = std::move(binding);
+        if (!numeric_address(name, 0)) owned.sni = name;
         owned.context = SSL_CTX_new(OSSL_QUIC_client_method());
         if (!owned.context) return fail(host_error::other);
         SSL_CTX_set_verify(owned.context, SSL_VERIFY_PEER, nullptr);
@@ -813,8 +1109,14 @@ public:
                 connection->reset();
                 return fail(code);
             }
+            // A TLS 1.3 client completes before the server has checked its
+            // certificate, and OpenSSL 4.1 does not expose the handshake's
+            // confirmation (HANDSHAKE_DONE). A refusal already processed is
+            // reported here; a later one reaches the next operation
+            // (closed_ending).
+            static_cast<void>(SSL_handle_events(ssl));
             (*connection)->alpn = selected_alpn(ssl);
-            if ((*connection)->alpn.empty()) {
+            if ((*connection)->alpn.empty() || closed_ending(ssl)) {
                 connection->reset();
                 return fail(host_error::connection_reset);
             }
@@ -829,18 +1131,41 @@ public:
         return pending_of(operation, request.now, timeout);
     }
 
-    HostCompletion open_stream(const HostRequest& request) {
+    // Opens a stream. Busy (17) only at the peer's stream limit; at this
+    // side's, StreamLimit (26) while the connection holds its open-stream
+    // limit, and StreamLifetime (27) once it has taken its lifetime's
+    // streams. On a connection that ended, version 1 answers 11
+    // (ConnectionReset), or 12 (TimedOut) after the idle timeout; version 2
+    // answers stream -1 with the ending and code a read would report
+    // ([stream, ending, code]).
+    HostCompletion open_stream(const HostRequest& request, bool version2) {
         if (!granted_->net) return denied();
         auto* connection = state_->objects.find<Connection>(as_int64(request.arguments.at(0)));
         if (!connection) return fail(host_error::not_found);
         const bool bidirectional = as_bool(request.arguments.at(1));
         auto* ssl = connection->ssl->ssl;
         static_cast<void>(SSL_handle_events(ssl));
+        const auto opened = [version2](std::int64_t number, Ending ending, std::int64_t code) {
+            if (!version2) return HostCompletion::ok(int64_value(number));
+            return HostCompletion::ok(ending_value(int64_value(number), ending, code));
+        };
+        if (!closed_ending(ssl)) {
+            if (lifetime_spent(*connection)) return fail(host_error::stream_lifetime);
+            if (at_stream_limit(*connection)) return fail(host_error::stream_limit);
+        }
         SSL* stream = SSL_new_stream(ssl, SSL_STREAM_FLAG_NO_BLOCK | (bidirectional ? 0 : SSL_STREAM_FLAG_UNI));
-        if (!stream) return fail(host_error::busy); // The peer's stream limit, or a closed connection.
+        if (!stream) {
+            // A connection that ended, or else the peer's stream limit (this
+            // side's are checked above).
+            const auto ended = closed_ending(ssl);
+            if (!ended) return fail(host_error::busy);
+            if (ended->first == Ending::IdleTimeout) return fail(host_error::timed_out);
+            if (!version2) return fail(host_error::connection_reset);
+            return opened(-1, ended->first, ended->second);
+        }
         const auto number = SSL_get_stream_id(stream);
-        connection->streams[number].ssl = std::make_unique<Ssl>(stream);
-        return HostCompletion::ok(int64_value(static_cast<std::int64_t>(number)));
+        hold_stream(*connection, number, stream);
+        return opened(static_cast<std::int64_t>(number), Ending::None, -1);
     }
 
     // The newest resumable session of a client connection, serialized for a
@@ -857,8 +1182,16 @@ public:
         if (SSL_is_server(ssl) == 1) return none;
         // A NewSessionTicket the stack has received but not yet processed.
         static_cast<void>(SSL_handle_events(ssl));
-        std::unique_ptr<SSL_SESSION, decltype(&SSL_SESSION_free)> session(SSL_get1_session(ssl), SSL_SESSION_free);
-        if (!session || SSL_SESSION_is_resumable(session.get()) != 1) return none;
+        std::unique_ptr<SSL_SESSION, decltype(&SSL_SESSION_free)> live(SSL_get1_session(ssl), SSL_SESSION_free);
+        if (!live || SSL_SESSION_is_resumable(live.get()) != 1) return none;
+        // A copy carries what the ticket is bound to: the SNI and the binding
+        // (session_of checks both); the connection's own session is unchanged.
+        std::unique_ptr<SSL_SESSION, decltype(&SSL_SESSION_free)> session(SSL_SESSION_dup(live.get()), SSL_SESSION_free);
+        if (!session || connection->binding.empty() ||
+            (!connection->sni.empty() && SSL_SESSION_set1_hostname(session.get(), connection->sni.c_str()) != 1) ||
+            SSL_SESSION_set1_ticket_appdata(session.get(), connection->binding.data(), connection->binding.size()) != 1) {
+            return none;
+        }
         const auto lifetime = std::min<unsigned long>(SSL_SESSION_get_ticket_lifetime_hint(session.get()), 604'800);
         const int size = i2d_SSL_SESSION(session.get(), nullptr);
         if (lifetime == 0 || size <= 0 || static_cast<std::size_t>(size) > max_ticket_bytes) return none;
@@ -890,16 +1223,26 @@ public:
             if (auto* live = state->objects.find<Connection>(id)) live->accepting = false;
             return fail(code);
         };
+        // At the open-stream limit only the connection's end is awaited; a
+        // release brings the connection below it, and the driver's next
+        // check then finds the queued stream. Past the lifetime limit it
+        // completes at once, also when a local open spent it meanwhile.
         operation->progress = [state, id]() {
             auto* live = state->objects.find<Connection>(id);
-            return !live || reports(live->ssl->ssl, SSL_POLL_EVENT_IS | SSL_POLL_EVENT_EC);
+            if (!live || lifetime_spent(*live)) return true;
+            const auto events = at_stream_limit(*live) ? SSL_POLL_EVENT_EC : SSL_POLL_EVENT_IS | SSL_POLL_EVENT_EC;
+            return reports(live->ssl->ssl, events);
         };
         operation->retry = [state, id]() -> std::optional<HostCompletion> {
             auto* live = state->objects.find<Connection>(id);
             if (!live) return fail(host_error::not_found);
             auto* ssl = live->ssl->ssl;
             static_cast<void>(SSL_handle_events(ssl));
-            SSL* incoming = SSL_accept_stream(ssl, SSL_ACCEPT_STREAM_NO_BLOCK);
+            // Past the lifetime limit no stream is taken, so the peer gets
+            // no more stream credit.
+            const bool spent = lifetime_spent(*live);
+            SSL* incoming =
+                spent || at_stream_limit(*live) ? nullptr : SSL_accept_stream(ssl, SSL_ACCEPT_STREAM_NO_BLOCK);
             if (!incoming) {
                 SSL_CONN_CLOSE_INFO info{};
                 if (SSL_get_conn_close_info(ssl, &info, sizeof info) == 1) {
@@ -908,16 +1251,29 @@ public:
                                       info.error_code == OSSL_QUIC_LOCAL_ERR_IDLE_TIMEOUT;
                     return fail(idle ? host_error::timed_out : host_error::connection_reset);
                 }
+                if (spent) {
+                    live->accepting = false;
+                    return fail(host_error::stream_lifetime);
+                }
                 return std::nullopt;
             }
             const auto number = SSL_get_stream_id(incoming);
             const bool bidirectional = SSL_get_stream_type(incoming) == SSL_STREAM_TYPE_BIDI;
-            live->streams[number].ssl = std::make_unique<Ssl>(incoming);
+            hold_stream(*live, number, incoming);
             live->accepting = false;
             return HostCompletion::ok(
                 tuple_value({int64_value(static_cast<std::int64_t>(number)), scalar(bidirectional ? 1 : 0)}));
         };
-        if (blocking) return run_blocking(operation, timeout);
+        // A blocking wait at the open-stream limit would wait for a release
+        // that only this caller can make: StreamLimit instead.
+        if (blocking) {
+            if (auto done = operation->retry()) return *done;
+            if (at_stream_limit(*connection)) {
+                connection->accepting = false;
+                return fail(host_error::stream_limit);
+            }
+            return run_blocking(operation, timeout);
+        }
         if (auto done = operation->retry()) return *done;
         return pending_of(operation, request.now, timeout);
     }
@@ -942,7 +1298,8 @@ public:
         auto* connection = state_->objects.find<Connection>(id);
         if (!connection) return fail(host_error::not_found);
         const auto found = connection->streams.find(number);
-        if (found == connection->streams.end() || maximum < 1 || timeout < 0 || (fill && maximum > max_read_bytes)) {
+        if (found == connection->streams.end()) return fail(missing_stream(*connection, number));
+        if (maximum < 1 || timeout < 0 || (fill && maximum > max_read_bytes)) {
             return fail(host_error::invalid_input);
         }
         if (found->second.reading) return fail(host_error::busy);
@@ -1015,7 +1372,8 @@ public:
         auto* connection = state_->objects.find<Connection>(id);
         if (!connection) return fail(host_error::not_found);
         const auto found = connection->streams.find(number);
-        if (found == connection->streams.end() || timeout < 0 || data->size() > INT_MAX) {
+        if (found == connection->streams.end()) return fail(missing_stream(*connection, number));
+        if (timeout < 0 || data->size() > INT_MAX) {
             return fail(host_error::invalid_input);
         }
         if (found->second.writing) return fail(host_error::busy);
@@ -1106,6 +1464,29 @@ public:
         if (blocking) return run_blocking(operation, timeout);
         if (auto done = operation->retry()) return *done;
         return pending_of(operation, request.now, timeout);
+    }
+
+    // Releases a stream the program has let go: its entry and OpenSSL's
+    // stream object are freed at once, so its number answers NotFound from
+    // then on, pending operations included. OpenSSL still delivers a send
+    // side the program finished, and resets one it did not (RESET_STREAM)
+    // and stops a receive side before its FIN (STOP_SENDING), both with
+    // code 0. OpenSSL 4.1 keeps part of a freed stream's state (about 0.3
+    // KiB) until the connection is freed when the stream had a receive side:
+    // its collection waits for an acknowledged STOP_SENDING, which a receive
+    // side that saw its FIN never sends (qsm_ready_for_gc). A released stream
+    // answers NotFound, and a number the connection never held InvalidInput.
+    // A connection's stream lifetime limit bounds what it keeps that way.
+    HostCompletion stream_release(const HostRequest& request) {
+        if (!granted_->net) return denied();
+        auto* connection = state_->objects.find<Connection>(as_int64(request.arguments.at(0)));
+        if (!connection) return fail(host_error::not_found);
+        const auto number = static_cast<std::uint64_t>(as_int64(request.arguments.at(1)));
+        const auto found = connection->streams.find(number);
+        if (found == connection->streams.end()) return fail(missing_stream(*connection, number));
+        connection->streams.erase(found);
+        static_cast<void>(SSL_handle_events(connection->ssl->ssl));
+        return HostCompletion::ok(scalar(1));
     }
 
     // Closes a connection: it leaves the table at once, so every operation
@@ -1247,6 +1628,30 @@ void close_quic(StandardServices::Tables& tables) {
 #endif
 }
 
+std::int64_t quic_handshakes_for_testing(StandardServices::Tables& tables, std::int64_t endpoint) {
+#if defined(NEURA_NVM_TLS) && !defined(OPENSSL_NO_QUIC)
+    if (!tables.quic) return -1;
+    auto* live = tables.quic->state->objects.find<Endpoint>(endpoint);
+    return live ? static_cast<std::int64_t>(live->handshaking.size()) : -1;
+#else
+    (void)tables;
+    (void)endpoint;
+    return -1;
+#endif
+}
+
+std::int64_t quic_streams_for_testing(StandardServices::Tables& tables, std::int64_t connection) {
+#if defined(NEURA_NVM_TLS) && !defined(OPENSSL_NO_QUIC)
+    if (!tables.quic) return -1;
+    auto* live = tables.quic->state->objects.find<Connection>(connection);
+    return live ? static_cast<std::int64_t>(live->streams.size()) : -1;
+#else
+    (void)tables;
+    (void)connection;
+    return -1;
+#endif
+}
+
 void add_quic_services(const QuicAdder& add, const QuicOverlapAdder& overlap, StandardServices::Tables& tables,
                        const Capabilities& capabilities, const std::vector<ResolvedPath>& prefixes) {
     if (!tables.quic) tables.quic = std::make_shared<QuicTables>();
@@ -1260,13 +1665,30 @@ void add_quic_services(const QuicAdder& add, const QuicOverlapAdder& overlap, St
     const auto listen_signature = signature("neura.net.quic.listen",
                                             {text(), int32(), text(), text(), text_list(), int64(), int32(), text()},
                                             endpoint_result);
+    const HostSignature listen_bounded_signature{"neura.net.quic.listen", 2,
+                                                 {text(), int32(), text(), text(), text_list(), int64(), int32(),
+                                                  text(), int64()},
+                                                 endpoint_result, uint32()};
+    // Version 3 adds the handshake limits, in total and per source, and the
+    // open-stream and stream lifetime limits of its connections.
+    const HostSignature listen_limited_signature{"neura.net.quic.listen", 3,
+                                                 {text(), int32(), text(), text(), text_list(), int64(), int32(),
+                                                  text(), int64(), int64(), int64(), int64(), int64()},
+                                                 endpoint_result, uint32()};
     const auto accept_signature = signature("neura.net.quic.accept", {int64(), int64()}, connection_result);
     const auto connect_signature = signature("neura.net.quic.connect",
                                              {text(), int32(), int64(), text(), text_list(), text(), int64(), int32(),
                                               text(), text(), byte_list()},
                                              connection_result);
+    // Version 2 adds the open-stream and stream lifetime limits.
+    const HostSignature connect_limited_signature{"neura.net.quic.connect", 2,
+                                                  {text(), int32(), int64(), text(), text_list(), text(), int64(),
+                                                   int32(), text(), text(), byte_list(), int64(), int64()},
+                                                  connection_result, uint32()};
     const auto ticket_signature = signature("neura.net.quic.session_ticket", {int64()}, ticket_result);
     const auto open_signature = signature("neura.net.quic.open_stream", {int64(), boolean()}, int64());
+    const HostSignature open_ending_signature{"neura.net.quic.open_stream", 2, {int64(), boolean()},
+                                              tuple({int64(), int32(), int64()}), uint32()};
     const auto accept_stream_signature = signature("neura.net.quic.accept_stream", {int64(), int64()}, stream_result);
     const auto read_signature = signature("neura.net.quic.stream_read", {int64(), int64(), int32(), int64()},
                                           read_result);
@@ -1275,14 +1697,23 @@ void add_quic_services(const QuicAdder& add, const QuicOverlapAdder& overlap, St
     const auto write_signature = signature("neura.net.quic.stream_write",
                                            {int64(), int64(), byte_list(), boolean(), int64()}, write_result);
     const auto close_signature = signature("neura.net.quic.close", {int64(), int64(), text(), int64()}, boolean());
+    const auto release_signature = signature("neura.net.quic.stream_release", {int64(), int64()}, boolean());
 #if defined(NEURA_NVM_TLS) && !defined(OPENSSL_NO_QUIC)
     auto state = tables.quic->state;
     auto services = std::make_shared<Services>(capabilities, prefixes, state);
     BackgroundWork* background = state.get();
     add(listen_signature, [services](const HostRequest& request) { return services->listen(request); }, background);
-    add(open_signature, [services](const HostRequest& request) { return services->open_stream(request); },
+    add(listen_bounded_signature, [services](const HostRequest& request) { return services->listen(request); },
         background);
+    add(listen_limited_signature, [services](const HostRequest& request) { return services->listen(request); },
+        background);
+    add(open_signature, [services](const HostRequest& request) { return services->open_stream(request, false); },
+        background);
+    add(open_ending_signature,
+        [services](const HostRequest& request) { return services->open_stream(request, true); }, background);
     add(ticket_signature, [services](const HostRequest& request) { return services->session_ticket(request); },
+        background);
+    add(release_signature, [services](const HostRequest& request) { return services->stream_release(request); },
         background);
     const auto waiting = [&](HostSignature service,
                              std::variant<HostCompletion, PendingOperation> (Services::*start)(const HostRequest&,
@@ -1296,6 +1727,7 @@ void add_quic_services(const QuicAdder& add, const QuicOverlapAdder& overlap, St
     };
     waiting(accept_signature, &Services::accept);
     waiting(connect_signature, &Services::connect);
+    waiting(connect_limited_signature, &Services::connect);
     waiting(accept_stream_signature, &Services::accept_stream);
     waiting(read_signature, &Services::stream_read);
     waiting(fill_signature, &Services::stream_read);
@@ -1309,10 +1741,14 @@ void add_quic_services(const QuicAdder& add, const QuicOverlapAdder& overlap, St
     const auto begin_unsupported = [unsupported](const HostRequest& request)
         -> std::variant<HostCompletion, PendingOperation> { return unsupported(request); };
     add(listen_signature, unsupported, nullptr);
+    add(listen_bounded_signature, unsupported, nullptr);
+    add(listen_limited_signature, unsupported, nullptr);
     add(open_signature, unsupported, nullptr);
+    add(open_ending_signature, unsupported, nullptr);
     add(ticket_signature, unsupported, nullptr);
-    for (auto service : {accept_signature, connect_signature, accept_stream_signature, read_signature,
-                         fill_signature, write_signature, close_signature}) {
+    add(release_signature, unsupported, nullptr);
+    for (auto service : {accept_signature, connect_signature, connect_limited_signature, accept_stream_signature,
+                         read_signature, fill_signature, write_signature, close_signature}) {
         overlap(std::move(service), unsupported, begin_unsupported, nullptr);
     }
 #endif

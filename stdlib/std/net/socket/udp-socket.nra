@@ -182,10 +182,12 @@ export let UdpSocket = module (
         return Result<Datagram<SocketAddr>>.Ok(new Datagram<SocketAddr>(data, Optional<SocketAddr>.Some(sender)));
     };
 
-    /// @brief The datagrams of a coalesced receive.
+    /// @brief The datagrams of a coalesced receive. Without coalescing the host reports the datagram's own size as
+    /// the segment size, which over IPv6 may pass the largest IPv4 payload; a segment size that covers the whole
+    /// buffer, or that `split` cannot take, means one datagram.
     let split_coalesced = func(received: (uint8[list], string, int, int)) -> uint8[list][list] {
         let (data, text, port, segment_size) = received;
-        if (data.length == 0) {
+        if (data.length == 0 || segment_size < 1 || segment_size >= data.length || segment_size > offload.MaxUdpPayload) {
             let datagrams: uint8[list][list] = new;
             datagrams.append(data);
             return datagrams;

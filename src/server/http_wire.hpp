@@ -102,7 +102,8 @@ private:
 
 // The head checks of RequestDecoder for a head that arrived in another
 // framing (HTTP/2): at most 100 fields (431), exactly one valid `host`
-// (400), a known method (501), an origin-form or "*" target (400),
+// (400), a known method (501), an origin-form or "*" target (400), field
+// values that are UTF-8 (400),
 // Content-Length (400; over S-6, 413) and Expect (417). Returns 0 or the
 // status to answer. On success a Content-Length sets `framing` to
 // ContentLength and `content_length`, repeated equal lengths become one

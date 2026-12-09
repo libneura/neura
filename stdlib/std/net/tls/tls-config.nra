@@ -20,8 +20,9 @@ import * from Std.Core.Unit;
 ///   trailing dot; or that is an IPv4 or IPv6 literal, which SNI does not allow ("Literal IPv4 and IPv6
 ///   addresses are not permitted in HostName"). Internationalized names are given as A-labels (`xn--`);
 /// - a certificate file without its key file or the reverse;
-/// - for a server: no certificate and key, or a server name; for a client: a client-CA file (which only a
-///   server uses to require client certificates);
+/// - for a server: no certificate and key, a server name, or a CA file (a server reads only the client-CA file
+///   of `set_client_ca_file`); for a client: a client-CA file (which only a server uses to require client
+///   certificates);
 /// - a negative handshake timeout.
 ///
 /// Files are paths to PEM files the host reads; they are not opened here. The CA file of a client replaces the
@@ -191,7 +192,8 @@ export let TlsConfig = module (
             name = host_name;
         };
 
-        /// @brief The PEM CA bundle a client trusts instead of the system store.
+        /// @brief The PEM CA bundle a client trusts instead of the system store. `build_server` refuses it: a server
+        /// requires client certificates with `set_client_ca_file`.
         export let set_ca_file = func(path: string) {
             ca = path;
         };
@@ -243,6 +245,12 @@ export let TlsConfig = module (
             }
             if (name.byte_length > 0) {
                 return invalid("a server configuration has no server name");
+            }
+            // A server reads only the client-CA file; a CA file set here would be ignored and the server
+            // would ask for no client certificate.
+            if (ca.byte_length > 0) {
+                return invalid("a server configuration has no CA file; use set_client_ca_file to require client "
+                    + "certificates");
             }
             return Result<TlsConfig>.Ok(new TlsConfig(TlsRole.Server, lowest, highest, protocols, name, ca,
                 certificate, key, client_ca, timeout, offload));

@@ -1,0 +1,133 @@
+// test-options: --max-steps 60000000
+import Std.Net.Realtime.Ws.CloseStatus as close_status;
+import Std.Net.Realtime.Ws.Frame as frames;
+import Std.Net.Realtime.Ws.Handshake as handshake;
+import Std.Net.Realtime.Ws.Message as messages;
+import Mutator as mutator;
+import Std.Core.Optional as optional;
+import Std.Core.Result as results;
+import Std.Text.Strings as strings;
+import Std.Test as test;
+
+// Mutation fuzzing of WebSocket frames, message assembly and close bodies as a server reads a client's frames, and
+// of the opening handshake on both sides (support/mutator.nra). Each input must give Ok or Err, never a trap.
+let WsFuzzTests = module (
+    const Key: string = "dGhlIHNhbXBsZSBub25jZQ==";
+
+    const Request: string = "GET /chat?room=1 HTTP/1.1\r\nHost: server.example.com\r\nUpgrade: websocket\r\n"
+        + "Connection: keep-alive, Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+        + "Origin: http://example.com\r\nSec-WebSocket-Protocol: chat, superchat\r\nSec-WebSocket-Version: 13\r\n"
+        + "Sec-WebSocket-Extensions: permessage-deflate; client_max_window_bits, x-other; a=\"b\"\r\n\r\n";
+
+    const Response: string = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+        + "Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nSec-WebSocket-Protocol: chat\r\n"
+        + "Sec-WebSocket-Extensions: permessage-deflate; server_max_window_bits=10; client_no_context_takeover\r\n\r\n";
+
+    // A masked client frame (key 37 fa 21 3d), with a 16-bit length past 125 bytes.
+    let frame = func(out: uint8[list], first: int, payload: uint8[list]) {
+        last mask: int[] = [55, 250, 33, 61];
+        out.append(first as uint8);
+        if (payload.length > 125) {
+            out.append(254);
+            out.append((payload.length >> 8) as uint8);
+            out.append((payload.length & 255) as uint8);
+        } else {
+            out.append((128 | payload.length) as uint8);
+        }
+        for (let m in mask) {
+            out.append(m as uint8);
+        }
+        for (let i = 0; i < payload.length; i++) {
+            out.append(payload[i] ^ (mask[i % 4] as uint8));
+        }
+    };
+
+    // Text "Hello"; binary "abc" + ping + continuation "def"; 130 binary bytes; close 1000 "bye".
+    let client_frames = func -> uint8[list] {
+        last out: uint8[list] = new;
+        frame(out, 129, strings.to_bytes("Hello"));
+        frame(out, 2, strings.to_bytes("abc"));
+        frame(out, 137, strings.to_bytes("p"));
+        frame(out, 128, strings.to_bytes("def"));
+        frame(out, 130, strings.to_bytes(strings.repeat("z", 130)));
+        frame(out, 136, test.assert_ok<uint8[list]>(close_status.encode_body(1000, "bye")));
+        return out;
+    };
+
+    // Reads every frame, assembling data frames and decoding close bodies; true when all of it was well-formed.
+    let read_frames = func(bytes: uint8[list]) -> bool {
+        last decoder = new frames.FrameDecoder(frames.Role.Server, 4096, 0);
+        last assembler = new messages.MessageAssembler(8192);
+        last random = new mutator.Random(bytes.length as int64);
+        for (let piece in mutator.pieces(bytes, random)) {
+            decoder.push(piece);
+            while (true) {
+                match (decoder.next()) {
+                    results.Result.Ok(next) => {
+                        match (next) {
+                            optional.Optional.Some(f) => {
+                                if (f.opcode == frames.Close) {
+                                    if (results.is_err(close_status.decode_body(f.payload))) {
+                                        return false;
+                                    }
+                                } else if (!f.is_control() && results.is_err(assembler.add(f))) {
+                                    return false;
+                                }
+                            },
+                            optional.Optional.None => {
+                                break;
+                            },
+                        }
+                    },
+                    results.Result.Err(_) => {
+                        return false;
+                    },
+                }
+            }
+        }
+        return true;
+    };
+
+    let server_side = func(bytes: uint8[list]) -> bool {
+        match (handshake.parse_request_head(strings.from_bytes_lossy(bytes))) {
+            results.Result.Ok(head) => {
+                return results.is_ok(handshake.validate_client_request(head));
+            },
+            results.Result.Err(_) => {
+                return false;
+            },
+        }
+    };
+
+    let client_side = func(bytes: uint8[list]) -> bool {
+        last offered: string[list] = new(["chat", "superchat"]);
+        last request = new handshake.ClientRequest("server.example.com", "/chat", Key, offered,
+            "permessage-deflate; client_max_window_bits");
+        match (handshake.parse_response_head(strings.from_bytes_lossy(bytes))) {
+            results.Result.Ok(head) => {
+                return results.is_ok(handshake.validate_server_response(request, head));
+            },
+            results.Result.Err(_) => {
+                return false;
+            },
+        }
+    };
+
+    export let test_frames = func {
+        last seed = client_frames();
+        test.assert(read_frames(seed));
+        test.assert(mutator.run(seed, 1, 1500, 31, read_frames) > 0);
+    };
+
+    export let test_server_handshake = func {
+        last seed = strings.to_bytes(Request);
+        test.assert(server_side(seed));
+        test.assert(mutator.run(seed, 2, 1000, 32, server_side) > 0);
+    };
+
+    export let test_client_handshake = func {
+        last seed = strings.to_bytes(Response);
+        test.assert(client_side(seed));
+        test.assert(mutator.run(seed, 2, 1000, 33, client_side) > 0);
+    };
+);

@@ -8,11 +8,13 @@ let Fields = module:program.Entry (
     let Box = class (
         export let name: string = "box";
     );
+
     let Bare = class (
         export let box: Box?;
         export let count: int?;
         export let label: string = "bare";
     );
+
     let Partial = class (
         export let box: Box?;
         export let note: string?;
@@ -21,12 +23,14 @@ let Fields = module:program.Entry (
             kept = value;
         };
     );
-    let Derived = class : Partial (
+
+    let Derived = class:Partial (
         export let extra: Box?;
         export let init = func() {
             super.init(4);
         };
     );
+
     let Cell = class<T> (
         export let held: T?;
     );
@@ -36,10 +40,10 @@ let Fields = module:program.Entry (
         console.print_line(bare.label + " " + (bare.box == nil).to_string() + " " + (bare.count == nil).to_string());
         let partial = new Partial(3);
         console.print_line(partial.kept.to_string() + " " + (partial.box == nil).to_string() + " "
-                           + (partial.note == nil).to_string());
+            + (partial.note == nil).to_string());
         let derived = new Derived();
         console.print_line(derived.kept.to_string() + " " + (derived.box == nil).to_string() + " "
-                           + (derived.extra == nil).to_string());
+            + (derived.extra == nil).to_string());
         let cell = new Cell<Box>();
         let numbers = new Cell<int>();
         console.print_line((cell.held == nil).to_string() + " " + (numbers.held == nil).to_string());

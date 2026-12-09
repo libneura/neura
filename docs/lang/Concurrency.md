@@ -821,7 +821,7 @@ task 0  root  parked: join of task 1
       $closure662.$invoke at dead.nra:16:33
 ```
 
-This is the dump of a run that ended in a deadlock. Each child is indented below its parent, and a task's frames follow its line, innermost first. A spawned task's innermost caller is the generated `$invoke` method of the function value that `spawn` created. A frame is shown where it resumes, except the innermost frame of a task parked in a `select` or waiting for a started host request, which is shown at the operation that waits: a `select` at its own line, not at the line of the arm whose result it binds when it resumes.
+This is the dump of a run that ended in a deadlock. Each child is indented below its parent, and a task's frames follow its line, innermost first. A spawned task's innermost caller is the generated `$invoke` method of the function value that `spawn` created. A frame is shown where it resumes, except the innermost frame of a task parked in a `select`, which is shown at the `select`'s own line, not at the line of the arm whose result it binds when it resumes; without a source map, at the block of the `select`.
 
 It shows the parent and child tree, each task's spawn site and stack, its wait reason, queue depths and waiter counts for the channel it waits on, pending host requests, and, for a task whose context is cancelled, a `cancellation:` line with the tick of the request. The wait reasons are `running`, `runnable`, `parked: join of task N`, `parked: scope exit, waiting for N tasks`, `parked: send on channel N (...)`, `parked: receive on channel N (...)`, `parked: timer N`, `parked: select of ...`, `parked: host request N`, and `finished`. Without a source map it shows function and block numbers.
 

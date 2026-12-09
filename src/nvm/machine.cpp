@@ -5757,7 +5757,7 @@ std::string Execution::State::frame_text(const FrameStack& stack, std::size_t in
     }
     if (!location.at) {
         return name + (name.empty() ? "" : " at ") + "function " + std::to_string(frame.function) + " block " +
-               std::to_string(frame.block);
+               std::to_string(frames.front().second);
     }
     const auto suffix = location_suffix(location);
     // Without a name the location stands alone: "path:line:column", or
@@ -5766,14 +5766,12 @@ std::string Execution::State::frame_text(const FrameStack& stack, std::size_t in
 }
 
 // The block a parked task's innermost frame waits in, for a task parked in
-// a select or in a request-wait: its frame already names the block it
-// resumes at, which holds the binding of the result (a select's arm, on the
-// arm's line), and the block of the operation is the statement's. Absent
-// for the other states, whose frame is shown where it resumes.
+// a select: its frame already names the block it resumes at, which binds
+// the committed arm's result on the arm's line, and the block of the select
+// is the statement's own. Absent for the other states, whose frame is shown
+// where it resumes.
 std::uint32_t Execution::State::waiting_block(const Task& task) const {
-    if (task.state == TaskState::Selecting || (task.state == TaskState::HostWait && task.started_wait))
-        return task.fault_block;
-    return nvr::absent;
+    return task.state == TaskState::Selecting ? task.fault_block : nvr::absent;
 }
 
 std::string Execution::State::wait_text(std::uint64_t id, const Task& task) const {

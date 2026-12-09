@@ -34,7 +34,7 @@ The following public declarations are taken from the module source; each links t
   True when `token` may have been recorded within the window, without recording it. Err only when the clock fails. Tagged `.NoDiscard`.
 - **ReplayFilter.ReplayFilter** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/replay-filter.nra#L116)
   Text such as "ReplayFilter(4096 bits, 4 hashes)". The seed is not shown.
-- **ReplayFilter** · [`export let create = func(bits: int64, hashes: int, seed: uint8[list], clock: Clock, window: Duration) -> ReplayFilter`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/replay-filter.nra#L141)
+- **ReplayFilter** · [`export let create = func(bits: int64, hashes: int, seed: uint8[list], clock: Clock, window: Duration) -> ReplayFilter`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/replay-filter.nra#L143)
   A filter of `bits` bits and `hashes` probes with the server's secret `seed` and a replay window. Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 

@@ -18,19 +18,19 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **QuicEndpoint** · [`export let QuicEndpoint = class implements Listener<SocketAddr, QuicConnection>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/quic-endpoint.nra#L29)
+- **QuicEndpoint** · [`export let QuicEndpoint = class implements Listener<SocketAddr, QuicConnection>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/quic-endpoint.nra#L37)
   A listening QUIC endpoint. Made by `bind` of this module; its constructor is internal. Tagged `.Final`, `.Immutable`.
-- **QuicEndpoint.QuicEndpoint** · [`export let address = func -> SocketAddr`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/quic-endpoint.nra#L50)
+- **QuicEndpoint.QuicEndpoint** · [`export let address = func -> SocketAddr`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/quic-endpoint.nra#L58)
   The bound address.
-- **QuicEndpoint.QuicEndpoint** · [`export let accept = func -> Result<QuicConnection>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/quic-endpoint.nra#L55)
+- **QuicEndpoint.QuicEndpoint** · [`export let accept = func -> Result<QuicConnection>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/quic-endpoint.nra#L63)
   Waits for the next connection and completes its handshake within the configured handshake timeout (`Listener`). Tagged `.NoDiscard`.
-- **QuicEndpoint.QuicEndpoint** · [`export let accept_within = func(timeout: Duration) -> Result<QuicConnection>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/quic-endpoint.nra#L60)
+- **QuicEndpoint.QuicEndpoint** · [`export let accept_within = func(timeout: Duration) -> Result<QuicConnection>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/quic-endpoint.nra#L68)
   As `accept`, within `timeout` (zero: none). A separate name, because `accept` implements `Listener` and an overload group cannot. Tagged `.NoDiscard`. Since 0.3.1.
-- **QuicEndpoint.QuicEndpoint** · [`export let close = func -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/quic-endpoint.nra#L64)
+- **QuicEndpoint.QuicEndpoint** · [`export let close = func -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/quic-endpoint.nra#L72)
   Closes the endpoint and every connection it accepted, and releases the port.
-- **QuicEndpoint.QuicEndpoint** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/quic-endpoint.nra#L72)
+- **QuicEndpoint.QuicEndpoint** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/quic-endpoint.nra#L80)
   Text such as "QuicEndpoint(0.0.0.0:443)".
-- **QuicEndpoint** · [`export let bind = func(address: SocketAddr, config: QuicConfig) -> Result<QuicEndpoint>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/quic-endpoint.nra#L104)
+- **QuicEndpoint** · [`export let bind = func(address: SocketAddr, config: QuicConfig) -> Result<QuicEndpoint>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/quic-endpoint.nra#L112)
   Listens for QUIC on `address` (port 0 asks for a free port) with a server configuration. Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 

@@ -175,7 +175,9 @@ void mutate_bytes(Random& random, Bytes& bytes, const std::vector<Bytes>& seeds,
                 if (other.empty()) break;
                 const auto from = static_cast<std::size_t>(random.below(other.size()));
                 const auto position = at();
-                const auto n = std::min({other.size() - from, bytes.size() - position, std::size_t{1} + random.below(16)});
+                // The type is named: uint64_t and size_t are different types on macOS.
+                const auto n = std::min<std::size_t>({other.size() - from, bytes.size() - position,
+                                                      std::size_t{1} + static_cast<std::size_t>(random.below(16))});
                 std::copy_n(other.begin() + static_cast<std::ptrdiff_t>(from), n, bytes.begin() + static_cast<std::ptrdiff_t>(position));
             }
             break;

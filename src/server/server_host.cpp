@@ -13,6 +13,7 @@
 #include "server/json_line.hpp"
 #include "server/request_worker.hpp"
 #include "server/sql_host.hpp"
+#include "server/worker_calls.hpp"
 #include "server/worker_messages.hpp"
 #include "server/worker_zygote.hpp"
 #include "util/sha256.hpp"
@@ -1414,98 +1415,30 @@ private:
         }
     }
 
-    // A call of the worker: operation 1, a configuration lookup (the file and
-    // command-line values, overridden by the environment variable
-    // <prefix><key>); operation 2, a metric.
+    // A call of the worker that is not SQL (worker_calls.hpp): a
+    // configuration lookup gives the environment variable <prefix><key>,
+    // unless it holds a secret of the host, or else the file and
+    // command-line value.
     std::vector<std::uint8_t> answer_call(const std::vector<std::uint8_t>& body) {
-        const auto get = [&](std::size_t at) {
-            std::uint32_t value = 0;
-            for (int i = 0; i < 4; ++i) value |= static_cast<std::uint32_t>(body[at + i]) << (8 * i);
+        const auto lookup = [&](const std::string& key) {
+            std::optional<std::string> value;
+            if (options_.env_prefix) {
+#ifdef _WIN32
+                // GetEnvironmentVariableW (W18): names match without case,
+                // and a value that is not text is left out.
+                std::error_code error;
+                value = neura::platform::get_env(*options_.env_prefix + key, error);
+#else
+                if (const char* text = std::getenv((*options_.env_prefix + key).c_str())) value = text;
+#endif
+                if (secret_variable(*options_.env_prefix + key)) value.reset();
+            }
+            if (!value) {
+                if (const auto found = options_.config.find(key); found != options_.config.end()) value = found->second;
+            }
             return value;
         };
-        std::vector<std::uint8_t> out;
-        out.reserve(64);
-        const auto put = [&](std::uint32_t value) {
-            for (int i = 0; i < 4; ++i) out.push_back(static_cast<std::uint8_t>(value >> (8 * i)));
-        };
-        const std::uint32_t call = body.size() >= 4 ? get(0) : 0;
-        put(call);
-        const std::uint32_t operation = body.size() >= 8 ? get(4) : 0;
-        if (operation == metric_operation) {
-            // uint32 kind, int64 value, text name.
-            if (body.size() < 24 || body.size() != 24 + std::size_t{get(20)}) {
-                put(neura::nvm::host_error::invalid_input);
-                return out;
-            }
-            const auto kind = get(8);
-            std::uint64_t bits = 0;
-            for (int i = 0; i < 8; ++i) bits |= static_cast<std::uint64_t>(body[12 + i]) << (8 * i);
-            const auto value = static_cast<std::int64_t>(bits);
-            const std::string name(reinterpret_cast<const char*>(body.data()) + 24, get(20));
-            if (!neura::nvm::valid_metric_name(name) || (kind != 1 && kind != 2) || (kind == 1 && value < 0)) {
-                put(neura::nvm::host_error::invalid_input);
-                return out;
-            }
-            std::lock_guard lock(metrics_mutex_);
-            auto& entry = application_metrics_[name];
-            if (entry.kind != 0 && entry.kind != kind) {
-                put(neura::nvm::host_error::invalid_input);
-                return out;
-            }
-            if (application_metrics_.size() > max_application_metrics) {
-                application_metrics_.erase(name);
-                put(neura::nvm::host_error::too_large);
-                return out;
-            }
-            entry.kind = kind;
-            // A counter saturates at the largest int64: it only grows (its
-            // amounts are at least 0), and no sum may wrap.
-            if (kind == 1) {
-                entry.value = value > std::numeric_limits<std::int64_t>::max() - entry.value
-                    ? std::numeric_limits<std::int64_t>::max() : entry.value + value;
-            } else {
-                entry.value = value;
-            }
-            put(0);
-            return out;
-        }
-        if (body.size() < 12 || operation != config_operation || body.size() != 12 + std::size_t{get(8)}) {
-            put(neura::nvm::host_error::invalid_input);
-            out.push_back(0);
-            put(0);
-            return out;
-        }
-        const std::string key(reinterpret_cast<const char*>(body.data()) + 12, get(8));
-        std::optional<std::string> value;
-        // SQL settings and passwords stay in the host.
-        if (key.starts_with("sql.")) {
-            put(0);
-            out.push_back(0);
-            put(0);
-            return out;
-        }
-        if (options_.env_prefix) {
-#ifdef _WIN32
-            // GetEnvironmentVariableW (W18): names match without case, and
-            // a value that is not text is left out.
-            std::error_code error;
-            value = neura::platform::get_env(*options_.env_prefix + key, error);
-#else
-            if (const char* text = std::getenv((*options_.env_prefix + key).c_str())) value = text;
-#endif
-            // A variable that holds a secret of the host stays there.
-            if (secret_variable(*options_.env_prefix + key)) value.reset();
-        }
-        if (!value) {
-            if (const auto found = options_.config.find(key); found != options_.config.end()) value = found->second;
-        }
-        put(0);
-        out.push_back(value ? 1 : 0);
-        put(value ? static_cast<std::uint32_t>(value->size()) : 0);
-        if (value) {
-            for (const char c : *value) out.push_back(static_cast<std::uint8_t>(c));
-        }
-        return out;
+        return worker::answer_call(body, lookup, application_metrics_, metrics_mutex_);
     }
 
     void count_response(int status) {
@@ -1863,16 +1796,9 @@ private:
         std::atomic<std::uint64_t> abnormal{0};
         std::atomic<std::uint64_t> retried{0};
     };
-    struct ApplicationMetric {
-        std::uint32_t kind = 0; // 1 counter, 2 gauge
-        std::int64_t value = 0;
-    };
-    static constexpr std::uint32_t config_operation = 1;
-    static constexpr std::uint32_t metric_operation = 3; // 2 is SQL (the sql-providers branch)
-    static constexpr std::size_t max_application_metrics = 1024;
     Metrics metrics_;
     std::mutex metrics_mutex_;
-    std::map<std::string, ApplicationMetric, std::less<>> application_metrics_;
+    worker::MetricTable application_metrics_;
     std::atomic<bool> ready_for_requests_{false};
 
     std::mutex log_mutex_;

@@ -666,6 +666,66 @@ def test_hostile_worker(args, image):
         host.stop()
 
 
+def read_response(sock):
+    """One HTTP/1.1 response with a Content-Length: (status, body)."""
+    data = b""
+    while b"\r\n\r\n" not in data:
+        chunk = sock.recv(65536)
+        if not chunk:
+            return 0, data
+        data += chunk
+    head, _, body = data.partition(b"\r\n\r\n")
+    length = [int(line.split(b":")[1]) for line in head.split(b"\r\n") if line.lower().startswith(b"content-length:")]
+    while length and len(body) < length[0]:
+        chunk = sock.recv(65536)
+        if not chunk:
+            break
+        body += chunk
+    return status_of(head), body
+
+
+def test_worker_answers(args, image):
+    if PROTOCOL == "h2c":
+        return  # The same host code; one HTTP/1.1 connection shows the order plainly.
+    # A worker's response frames carry no request identifier: a worker
+    # channel serves one request, and it is closed when that request ends.
+    # A worker that sends a whole response and then another: the client gets
+    # the first, and the next request on the same connection gets its own
+    # answer from a new worker, never the second.
+    env = dict(os.environ, NEURA_SERVER_TEST_HOSTILE_WORKER="1")
+    host = Host(args, image, "--request-timeout", "3", "--max-workers", "2", env=env)
+    try:
+        for _ in range(5):
+            with socket.create_connection(("127.0.0.1", host.port), timeout=15) as sock:
+                sock.sendall(b"GET /hostile?two-responses HTTP/1.1\r\nHost: x\r\n\r\n")
+                status, body = read_response(sock)
+                check((status, body) == (200, b"first"), f"two responses: the first answer was {status} {body!r}")
+                sock.sendall(b"GET /hello HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
+                status, body = read_response(sock)
+                check(status == 200 and b"second" not in body, f"two responses: the next answer was {status} {body!r}")
+                check(read_until_close(sock) == b"", "two responses: more bytes after the next answer")
+    finally:
+        host.stop()
+    # Workers that send a whole response while idle, before any Assign: a
+    # ready worker found readable is discarded; one the host started for the
+    # request answers that request only. Each answer names its worker, and no
+    # two requests get one worker's answer.
+    env = dict(os.environ, NEURA_SERVER_TEST_HOSTILE_WORKER="idle")
+    host = Host(args, image, "--ready-workers", "2", "--max-workers", "4", env=env)
+    try:
+        answers = []
+        for _ in range(8):
+            status, _, body = request(host.port, "GET", "/hello")
+            check(status in (200, 500), f"idle answers: status {status}")
+            if status == 200:
+                check(body.startswith(b"idle "), f"idle answers: {body!r}")
+                answers.append(body)
+        check(answers, "idle answers: no request got a worker's early answer")
+        check(len(answers) == len(set(answers)), f"idle answers: one worker answered twice: {answers}")
+    finally:
+        host.stop()
+
+
 def test_confinement(args, image):
     # The host is not dumpable: its user's other processes cannot read its
     # memory or environment. Workers and the zygote have no_new_privs; with
@@ -1509,7 +1569,7 @@ def main():
              test_deadline_from_head, test_keep_alive_latency, test_admin, test_dead_ready_worker, test_refused_assignment, test_zygote_restart,
              test_process_bound, test_drain_completes_responses, test_startup_check, test_host_memory_failure, test_record_replay, test_without_host, test_tls,
              test_http2_curl, test_http2_streams, test_http2_reload, test_windows_commands, test_worker_environment,
-             test_slow_bodies, test_out_of_descriptors, test_hostile_worker,
+             test_slow_bodies, test_out_of_descriptors, test_hostile_worker, test_worker_answers,
              test_confinement]
     # These read /proc or need the worker zygote, which exists on Linux only
     # (docs/runtime/ServerHost.md, "Worker start").

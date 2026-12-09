@@ -244,6 +244,7 @@ server-http-tls
 server-http-wire
 server-sql
 server-sql-postgres | not run: its PostgreSQL servers run in Docker, which the macOS runners lack
+server-worker-call-fuzz
 server-worker-channel
 server-worker-wire
 service-unit-environment

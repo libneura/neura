@@ -5,7 +5,7 @@ import Std.Program as program;
 let Text = class (
     export static let value: string = read_pending();
 
-    static let read_pending = func -> string => value;
+    static const read_pending = func -> string => value;
 );
 
 let App = module:program.Entry (

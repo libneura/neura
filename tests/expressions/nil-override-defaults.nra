@@ -5,9 +5,9 @@ let Entry = class (
     export last ready = true;
 );
 
-let call_derived = func(value: Derived) -> bool => value.find();
-let call_implementation = func(value: Implementation) -> bool => value.find();
-let call_inherited = func(value: InheritedImplementation) -> bool => value.find();
+const call_derived = func(value: Derived) -> bool => value.find();
+const call_implementation = func(value: Implementation) -> bool => value.find();
+const call_inherited = func(value: InheritedImplementation) -> bool => value.find();
 
 let Base = class (
     export let find = func(key: Entry = nil) -> bool => key == nil;

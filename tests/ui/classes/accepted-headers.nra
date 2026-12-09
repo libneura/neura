@@ -36,7 +36,7 @@ let Body = class (
 // A default that holds a string with ';' keeps the group a header.
 let Page = class (note: string = "a; b");
 
-let use = func {
+const use = func {
     let p = new Point(1, 2);
     let s = new Session(7);
     s.rename("ada");

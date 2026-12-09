@@ -17,8 +17,8 @@ import * from Std.Core.Ordering;
 .Since("0.1.0")
 export let Path = module (
     /// @brief An immutable normalized path with lexical operations independent of the filesystem.
-    .[Final, Immutable, ThreadSafe]
-    export let Path = class implements Comparable<Path> (
+    .[Immutable, ThreadSafe]
+    export const Path = class implements Comparable<Path> (
         /// @brief The normalized slash-separated path text.
         last text: string;
 
@@ -28,7 +28,7 @@ export let Path = module (
         export last is_absolute: bool;
 
         /// @brief Normalizes `raw`; Path.of is the usual spelling.
-        export let init = func(raw: string) {
+        export const init = func(raw: string) {
             text = normalize(raw);
             is_absolute = absolute_text(text);
         };
@@ -36,7 +36,7 @@ export let Path = module (
         /// @brief This path followed by the components of `other`; an absolute `other` (starting with `/` or a
         /// drive root) replaces it.
         .Pure
-        export let join = func(other: string) -> Path {
+        export const join = func(other: string) -> Path {
             if (absolute_text(other)) {
                 return new(other);
             }
@@ -49,7 +49,7 @@ export let Path = module (
 
         /// @brief The path without its last component, or nil for a root, `.`, and a single relative component.
         .Pure
-        export let parent = func -> Path {
+        export const parent = func -> Path {
             last parts = split(text);
             if (parts.length == 0) {
                 return nil;
@@ -63,7 +63,7 @@ export let Path = module (
 
         /// @brief The last component; None for a root, `.`, and a path ending in `..`.
         .Pure
-        export let file_name = func -> optional.Optional<string> {
+        export const file_name = func -> optional.Optional<string> {
             last parts = split(text);
             if (parts.length == 0 || parts[parts.length - 1] == "..") {
                 return optional.Optional<string>.None;
@@ -73,7 +73,7 @@ export let Path = module (
 
         /// @brief The file name without its extension.
         .Pure
-        export let stem = func -> optional.Optional<string> {
+        export const stem = func -> optional.Optional<string> {
             return match (file_name()) {
                 optional.Optional.Some(name) => optional.Optional<string>.Some(name.slice(0, stem_end(name))),
                 optional.Optional.None => optional.Optional<string>.None,
@@ -83,7 +83,7 @@ export let Path = module (
         /// @brief The text after the last `.` of the file name, when that dot is not the name's first
         /// character.
         .Pure
-        export let extension = func -> optional.Optional<string> {
+        export const extension = func -> optional.Optional<string> {
             match (file_name()) {
                 optional.Optional.Some(name) => {
                     last end = stem_end(name);
@@ -101,7 +101,7 @@ export let Path = module (
         /// @brief The components in order, starting with the root ("/", or a drive root such as "C:/") for an
         /// absolute path. The path `.` has none.
         .Pure
-        export let components = func -> string[list] {
+        export const components = func -> string[list] {
             last parts = split(text);
             return unless (is_absolute) parts;
             last all: string[list] = new([root_of(text)]);
@@ -114,7 +114,7 @@ export let Path = module (
         /// @brief Removes each `..` together with the component before it, without consulting the file system.
         /// `..` directly below a root is removed; leading `..` of a relative path are kept.
         .Pure
-        export let resolve_lexically = func -> Path {
+        export const resolve_lexically = func -> Path {
             last kept: string[list] = new;
             for (let part in split(text)) {
                 if (part == "..") {
@@ -133,7 +133,7 @@ export let Path = module (
         /// @brief True when both paths have the same root, or both are relative, and every component of `other`
         /// begins this path.
         .Pure
-        export let starts_with = func(other: Path) -> bool {
+        export const starts_with = func(other: Path) -> bool {
             last base = other.to_string();
             if (root_of(text) != root_of(base)) {
                 return false;
@@ -157,7 +157,7 @@ export let Path = module (
         /// root (one is absolute and the other relative, or their roots differ, as `C:/` and `D:/` or `/` do) or
         /// when `base` has a `..` component after the common part.
         .Pure
-        export let relative_to = func(base: Path) -> Path {
+        export const relative_to = func(base: Path) -> Path {
             last base_text = base.to_string();
             if (root_of(text) != root_of(base_text)) {
                 return nil;
@@ -187,11 +187,11 @@ export let Path = module (
 
         /// @brief Orders paths lexicographically by their normalized UTF-8 bytes.
         .Pure
-        export let compare_to = func(other: Path) -> Ordering => compare_text(text, other.to_string());
+        export const compare_to = func(other: Path) -> Ordering => compare_text(text, other.to_string());
 
         /// @brief Tests equality of the normalized path text.
         /// Reading the argument can run its class hook.
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is that: Path) {
                 return false;
             }
@@ -200,11 +200,11 @@ export let Path = module (
 
         /// @brief Hashes the normalized path text.
         .Pure
-        export override let hash_code = func -> uint32 => text.hash_code();
+        export override const hash_code = func -> uint32 => text.hash_code();
 
         /// @brief Returns the normalized path text.
         .Pure
-        export override let to_string = func -> string => text;
+        export override const to_string = func -> string => text;
     );
 
     /// @brief Constructs a path and normalizes its separators and dot components.

@@ -1,9 +1,9 @@
 // Edge case 32: a name bound twice in one pattern.
 import * from Std.Core.Optional;
-let Shape = enum (Dot, Line(int), Box { size: (int, int), label: Optional<string> });
-let Tree = enum (Leaf(int), Node(Tree, Tree));
-let Light = enum (Red, Yellow, Green);
-let Pair = enum (Two(int, int));
-let first = func(pair: Pair) -> int => match (pair) {
+const Shape = enum (Dot, Line(int), Box { size: (int, int), label: Optional<string> });
+const Tree = enum (Leaf(int), Node(Tree, Tree));
+const Light = enum (Red, Yellow, Green);
+const Pair = enum (Two(int, int));
+const first = func(pair: Pair) -> int => match (pair) {
     Pair.Two(length, length) => length,
 };

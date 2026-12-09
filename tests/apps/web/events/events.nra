@@ -15,18 +15,18 @@ const EventStyles = css {
     #pad { width: 100px; height: 100px; }
 };
 
-let flags = func(modifiers: ui.Modifiers) -> string =>
+const flags = func(modifiers: ui.Modifiers) -> string =>
     (if (modifiers.alt) "alt " else "") + (if (modifiers.ctrl) "ctrl " else "") + (if (modifiers.meta) "meta " else "")
     + (if (modifiers.shift) "shift " else "");
 
-let pointer_kind = func(kind: ui.PointerKind) -> string => match (kind) {
+const pointer_kind = func(kind: ui.PointerKind) -> string => match (kind) {
     ui.PointerKind.Mouse => "mouse",
     ui.PointerKind.Pen => "pen",
     ui.PointerKind.Touch => "touch",
     ui.PointerKind.Other => "other",
 };
 
-let say = func(line: string) {
+const say = func(line: string) {
     console.print_line(line);
 };
 
@@ -55,7 +55,7 @@ let empty_view = html(text: string) {
     <p>{text}</p>
 };
 
-let spare = func(name: string) -> ui.Component =>
+const spare = func(name: string) -> ui.Component =>
     ui.component<string>(new ui.State<string>(name), new func(text: string) -> ui.View => empty_view(text));
 
 let Main = module:program.Entry (

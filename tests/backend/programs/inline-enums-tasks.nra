@@ -10,9 +10,9 @@ import Std.Concurrent.Parallel as parallel;
 import Std.Core.Error as error;
 import Std.Core.Optional as optional;
 
-let Reading = enum (Missing, Value(int), Labelled(string, int), Real(float64), Nested(optional.Optional<int>));
+const Reading = enum (Missing, Value(int), Labelled(string, int), Real(float64), Nested(optional.Optional<int>));
 
-let describe = func(reading: Reading) -> string => match (reading) {
+const describe = func(reading: Reading) -> string => match (reading) {
     Reading.Missing => "missing",
     Reading.Value(value) => "value " + value.to_string(),
     Reading.Labelled(label, value) => label + " " + value.to_string(),
@@ -20,7 +20,7 @@ let describe = func(reading: Reading) -> string => match (reading) {
     Reading.Nested(inner) => "nested " + optional.value_or<int>(inner, -1).to_string(),
 };
 
-let measure = func(seed: int) -> Reading {
+const measure = func(seed: int) -> Reading {
     if (seed < 0) {
         return Reading.Missing;
     }
@@ -30,7 +30,7 @@ let measure = func(seed: int) -> Reading {
     return Reading.Value(seed * 3);
 };
 
-let wrap = func(reading: Reading) -> Reading => match (reading) {
+const wrap = func(reading: Reading) -> Reading => match (reading) {
     Reading.Value(value) => Reading.Nested(optional.Optional<int>.Some(value)),
     _ => reading,
 };

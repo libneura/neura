@@ -28,7 +28,7 @@ import Std.Crypto.Internal.Words as words;
 export let SlhDsa = module (
     /// @brief The parameter sets of FIPS 205, section 11.
     .Since("0.3.0")
-    export let ParameterSet = enum (
+    export const ParameterSet = enum (
         Sha2_128s, Sha2_128f, Sha2_192s, Sha2_192f, Sha2_256s, Sha2_256f,
         Shake128s, Shake128f, Shake192s, Shake192f, Shake256s, Shake256f
     );
@@ -92,15 +92,15 @@ export let SlhDsa = module (
     let invalid_key = func<T>(text: string) -> Result<T> => Result<T>.Err(error.custom("crypto.invalid_key", text));
 
     /// @brief An SLH-DSA public key (PK.seed || PK.root). Equal keys have equal bytes.
-    .[Final, Since("0.3.0")]
-    export let SlhDsaPublicKey = class (
+    .[Since("0.3.0")]
+    export const SlhDsaPublicKey = class (
         /// @brief The parameter set.
         export last parameter_set: ParameterSet;
         last encoded: uint8[list];
 
         /// @brief Copies the encoded key; a wrong length traps with `invalid argument` (use
         /// `SlhDsa.parse_public_key` for keys from outside the program).
-        export let init = func(set: ParameterSet, bytes: uint8[list]) {
+        export const init = func(set: ParameterSet, bytes: uint8[list]) {
             crypto_policy.require(Algorithm.SlhDsa);
             if (bytes.length != public_key_length(set)) {
                 trap_with_message("invalid argument: " + name(set) + " public key must be "
@@ -112,9 +112,9 @@ export let SlhDsa = module (
 
         /// @brief A copy of the encoded key.
         .NoDiscard
-        export let to_bytes = func -> uint8[list] => words.copy(encoded);
+        export const to_bytes = func -> uint8[list] => words.copy(encoded);
 
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is key: SlhDsaPublicKey) {
                 return false;
             }
@@ -130,7 +130,7 @@ export let SlhDsa = module (
             return true;
         };
 
-        export override let hash_code = func -> uint32 {
+        export override const hash_code = func -> uint32 {
             let h: uint32 = hashing.combine(23, (parameter_set as int) as uint32);
             for (let b in encoded) {
                 h = hashing.combine(h, b as uint32);
@@ -138,21 +138,21 @@ export let SlhDsa = module (
             return h;
         };
 
-        export override let to_string = func -> string =>
+        export override const to_string = func -> string =>
             "SlhDsaPublicKey(" + name(parameter_set) + ", " + encoded.length.to_string() + " bytes)";
     );
 
     /// @brief An SLH-DSA private key (SK.seed || SK.prf || PK.seed || PK.root) in secret memory. `to_string`
     /// never prints it.
-    .[Final, Since("0.3.0")]
-    export let SlhDsaPrivateKey = class implements PrivateKey<SlhDsaSigner> (
+    .[Since("0.3.0")]
+    export const SlhDsaPrivateKey = class implements PrivateKey<SlhDsaSigner> (
         /// @brief The parameter set.
         export last parameter_set: ParameterSet;
         last material: SecretBytes;
 
         /// @brief Copies the encoded key; a wrong length traps with `invalid argument`. PK.root is taken as
         /// given: recomputing it costs as much as key generation (use `SlhDsa.key_pair_from_seed` to derive it).
-        export let init = func(set: ParameterSet, bytes: uint8[list]) {
+        export const init = func(set: ParameterSet, bytes: uint8[list]) {
             crypto_policy.require(Algorithm.SlhDsa);
             if (bytes.length != private_key_length(set)) {
                 trap_with_message("invalid argument: " + name(set) + " private key must be "
@@ -162,23 +162,23 @@ export let SlhDsa = module (
             material = new(bytes);
         };
 
-        export let expose = func -> uint8[list] => material.expose();
-        export let wipe = func => material.wipe();
-        export let is_wiped = func -> bool => material.is_wiped();
-        export let lock = func => material.lock();
+        export const expose = func -> uint8[list] => material.expose();
+        export const wipe = func => material.wipe();
+        export const is_wiped = func -> bool => material.is_wiped();
+        export const lock = func => material.lock();
 
         /// @brief PK.seed || PK.root, the second half of the key.
-        export let public_key_bytes = func -> uint8[list] {
+        export const public_key_bytes = func -> uint8[list] {
             last n = security_bytes(parameter_set);
             return words.slice(material.expose(), 2 * n, 4 * n);
         };
 
         /// @brief The matching public key.
         .NoDiscard
-        export let public_key = func -> SlhDsaPublicKey => new(parameter_set, public_key_bytes());
+        export const public_key = func -> SlhDsaPublicKey => new(parameter_set, public_key_bytes());
 
         /// @brief A fixed placeholder, never the key.
-        export override let to_string = func -> string => "SlhDsaPrivateKey(<redacted>)";
+        export override const to_string = func -> string => "SlhDsaPrivateKey(<redacted>)";
     );
 
     /// @brief slh_keygen_internal (FIPS 205, Algorithm 18) from the three n-byte seeds; another length traps.
@@ -242,15 +242,15 @@ export let SlhDsa = module (
     };
 
     /// @brief Signs with an SLH-DSA private key. `sign` is hedged pure SLH-DSA with an empty context.
-    .[Final, Since("0.3.0")]
-    export let SlhDsaSigner = class implements Signer<SlhDsaPrivateKey, uint8[list]> (
+    .[Since("0.3.0")]
+    export const SlhDsaSigner = class implements Signer<SlhDsaPrivateKey, uint8[list]> (
         last key: SlhDsaPrivateKey;
         last engine: core.Engine;
         let generator: drbg.ChaCha20Drbg;
         let has_generator: bool = false;
 
         /// @brief A signer over the key, with `addrnd` from `Entropy.os_bytes` or from the given generator.
-        export let init = func(private_key: SlhDsaPrivateKey) {
+        export const init = func(private_key: SlhDsaPrivateKey) {
             crypto_policy.require(Algorithm.SlhDsa);
             key = private_key;
             engine = engine_of(private_key.parameter_set);
@@ -263,9 +263,9 @@ export let SlhDsa = module (
         };
 
         /// @brief `SlhDsa`.
-        export let algorithm = func -> Algorithm => Algorithm.SlhDsa;
+        export const algorithm = func -> Algorithm => Algorithm.SlhDsa;
 
-        let check = func(context: uint8[list], addrnd: uint8[list]) {
+        const check = func(context: uint8[list], addrnd: uint8[list]) {
             if (context.length > 255) {
                 trap_with_message("invalid argument: an SLH-DSA context string is at most 255 bytes");
             }
@@ -274,7 +274,7 @@ export let SlhDsa = module (
             }
         };
 
-        let random_addrnd = func -> Result<uint8[list]> {
+        const random_addrnd = func -> Result<uint8[list]> {
             if (has_generator) {
                 return Result<uint8[list]>.Ok(generator.fill(engine.n));
             }
@@ -284,21 +284,21 @@ export let SlhDsa = module (
         /// @brief slh_sign_internal (FIPS 205, Algorithm 19) over a formatted message M' with the given n-byte
         /// addrnd (PK.seed for the deterministic variant).
         .NoDiscard
-        export let sign_internal = func(message_prime: uint8[list], addrnd: uint8[list]) -> uint8[list] {
+        export const sign_internal = func(message_prime: uint8[list], addrnd: uint8[list]) -> uint8[list] {
             check(new, addrnd);
             return engine.sign(message_prime, key.expose(), addrnd);
         };
 
         /// @brief slh_sign (FIPS 205, Algorithm 22) with the context string and the given n-byte addrnd.
         .NoDiscard
-        export let sign_with = func(message: uint8[list], context: uint8[list], addrnd: uint8[list]) -> uint8[list] {
+        export const sign_with = func(message: uint8[list], context: uint8[list], addrnd: uint8[list]) -> uint8[list] {
             check(context, addrnd);
             return engine.sign(prehash.formatted(0, context, message), key.expose(), addrnd);
         };
 
         /// @brief The deterministic variant of slh_sign: addrnd is PK.seed.
         .NoDiscard
-        export let sign_deterministic = func(message: uint8[list], context: uint8[list]) -> uint8[list] {
+        export const sign_deterministic = func(message: uint8[list], context: uint8[list]) -> uint8[list] {
             last n = engine.n;
             return sign_with(message, context, words.slice(key.expose(), 2 * n, 3 * n));
         };
@@ -306,7 +306,7 @@ export let SlhDsa = module (
         /// @brief hash_slh_sign (FIPS 205, Algorithm 23) with the pre-hash function `hash` (one of the SHA-2,
         /// SHA-3 and SHAKE algorithms of Std.Crypto.Hash) and the given n-byte addrnd.
         .NoDiscard
-        export let sign_prehash_with = func(message: uint8[list], context: uint8[list], hash: Algorithm,
+        export const sign_prehash_with = func(message: uint8[list], context: uint8[list], hash: Algorithm,
             addrnd: uint8[list]) -> uint8[list] {
             check(context, addrnd);
             return engine.sign(prehash.formatted(1, context, prehash.digest_info(hash, message)), key.expose(), addrnd);
@@ -314,7 +314,7 @@ export let SlhDsa = module (
 
         /// @brief The deterministic variant of hash_slh_sign.
         .NoDiscard
-        export let sign_prehash_deterministic = func(message: uint8[list], context: uint8[list], hash: Algorithm)
+        export const sign_prehash_deterministic = func(message: uint8[list], context: uint8[list], hash: Algorithm)
             -> uint8[list] {
             last n = engine.n;
             return sign_prehash_with(message, context, hash, words.slice(key.expose(), 2 * n, 3 * n));
@@ -322,7 +322,7 @@ export let SlhDsa = module (
 
         /// @brief Hedged slh_sign with the context string. Fails when the entropy source fails.
         .NoDiscard
-        export let try_sign = func(message: uint8[list], context: uint8[list]) -> Result<uint8[list]> {
+        export const try_sign = func(message: uint8[list], context: uint8[list]) -> Result<uint8[list]> {
             match (random_addrnd()) {
                 Result.Ok(addrnd) => {
                     return Result<uint8[list]>.Ok(sign_with(message, context, addrnd));
@@ -335,7 +335,7 @@ export let SlhDsa = module (
 
         /// @brief Hedged hash_slh_sign. Fails when the entropy source fails.
         .NoDiscard
-        export let try_sign_prehash = func(message: uint8[list], context: uint8[list], hash: Algorithm) -> Result<uint8[list]> {
+        export const try_sign_prehash = func(message: uint8[list], context: uint8[list], hash: Algorithm) -> Result<uint8[list]> {
             match (random_addrnd()) {
                 Result.Ok(addrnd) => {
                     return Result<uint8[list]>.Ok(sign_prehash_with(message, context, hash, addrnd));
@@ -348,7 +348,7 @@ export let SlhDsa = module (
 
         /// @brief Hedged pure SLH-DSA with an empty context. Traps with `unavailable: ...` when the entropy
         /// source fails; `try_sign` returns that failure instead.
-        export let sign = func(message: uint8[list]) -> uint8[list] {
+        export const sign = func(message: uint8[list]) -> uint8[list] {
             match (try_sign(message, new)) {
                 Result.Ok(signature) => {
                     return signature;
@@ -359,31 +359,31 @@ export let SlhDsa = module (
             }
         };
 
-        export override let to_string = func -> string => "SlhDsaSigner(<redacted>)";
+        export override const to_string = func -> string => "SlhDsaSigner(<redacted>)";
     );
 
     /// @brief Verifies SLH-DSA signatures under a public key. `verify` is pure SLH-DSA with an empty context.
     /// A signature of the wrong length, a context longer than 255 bytes, or a failed check gives false.
-    .[Final, Since("0.3.0")]
-    export let SlhDsaVerifier = class implements Verifier<SlhDsaPublicKey, uint8[list]> (
+    .[Since("0.3.0")]
+    export const SlhDsaVerifier = class implements Verifier<SlhDsaPublicKey, uint8[list]> (
         last key: SlhDsaPublicKey;
         last engine: core.Engine;
 
         /// @brief A verifier for the public key.
-        export let init = func(public_key: SlhDsaPublicKey) {
+        export const init = func(public_key: SlhDsaPublicKey) {
             crypto_policy.require(Algorithm.SlhDsa);
             key = public_key;
             engine = engine_of(public_key.parameter_set);
         };
 
         /// @brief `SlhDsa`.
-        export let algorithm = func -> Algorithm => Algorithm.SlhDsa;
+        export const algorithm = func -> Algorithm => Algorithm.SlhDsa;
 
-        export let public_key = func -> SlhDsaPublicKey => key;
+        export const public_key = func -> SlhDsaPublicKey => key;
 
         /// @brief slh_verify_internal (FIPS 205, Algorithm 20) over a formatted message M'.
         .NoDiscard
-        export let verify_internal = func(message_prime: uint8[list], signature: uint8[list]) -> bool {
+        export const verify_internal = func(message_prime: uint8[list], signature: uint8[list]) -> bool {
             if (signature.length != engine.sig_length()) {
                 return false;
             }
@@ -392,7 +392,7 @@ export let SlhDsa = module (
 
         /// @brief slh_verify (FIPS 205, Algorithm 24) with the context string.
         .NoDiscard
-        export let verify_with_context = func(message: uint8[list], signature: uint8[list], context: uint8[list]) -> bool {
+        export const verify_with_context = func(message: uint8[list], signature: uint8[list], context: uint8[list]) -> bool {
             if (context.length > 255) {
                 return false;
             }
@@ -401,7 +401,7 @@ export let SlhDsa = module (
 
         /// @brief hash_slh_verify (FIPS 205, Algorithm 25) with the pre-hash function `hash`.
         .NoDiscard
-        export let verify_prehash = func(message: uint8[list], signature: uint8[list], context: uint8[list],
+        export const verify_prehash = func(message: uint8[list], signature: uint8[list], context: uint8[list],
             hash: Algorithm) -> bool {
             if (context.length > 255) {
                 return false;
@@ -409,9 +409,9 @@ export let SlhDsa = module (
             return verify_internal(prehash.formatted(1, context, prehash.digest_info(hash, message)), signature);
         };
 
-        export let verify = func(message: uint8[list], signature: uint8[list]) -> bool =>
+        export const verify = func(message: uint8[list], signature: uint8[list]) -> bool =>
             verify_with_context(message, signature, new);
 
-        export override let to_string = func -> string => "SlhDsaVerifier(" + name(key.parameter_set) + ")";
+        export override const to_string = func -> string => "SlhDsaVerifier(" + name(key.parameter_set) + ")";
     );
 );

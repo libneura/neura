@@ -2,7 +2,7 @@ import Std.Io.Console as console;
 import Std.Program as program;
 
 let Primitives = module:program.Entry (
-    let Light = enum (Red, Green, Blue);
+    const Light = enum (Red, Green, Blue);
 
     let check = func(condition: bool) -> void {
         if (!condition) {

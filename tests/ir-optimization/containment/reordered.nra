@@ -1,6 +1,6 @@
 // mutual.nra with its two enums declared in the other order: the boxed
 // payloads are the same, by name.
 let Mutual = module (
-    let Statement = enum (Empty, Value(int, Expression));
-    let Expression = enum (Number(int), Group(Statement));
+    const Statement = enum (Empty, Value(int, Expression));
+    const Expression = enum (Number(int), Group(Statement));
 );

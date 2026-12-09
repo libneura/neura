@@ -70,15 +70,15 @@ export let Rsa = module (
     };
 
     /// @brief An RSA public key (n, e). Equal keys have equal numbers.
-    .[Final, Since("0.3.0")]
-    export let RsaPublicKey = class (
+    .[Since("0.3.0")]
+    export const RsaPublicKey = class (
         /// @brief The numbers and their arithmetic (library use).
         .Internal
         export last core: rsa_core.PublicCore;
 
         /// @brief The key of the big-endian n and e. A modulus outside 1024 to 16384 bits, an even modulus, or
         /// an exponent that is even, below 3 or not below n traps (use `parse_public_key` for outside input).
-        export let init = func(modulus: uint8[list], exponent: uint8[list]) {
+        export const init = func(modulus: uint8[list], exponent: uint8[list]) {
             last problem = public_problem(modulus, exponent);
             if (problem != "") {
                 trap_with_message("invalid argument: " + problem);
@@ -88,24 +88,24 @@ export let Rsa = module (
         };
 
         /// @brief The bit length of n.
-        export let bits = func -> int => core.bits;
+        export const bits = func -> int => core.bits;
 
         /// @brief n as big-endian bytes without leading zeros.
         .NoDiscard
-        export let modulus = func -> uint8[list] => words.copy(core.n_bytes);
+        export const modulus = func -> uint8[list] => words.copy(core.n_bytes);
 
         /// @brief e as big-endian bytes without leading zeros.
         .NoDiscard
-        export let exponent = func -> uint8[list] => rsa_core.strip(mp.to_bytes_be(core.e, core.e.length * 4));
+        export const exponent = func -> uint8[list] => rsa_core.strip(mp.to_bytes_be(core.e, core.e.length * 4));
 
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is key: RsaPublicKey) {
                 return false;
             }
             return constant_time.ct_eq(modulus(), key.modulus()) && constant_time.ct_eq(exponent(), key.exponent());
         };
 
-        export override let hash_code = func -> uint32 {
+        export override const hash_code = func -> uint32 {
             let h: uint32 = 65537;
             for (let b in core.n_bytes) {
                 h = hashing.combine(h, b as uint32);
@@ -113,14 +113,14 @@ export let Rsa = module (
             return h;
         };
 
-        export override let to_string = func -> string => "RsaPublicKey(" + bits().to_string() + " bits)";
+        export override const to_string = func -> string => "RsaPublicKey(" + bits().to_string() + " bits)";
     );
 
     /// @brief An RSA private key in CRT form. `expose` gives the concatenated big-endian numbers d, p, q, dP, dQ
     /// and qInv, each of n's byte length (or half of it for the last five), in secret memory. `to_string` never
     /// prints them.
-    .[Final, Since("0.3.0")]
-    export let RsaPrivateKey = class implements PrivateKey<RsaPrivateKey> (
+    .[Since("0.3.0")]
+    export const RsaPrivateKey = class implements PrivateKey<RsaPrivateKey> (
         /// @brief The public key.
         export last public_key: RsaPublicKey;
         /// @brief The CRT arithmetic (library use).
@@ -130,7 +130,7 @@ export let Rsa = module (
 
         /// @brief The key of n, e, d, p and q (big-endian); dP, dQ and qInv are computed. Numbers that are not
         /// a consistent key trap (use `parse_private_key` for outside input).
-        export let init = func(modulus: uint8[list], exponent: uint8[list], private_exponent: uint8[list],
+        export const init = func(modulus: uint8[list], exponent: uint8[list], private_exponent: uint8[list],
             prime_p: uint8[list], prime_q: uint8[list]) {
             public_key = new(modulus, exponent);
             last parts = complete(public_key, private_exponent, prime_p, prime_q);
@@ -157,29 +157,29 @@ export let Rsa = module (
             }
         };
 
-        export let expose = func -> uint8[list] => material.expose();
+        export const expose = func -> uint8[list] => material.expose();
         /// @brief Disables private operations and zeros the serialized secret and the directly held CRT buffers.
         /// Already-created signers and decryptors share this state. The runtime does not guarantee memory erasure.
-        export let wipe = func {
+        export const wipe = func {
             core.wipe();
             material.wipe();
         };
 
-        export let is_wiped = func -> bool => material.is_wiped();
-        export let lock = func => material.lock();
+        export const is_wiped = func -> bool => material.is_wiped();
+        export const lock = func => material.lock();
 
         /// @brief n || e as big-endian bytes, n padded to its byte length (the public numbers are not secret).
-        export let public_key_bytes = func -> uint8[list] {
+        export const public_key_bytes = func -> uint8[list] {
             let out = public_key.modulus();
             words.append_all(out, public_key.exponent());
             return out;
         };
 
         /// @brief The bit length of n.
-        export let bits = func -> int => public_key.bits();
+        export const bits = func -> int => public_key.bits();
 
         /// @brief A fixed placeholder for the private key.
-        export override let to_string = func -> string => "RsaPrivateKey(<redacted>)";
+        export override const to_string = func -> string => "RsaPrivateKey(<redacted>)";
     );
 
     /// @brief d || p || q || dP || dQ || qInv, d at k bytes and the others at ceil(k / 2) bytes.
@@ -339,25 +339,24 @@ export let Rsa = module (
     };
 
     /// @brief A source of random bytes: a generator, or the operating system.
-    .Final
-    let ByteSource = class (
+    const ByteSource = class (
         let generator: drbg.ChaCha20Drbg;
         let has_generator: bool = false;
 
-        export let init = func {
+        export const init = func {
         } or func(random: drbg.ChaCha20Drbg) {
             generator = random;
             has_generator = true;
         };
 
-        export let take = func(count: int) -> Result<uint8[list]> {
+        export const take = func(count: int) -> Result<uint8[list]> {
             if (has_generator) {
                 return Result<uint8[list]>.Ok(generator.fill(count));
             }
             return entropy.os_bytes(count);
         };
 
-        export override let to_string = func -> string => "ByteSource(<redacted>)";
+        export override const to_string = func -> string => "ByteSource(<redacted>)";
     );
 
     /// @brief Miller-Rabin (FIPS 186-5, appendix B.3.1) on odd w with `iterations` random bases.

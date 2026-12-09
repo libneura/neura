@@ -22,8 +22,7 @@ export let NaptrLookup = module (
     export const MaxRewrites: int = 8;
 
     /// @brief One NAPTR rule.
-    .Final
-    export let NaptrRule = class (
+    export const NaptrRule = class (
         /// @brief ORDER (lower first; a different order is a different rule).
         export last order: int;
         /// @brief PREFERENCE among rules of one order (lower first).
@@ -38,7 +37,7 @@ export let NaptrLookup = module (
         export last replacement: names.DnsName;
 
         /// @brief A rule.
-        export let init = func(rule_order: int, rule_preference: int, rule_flags: string, rule_services: string,
+        export const init = func(rule_order: int, rule_preference: int, rule_flags: string, rule_services: string,
             rule_regexp: string, rule_replacement: names.DnsName) {
             order = rule_order;
             preference = rule_preference;
@@ -50,14 +49,14 @@ export let NaptrLookup = module (
 
         /// @brief Whether the flags end the lookup ("S", "A" or "U", any case).
         .NoDiscard
-        export let is_terminal = func -> bool {
+        export const is_terminal = func -> bool {
             last upper = strings.to_ascii_upper(flags);
             return strings.contains(upper, "S") || strings.contains(upper, "A") || strings.contains(upper, "U");
         };
 
         /// @brief Whether `service` is one of the services, '+'-separated, ignoring ASCII case.
         .NoDiscard
-        export let offers = func(service: string) -> bool {
+        export const offers = func(service: string) -> bool {
             if (strings.equals_ignore_ascii_case(services, service)) {
                 return true;
             }
@@ -70,7 +69,7 @@ export let NaptrLookup = module (
         };
 
         /// @brief Equal when every field is.
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is that: NaptrRule) {
                 return false;
             }
@@ -79,28 +78,28 @@ export let NaptrLookup = module (
         };
 
         /// @brief Combines the fields.
-        export override let hash_code = func -> uint32 => hashing.combine(hashing.combine(hashing.combine(
+        export override const hash_code = func -> uint32 => hashing.combine(hashing.combine(hashing.combine(
             replacement.hash_code(), order as uint32), preference as uint32), strings.hash(flags + services + regexp));
 
         /// @brief Text such as "100 10 \"S\" \"SIP+D2U\" \"\" _sip._udp.example.com.".
-        export override let to_string = func -> string => order.to_string() + " " + preference.to_string() + " \""
+        export override const to_string = func -> string => order.to_string() + " " + preference.to_string() + " \""
             + flags + "\" \"" + services + "\" \"" + regexp + "\" " + replacement.to_string();
     );
 
     /// @brief NAPTR lookups through a resolver.
-    .[Final, NotThreadSafe]
-    export let NaptrLookup = class (
+    .[NotThreadSafe]
+    export const NaptrLookup = class (
         /// @brief The resolver.
         last resolver: resolvers.StubResolver;
 
         /// @brief A lookup over `stub`.
-        export let init = func(stub: resolvers.StubResolver) {
+        export const init = func(stub: resolvers.StubResolver) {
             resolver = stub;
         };
 
         /// @brief The NAPTR rules of `domain`, sorted.
         .NoDiscard
-        export let lookup = func(domain: string) -> Result<NaptrRule[list]> {
+        export const lookup = func(domain: string) -> Result<NaptrRule[list]> {
             last answer = resolver.lookup(domain, messages.TypeNaptr)?;
             return Result<NaptrRule[list]>.Ok(sort_rules(rules_from(answer.records)));
         };
@@ -108,7 +107,7 @@ export let NaptrLookup = module (
         /// @brief Follows rules offering `service` from `domain` to a terminal rule. Err (Custom `dns.naptr`)
         /// when no rule matches, only regexp rules match, or after `MaxRewrites` rewrites.
         .NoDiscard
-        export let follow = func(domain: string, service: string) -> Result<NaptrRule> {
+        export const follow = func(domain: string, service: string) -> Result<NaptrRule> {
             let current = domain;
             for (let step = 0; step <= MaxRewrites; step++) {
                 last chosen = matching_rules(lookup(current)?, service);
@@ -144,7 +143,7 @@ export let NaptrLookup = module (
         };
 
         /// @brief Text "NaptrLookup".
-        export override let to_string = func -> string => "NaptrLookup";
+        export override const to_string = func -> string => "NaptrLookup";
     );
 
     /// @brief The NAPTR rules among records, in record order.

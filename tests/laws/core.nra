@@ -1,24 +1,22 @@
 .Immutable
-.Final
-let Flag = class (
+const Flag = class (
     export last enabled: bool = true;
 
     .Pure
-    export let value = func() -> bool => enabled;
+    export const value = func() -> bool => enabled;
 );
 
 .Immutable
-.Final
-let Setting = class (
+const Setting = class (
     export last enabled: bool;
 
-    export let init = func(value: bool) {
+    export const init = func(value: bool) {
         enabled = value;
     };
 );
 
 let Peano = module (
-    export let Nat = enum (Zero, Succ(Nat));
+    export const Nat = enum (Zero, Succ(Nat));
     const enabled = true;
 
     .Pure

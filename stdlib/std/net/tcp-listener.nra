@@ -28,17 +28,17 @@ import * from Std.Core.Unit;
 .Since("0.1.0")
 export let TcpListener = module (
     /// @brief Represents a host success with an identifier or position, or an unsigned host error code.
-    let IdOutcome = enum (Ok(int64), Error(uint32));
+    const IdOutcome = enum (Ok(int64), Error(uint32));
     /// @brief Carries the bound port or a provider error code.
-    let PortOutcome = enum (Ok(int), Error(uint32));
+    const PortOutcome = enum (Ok(int), Error(uint32));
     /// @brief Represents host success without a value or an unsigned host error code.
-    let DoneOutcome = enum (Ok, Error(uint32));
+    const DoneOutcome = enum (Ok, Error(uint32));
     /// @brief Requests a listening socket for a host and port.
     let listen_socket = func(host: string, port: int) -> IdOutcome host("neura.net.listen", 1);
     /// @brief Queries the provider for the actual bound port.
     let socket_port = func(socket: int64) -> PortOutcome host("neura.net.local_port", 1);
     /// @brief Carries an accepted stream's ID and its peer's numeric address and port, or a provider error code.
-    let PeerOutcome = enum (Ok((int64, string, int)), Error(uint32));
+    const PeerOutcome = enum (Ok((int64, string, int)), Error(uint32));
     /// @brief Waits for the provider to accept a connection, with the peer it reported. Overlapping and
     /// cancellable (version 3).
     let accept_socket = func(listener: int64) -> PeerOutcome host("neura.net.accept", 3);
@@ -47,8 +47,8 @@ export let TcpListener = module (
 
     /// @brief Owns a listening socket and retains its port after close.
     /// Made by `bind` of this module; its constructor is internal.
-    .[Final, NoDiscard(reason: "a listener must be closed"), NotThreadSafe]
-    export let TcpListener = class implements Closeable (
+    .[NoDiscard(reason: "a listener must be closed"), NotThreadSafe]
+    export const TcpListener = class implements Closeable (
         /// @brief Holds the provider handle and the context used in error messages.
         last handle: socket.Handle;
         /// @brief Tracks whether the wrapper may still use the host handle.
@@ -74,18 +74,18 @@ export let TcpListener = module (
 
         /// @brief Use bind; the handle comes from the library.
         .Internal
-        export let init = func(opened: socket.Handle, bound_port: int) {
+        export const init = func(opened: socket.Handle, bound_port: int) {
             handle = opened;
             local_port = bound_port;
         };
 
         /// @brief `TcpListener(port N, open)` or `TcpListener(port N, closed)`.
-        export override let to_string = func -> string =>
+        export override const to_string = func -> string =>
             "TcpListener(port " + local_port.to_string() + (if (open_now) ", open)" else ", closed)");
 
         /// @brief Waits for the next connection. Fails with Cancelled when the task's scope is cancelled first.
         .NoDiscard
-        export let accept = func -> Result<TcpStream> {
+        export const accept = func -> Result<TcpStream> {
             return unless (open_now) Result<TcpStream>.Err(bytes.closed("listener", handle.address));
             return match (accept_socket(handle.id)) {
                 PeerOutcome.Ok(accepted) => Result<TcpStream>.Ok(new TcpStream(peer_handle(accepted))),
@@ -97,7 +97,7 @@ export let TcpListener = module (
         /// adopt with `TcpStream.adopt`. Fails with `AcceptedConnection.LimitCode` at once, taking no connection,
         /// while `max_unadopted` connections it accepted are still unadopted and open.
         .[NoDiscard, Since("0.3.1")]
-        export let accept_handle = func -> Result<AcceptedConnection> {
+        export const accept_handle = func -> Result<AcceptedConnection> {
             return unless (open_now) Result<AcceptedConnection>.Err(bytes.closed("listener", handle.address));
             handoff.check_limit(handoff.KindTcp, handle.id, max_unadopted, handle.address)?;
             last opened: socket.Handle;
@@ -117,7 +117,7 @@ export let TcpListener = module (
 
         /// @brief Releases the listener. Repeated calls succeed, and an initial close error still leaves it
         /// closed.
-        export let close = func -> Result<Unit> {
+        export const close = func -> Result<Unit> {
             return unless (open_now) bytes.ok();
             open_now = false;
             return match (close_socket(handle.id)) {
@@ -128,22 +128,22 @@ export let TcpListener = module (
 
         /// @brief The provider's socket ID while the listener is open, for `Std.Net.TcpPending`; -1 once closed.
         .[Hidden, Internal]
-        export let started_socket = func -> int64 => if (open_now) handle.id else 0 - 1;
+        export const started_socket = func -> int64 => if (open_now) handle.id else 0 - 1;
 
         /// @brief An accept on a closed listener, as `accept` returns it; for `Std.Net.TcpPending`.
         .[Hidden, Internal]
-        export let accept_closed = func -> Result<TcpStream> =>
+        export const accept_closed = func -> Result<TcpStream> =>
             Result<TcpStream>.Err(bytes.closed("listener", handle.address));
 
         /// @brief The stream an accept answered, as `accept` returns it; for `Std.Net.TcpPending`.
         .[Hidden, Internal]
-        export let accept_answered = func(accepted: (int64, string, int)) -> Result<TcpStream> =>
+        export const accept_answered = func(accepted: (int64, string, int)) -> Result<TcpStream> =>
             Result<TcpStream>.Ok(new TcpStream(peer_handle(accepted)));
 
         /// @brief The error of a failed accept, as `accept` returns it; for `Std.Net.TcpPending`. Code 1 is the
         /// provider's answer to an accept whose listener the program closed while it was pending: Closed.
         .[Hidden, Internal]
-        export let accept_failed = func(code: uint32) -> Result<TcpStream> => if (code == 1) accept_closed()
+        export const accept_failed = func(code: uint32) -> Result<TcpStream> => if (code == 1) accept_closed()
             else Result<TcpStream>.Err(host_error.io(code, "accept failed", handle.address));
     );
 

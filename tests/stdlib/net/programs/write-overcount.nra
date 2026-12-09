@@ -20,7 +20,7 @@ import Std.Net.TcpPending as tcp_pending;
 import Std.Net.TcpStream as tcp_stream;
 import * from Std.Core.Unit;
 
-let text_of = func(outcome: result.Result<Unit>) -> string => match (outcome) {
+const text_of = func(outcome: result.Result<Unit>) -> string => match (outcome) {
     result.Result.Ok(_) => "Ok",
     result.Result.Err(failure) => errors.message(failure),
 };

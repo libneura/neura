@@ -6,10 +6,10 @@ error[E0403]: expected string, got int32
   |            ------ expected because of this type
 
 error[E0292]: a comparison chain is retired; write each comparison
- --> $DIR/retired-chain-after-error.nra:4:37
+ --> $DIR/retired-chain-after-error.nra:4:39
   |
-4 | let after = func(x: int) -> bool => x == 1 or 2;
-  |                                     ^^^^^^^^^^^ write each comparison, joined by '||' or '&&'
+4 | const after = func(x: int) -> bool => x == 1 or 2;
+  |                                       ^^^^^^^^^^^ write each comparison, joined by '||' or '&&'
   |
   = note: lowering did not reach this chain, so the types that its fix depends on are not known
   = help: write 'x == a || x == b' for 'x == a or b', and 'x != a && x != b' for 'x != a and b'

@@ -5,7 +5,7 @@ let Session = class (
 );
 
 .Pure
-let selected = func(x: any) -> bool => match.is (x) {
+const selected = func(x: any) -> bool => match.is (x) {
     item: Session => true,
     _ => false,
 };

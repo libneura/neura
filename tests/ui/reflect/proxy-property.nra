@@ -11,4 +11,4 @@ let Handler = class implements proxies.InvocationHandler (
     export let invoke = func(context: proxies.MethodCallContext) -> variants.Variant => variants.of(0 as int32);
 );
 
-let make = func -> Sized => proxies.create<Sized>(new Handler());
+const make = func -> Sized => proxies.create<Sized>(new Handler());

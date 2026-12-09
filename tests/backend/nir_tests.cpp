@@ -1102,7 +1102,7 @@ NEURA_TEST(nir, linking_coalesces_shared_definitions_and_preserves_metadata) {
             export let echo = func(x: int) -> int => x
                 or func(x: string) -> string => x;
             export let count = func(values: ...int) -> int => values.length;
-            export let Counter = singleton ();
+            export const Counter = singleton ();
         );
     )";
     const auto make_unit = [&](std::string file, std::string_view source) {
@@ -1154,7 +1154,7 @@ NEURA_TEST(nir, linking_coalesces_shared_definitions_and_preserves_metadata) {
 NEURA_TEST(nir, closure_names_are_local_to_their_lexical_owner) {
     const std::string source = R"(
         let increment: func(int) -> int = func(value: int) -> int => value + 1;
-        let calculate = func(seed: int) -> int {
+        const calculate = func(seed: int) -> int {
             let outer = func(value: int) -> int {
                 let inner = func(delta: int) -> int => seed + value + delta;
                 return inner(3);
@@ -1168,7 +1168,7 @@ NEURA_TEST(nir, closure_names_are_local_to_their_lexical_owner) {
     )";
     const std::string prior = R"(
         let double: func(int) -> int = func(value: int) -> int => value * 2;
-        let unrelated = func(seed: int) -> int {
+        const unrelated = func(seed: int) -> int {
             let other = func(value: int) -> int => seed + value;
             return other(1);
         };
@@ -2141,7 +2141,7 @@ NEURA_TEST(nir, an_artifact_may_add_only_conformance_facts_the_library_could_sta
 import Std.Program as program;
 import * from Std.Core.Arithmetic;
 
-let sum = func<T: Additive<T>>(items: T[]) -> T {
+const sum = func<T: Additive<T>>(items: T[]) -> T {
     let total = T.zero();
     for (let i = 0; i < items.length; i++) {
         total = T.add(total, items[i]);
@@ -2474,7 +2474,7 @@ let page_view = html(title: string) {
     <h1>{title}</h1>
 };
 
-let page = func(params: routing.Params) -> ui.Component =>
+const page = func(params: routing.Params) -> ui.Component =>
     ui.component<string>(new ui.State<string>("part"), new func(title: string) -> ui.View => page_view(title));
 
 export let Main = module:program.Entry (
@@ -3330,8 +3330,8 @@ NEURA_TEST(nir, a_library_copy_without_metadata_the_installed_library_lacks_is_r
             export let echo = func(x: int) -> int => x
                 or func(x: string) -> string => x;
             export let count = func(values: ...int) -> int => values.length;
-            export let Counter = singleton ();
-            export let Mode = enum (Slow { speed: int }, Fast);
+            export const Counter = singleton ();
+            export const Mode = enum (Slow { speed: int }, Fast);
         );
     )";
     const auto unit = [&](std::string path) {
@@ -3382,7 +3382,7 @@ NEURA_TEST(nir, payload_names_are_written_when_the_version_can_carry_them) {
     fs::create_directories(directory);
     const auto with_law = directory / "hidden.nra";
     std::ofstream(with_law) << R"(let HiddenNames = module (
-    let Mode = enum (Slow { speed: int }, Fast);
+    const Mode = enum (Slow { speed: int }, Fast);
     let pick = func(fast: bool) -> Mode => if (fast) Mode.Fast else Mode.Slow { speed: 3 };
     export let DoubleInversion = law (
         for flag: bool;
@@ -3483,7 +3483,7 @@ import Std.Time.Stopwatch as stopwatches;
 import Std.Time.Clock as clocks;
 import * from Std.Core.Optional;
 
-let work = func(x: int) -> int => x + 1;
+const work = func(x: int) -> int => x + 1;
 
 let Timed = class : stopwatches.Stopwatch (
     export let init = func(clock: clocks.Clock) {
@@ -5164,10 +5164,10 @@ NEURA_TEST(nir, a_program_names_no_type_or_constructor_tagged_internal) {
 
     export let Thing = Hidden.Thing;
 
-    export let Shade = enum (Light, Dark);
+    export const Shade = enum (Light, Dark);
 
     .Internal
-    export let Tint = enum (Light, Dark);
+    export const Tint = enum (Light, Dark);
 );
 )nra";
     std::ofstream(library / "std" / "zz" / "based.nra", std::ios::binary) << R"nra(export let Based = module (
@@ -5175,16 +5175,14 @@ NEURA_TEST(nir, a_program_names_no_type_or_constructor_tagged_internal) {
         let n: int;
 
         .Internal
-        export let init = func(n: int) => set;
+        export let init = func(n: int) {
+            instance.n = n;
+        };
 
         export let value = func -> int => n;
     );
 
-    export let Open = class (
-        let n: int;
-
-        export let init = func(n: int) => set;
-
+    export let Open = class (let n: int) (
         export let value = func -> int => n;
     );
 
@@ -6150,7 +6148,7 @@ NEURA_TEST(nir, reflection_describes_values_of_library_internal_types_by_what_is
     export let Open = class implements Secret (
         export let tag = func -> int32 => 3;
     );
-    let Mode = enum (One, Two);
+    const Mode = enum (One, Two);
     export let hidden = func -> Shown => new Hidden();
     export let mode = func -> Mode => Mode.Two;
 );

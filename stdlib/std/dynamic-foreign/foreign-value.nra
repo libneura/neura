@@ -7,7 +7,7 @@ import * from Std.DynamicForeign.MemorySegment;
 .Since("0.1.0")
 export let ForeignValue = module (
     /// @brief A native argument or result, tagged by its carrier.
-    export let ForeignValue = enum (
+    export const ForeignValue = enum (
         Void,
         Bool(bool),
         Int8(int8),

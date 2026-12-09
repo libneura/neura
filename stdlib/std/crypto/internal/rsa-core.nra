@@ -17,8 +17,7 @@ import Std.Crypto.Internal.Words as words;
 .Since("0.3.0")
 export let RsaCore = module (
     /// @brief The public numbers n and e and their Montgomery context.
-    .Final
-    export let PublicCore = class (
+    export const PublicCore = class (
         /// @brief The modulus, as big-endian bytes without leading zeros.
         export last n_bytes: uint8[list];
         /// @brief The modulus as limbs.
@@ -33,7 +32,7 @@ export let RsaCore = module (
         export last modulus: mp.Modulus;
 
         /// @brief n and e from big-endian bytes; n must be odd (checked by the caller).
-        export let init = func(modulus_bytes: uint8[list], exponent_bytes: uint8[list]) {
+        export const init = func(modulus_bytes: uint8[list], exponent_bytes: uint8[list]) {
             n_bytes = strip(modulus_bytes);
             n = mp.from_bytes_be(n_bytes, (n_bytes.length + 3) / 4);
             e = mp.from_bytes_be(strip(exponent_bytes), (exponent_bytes.length + 3) / 4);
@@ -43,15 +42,14 @@ export let RsaCore = module (
         };
 
         /// @brief x^e mod n for x below n, as limbs of n's length.
-        export let apply = func(x: uint32[list]) -> uint32[list] =>
+        export const apply = func(x: uint32[list]) -> uint32[list] =>
             modulus.from_mont(modulus.pow(modulus.to_mont(x), e));
 
-        export override let to_string = func -> string => "RsaCore.PublicCore(" + bits.to_string() + " bits)";
+        export override const to_string = func -> string => "RsaCore.PublicCore(" + bits.to_string() + " bits)";
     );
 
     /// @brief The private numbers: the primes, the CRT exponents and the coefficient.
-    .Final
-    export let PrivateCore = class (
+    export const PrivateCore = class (
         /// @brief The public part.
         export last public_core: PublicCore;
         let p: mp.Modulus;
@@ -63,7 +61,7 @@ export let RsaCore = module (
         last q_inv: uint32[list];
 
         /// @brief The key from n, e and p, q, dP, dQ, qInv as limbs (each of its natural size).
-        export let init = func(public_part: PublicCore, prime_p: uint32[list], prime_q: uint32[list],
+        export const init = func(public_part: PublicCore, prime_p: uint32[list], prime_q: uint32[list],
             exponent_p: uint32[list], exponent_q: uint32[list], coefficient: uint32[list]) {
             public_core = public_part;
             p = new(prime_p);
@@ -75,7 +73,7 @@ export let RsaCore = module (
 
         /// @brief Traps before a private operation when the owning key was wiped.
         .Internal
-        export let require_live = func {
+        export const require_live = func {
             if (wiped) {
                 trap_with_message("invalid state: secret wiped");
             }
@@ -83,7 +81,7 @@ export let RsaCore = module (
 
         /// @brief Disables this core and overwrites its directly accessible CRT buffers.
         .Internal
-        export let wipe = func {
+        export const wipe = func {
             if (wiped) {
                 return;
             }
@@ -102,7 +100,7 @@ export let RsaCore = module (
 
         /// @brief x^d mod n by the CRT (RFC 8017, section 5.1.2, 2.b), or an empty list when the check
         /// y^e = x fails. x must be below n. A wiped core traps.
-        export let apply = func(x: uint32[list]) -> uint32[list] {
+        export const apply = func(x: uint32[list]) -> uint32[list] {
             require_live();
             last m1 = p.from_mont(p.pow(p.to_mont(p.reduce(x)), d_p));
             last m2 = q.from_mont(q.pow(q.to_mont(q.reduce(x)), d_q));
@@ -116,7 +114,7 @@ export let RsaCore = module (
         };
 
         /// @brief Text naming the size, never a value.
-        export override let to_string = func -> string => "RsaCore.PrivateCore(<redacted>)";
+        export override const to_string = func -> string => "RsaCore.PrivateCore(<redacted>)";
     );
 
     let clear_limbs = func(buffer: uint32[list]) {

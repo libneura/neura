@@ -16,18 +16,18 @@ import Std.Net.Rpc.GrpcServer as serving;
 import Std.Net.Core.SocketAddr as socket_addr;
 import Std.Text.Strings as strings;
 
-let echo_path = func -> calls.MethodPath => new calls.MethodPath("test.v1.Echo", "Say");
+const echo_path = func -> calls.MethodPath => new calls.MethodPath("test.v1.Echo", "Say");
 
-let shout = func(message: uint8[list]) -> result.Result<uint8[list]> =>
+const shout = func(message: uint8[list]) -> result.Result<uint8[list]> =>
     result.Result<uint8[list]>.Ok(strings.to_bytes(strings.to_ascii_upper(strings.from_bytes_lossy(message))));
 
-let make_server = func() -> grpc.GrpcServer {
+const make_server = func() -> grpc.GrpcServer {
     last server = new grpc.GrpcServer(65536);
     server.add_unary(echo_path(), grpc.unary_handler(shout));
     return server;
 };
 
-let serve = func(certificate: string, key: string) -> result.Result<int> {
+const serve = func(certificate: string, key: string) -> result.Result<int> {
     last builder = config.builder();
     builder.set_certificate(certificate, key);
     builder.set_alpn(new(["h2"]));
@@ -39,7 +39,7 @@ let serve = func(certificate: string, key: string) -> result.Result<int> {
     return result.Result<int>.Ok(0);
 };
 
-let call = func(address: string, ca: string) -> result.Result<int> {
+const call = func(address: string, ca: string) -> result.Result<int> {
     last builder = config.builder();
     builder.set_alpn(new(["h2"]));
     builder.set_ca_file(ca);

@@ -3,7 +3,7 @@
 import Std.Io.Console as console;
 import Std.Program as program;
 
-let fill = func -> int[list] {
+const fill = func -> int[list] {
     last table: int[list] = new;
     let i = 0;
     while (i < 2000000) {

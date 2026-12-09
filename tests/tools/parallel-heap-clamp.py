@@ -30,7 +30,7 @@ NEURA = str(pathlib.Path(sys.argv[1]).resolve())
 PROGRAM = """import Std.Program as program;
 import Std.Concurrent.Parallel as parallel;
 
-let build = func(count: int) -> int {
+const build = func(count: int) -> int {
     let values: int[list] = new;
     for (let i = 0; i < count; i++) {
         values.append(i);

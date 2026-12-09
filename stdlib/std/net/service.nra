@@ -14,21 +14,20 @@ export let Service = module (
     );
 
     /// @brief A service that calls a function value.
-    .Final
-    export let FunctionService = class<Req, Resp> implements Service<Req, Resp> (
+    export const FunctionService = class<Req, Resp> implements Service<Req, Resp> (
         /// @brief The function each call runs.
         last handler: func(Req) -> Result<Resp>;
 
         /// @brief Wraps `body`.
-        export let init = func(body: func(Req) -> Result<Resp>) {
+        export const init = func(body: func(Req) -> Result<Resp>) {
             handler = body;
         };
 
         /// @brief Runs the function with the request.
-        export let call = func(request: Req) -> Result<Resp> => handler(request);
+        export const call = func(request: Req) -> Result<Resp> => handler(request);
 
         /// @brief The fixed text "FunctionService".
-        export override let to_string = func -> string => "FunctionService";
+        export override const to_string = func -> string => "FunctionService";
     );
 
     /// @brief A service whose calls run `body`.

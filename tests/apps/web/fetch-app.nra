@@ -14,12 +14,12 @@ import Std.Time.SystemClock as system_clock;
 
 let lines: string[list] = new;
 
-let say = func(line: string) {
+const say = func(line: string) {
     console.print_line(line);
     lines.append(line);
 };
 
-let header_or = func(response: http.Response, name: string, fallback: string) -> string {
+const header_or = func(response: http.Response, name: string, fallback: string) -> string {
     return match (response.header(name)) {
         optional.Optional.Some(value) => value,
         _ => fallback,
@@ -27,7 +27,7 @@ let header_or = func(response: http.Response, name: string, fallback: string) ->
 };
 
 // "status body" for a response, the failure kind otherwise.
-let outcome = func(sent: result.Result<http.Response>) -> string {
+const outcome = func(sent: result.Result<http.Response>) -> string {
     return match (sent) {
         result.Result.Ok(response) => response.status.to_string() + " " + match (response.text()) {
             result.Result.Ok(text) => text,
@@ -37,14 +37,14 @@ let outcome = func(sent: result.Result<http.Response>) -> string {
     };
 };
 
-let now = func -> int64 {
+const now = func -> int64 {
     return match (system_clock.create().monotonic()) {
         result.Result.Ok(reading) => reading.to_nanos(),
         result.Result.Err(_) => 0,
     };
 };
 
-let slow = func(url: string, out: channels.Sender<string>) {
+const slow = func(url: string, out: channels.Sender<string>) {
     out.send(outcome(http.get(url)));
 };
 

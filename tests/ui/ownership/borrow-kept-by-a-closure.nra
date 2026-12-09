@@ -10,7 +10,7 @@ let Point = class (
 
 let kept: Point = nil;
 
-let run = func(owner: UniquePointer<Point>) {
+const run = func(owner: UniquePointer<Point>) {
     owner.with_mut(func(point: Point) {
         let keep = func() {
             kept = point;

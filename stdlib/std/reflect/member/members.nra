@@ -28,11 +28,11 @@ export let Members = module (
 
     /// @brief Whether a member is visible outside its declaration's module.
     .Since("0.3.0")
-    export let Visibility = enum (Exported, Private);
+    export const Visibility = enum (Exported, Private);
 
     /// @brief The flags of a field. `Secret` is the `#Sensitive` tag; Neura has no volatile fields.
     .Since("0.3.0")
-    export let FieldFlags = record (constant: bool, last: bool, property: bool, secret: bool, skipped: bool);
+    export const FieldFlags = record (constant: bool, last: bool, property: bool, secret: bool, skipped: bool);
 
     /// @brief The visibility of a field.
     .Since("0.3.0")

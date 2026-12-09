@@ -6,7 +6,7 @@ let Texts = module (
         export let label = func -> string => "member label";
         let secret = func -> string => "private secret";
     );
-    export extension let shout = func(text: string, marks: int = 1) -> string {
+    export extension const shout = func(text: string, marks: int = 1) -> string {
         console.print_line("call shout");
         let result = text;
         for (let i: int = 0; i < marks; i++) {
@@ -14,15 +14,15 @@ let Texts = module (
         }
         return result;
     };
-    export extension let label = func(box: Box) -> string => "extension label";
-    export extension let secret = func(box: Box) -> string => "extension secret";
-    export extension let concat = func(text: string, other: string) -> string => "extension concat";
-    export extension let describe = func(box: Box = nil) -> string => if (box == nil) "nil box" else "a box";
-    export extension let bump = func(value: &int, by: int) {
+    export extension const label = func(box: Box) -> string => "extension label";
+    export extension const secret = func(box: Box) -> string => "extension secret";
+    export extension const concat = func(text: string, other: string) -> string => "extension concat";
+    export extension const describe = func(box: Box = nil) -> string => if (box == nil) "nil box" else "a box";
+    export extension const bump = func(value: &int, by: int) {
         value += by;
     };
-    export extension let count = func<T>(items: T[list]) -> int => items.length;
-    export let Light = enum (Red, Green);
-    export extension let next = func(light: Light) -> Light => if (light == Light.Red) Light.Green else Light.Red;
-    export extension let flipped = func(flag: bool) -> bool => !flag;
+    export extension const count = func<T>(items: T[list]) -> int => items.length;
+    export const Light = enum (Red, Green);
+    export extension const next = func(light: Light) -> Light => if (light == Light.Red) Light.Green else Light.Red;
+    export extension const flipped = func(flag: bool) -> bool => !flag;
 );

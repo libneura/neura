@@ -6,14 +6,14 @@ let Resource = class implements closeable.Closeable (
     export let flush = func() -> void {};
     export let close = func -> Result<Unit> => Result<Unit>.Ok(Unit.Value);
 );
-let open = func() -> Resource => new Resource();
+const open = func() -> Resource => new Resource();
 let Callbacks = class (
     let handlers: (func() -> void)[list] = new();
     export let subscribe = func(handler: func() -> void) -> void {
         handlers.append(handler);
     };
 );
-let work = func(callbacks: Callbacks) -> Result<int> {
+const work = func(callbacks: Callbacks) -> Result<int> {
     using (const source = open()) {
         callbacks.subscribe(func() -> void {
             source.flush();

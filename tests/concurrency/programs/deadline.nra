@@ -9,25 +9,25 @@ import Std.Core.Optional as optional;
 import Std.Core.Result as result;
 import Std.Concurrent.Timer as timers;
 
-let received = func(r: channels.Received<int>) -> string => match (r) {
+const received = func(r: channels.Received<int>) -> string => match (r) {
     channels.Received.Value(value) => "value " + value.to_string(),
     channels.Received.Closed => "closed",
     channels.Received.Cancelled => "cancelled",
 };
 
-let is_set = func(deadline: optional.Optional<durations.Duration>) -> bool => match (deadline) {
+const is_set = func(deadline: optional.Optional<durations.Duration>) -> bool => match (deadline) {
     optional.Optional.Some(_) => true,
     optional.Optional.None => false,
 };
 
-let wait_for_a_value = func(incoming: channels.Receiver<int>) -> void {
+const wait_for_a_value = func(incoming: channels.Receiver<int>) -> void {
     console.print_line("task: deadline set is " + is_set(cancellation.remaining()).to_string());
     console.print_line("task: receive -> " + received(incoming.receive()));
     console.print_line("task: cancelled is " + cancellation.requested().to_string());
 };
 
 // A deadline cancels a task parked in a receive, and the scope waits for the task.
-let deadline_wakes_a_receive = func -> void {
+const deadline_wakes_a_receive = func -> void {
     let (out, incoming, closer) = channels.open<int>(0);
     scope (request) {
         match (request.cancel_after(durations.of_millis(5))) {
@@ -40,7 +40,7 @@ let deadline_wakes_a_receive = func -> void {
 };
 
 // A select that gives up on a channel after a time: the timer arm commits when nothing else does.
-let timer_gives_up = func -> void {
+const timer_gives_up = func -> void {
     let (out, incoming, closer) = channels.open<int>(0);
     match (timers.after(durations.of_millis(3))) {
         result.Result.Ok(timer) => {
@@ -54,7 +54,7 @@ let timer_gives_up = func -> void {
 };
 
 // A ready arm commits, and the timer that has not fired is left alone.
-let ready_arm_beats_the_timer = func -> void {
+const ready_arm_beats_the_timer = func -> void {
     let (out, incoming, closer) = channels.open<int>(1);
     out.send(7);
     match (timers.after(durations.of_hours(1))) {

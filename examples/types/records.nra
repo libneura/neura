@@ -2,17 +2,17 @@ import Std.Encoding.Json as json;
 
 let Records = module (
     /// A point in the plane.
-    export let Point = record (x: int, y: int);
+    export const Point = record (x: int, y: int);
 
     /// A labelled segment between two points.
-    export let Segment = record (
+    export const Segment = record (
         start: Point,
         end: Point,
         label: string,
     );
 
-    export let Endpoint = enum (Origin, At { point: Point });
-    export let Pin = record (label: string, endpoint: Endpoint);
+    export const Endpoint = enum (Origin, At { point: Point });
+    export const Pin = record (label: string, endpoint: Endpoint);
 
     /// Encodes a pin with the public field name "name".
     export let PinJson = derive json.Codec<Pin> {

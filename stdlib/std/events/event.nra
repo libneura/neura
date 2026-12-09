@@ -6,19 +6,19 @@
 export let Event = module (
     /// @brief The token of one registration. Unsubscribing removes that registration; doing it again does
     /// nothing. Two subscriptions are equal only when they are the same object.
-    .[Final, NotThreadSafe]
-    export let Subscription = class (
+    .[NotThreadSafe]
+    export const Subscription = class (
         let detach: func(Subscription) -> void;
         let attached: bool = true;
 
         /// @brief Use Event.subscribe; the event makes its tokens.
-        export let init = func(remove: func(Subscription) -> void) {
+        export const init = func(remove: func(Subscription) -> void) {
             detach = remove;
         };
 
         /// @brief Removes the registration. It takes effect from the next emission: a handler removed
         /// during an emission is still called by it. A second call does nothing.
-        export let unsubscribe = func {
+        export const unsubscribe = func {
             if (!attached) {
                 return;
             }
@@ -27,43 +27,43 @@ export let Event = module (
         };
 
         /// @brief Whether the registration is still in place.
-        export let active = func -> bool => attached;
+        export const active = func -> bool => attached;
 
         /// @brief Names the subscription and whether it is attached.
-        export override let to_string = func -> string =>
+        export override const to_string = func -> string =>
             "Subscription(" + (if (attached) "attached" else "detached") + ")";
     );
 
     /// @brief One handler and its token.
-    .[Final, NotThreadSafe]
-    let Registration = class<T> (
+    .[NotThreadSafe]
+    const Registration = class<T> (
         last token: Subscription;
         last handler: func(T) -> void;
-        export let init = func(subscription: Subscription, run: func(T) -> void) {
+        export const init = func(subscription: Subscription, run: func(T) -> void) {
             token = subscription;
             handler = run;
         };
 
-        export let token_of = func -> Subscription => token;
-        export let deliver = func(payload: T) {
+        export const token_of = func -> Subscription => token;
+        export const deliver = func(payload: T) {
             handler(payload);
         };
 
         /// @brief Names the registration.
-        export override let to_string = func -> string => "Registration";
+        export override const to_string = func -> string => "Registration";
     );
 
     /// @brief The owner's side of an event with payloads of type T. The registrations are an immutable list
     /// that subscribe and unsubscribe replace, so an emission delivers to the registrations that existed when
     /// it started and copies nothing.
-    .[Final, NotThreadSafe]
-    export let Event = class<T> (
+    .[NotThreadSafe]
+    export const Event = class<T> (
         let registrations: Registration<T>[list] = new;
 
         /// @brief Registers `handler` until its subscription is removed, and returns the subscription. The
         /// event keeps the handler alive; collection is not unsubscription. The same handler subscribed twice
         /// is two registrations.
-        export let subscribe = func(handler: func(T) -> void) -> Subscription {
+        export const subscribe = func(handler: func(T) -> void) -> Subscription {
             last subscription = new Subscription(new func(token: Subscription) {
                 remove(token);
             });
@@ -79,7 +79,7 @@ export let Event = module (
         /// @brief Delivers `payload` to every registration that exists when the emission starts, in
         /// registration order. A registration added or removed by a handler takes effect from the next
         /// emission; a nested emit uses the registrations at its own start. A trap in a handler ends the run.
-        export let emit = func(payload: T) {
+        export const emit = func(payload: T) {
             last current = registrations;
             for (let registration: Registration<T> in current) {
                 registration.deliver(payload);
@@ -87,12 +87,12 @@ export let Event = module (
         };
 
         /// @brief A view that can subscribe and nothing else, for the owner to export.
-        export let view = func -> EventView<T> => new EventView<T>(instance);
+        export const view = func -> EventView<T> => new EventView<T>(instance);
 
         /// @brief The number of registrations in place.
-        export let subscriber_count = func -> int => registrations.length;
+        export const subscriber_count = func -> int => registrations.length;
 
-        let remove = func(token: Subscription) {
+        const remove = func(token: Subscription) {
             last next: Registration<T>[list] = new;
             for (let registration: Registration<T> in registrations) {
                 if (registration.token_of() != token) {
@@ -103,24 +103,24 @@ export let Event = module (
         };
 
         /// @brief Names the event and its registration count.
-        export override let to_string = func -> string =>
+        export override const to_string = func -> string =>
             "Event(" + registrations.length.to_string() + " registrations)";
     );
 
     /// @brief What an owner exports: subscribe only. It cannot emit and gives no access to the Event.
-    .[Final, NotThreadSafe]
-    export let EventView = class<T> (
+    .[NotThreadSafe]
+    export const EventView = class<T> (
         let source: Event<T>;
 
         /// @brief Use Event.view.
-        export let init = func(event: Event<T>) {
+        export const init = func(event: Event<T>) {
             source = event;
         };
 
         /// @brief Registers `handler` on the event; see Event.subscribe.
-        export let subscribe = func(handler: func(T) -> void) -> Subscription => source.subscribe(handler);
+        export const subscribe = func(handler: func(T) -> void) -> Subscription => source.subscribe(handler);
 
         /// @brief Names the view.
-        export override let to_string = func -> string => "EventView";
+        export override const to_string = func -> string => "EventView";
     );
 );

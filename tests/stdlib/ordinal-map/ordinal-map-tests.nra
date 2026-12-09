@@ -6,7 +6,7 @@ import Std.Collections.OrdinalMap as ordinal_map;
 import Std.Test as test;
 
 let OrdinalMapTests = module (
-    let Light = enum (Red, Yellow, Green);
+    const Light = enum (Red, Yellow, Green);
 
     export let test_basic_members = func() -> void {
         let items = ordinal_map.create<string>(5);

@@ -7,13 +7,13 @@
 /// trace cannot create a buffer (error 13, Unsupported), because the trace would hold the secret.
 export let LockedMemory = module (
     /// @brief A new handle or an unsigned host error code.
-    export let HandleOutcome = enum (Ok(int64), Error(uint32));
+    export const HandleOutcome = enum (Ok(int64), Error(uint32));
     /// @brief Returned bytes or an unsigned host error code.
-    export let BytesOutcome = enum (Ok(uint8[list]), Error(uint32));
+    export const BytesOutcome = enum (Ok(uint8[list]), Error(uint32));
     /// @brief A comparison result or an unsigned host error code.
-    export let BoolOutcome = enum (Ok(bool), Error(uint32));
+    export const BoolOutcome = enum (Ok(bool), Error(uint32));
     /// @brief Host success without a value or an unsigned host error code.
-    export let DoneOutcome = enum (Ok, Error(uint32));
+    export const DoneOutcome = enum (Ok, Error(uint32));
 
     /// @brief A zeroed locked buffer of `size` bytes (1 to 65,536). TooLarge (16) past 1 MiB locked in the
     /// execution or past the process's lock limit; Unsupported (13) without mlock or while recording.

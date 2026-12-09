@@ -6,7 +6,7 @@ let Box = class (
     export let n: int = 0;
 );
 
-let run = func() {
+const run = func() {
     let box = new Box();
     let guard: guards.Guarded<Box> = new(box);
     box.n = 1;

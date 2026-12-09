@@ -1,7 +1,7 @@
 error[E0307]: ambiguous promoted name 'of_hours'
- --> $DIR/import-items-shadow.nra:6:29
+ --> $DIR/import-items-shadow.nra:6:31
   |
-6 | let hour = func -> int64 => of_hours(1).to_nanos();
-  |                             ^^^^^^^^
+6 | const hour = func -> int64 => of_hours(1).to_nanos();
+  |                               ^^^^^^^^
 
 For more information about this error, try `neura explain E0307`.

@@ -22,14 +22,14 @@ import Std.Crypto.Pki.DerWriter as writer;
 export let PublicKeyInfo = module (
     /// @brief The public-key algorithms this module identifies.
     .Since("0.3.0")
-    export let KeyAlgorithm = enum (
+    export const KeyAlgorithm = enum (
         Rsa, RsaPss, Ec, Ed25519, Ed448, X25519, X448, MlDsa44, MlDsa65, MlDsa87, MlKem512,
         MlKem768, MlKem1024, SlhDsa, Unknown, MlDsa65Ed25519
     );
 
     /// @brief A subject public key with its algorithm. Compared by its DER encoding.
-    .[Final, Since("0.3.0")]
-    export let SubjectPublicKeyInfo = class (
+    .[Since("0.3.0")]
+    export const SubjectPublicKeyInfo = class (
         /// @brief The AlgorithmIdentifier.
         export last algorithm: AlgorithmIdentifier;
         /// @brief The subjectPublicKey BIT STRING's bytes (whole bytes).
@@ -47,7 +47,7 @@ export let PublicKeyInfo = module (
         export last der_bytes: uint8[list];
 
         /// @brief Records a checked key; use `parse` or `parse_der`.
-        export let init = func(id: AlgorithmIdentifier, key_bytes: uint8[list], which: KeyAlgorithm, set_name: string,
+        export const init = func(id: AlgorithmIdentifier, key_bytes: uint8[list], which: KeyAlgorithm, set_name: string,
             modulus: uint8[list], exponent: uint8[list], encoded: uint8[list]) {
             algorithm = id;
             key = key_bytes;
@@ -61,7 +61,7 @@ export let PublicKeyInfo = module (
         /// @brief The key size in bits: the RSA modulus length, the curve's field size, or the security
         /// category's size for the fixed-size schemes (256 for Ed25519 and X25519, 448 for Ed448 and X448);
         /// 0 for Unknown and the post-quantum schemes.
-        export let key_bits = func -> int {
+        export const key_bits = func -> int {
             match (key_algorithm) {
                 KeyAlgorithm.Rsa => {
                     return modulus_bits(rsa_modulus);
@@ -95,7 +95,7 @@ export let PublicKeyInfo = module (
         };
 
         /// @brief The `Std.Crypto.Algorithm` of a key whose scheme the library names, for policy checks.
-        export let policy_algorithm = func -> Optional<Algorithm> {
+        export const policy_algorithm = func -> Optional<Algorithm> {
             match (key_algorithm) {
                 KeyAlgorithm.Rsa => {
                     return Optional<Algorithm>.Some(if (modulus_bits(rsa_modulus) < 2048) Algorithm.Rsa1024 else Algorithm.RsaPkcs1v15);
@@ -158,7 +158,7 @@ export let PublicKeyInfo = module (
             return Optional<Algorithm>.None;
         };
 
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is that: SubjectPublicKeyInfo) {
                 return false;
             }
@@ -173,10 +173,10 @@ export let PublicKeyInfo = module (
             return true;
         };
 
-        export override let hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
+        export override const hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
 
         /// @brief "SubjectPublicKeyInfo(<algorithm>[ <parameter set>], <n> key bytes)".
-        export override let to_string = func -> string {
+        export override const to_string = func -> string {
             last set = if (parameter_set.byte_length > 0) (" " + parameter_set) else "";
             return $"SubjectPublicKeyInfo({oids.name_of(algorithm.oid.dotted)}{set}, {key.length} key bytes)";
         };

@@ -12,4 +12,4 @@ let Pet = class (
 let Tools = module (
     export let answer = 42;
 );
-let read = func() => Tools?.answer;
+const read = func() => Tools?.answer;

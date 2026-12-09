@@ -61,20 +61,20 @@ export let Http = module (
     );
 
     /// @brief A body held in memory.
-    .[Final, NotThreadSafe]
-    export let MemoryBody = class implements BodySource (
+    .[NotThreadSafe]
+    export const MemoryBody = class implements BodySource (
         /// @brief The bytes.
         last data: uint8[list];
         /// @brief How many bytes have been read.
         let position: int = 0;
 
         /// @brief A source over `content`, which it keeps (it does not copy).
-        export let init = func(content: uint8[list]) {
+        export const init = func(content: uint8[list]) {
             data = content;
         };
 
         /// @brief The next bytes, at most `max`.
-        export let read = func(max: int) -> Result<uint8[list]> {
+        export const read = func(max: int) -> Result<uint8[list]> {
             last chunk: uint8[list] = new;
             while (position < data.length && chunk.length < max) {
                 chunk.append(data[position]);
@@ -84,25 +84,25 @@ export let Http = module (
         };
 
         /// @brief Does nothing.
-        export let close = func -> Result<Unit> => Result<Unit>.Ok(Unit.Value);
+        export const close = func -> Result<Unit> => Result<Unit>.Ok(Unit.Value);
 
         /// @brief The text "MemoryBody(N bytes)".
-        export override let to_string = func -> string => "MemoryBody(" + data.length.to_string() + " bytes)";
+        export override const to_string = func -> string => "MemoryBody(" + data.length.to_string() + " bytes)";
     );
 
     /// @brief The body of the request the server host assigned to this worker. Outside a server worker, reads
     /// return CapabilityDenied.
-    .[Final, NotThreadSafe]
-    export let HostBody = class implements BodySource (
+    .[NotThreadSafe]
+    export const HostBody = class implements BodySource (
         /// @brief Whether the host reported the end.
         let finished: bool = false;
 
         /// @brief The body of the current host request.
-        export let init = func {
+        export const init = func {
         };
 
         /// @brief The next bytes from the host, at most `max`.
-        export let read = func(max: int) -> Result<uint8[list]> {
+        export const read = func(max: int) -> Result<uint8[list]> {
             if (finished) {
                 return Result<uint8[list]>.Ok(new);
             }
@@ -114,16 +114,16 @@ export let Http = module (
         };
 
         /// @brief Does nothing: the host releases the body when the response completes.
-        export let close = func -> Result<Unit> => Result<Unit>.Ok(Unit.Value);
+        export const close = func -> Result<Unit> => Result<Unit>.Ok(Unit.Value);
 
         /// @brief The text "HostBody".
-        export override let to_string = func -> string => "HostBody";
+        export override const to_string = func -> string => "HostBody";
     );
 
     /// @brief Reads a request body in chunks within the request's limit; a closeable owner (close it when done;
     /// `using` is not in this branch).
-    .[Final, NotThreadSafe]
-    export let BodyReader = class implements Closeable (
+    .[NotThreadSafe]
+    export const BodyReader = class implements Closeable (
         /// @brief The source.
         last source: BodySource;
         /// @brief The most bytes the body may have.
@@ -134,7 +134,7 @@ export let Http = module (
         let closed: bool = false;
 
         /// @brief A reader over `body` that fails once more than `max_bytes` arrive.
-        export let init = func(body: BodySource, max_bytes: int64) {
+        export const init = func(body: BodySource, max_bytes: int64) {
             source = body;
             limit = max_bytes;
         };
@@ -142,7 +142,7 @@ export let Http = module (
         /// @brief Up to `max` bytes; an empty list at the end. Fails with "http.body_too_large" past the limit
         /// and with Closed after close. A maximum below 1 traps.
         .NoDiscard
-        export let read = func(max: int) -> Result<uint8[list]> {
+        export const read = func(max: int) -> Result<uint8[list]> {
             if (max < 1) {
                 trap_with_message("invalid argument: maximum below 1");
             }
@@ -156,10 +156,10 @@ export let Http = module (
         };
 
         /// @brief Bytes read so far.
-        export let bytes_read = func -> int64 => total;
+        export const bytes_read = func -> int64 => total;
 
         /// @brief Closes the source; closing again does nothing.
-        export let close = func -> Result<Unit> {
+        export const close = func -> Result<Unit> {
             if (closed) {
                 return Result<Unit>.Ok(Unit.Value);
             }
@@ -168,7 +168,7 @@ export let Http = module (
         };
 
         /// @brief The text "BodyReader(N bytes read)".
-        export override let to_string = func -> string => "BodyReader(" + total.to_string() + " bytes read)";
+        export override const to_string = func -> string => "BodyReader(" + total.to_string() + " bytes read)";
     );
 
     /// @brief Where a response body goes: memory, or the server host.
@@ -180,19 +180,19 @@ export let Http = module (
     );
 
     /// @brief A sink that collects the body in memory (for tests and conversions).
-    .[Final, NotThreadSafe]
-    export let MemorySink = class implements BodySink (
+    .[NotThreadSafe]
+    export const MemorySink = class implements BodySink (
         /// @brief The bytes written.
         last collected: uint8[list] = new;
         /// @brief Whether close ran.
         let closed: bool = false;
 
         /// @brief An empty sink.
-        export let init = func {
+        export const init = func {
         };
 
         /// @brief Appends the bytes; fails with Closed after close.
-        export let write = func(data: uint8[list]) -> Result<Unit> {
+        export const write = func(data: uint8[list]) -> Result<Unit> {
             if (closed) {
                 return Result<Unit>.Err(io_error(errors.IoErrorKind.Closed, "response body closed"));
             }
@@ -203,44 +203,44 @@ export let Http = module (
         };
 
         /// @brief Marks the body complete.
-        export let close = func -> Result<Unit> {
+        export const close = func -> Result<Unit> {
             closed = true;
             return Result<Unit>.Ok(Unit.Value);
         };
 
         /// @brief The bytes written so far (the sink's own list).
-        export let bytes = func -> uint8[list] => collected;
+        export const bytes = func -> uint8[list] => collected;
 
         /// @brief Whether close ran.
-        export let is_closed = func -> bool => closed;
+        export const is_closed = func -> bool => closed;
 
         /// @brief The text "MemorySink(N bytes)".
-        export override let to_string = func -> string => "MemorySink(" + collected.length.to_string() + " bytes)";
+        export override const to_string = func -> string => "MemorySink(" + collected.length.to_string() + " bytes)";
     );
 
     /// @brief The response body of the current host request, after its response head has been sent. Writes and
     /// close return CapabilityDenied outside a server worker.
-    .[Final, NotThreadSafe]
-    export let HostSink = class implements BodySink (
+    .[NotThreadSafe]
+    export const HostSink = class implements BodySink (
         /// @brief The sink of the current host response.
-        export let init = func {
+        export const init = func {
         };
 
         /// @brief Hands the bytes to the host, which applies backpressure.
-        export let write = func(data: uint8[list]) -> Result<Unit> => host_body_write(data);
+        export const write = func(data: uint8[list]) -> Result<Unit> => host_body_write(data);
 
         /// @brief Ends the body at the host.
-        export let close = func -> Result<Unit> => host_body_close();
+        export const close = func -> Result<Unit> => host_body_close();
 
         /// @brief The text "HostSink".
-        export override let to_string = func -> string => "HostSink";
+        export override const to_string = func -> string => "HostSink";
     );
 
     // ---------------------------------------------------------------- requests
 
     /// @brief The authenticated identity of a request, produced by an `Authenticator`.
-    .[Final, NotThreadSafe]
-    export let Principal = class (
+    .[NotThreadSafe]
+    export const Principal = class (
         /// @brief The identity: a user or service identifier.
         export last subject: string;
         /// @brief How it was established, such as "bearer" or "session".
@@ -249,7 +249,7 @@ export let Http = module (
         last granted: string[list];
 
         /// @brief A principal without scopes, or with the given scopes (copied).
-        export let init = func(identity: string, method: string) {
+        export const init = func(identity: string, method: string) {
             subject = identity;
             scheme = method;
             granted = new;
@@ -264,7 +264,7 @@ export let Http = module (
 
         /// @brief The scopes, as a new list.
         .NoDiscard
-        export let scopes = func -> string[list] {
+        export const scopes = func -> string[list] {
             last copy: string[list] = new;
             for (let s in granted) {
                 copy.append(s);
@@ -273,7 +273,7 @@ export let Http = module (
         };
 
         /// @brief Whether `scope` was granted.
-        export let has_scope = func(scope_name: string) -> bool {
+        export const has_scope = func(scope_name: string) -> bool {
             for (let s in granted) {
                 if (s == scope_name) {
                     return true;
@@ -283,7 +283,7 @@ export let Http = module (
         };
 
         /// @brief Equal subject, scheme and scopes.
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is p: Principal) {
                 return false;
             }
@@ -303,7 +303,7 @@ export let Http = module (
         };
 
         /// @brief Combines subject, scheme and scopes.
-        export override let hash_code = func -> uint32 {
+        export override const hash_code = func -> uint32 {
             let hash = hashing.combine(17, strings.hash(subject));
             hash = hashing.combine(hash, strings.hash(scheme));
             for (let s in granted) {
@@ -313,30 +313,30 @@ export let Http = module (
         };
 
         /// @brief The text "Principal(scheme:subject)".
-        export override let to_string = func -> string => "Principal(" + scheme + ":" + subject + ")";
+        export override const to_string = func -> string => "Principal(" + scheme + ":" + subject + ")";
     );
 
     /// @brief An ordered list of names and values: the path parameters of a matched route, or query pairs.
-    .[Final, NotThreadSafe]
-    export let Params = class (
+    .[NotThreadSafe]
+    export const Params = class (
         /// @brief The names in order.
         last names: string[list] = new;
         /// @brief The values, parallel to `names`.
         last values: string[list] = new;
 
         /// @brief An empty list.
-        export let init = func {
+        export const init = func {
         };
 
         /// @brief Appends a pair.
-        export let add = func(name: string, value: string) {
+        export const add = func(name: string, value: string) {
             names.append(name);
             values.append(value);
         };
 
         /// @brief The first value of `name`.
         .NoDiscard
-        export let get = func(name: string) -> Optional<string> {
+        export const get = func(name: string) -> Optional<string> {
             for (let i = 0; i < names.length; i++) {
                 if (names[i] == name) {
                     return Optional<string>.Some(values[i]);
@@ -347,7 +347,7 @@ export let Http = module (
 
         /// @brief Every value of `name` in order.
         .NoDiscard
-        export let get_all = func(name: string) -> string[list] {
+        export const get_all = func(name: string) -> string[list] {
             last found: string[list] = new;
             for (let i = 0; i < names.length; i++) {
                 if (names[i] == name) {
@@ -359,7 +359,7 @@ export let Http = module (
 
         /// @brief The value of `name`, or an InvalidInput error naming it (for handlers: `params.value("id")?`).
         .NoDiscard
-        export let value = func(name: string) -> Result<string> {
+        export const value = func(name: string) -> Result<string> {
             for (let i = 0; i < names.length; i++) {
                 if (names[i] == name) {
                     return Result<string>.Ok(values[i]);
@@ -369,16 +369,16 @@ export let Http = module (
         };
 
         /// @brief The number of pairs.
-        export let size = func -> int => names.length;
+        export const size = func -> int => names.length;
 
         /// @brief The name of pair `index`.
-        export let name_at = func(index: int) -> string => names[index];
+        export const name_at = func(index: int) -> string => names[index];
 
         /// @brief The value of pair `index`.
-        export let value_at = func(index: int) -> string => values[index];
+        export const value_at = func(index: int) -> string => values[index];
 
         /// @brief Equal pairs in equal order.
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is p: Params) {
                 return false;
             }
@@ -394,7 +394,7 @@ export let Http = module (
         };
 
         /// @brief Combines every name and value.
-        export override let hash_code = func -> uint32 {
+        export override const hash_code = func -> uint32 {
             let hash: uint32 = 17;
             for (let i = 0; i < names.length; i++) {
                 hash = hashing.combine(hash, strings.hash(names[i]));
@@ -404,7 +404,7 @@ export let Http = module (
         };
 
         /// @brief The text "Params{a=1, b=2}".
-        export override let to_string = func -> string {
+        export override const to_string = func -> string {
             last parts: string[list] = new;
             for (let i = 0; i < names.length; i++) {
                 parts.append(names[i] + "=" + values[i]);
@@ -420,8 +420,8 @@ export let Http = module (
     /// body within the limit and keeps it, so later calls and `open_body()` see the same bytes; `open_body()`
     /// before `body()` streams the body and can be called once. `headers` returns a copy, so a handler cannot
     /// change the request.
-    .[Final, NotThreadSafe]
-    export let Request = class (
+    .[NotThreadSafe]
+    export const Request = class (
         /// @brief The method token, such as "GET".
         export last method: string;
         /// @brief The request target as received.
@@ -452,7 +452,7 @@ export let Http = module (
         /// @brief A request with an in-memory body (for tests and conversions): client "", scheme "http",
         /// request id "", the default body limit. The second form gives every field. An invalid method traps
         /// with "invalid argument: method".
-        export let init = func(request_method: string, request_target: string, request_headers: Headers,
+        export const init = func(request_method: string, request_target: string, request_headers: Headers,
             content: uint8[list]) {
             check_method(request_method);
             method = request_method;
@@ -492,21 +492,21 @@ export let Http = module (
 
         /// @brief The first value of header `name`.
         .NoDiscard
-        export let header = func(name: string) -> Optional<string> => fields.get(name);
+        export const header = func(name: string) -> Optional<string> => fields.get(name);
 
         /// @brief The host the request is for: the Host header's host, lowercase, without a port; "" when absent.
-        export let host = func -> string => match (fields.get("Host")) {
+        export const host = func -> string => match (fields.get("Host")) {
             Optional.Some(value) => host_without_port(strings.to_ascii_lower(value)),
             Optional.None => "",
         };
 
         /// @brief The query's pairs, decoded as `application/x-www-form-urlencoded`.
         .NoDiscard
-        export let query_params = func -> Params => parse_query(query);
+        export const query_params = func -> Params => parse_query(query);
 
         /// @brief The authenticated principal, set by `require`.
         .NoDiscard
-        export let principal = func -> Optional<Principal> {
+        export const principal = func -> Optional<Principal> {
             return if (identity.length == 0) Optional<Principal>.None
                 else Optional<Principal>.Some(identity[0]);
         };
@@ -514,7 +514,7 @@ export let Http = module (
         /// @brief The whole body within `body_limit`, read once and kept. Fails with "http.body_too_large" past
         /// the limit, and with InvalidInput after `open_body()` streamed it.
         .NoDiscard
-        export let body = func -> Result<uint8[list]> {
+        export const body = func -> Result<uint8[list]> {
             if (cache.length == 1) {
                 return Result<uint8[list]>.Ok(copy_bytes(cache[0]));
             }
@@ -540,12 +540,12 @@ export let Http = module (
 
         /// @brief The body as UTF-8 text; invalid UTF-8 is an Encoding error.
         .NoDiscard
-        export let body_text = func -> Result<string> => strings.from_bytes(body()?);
+        export const body_text = func -> Result<string> => strings.from_bytes(body()?);
 
         /// @brief The body as a chunk reader within `body_limit`; close it when done. After `body()` it reads the
         /// kept bytes; otherwise it can be opened once.
         .NoDiscard
-        export let open_body = func -> Result<BodyReader> {
+        export const open_body = func -> Result<BodyReader> {
             if (cache.length == 1) {
                 return Result<BodyReader>.Ok(new BodyReader(new MemoryBody(copy_bytes(cache[0])), body_limit));
             }
@@ -558,7 +558,7 @@ export let Http = module (
 
         /// @brief The same request carrying `who` as its principal. The copy shares the body.
         .NoDiscard
-        export let with_principal = func(who: Principal) -> Request {
+        export const with_principal = func(who: Principal) -> Request {
             last copy = new Request(method, target, fields, source, body_limit, client, scheme, request_id);
             copy.share_body(cache, opened);
             copy.set_principal(who);
@@ -566,18 +566,18 @@ export let Http = module (
         };
 
         /// @brief Makes this request share another's body state (used by `with_principal`).
-        let share_body = func(other_cache: uint8[list][list], other_opened: bool[list]) {
+        const share_body = func(other_cache: uint8[list][list], other_opened: bool[list]) {
             cache = other_cache;
             opened = other_opened;
         };
 
         /// @brief Sets the principal of a fresh copy.
-        let set_principal = func(who: Principal) {
+        const set_principal = func(who: Principal) {
             identity.append(who);
         };
 
         /// @brief The text "Request(METHOD target)".
-        export override let to_string = func -> string => "Request(" + method + " " + target + ")";
+        export override const to_string = func -> string => "Request(" + method + " " + target + ")";
     );
 
     // ---------------------------------------------------------------- responses
@@ -586,8 +586,8 @@ export let Http = module (
     ///
     /// The header map is the response's own and mutable, so middleware can add fields on the way out. A streamed
     /// body is a producer that writes to a `BodySink` when the response is sent (`write_to`).
-    .[Final, NotThreadSafe]
-    export let Response = class (
+    .[NotThreadSafe]
+    export const Response = class (
         /// @brief The status code, 100 through 599.
         export last status: int;
         /// @brief The header fields (mutable).
@@ -601,7 +601,7 @@ export let Http = module (
 
         /// @brief A response with no fields and an empty body; with fields and a body; or streamed from
         /// `writer`. A status outside 100 through 599 traps with "invalid argument: status".
-        export let init = func(code: int) {
+        export const init = func(code: int) {
             check_status(code);
             status = code;
             headers = new Headers();
@@ -625,17 +625,17 @@ export let Http = module (
         };
 
         /// @brief The body bytes (the response's own list); empty for a streamed body.
-        export let body = func -> uint8[list] => content;
+        export const body = func -> uint8[list] => content;
 
         /// @brief The body as UTF-8 text, invalid sequences replaced.
-        export let body_text = func -> string => strings.from_bytes_lossy(content);
+        export const body_text = func -> string => strings.from_bytes_lossy(content);
 
         /// @brief Whether the body is a stream.
-        export let is_streamed = func -> bool => streamed;
+        export const is_streamed = func -> bool => streamed;
 
         /// @brief Writes the body to `sink` and closes it: the bytes, or whatever the producer writes.
         .NoDiscard
-        export let write_to = func(sink: BodySink) -> Result<Unit> {
+        export const write_to = func(sink: BodySink) -> Result<Unit> {
             if (streamed) {
                 last run = producer;
                 run(sink)?;
@@ -648,7 +648,7 @@ export let Http = module (
         /// @brief The same status and a copy of the fields with no body, as a HEAD answer: a byte body's length
         /// becomes `Content-Length` unless the field is already set; a stream is not run.
         .NoDiscard
-        export let without_body = func -> Response {
+        export const without_body = func -> Response {
             last fields = headers.copy();
             if (!streamed && !fields.contains("Content-Length") && !statuses.has_no_content(status)) {
                 fields.set("Content-Length", content.length.to_string());
@@ -657,7 +657,7 @@ export let Http = module (
         };
 
         /// @brief The text "Response(STATUS, N bytes)" or "Response(STATUS, streamed)".
-        export override let to_string = func -> string {
+        export override const to_string = func -> string {
             return if (streamed) "Response(" + status.to_string() + ", streamed)"
                 else "Response(" + status.to_string() + ", " + content.length.to_string() + " bytes)";
         };
@@ -773,89 +773,89 @@ export let Http = module (
 
     /// @brief The rest of the chain a middleware calls: the next middleware or the handler. A
     /// `Std.Net.Service<Request, Response>`.
-    .[Final, NotThreadSafe]
-    export let Next = class implements services.Service<Request, Response> (
+    .[NotThreadSafe]
+    export const Next = class implements services.Service<Request, Response> (
         /// @brief The service the chain continues with.
         last rest: services.Service<Request, Response>;
 
         /// @brief Continues with `service`.
-        export let init = func(service: services.Service<Request, Response>) {
+        export const init = func(service: services.Service<Request, Response>) {
             rest = service;
         };
 
         /// @brief Runs the rest of the chain.
-        export let call = func(request: Request) -> Result<Response> => rest.call(request);
+        export const call = func(request: Request) -> Result<Response> => rest.call(request);
 
         /// @brief The text "Next".
-        export override let to_string = func -> string => "Next";
+        export override const to_string = func -> string => "Next";
     );
 
     /// @brief One middleware stored in a router or route group.
-    .[Final, NotThreadSafe]
-    let Layer = class (
+    .[NotThreadSafe]
+    const Layer = class (
         /// @brief The middleware function.
         export last run: func(Request, Next) -> Result<Response>;
 
         /// @brief Wraps `middleware`.
-        export let init = func(middleware: func(Request, Next) -> Result<Response>) {
+        export const init = func(middleware: func(Request, Next) -> Result<Response>) {
             run = middleware;
         };
 
         /// @brief The text "Layer".
-        export override let to_string = func -> string => "Layer";
+        export override const to_string = func -> string => "Layer";
     );
 
     /// @brief A middleware applied around a service.
-    .[Final, NotThreadSafe]
-    let LayerService = class implements services.Service<Request, Response> (
+    .[NotThreadSafe]
+    const LayerService = class implements services.Service<Request, Response> (
         /// @brief The middleware.
         last layer: Layer;
         /// @brief What it calls next.
         last next: Next;
 
         /// @brief Binds `outer` to `inner`.
-        export let init = func(outer: Layer, inner: services.Service<Request, Response>) {
+        export const init = func(outer: Layer, inner: services.Service<Request, Response>) {
             layer = outer;
             next = new Next(inner);
         };
 
         /// @brief Runs the middleware.
-        export let call = func(request: Request) -> Result<Response> {
+        export const call = func(request: Request) -> Result<Response> {
             last run = layer.run;
             return run(request, next);
         };
 
         /// @brief The text "LayerService".
-        export override let to_string = func -> string => "LayerService";
+        export override const to_string = func -> string => "LayerService";
     );
 
     /// @brief A matched route's handler with its parameters, as a service.
-    .[Final, NotThreadSafe]
-    let HandlerService = class implements services.Service<Request, Response> (
+    .[NotThreadSafe]
+    const HandlerService = class implements services.Service<Request, Response> (
         /// @brief The handler.
         last handler: func(Request, Params) -> Result<Response>;
         /// @brief The matched parameters.
         last params: Params;
 
         /// @brief Binds `body` to `matched`.
-        export let init = func(body: func(Request, Params) -> Result<Response>, matched: Params) {
+        export const init = func(body: func(Request, Params) -> Result<Response>, matched: Params) {
             handler = body;
             params = matched;
         };
 
         /// @brief Runs the handler.
-        export let call = func(request: Request) -> Result<Response> {
+        export const call = func(request: Request) -> Result<Response> {
             last run = handler;
             return run(request, params);
         };
 
         /// @brief The text "HandlerService".
-        export override let to_string = func -> string => "HandlerService";
+        export override const to_string = func -> string => "HandlerService";
     );
 
     /// @brief A fixed response, as a service (404, 405).
-    .[Final, NotThreadSafe]
-    let FixedService = class implements services.Service<Request, Response> (
+    .[NotThreadSafe]
+    const FixedService = class implements services.Service<Request, Response> (
         /// @brief The status.
         last status: int;
         /// @brief The envelope code.
@@ -866,7 +866,7 @@ export let Http = module (
         last allow: string;
 
         /// @brief A fixed answer.
-        export let init = func(answer: int, error_code: string, text: string, allowed: string) {
+        export const init = func(answer: int, error_code: string, text: string, allowed: string) {
             status = answer;
             code = error_code;
             message = text;
@@ -874,7 +874,7 @@ export let Http = module (
         };
 
         /// @brief The envelope for this request.
-        export let call = func(request: Request) -> Result<Response> {
+        export const call = func(request: Request) -> Result<Response> {
             last response = envelope(status, code, message, request.request_id);
             if (allow.byte_length > 0) {
                 response.headers.set("Allow", allow);
@@ -883,28 +883,28 @@ export let Http = module (
         };
 
         /// @brief The text "FixedService(STATUS)".
-        export override let to_string = func -> string => "FixedService(" + status.to_string() + ")";
+        export override const to_string = func -> string => "FixedService(" + status.to_string() + ")";
     );
 
     /// @brief A middleware as a `Std.Net.Filter.SimpleFilter<Request, Response>`.
-    .[Final, NotThreadSafe]
-    export let MiddlewareFilter = class implements filters.SimpleFilter<Request, Response> (
+    .[NotThreadSafe]
+    export const MiddlewareFilter = class implements filters.SimpleFilter<Request, Response> (
         /// @brief The middleware.
         last layer: Layer;
 
         /// @brief Wraps `middleware`.
-        export let init = func(middleware: func(Request, Next) -> Result<Response>) {
+        export const init = func(middleware: func(Request, Next) -> Result<Response>) {
             layer = new Layer(middleware);
         };
 
         /// @brief Runs the middleware with `next` as the rest of the chain.
-        export let apply = func(request: Request, next: services.Service<Request, Response>) -> Result<Response> {
+        export const apply = func(request: Request, next: services.Service<Request, Response>) -> Result<Response> {
             last run = layer.run;
             return run(request, new Next(next));
         };
 
         /// @brief The text "MiddlewareFilter".
-        export override let to_string = func -> string => "MiddlewareFilter";
+        export override const to_string = func -> string => "MiddlewareFilter";
     );
 
     /// @brief `middleware` as a simple filter.
@@ -944,8 +944,8 @@ export let Http = module (
     // ---------------------------------------------------------------- routes and the router
 
     /// @brief One route: method, path pattern, optional host pattern, handler and the route's own middleware.
-    .[Final, NotThreadSafe]
-    export let Route = class (
+    .[NotThreadSafe]
+    export const Route = class (
         /// @brief The method token.
         export last method: string;
         /// @brief The path pattern, such as "/parts/{id}".
@@ -958,7 +958,7 @@ export let Http = module (
         export last layers: Layer[list] = new;
 
         /// @brief A route without middleware.
-        export let init = func(route_method: string, path_pattern: string, host_pattern: string,
+        export const init = func(route_method: string, path_pattern: string, host_pattern: string,
             body: func(Request, Params) -> Result<Response>) {
             method = route_method;
             pattern = path_pattern;
@@ -967,15 +967,15 @@ export let Http = module (
         };
 
         /// @brief Appends a middleware that runs after the earlier ones and before the handler.
-        export let use = func(middleware: func(Request, Next) -> Result<Response>) {
+        export const use = func(middleware: func(Request, Next) -> Result<Response>) {
             layers.append(new Layer(middleware));
         };
 
         /// @brief The number of the route's own middlewares.
-        export let middleware_count = func -> int => layers.length;
+        export const middleware_count = func -> int => layers.length;
 
         /// @brief The text "Route(METHOD host/pattern)".
-        export override let to_string = func -> string => "Route(" + method + " " + host + pattern + ")";
+        export override const to_string = func -> string => "Route(" + method + " " + host + pattern + ")";
     );
 
     /// @brief A group of routes for `Router.mount`, such as a generated contract adapter's.
@@ -984,8 +984,8 @@ export let Http = module (
     /// "api.example.com", or "*.example.com" for any host with one or more labels before ".example.com"; case
     /// is ignored and the request's port is not compared. The group's `use` middlewares run before each route's
     /// own middlewares, after the router's.
-    .[Final, NotThreadSafe]
-    export let Routes = class (
+    .[NotThreadSafe]
+    export const Routes = class (
         /// @brief The host pattern, or "".
         export last host: string;
         /// @brief The routes in the order added.
@@ -994,35 +994,35 @@ export let Http = module (
         export last layers: Layer[list] = new;
 
         /// @brief A group for any host, or for `host_pattern` (lowercased).
-        export let init = func {
+        export const init = func {
             host = "";
         } or func(host_pattern: string) {
             host = strings.to_ascii_lower(host_pattern);
         };
 
         /// @brief Adds a GET route.
-        export let get = func(pattern: string, handler: func(Request, Params) -> Result<Response>) =>
+        export const get = func(pattern: string, handler: func(Request, Params) -> Result<Response>) =>
             add("GET", pattern, handler);
 
         /// @brief Adds a POST route.
-        export let post = func(pattern: string, handler: func(Request, Params) -> Result<Response>) =>
+        export const post = func(pattern: string, handler: func(Request, Params) -> Result<Response>) =>
             add("POST", pattern, handler);
 
         /// @brief Adds a PUT route.
-        export let put = func(pattern: string, handler: func(Request, Params) -> Result<Response>) =>
+        export const put = func(pattern: string, handler: func(Request, Params) -> Result<Response>) =>
             add("PUT", pattern, handler);
 
         /// @brief Adds a PATCH route.
-        export let patch = func(pattern: string, handler: func(Request, Params) -> Result<Response>) =>
+        export const patch = func(pattern: string, handler: func(Request, Params) -> Result<Response>) =>
             add("PATCH", pattern, handler);
 
         /// @brief Adds a DELETE route.
-        export let delete = func(pattern: string, handler: func(Request, Params) -> Result<Response>) =>
+        export const delete = func(pattern: string, handler: func(Request, Params) -> Result<Response>) =>
             add("DELETE", pattern, handler);
 
         /// @brief Adds a route for any method token and returns it, so the caller can add the route's own
         /// middleware with `Route.use`.
-        export let add = func(method: string, pattern: string, handler: func(Request, Params) -> Result<Response>)
+        export const add = func(method: string, pattern: string, handler: func(Request, Params) -> Result<Response>)
             -> Route {
             last route = new Route(method, pattern, host, handler);
             entries.append(route);
@@ -1030,23 +1030,23 @@ export let Http = module (
         };
 
         /// @brief Adds a middleware for every route of the group.
-        export let use = func(middleware: func(Request, Next) -> Result<Response>) {
+        export const use = func(middleware: func(Request, Next) -> Result<Response>) {
             layers.append(new Layer(middleware));
         };
 
         /// @brief The number of routes.
-        export let size = func -> int => entries.length;
+        export const size = func -> int => entries.length;
 
         /// @brief Route `index`.
-        export let route_at = func(index: int) -> Route => entries[index];
+        export const route_at = func(index: int) -> Route => entries[index];
 
         /// @brief The text "Routes(host, N routes)".
-        export override let to_string = func -> string => "Routes(" + host + ", " + entries.length.to_string() + " routes)";
+        export override const to_string = func -> string => "Routes(" + host + ", " + entries.length.to_string() + " routes)";
     );
 
     /// @brief A registered route with its group's middleware and parsed pattern.
-    .[Final, NotThreadSafe]
-    let Entry = class (
+    .[NotThreadSafe]
+    const Entry = class (
         /// @brief The route.
         export last route: Route;
         /// @brief The group's middleware.
@@ -1055,31 +1055,31 @@ export let Http = module (
         export last parameter_names: string[list];
 
         /// @brief An entry.
-        export let init = func(registered: Route, group: Layer[list], names: string[list]) {
+        export const init = func(registered: Route, group: Layer[list], names: string[list]) {
             route = registered;
             group_layers = group;
             parameter_names = names;
         };
 
         /// @brief The text "Entry".
-        export override let to_string = func -> string => "Entry(" + route.to_string() + ")";
+        export override const to_string = func -> string => "Entry(" + route.to_string() + ")";
     );
 
     /// @brief The routes of one host pattern.
-    .[Final, NotThreadSafe]
-    let HostTree = class (
+    .[NotThreadSafe]
+    const HostTree = class (
         /// @brief The host pattern, or "".
         export last host: string;
         /// @brief The root node.
         export last root: tree.Node = new;
 
         /// @brief An empty tree for `pattern`.
-        export let init = func(pattern: string) {
+        export const init = func(pattern: string) {
             host = pattern;
         };
 
         /// @brief The text "HostTree(host)".
-        export override let to_string = func -> string => "HostTree(" + host + ")";
+        export override const to_string = func -> string => "HostTree(" + host + ")";
     );
 
     /// @brief The application's routes and middleware; dispatches one request to one response (Backend030,
@@ -1098,8 +1098,8 @@ export let Http = module (
     /// otherwise 404; both carry the framework envelope. The router's `use` middlewares wrap every request,
     /// including 404 and 405 answers (so `cors` can answer preflight requests and `request_log` sees misses);
     /// a route's group and own middlewares wrap only that route's handler.
-    .[Final, NotThreadSafe]
-    export let Router = class implements services.Service<Request, Response> (
+    .[NotThreadSafe]
+    export const Router = class implements services.Service<Request, Response> (
         /// @brief The trees, the any-host tree first.
         last trees: HostTree[list] = new;
         /// @brief The registered routes.
@@ -1112,32 +1112,32 @@ export let Http = module (
         let error_sink: func(string) -> void = stderr_line;
 
         /// @brief An empty router.
-        export let init = func {
+        export const init = func {
             trees.append(new HostTree(""));
         };
 
         /// @brief Adds a GET route.
-        export let get = func(pattern: string, handler: func(Request, Params) -> Result<Response>) =>
+        export const get = func(pattern: string, handler: func(Request, Params) -> Result<Response>) =>
             register(new Route("GET", pattern, "", handler), new Layer[list]());
 
         /// @brief Adds a POST route.
-        export let post = func(pattern: string, handler: func(Request, Params) -> Result<Response>) =>
+        export const post = func(pattern: string, handler: func(Request, Params) -> Result<Response>) =>
             register(new Route("POST", pattern, "", handler), new Layer[list]());
 
         /// @brief Adds a PUT route.
-        export let put = func(pattern: string, handler: func(Request, Params) -> Result<Response>) =>
+        export const put = func(pattern: string, handler: func(Request, Params) -> Result<Response>) =>
             register(new Route("PUT", pattern, "", handler), new Layer[list]());
 
         /// @brief Adds a PATCH route.
-        export let patch = func(pattern: string, handler: func(Request, Params) -> Result<Response>) =>
+        export const patch = func(pattern: string, handler: func(Request, Params) -> Result<Response>) =>
             register(new Route("PATCH", pattern, "", handler), new Layer[list]());
 
         /// @brief Adds a DELETE route.
-        export let delete = func(pattern: string, handler: func(Request, Params) -> Result<Response>) =>
+        export const delete = func(pattern: string, handler: func(Request, Params) -> Result<Response>) =>
             register(new Route("DELETE", pattern, "", handler), new Layer[list]());
 
         /// @brief Adds every route of `group`, with the group's host pattern and middleware.
-        export let mount = func(group: Routes) {
+        export const mount = func(group: Routes) {
             last group_layers: Layer[list] = new;
             for (let layer in group.layers) {
                 group_layers.append(layer);
@@ -1148,18 +1148,18 @@ export let Http = module (
         };
 
         /// @brief Adds a middleware around every request; it runs after the ones added before it.
-        export let use = func(middleware: func(Request, Next) -> Result<Response>) {
+        export const use = func(middleware: func(Request, Next) -> Result<Response>) {
             layers.append(new Layer(middleware));
         };
 
         /// @brief Sends each handler or middleware error, as "request ID failed: MESSAGE", to `sink` instead of
         /// standard error.
-        export let on_error = func(sink: func(string) -> void) {
+        export const on_error = func(sink: func(string) -> void) {
             error_sink = sink;
         };
 
         /// @brief The number of routes registered without problems.
-        export let size = func -> int {
+        export const size = func -> int {
             let total = 0;
             for (let t in trees) {
                 total += t.root.count();
@@ -1170,14 +1170,14 @@ export let Http = module (
         /// @brief The startup check: Ok when every route is valid and unique; otherwise an error whose message
         /// lists the problems.
         .NoDiscard
-        export let check = func -> Result<Unit> {
+        export const check = func -> Result<Unit> {
             return if (problems.length == 0) Result<Unit>.Ok(Unit.Value)
                 else Result<Unit>.Err(errors.custom("http.router.invalid", strings.join(problems, "; ")));
         };
 
         /// @brief The registration problems, as a new list.
         .NoDiscard
-        export let problems_found = func -> string[list] {
+        export const problems_found = func -> string[list] {
             last copy: string[list] = new;
             for (let p in problems) {
                 copy.append(p);
@@ -1188,7 +1188,7 @@ export let Http = module (
         /// @brief The answer to the host's startup check request, without calling a route: 200
         /// `{"status":"ok","routes":N}`, or 500 with the envelope code "startup_check_failed" and the problems.
         .NoDiscard
-        export let startup_response = func -> Response {
+        export const startup_response = func -> Response {
             if (problems.length > 0) {
                 return envelope(500, "startup_check_failed", strings.join(problems, "; "), "");
             }
@@ -1201,16 +1201,16 @@ export let Http = module (
         /// @brief Answers `request`. Never fails: an `Err` from a handler or middleware is logged and becomes 500
         /// with the framework envelope.
         .NoDiscard
-        export let dispatch = func(request: Request) -> Response => answer(request, true);
+        export const dispatch = func(request: Request) -> Response => answer(request, true);
 
         /// @brief `dispatch` for a host that drops a HEAD response's body itself and computes `Content-Length`
         /// from the body it was given (the `Std.App` server host): a HEAD request is answered from the GET route
         /// with the body kept.
         .NoDiscard
-        export let dispatch_for_host = func(request: Request) -> Response => answer(request, false);
+        export const dispatch_for_host = func(request: Request) -> Response => answer(request, false);
 
         /// @brief Dispatches; `strip_head` removes a HEAD answer's body.
-        let answer = func(request: Request, strip_head: bool) -> Response {
+        const answer = func(request: Request, strip_head: bool) -> Response {
             last head = request.method == "HEAD";
             last lookup = if (head) "GET" else request.method;
             last segments = split_path(request.path);
@@ -1255,19 +1255,19 @@ export let Http = module (
         /// does for a handler or middleware error. Adapters that fail after dispatch, such as
         /// `Std.Net.Http.AppHandler` collecting a streamed body, report through it so every failure reaches one
         /// sink.
-        export let report_failure = func(request_id: string, problem: errors.Error) {
+        export const report_failure = func(request_id: string, problem: errors.Error) {
             last sink = error_sink;
             sink("request " + request_id + " failed: " + errors.message(problem));
         };
 
         /// @brief `dispatch` as a service call: always Ok.
-        export let call = func(request: Request) -> Result<Response> => Result<Response>.Ok(dispatch(request));
+        export const call = func(request: Request) -> Result<Response> => Result<Response>.Ok(dispatch(request));
 
         /// @brief The text "Router(N routes)".
-        export override let to_string = func -> string => "Router(" + size().to_string() + " routes)";
+        export override const to_string = func -> string => "Router(" + size().to_string() + " routes)";
 
         /// @brief The handler of `entry` wrapped in its group's and its own middleware.
-        let route_service = func(entry: Entry, values: string[list]) -> services.Service<Request, Response> {
+        const route_service = func(entry: Entry, values: string[list]) -> services.Service<Request, Response> {
             last params = new Params();
             for (let i = 0; i < values.length; i++) {
                 params.add(entry.parameter_names[i], percent_decode_segment(values[i]));
@@ -1283,7 +1283,7 @@ export let Http = module (
         };
 
         /// @brief Validates and stores a route, recording any problem.
-        let register = func(route: Route, group_layers: Layer[list]) {
+        const register = func(route: Route, group_layers: Layer[list]) {
             last label = route.method + " " + route.host + route.pattern;
             if (!header_maps.is_token(route.method)) {
                 problems.append(label + ": invalid method");
@@ -1312,7 +1312,7 @@ export let Http = module (
         };
 
         /// @brief The tree of `host`, created when absent.
-        let tree_for = func(host: string) -> HostTree {
+        const tree_for = func(host: string) -> HostTree {
             for (let t in trees) {
                 if (t.host == host) {
                     return t;
@@ -1324,7 +1324,7 @@ export let Http = module (
         };
 
         /// @brief The trees to search for `host`: exact, then wildcard, then the any-host tree.
-        let trees_for = func(host: string) -> HostTree[list] {
+        const trees_for = func(host: string) -> HostTree[list] {
             last chosen: HostTree[list] = new;
             for (let t in trees) {
                 if (t.host.byte_length > 0 && !strings.starts_with(t.host, "*.") && t.host == host) {
@@ -1352,19 +1352,19 @@ export let Http = module (
 
     /// @brief Bearer tokens (RFC 6750 section 2.1) checked by a function the application supplies. The library
     /// defines no token format.
-    .[Final, NotThreadSafe]
-    export let BearerAuthenticator = class implements Authenticator (
+    .[NotThreadSafe]
+    export const BearerAuthenticator = class implements Authenticator (
         /// @brief The application's check.
         last verify: func(string) -> Result<Optional<Principal>>;
 
         /// @brief Checks tokens with `check`.
-        export let init = func(check: func(string) -> Result<Optional<Principal>>) {
+        export const init = func(check: func(string) -> Result<Optional<Principal>>) {
             verify = check;
         };
 
         /// @brief None without an `Authorization: Bearer` field or with a malformed token; otherwise the check's
         /// answer.
-        export let authenticate = func(request: Request) -> Result<Optional<Principal>> {
+        export const authenticate = func(request: Request) -> Result<Optional<Principal>> {
             last run = verify;
             return match (bearer_token(request)) {
                 Optional.None => Result<Optional<Principal>>.Ok(Optional<Principal>.None),
@@ -1373,7 +1373,7 @@ export let Http = module (
         };
 
         /// @brief The fixed text "BearerAuthenticator" (it holds no token).
-        export override let to_string = func -> string => "BearerAuthenticator";
+        export override const to_string = func -> string => "BearerAuthenticator";
     );
 
     /// @brief A bearer authenticator over `check`.
@@ -1463,8 +1463,8 @@ export let Http = module (
 
     /// @brief Which cross-origin requests `cors` admits: an explicit list of origins (no wildcard), methods,
     /// request headers, exposed headers, credentials and the preflight cache time.
-    .[Final, NotThreadSafe]
-    export let CorsPolicy = class (
+    .[NotThreadSafe]
+    export const CorsPolicy = class (
         /// @brief The admitted origins, lowercase scheme and host.
         last origins: string[list] = new;
         /// @brief The admitted methods.
@@ -1480,7 +1480,7 @@ export let Http = module (
 
         /// @brief A policy for `allowed_origins` (each "scheme://host[:port]"), admitting GET, HEAD and POST
         /// and no extra headers. "*", "null" or an empty origin traps with "invalid argument: origin".
-        export let init = func(allowed_origins: string[list]) {
+        export const init = func(allowed_origins: string[list]) {
             for (let origin in allowed_origins) {
                 if (origin == "*" || origin == "null" || !strings.contains(origin, "://")) {
                     trap_with_message("invalid argument: origin");
@@ -1493,7 +1493,7 @@ export let Http = module (
         };
 
         /// @brief Replaces the admitted methods.
-        export let allow_methods = func(names: string[list]) {
+        export const allow_methods = func(names: string[list]) {
             while (allowed_methods.length > 0) {
                 allowed_methods.remove_at(0);
             }
@@ -1503,7 +1503,7 @@ export let Http = module (
         };
 
         /// @brief Replaces the admitted request headers.
-        export let allow_headers = func(names: string[list]) {
+        export const allow_headers = func(names: string[list]) {
             while (allowed_headers.length > 0) {
                 allowed_headers.remove_at(0);
             }
@@ -1513,7 +1513,7 @@ export let Http = module (
         };
 
         /// @brief Replaces the exposed response headers.
-        export let expose_headers = func(names: string[list]) {
+        export const expose_headers = func(names: string[list]) {
             while (exposed_headers.length > 0) {
                 exposed_headers.remove_at(0);
             }
@@ -1523,17 +1523,17 @@ export let Http = module (
         };
 
         /// @brief Sets whether credentials are allowed.
-        export let allow_credentials = func(allowed: bool) {
+        export const allow_credentials = func(allowed: bool) {
             credentials = allowed;
         };
 
         /// @brief Sets the preflight cache time; negative sends none.
-        export let set_max_age = func(seconds: int) {
+        export const set_max_age = func(seconds: int) {
             max_age = seconds;
         };
 
         /// @brief Whether `origin` is admitted.
-        export let admits_origin = func(origin: string) -> bool {
+        export const admits_origin = func(origin: string) -> bool {
             last normal = normalize_origin(origin);
             for (let o in origins) {
                 if (o == normal) {
@@ -1544,7 +1544,7 @@ export let Http = module (
         };
 
         /// @brief Whether `method` is admitted.
-        export let admits_method = func(method: string) -> bool {
+        export const admits_method = func(method: string) -> bool {
             for (let m in allowed_methods) {
                 if (m == method) {
                     return true;
@@ -1554,7 +1554,7 @@ export let Http = module (
         };
 
         /// @brief Whether every comma-separated name in `requested` is admitted.
-        export let admits_headers = func(requested: string) -> bool {
+        export const admits_headers = func(requested: string) -> bool {
             for (let name in header_maps.split_list(requested)) {
                 let found = false;
                 for (let h in allowed_headers) {
@@ -1568,7 +1568,7 @@ export let Http = module (
         };
 
         /// @brief Adds the response fields for an admitted actual request from `origin`.
-        export let decorate = func(response: Response, origin: string) {
+        export const decorate = func(response: Response, origin: string) {
             response.headers.set("Access-Control-Allow-Origin", origin);
             response.headers.add("Vary", "Origin");
             if (credentials) {
@@ -1581,7 +1581,7 @@ export let Http = module (
 
         /// @brief The 204 answer to an admitted preflight request from `origin`.
         .NoDiscard
-        export let preflight = func(origin: string) -> Response {
+        export const preflight = func(origin: string) -> Response {
             last response = new Response(204);
             decorate(response, origin);
             response.headers.set("Access-Control-Allow-Methods", strings.join(allowed_methods, ", "));
@@ -1595,7 +1595,7 @@ export let Http = module (
         };
 
         /// @brief The text "CorsPolicy(origins)".
-        export override let to_string = func -> string => "CorsPolicy(" + strings.join(origins, ", ") + ")";
+        export override const to_string = func -> string => "CorsPolicy(" + strings.join(origins, ", ") + ")";
     );
 
     /// @brief A middleware applying `policy` (Fetch standard CORS protocol). A request without `Origin` passes
@@ -1632,7 +1632,7 @@ export let Http = module (
 
     /// @brief Whether the browser sends cookies and HTTP authentication with a fetch. Native requests have
     /// no ambient credentials.
-    export let CredentialsMode = enum (Omit, SameOrigin, Include);
+    export const CredentialsMode = enum (Omit, SameOrigin, Include);
 
     /// @brief The `uint32` code of `mode` for `neura.http.fetch`.
     .[Pure, ThreadSafe]
@@ -1643,8 +1643,8 @@ export let Http = module (
     };
 
     /// @brief An outgoing request: method, URL, header fields, body, deadline and credentials mode.
-    .[Final, NotThreadSafe]
-    export let ClientRequest = class (
+    .[NotThreadSafe]
+    export const ClientRequest = class (
         /// @brief The method token.
         export last method: string;
         /// @brief The absolute `http` or `https` URL.
@@ -1660,7 +1660,7 @@ export let Http = module (
 
         /// @brief A request without fields or body; or with them. An invalid method traps with "invalid
         /// argument: method".
-        export let init = func(request_method: string, target_url: string) {
+        export const init = func(request_method: string, target_url: string) {
             check_method(request_method);
             method = request_method;
             url = target_url;
@@ -1674,18 +1674,18 @@ export let Http = module (
         };
 
         /// @brief The body bytes.
-        export let body = func -> uint8[list] => content;
+        export const body = func -> uint8[list] => content;
 
         /// @brief Replaces the body.
-        export let set_body = func(body: uint8[list]) {
+        export const set_body = func(body: uint8[list]) {
             content = body;
         };
 
         /// @brief The deadline as a duration from the start of the exchange.
-        export let deadline = func -> durations.Duration => timeout;
+        export const deadline = func -> durations.Duration => timeout;
 
         /// @brief Sets the deadline; a negative one traps with "invalid argument: negative deadline".
-        export let set_deadline = func(span: durations.Duration) {
+        export const set_deadline = func(span: durations.Duration) {
             if (span.is_negative()) {
                 trap_with_message("invalid argument: negative deadline");
             }
@@ -1693,15 +1693,15 @@ export let Http = module (
         };
 
         /// @brief The credentials mode (default SameOrigin, as in the Fetch standard).
-        export let credentials_mode = func -> CredentialsMode => credentials;
+        export const credentials_mode = func -> CredentialsMode => credentials;
 
         /// @brief Sets the credentials mode.
-        export let set_credentials = func(mode: CredentialsMode) {
+        export const set_credentials = func(mode: CredentialsMode) {
             credentials = mode;
         };
 
         /// @brief The text "ClientRequest(METHOD url)".
-        export override let to_string = func -> string => "ClientRequest(" + method + " " + url + ")";
+        export override const to_string = func -> string => "ClientRequest(" + method + " " + url + ")";
     );
 
     /// @brief What carries a client request: the host's `neura.http.fetch`, or a test double.
@@ -1711,44 +1711,44 @@ export let Http = module (
     );
 
     /// @brief The host transport through `neura.http.fetch` version 2. Requires the `http_client` capability.
-    .[Final, NotThreadSafe]
-    export let HostTransport = class implements Transport (
+    .[NotThreadSafe]
+    export const HostTransport = class implements Transport (
         /// @brief The host transport.
-        export let init = func {
+        export const init = func {
         };
 
         /// @brief Sends the request through the host.
-        export let fetch = func(request: ClientRequest) -> Result<Response> => host_fetch(request);
+        export const fetch = func(request: ClientRequest) -> Result<Response> => host_fetch(request);
 
         /// @brief The text "HostTransport".
-        export override let to_string = func -> string => "HostTransport";
+        export override const to_string = func -> string => "HostTransport";
     );
 
     /// @brief An HTTP client over a transport (Components030, "HTTP clients"); a `Std.Net.Service<ClientRequest,
     /// Response>`. The URL must be absolute `http` or `https`; otherwise the send fails with InvalidInput before
     /// the transport is called.
-    .[Final, NotThreadSafe]
-    export let Client = class implements services.Service<ClientRequest, Response> (
+    .[NotThreadSafe]
+    export const Client = class implements services.Service<ClientRequest, Response> (
         /// @brief The transport.
         last transport: Transport;
         /// @brief Fields added to every request that does not set them.
         last defaults: Headers = new;
 
         /// @brief A client over the host's `neura.http.fetch`, or over `carrier`.
-        export let init = func {
+        export const init = func {
             transport = new HostTransport();
         } or func(carrier: Transport) {
             transport = carrier;
         };
 
         /// @brief Adds a field sent with every request that lacks it.
-        export let add_default_header = func(name: string, value: string) {
+        export const add_default_header = func(name: string, value: string) {
             defaults.add(name, value);
         };
 
         /// @brief Sends `request`.
         .NoDiscard
-        export let send = func(request: ClientRequest) -> Result<Response> {
+        export const send = func(request: ClientRequest) -> Result<Response> {
             last lower = strings.to_ascii_lower(request.url);
             if (!strings.starts_with(lower, "http://") && !strings.starts_with(lower, "https://")) {
                 return Result<Response>.Err(io_error(errors.IoErrorKind.InvalidInput, "URL must be absolute http or https"));
@@ -1762,15 +1762,15 @@ export let Http = module (
         };
 
         /// @brief `send` as a service call.
-        export let call = func(request: ClientRequest) -> Result<Response> => send(request);
+        export const call = func(request: ClientRequest) -> Result<Response> => send(request);
 
         /// @brief A GET of `url`.
         .NoDiscard
-        export let get = func(url: string) -> Result<Response> => send(new ClientRequest("GET", url));
+        export const get = func(url: string) -> Result<Response> => send(new ClientRequest("GET", url));
 
         /// @brief A POST of `body` with `content_type` to `url`.
         .NoDiscard
-        export let post = func(url: string, content_type: string, body: uint8[list]) -> Result<Response> {
+        export const post = func(url: string, content_type: string, body: uint8[list]) -> Result<Response> {
             last request = new ClientRequest("POST", url);
             request.headers.set("Content-Type", content_type);
             request.set_body(body);
@@ -1778,7 +1778,7 @@ export let Http = module (
         };
 
         /// @brief The text "Client".
-        export override let to_string = func -> string => "Client";
+        export override const to_string = func -> string => "Client";
     );
 
     // ---------------------------------------------------------------- host service wrappers

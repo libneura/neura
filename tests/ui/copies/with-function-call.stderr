@@ -1,14 +1,14 @@
 error[E0284]: 'with' is a reserved word
- --> $DIR/with-function-call.nra:6:5
+ --> $DIR/with-function-call.nra:6:7
   |
-6 | let with = func(x: int32) -> int32 => x;
-  |     ^^^^ a reserved word names only a member
+6 | const with = func(x: int32) -> int32 => x;
+  |       ^^^^ a reserved word names only a member
   |
   = help: a reserved word may name a value member of a class, record, interface or module; choose a name that says what the value is
 help: rename it to 'with_'
   |
-6 | let with_ = func(x: int32) -> int32 => x;
-  |     ~~~~~
+6 | const with_ = func(x: int32) -> int32 => x;
+  |       ~~~~~
 7 | let y = with_(3);
   |         ~~~~~
 8 | let z = with_((3 + 4) * 2);

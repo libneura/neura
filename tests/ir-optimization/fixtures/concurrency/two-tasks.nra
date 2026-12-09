@@ -5,7 +5,7 @@
 import Std.Io.Console as console;
 import Std.Program as program;
 
-let say = func(label: string) -> int {
+const say = func(label: string) -> int {
     console.print_line(label);
     return 1;
 };

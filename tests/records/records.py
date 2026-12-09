@@ -20,8 +20,8 @@ NEURA = pathlib.Path(sys.argv[1]).resolve()
 
 LIBRARY = '''
 export let Shapes = module (
-    export let Point = record (x: int, y: int);
-    export let Segment = record (start: Point, end: Point, label: string);
+    export const Point = record (x: int, y: int);
+    export const Segment = record (start: Point, end: Point, label: string);
 );
 '''
 
@@ -110,7 +110,7 @@ let Named = interface (
     let name: string;
         | get;
 );
-let User = record implements Named (id: int64, name: string);
+const User = record implements Named (id: int64, name: string);
 let Badge = class implements Named (
     export let name: string = "badge";
         | get: "badge " + name;
@@ -156,7 +156,7 @@ export let Main = module : program.Entry (
     def test_named_payload_schema_round_trip_and_rejections(self):
         library = self.directory / 'palette.nra'
         library.write_text("""let Palette = module (
-            export let Color = enum (None, Rgb { red: int, blue: int });
+            export const Color = enum (None, Rgb { red: int, blue: int });
         );""")
         module = self.directory / 'palette.nir'
         result = run('emit-ir', library, '-o', module, cwd=self.directory)
@@ -219,7 +219,7 @@ let Main = module:program.Entry (
         library = self.directory / 'envelope.nra'
         library.write_text("""import Std.Core.Error as errors;
 export let Envelope = module (
-    export let Box = enum<T> (Item(T));
+    export const Box = enum<T> (Item(T));
     export let sample = func() -> Box<errors.Error> =>
         Box<errors.Error>.Item(errors.Error.Io { kind: errors.IoErrorKind.NotFound, path: "p", message: "m" });
 );""")
@@ -394,8 +394,8 @@ class VirtualAccessorTests(unittest.TestCase):
 STATIC = '''
 export let Numbers = module (
     export let Additive = interface<T> (
-        static let zero = func() -> T;
-        static let add = func(left: T, right: T) -> T;
+        static const zero = func() -> T;
+        static const add = func(left: T, right: T) -> T;
     );
     export let sum = func<T: Additive<T>>(items: T[]) -> T {
         let total = T.zero();

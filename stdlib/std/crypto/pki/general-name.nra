@@ -14,7 +14,7 @@ import Std.Crypto.Pki.DerWriter as writer;
 export let GeneralName = module (
     /// @brief The alternatives, in the order of their context tags [0] to [8].
     .Since("0.3.0")
-    export let GeneralNameKind = enum (
+    export const GeneralNameKind = enum (
         OtherName, Rfc822Name, DnsName, X400Address, DirectoryName, EdiPartyName, Uri,
         IpAddress, RegisteredId
     );
@@ -22,8 +22,8 @@ export let GeneralName = module (
     /// @brief One general name. `text` holds rfc822Name, dNSName and uniformResourceIdentifier (IA5String);
     /// `bytes` holds iPAddress (4 or 16 bytes, or 8 or 32 with a mask in name constraints) and the content of
     /// the other alternatives; `directory` holds directoryName; `oid` holds registeredID and otherName's type.
-    .[Final, Since("0.3.0")]
-    export let GeneralName = class (
+    .[Since("0.3.0")]
+    export const GeneralName = class (
         export last kind: GeneralNameKind;
         export last text: string;
         export last bytes: uint8[list];
@@ -34,7 +34,7 @@ export let GeneralName = module (
 
         /// @brief Records a checked name; `parse` and the `dns`, `ip`, `email`, `uri` and `directory_name`
         /// functions build names.
-        export let init = func(which: GeneralNameKind, value_text: string, value_bytes: uint8[list],
+        export const init = func(which: GeneralNameKind, value_text: string, value_bytes: uint8[list],
             dir: Optional<names.Name>, id: Optional<Oid>, encoded: uint8[list]) {
             kind = which;
             text = value_text;
@@ -45,7 +45,7 @@ export let GeneralName = module (
         };
 
         /// @brief Equal when the encodings are equal.
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is that: GeneralName) {
                 return false;
             }
@@ -60,11 +60,11 @@ export let GeneralName = module (
             return true;
         };
 
-        export override let hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
+        export override const hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
 
         /// @brief "DNS:<name>", "email:<address>", "URI:<uri>", "IP:<address>[/<mask>]", "DirName:<name>",
         /// "RID:<oid>", "othername:<oid>", or "<kind>:<hex>" for the rest.
-        export override let to_string = func -> string {
+        export override const to_string = func -> string {
             match (kind) {
                 GeneralNameKind.DnsName => {
                     return "DNS:" + text;

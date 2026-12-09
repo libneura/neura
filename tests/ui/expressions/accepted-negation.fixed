@@ -6,9 +6,9 @@ let Shape = class (
 let Circle = class : Shape (
     export let radius: int = 1;
 );
-let first = func(a: bool, b: bool) -> bool => !a || !(a && b) || !!a || !!b;
-let second = func(shape: Shape, a: bool) -> bool => shape !is Circle && a;
-let third = func(shape: Shape) -> bool => shape !is
+const first = func(a: bool, b: bool) -> bool => !a || !(a && b) || !!a || !!b;
+const second = func(shape: Shape, a: bool) -> bool => shape !is Circle && a;
+const third = func(shape: Shape) -> bool => shape !is
     // a comment between `is` and `not`
     Circle;
-let fourth = func(a: bool, b: bool) -> bool => if (a) !b else b;
+const fourth = func(a: bool, b: bool) -> bool => if (a) !b else b;

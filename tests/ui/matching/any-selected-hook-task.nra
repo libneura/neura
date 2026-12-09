@@ -4,8 +4,8 @@ let Session = class (
     | get: { count += 1; return instance; };
 );
 
-let child = func() -> bool {
+const child = func() -> bool {
     let erased: any = new Session();
     return match.is (erased) { item: Session => true, _ => false, };
 };
-let run = func() { scope { let work = spawn child(); work.join(); } };
+const run = func() { scope { let work = spawn child(); work.join(); } };

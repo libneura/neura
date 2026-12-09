@@ -57,27 +57,26 @@ const MaxConnectionAttempts = 5;
 let ServiceMonitor = module (
     export let default_service_name: string = "auth_service";
 
-    export let Health = enum (Healthy, Degraded, Down);
+    export const Health = enum (Healthy, Degraded, Down);
 
     /// The settings of one monitored service.
-    .Final
-    export let ServiceConfig = class (
+    export const ServiceConfig = class (
         export last service_name: string;
         export let retry_count: int = MaxConnectionAttempts;
 
         export let checks_run: int = 0;
             | get: checks_run;
 
-        export let init = func(name: string) {
+        export const init = func(name: string) {
             service_name = name;
         };
 
         .NoDiscard
-        export let connection_info = func() -> string {
+        export const connection_info = func() -> string {
             return service_name + ":" + DefaultPort;
         };
 
-        export let record_check = func() {
+        export const record_check = func() {
             checks_run++;
         };
     );

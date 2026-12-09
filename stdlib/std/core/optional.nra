@@ -9,7 +9,7 @@ import * from Std.Core.Result;
 export let Optional = module (
     /// @brief Represents an absent value (None) or a present payload (Some).
     .Since("0.1.0")
-    export let Optional = enum<T> (None, Some(T));
+    export const Optional = enum<T> (None, Some(T));
 
     /// @brief Reports whether the optional contains a payload.
     export let is_some = func<T>(o: Optional<T>) -> bool => match (o) {

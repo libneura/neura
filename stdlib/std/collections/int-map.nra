@@ -15,7 +15,7 @@ import Std.Core.Optional as optional;
 .Since("0.1.0")
 export let IntMap = module (
     /// @brief A private token type that restricts construction to module factories.
-    let Seal = enum (Token);
+    const Seal = enum (Token);
 
     /// @brief A mutable hash table that visits entries in insertion order.
     .NotThreadSafe

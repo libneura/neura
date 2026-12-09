@@ -3,6 +3,6 @@ let Counter = class (
     export let read = func -> int => value;
 );
 
-let escape = func(counter: Counter) -> func() -> int {
+const escape = func(counter: Counter) -> func() -> int {
     return new bound(counter.read);
 };

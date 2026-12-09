@@ -7,46 +7,46 @@ import * from Std.Core.Error;
 
 let failure = errors.custom("E1", "bad input");
 
-let parse = func(text: string) -> Result<int> {
+const parse = func(text: string) -> Result<int> {
     if (text == "bad") {
         return Result<int>.Err(failure);
     }
     return Result<int>.Ok(if (text == "one") 1 else 2);
 };
 
-let check = func(ok: bool) -> Result<bool> => if (ok) Result<bool>.Ok(true) else Result<bool>.Err(failure);
+const check = func(ok: bool) -> Result<bool> => if (ok) Result<bool>.Ok(true) else Result<bool>.Err(failure);
 
-let trace = func(text: string) -> int {
+const trace = func(text: string) -> int {
     console.print_line("evaluated " + text);
     return 0;
 };
 
-let pair = func(left: string, right: string) -> Result<int> {
+const pair = func(left: string, right: string) -> Result<int> {
     let a = parse(left)?;
     let b = parse(right)? + 1;
     return Result<int>.Ok(a + b);
 };
 
-let add = func(a: int, b: int) -> int => a + b;
+const add = func(a: int, b: int) -> int => a + b;
 
-let named = func(left: string) -> Result<int> => Result<int>.Ok(add(a: parse(left)?, b: trace("b")));
+const named = func(left: string) -> Result<int> => Result<int>.Ok(add(a: parse(left)?, b: trace("b")));
 
-let choose = func(ok: bool) -> Result<int> {
+const choose = func(ok: bool) -> Result<int> {
     let value = if (ok) parse("one")? else parse("bad")?;
     return Result<int>.Ok(value);
 };
 
-let nested = func(inner: Result<int>) -> Result<Result<int>> => Result<Result<int>>.Ok(inner);
+const nested = func(inner: Result<int>) -> Result<Result<int>> => Result<Result<int>>.Ok(inner);
 
-let twice = func(inner: Result<int>) -> Result<int> {
+const twice = func(inner: Result<int>) -> Result<int> {
     let a = nested(inner)? ?;
     let b = (nested(inner)?)?;
     return Result<int>.Ok(a + b);
 };
 
-let negate = func(ok: bool) -> Result<bool> => Result<bool>.Ok(!check(ok)?);
+const negate = func(ok: bool) -> Result<bool> => Result<bool>.Ok(!check(ok)?);
 
-let looped = func() -> Result<int> {
+const looped = func() -> Result<int> {
     let total = 0;
     for (let i = 0; i < 5; i += 1) {
         total += parse(if (i == 3) "bad" else "one")?;
@@ -54,7 +54,7 @@ let looped = func() -> Result<int> {
     return Result<int>.Ok(total);
 };
 
-let scoped = func() -> Result<int> {
+const scoped = func() -> Result<int> {
     scope {
         let task = spawn trace("task");
         let value = parse("bad")?;
@@ -62,14 +62,14 @@ let scoped = func() -> Result<int> {
     }
 };
 
-let text = func(left: string) -> Result<string> => Result<string>.Ok($"value {parse(left)?}");
+const text = func(left: string) -> Result<string> => Result<string>.Ok($"value {parse(left)?}");
 
-let write = func(ok: bool) -> Result<bool> {
+const write = func(ok: bool) -> Result<bool> {
     check(ok)?;
     return Result<bool>.Ok(true);
 };
 
-let lambda = func(left: string) -> Result<int> {
+const lambda = func(left: string) -> Result<int> {
     let run: func(string) -> Result<int> = func(text: string) -> Result<int> => Result<int>.Ok(parse(text)? * 10);
     let inner = run(left);
     return Result<int>.Ok(match (inner) {
@@ -78,17 +78,17 @@ let lambda = func(left: string) -> Result<int> {
     });
 };
 
-let show = func(result: Result<int>) -> string => match (result) {
+const show = func(result: Result<int>) -> string => match (result) {
     Result.Ok(v) => "Ok(" + v.to_string() + ")",
     Result.Err(e) => "Err(" + errors.message(e) + ")",
 };
 
-let same = func(result: Result<int>) -> string => match (result) {
+const same = func(result: Result<int>) -> string => match (result) {
     Result.Ok(_) => "ok",
     Result.Err(e) => if (errors.message(e) == errors.message(failure)) "same error" else "other error",
 };
 
-let top = func() -> Result<int> => Result<int>.Ok(pair("bad", "one")? + 1);
+const top = func() -> Result<int> => Result<int>.Ok(pair("bad", "one")? + 1);
 
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

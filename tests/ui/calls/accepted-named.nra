@@ -1,9 +1,9 @@
 // Named arguments that are accepted (docs/design/Calls030.md, edge cases
 // 1, 8, 9, 10, 12, 17, 32 and 36).
-let three = func(a: int, b: int, c: int) -> int => a + b + c;
-let pick = func(flag: bool, r: int[list]) -> int => r.length;
-let one = func(value: int) -> int => value;
-let tally = func(count: int) -> int => count;
+const three = func(a: int, b: int, c: int) -> int => a + b + c;
+const pick = func(flag: bool, r: int[list]) -> int => r.length;
+const one = func(value: int) -> int => value;
+const tally = func(count: int) -> int => count;
 
 let Point = class (
     export let x: int;
@@ -24,10 +24,10 @@ let Label = class (
     export let.as int = func -> int => 1;
 );
 
-let mixed = func(a: int, b: string) -> int => a
+const mixed = func(a: int, b: string) -> int => a
     or func(b: string, c: bool) -> int => 0;
 
-let use = func(count: int, ok: bool, label: Label) {
+const use = func(count: int, ok: bool, label: Label) {
     let order = three(1, c: 3, b: 2);
     let spaced = three(a : 1, b:2,
         // a comment between the label and the value

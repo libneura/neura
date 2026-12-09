@@ -30,8 +30,7 @@ export let TraceParent = module (
     export const ParentIdBytes: int = 8;
 
     /// @brief One parsed or generated `traceparent` value.
-    .Final
-    export let TraceParent = class (
+    export const TraceParent = class (
         /// @brief The version the value was parsed from (0 for a value this library made). Emission always
         /// writes version 00.
         export last version: int;
@@ -44,7 +43,7 @@ export let TraceParent = module (
 
         /// @brief A value with every field given. Wrong lengths, all-zero ids, flags outside 0 to 255 or a version
         /// outside 0 to 254 trap with "invalid argument: <name>"; use `parse` for untrusted text.
-        export let init = func(parsed_version: int, trace: uint8[list], parent: uint8[list], trace_flags: int) {
+        export const init = func(parsed_version: int, trace: uint8[list], parent: uint8[list], trace_flags: int) {
             if (parsed_version < 0 || parsed_version > 254) {
                 trap_with_message("invalid argument: version");
             }
@@ -65,40 +64,40 @@ export let TraceParent = module (
 
         /// @brief Whether the sampled flag is set.
         .NoDiscard
-        export let sampled = func -> bool => (flags & SampledFlag) != 0;
+        export const sampled = func -> bool => (flags & SampledFlag) != 0;
 
         /// @brief Whether the random-trace-id flag is set.
         .NoDiscard
-        export let random_trace_id = func -> bool => (flags & RandomTraceIdFlag) != 0;
+        export const random_trace_id = func -> bool => (flags & RandomTraceIdFlag) != 0;
 
         /// @brief The trace id as 32 lowercase hex digits.
         .NoDiscard
-        export let trace_id_hex = func -> string => hex(trace_id);
+        export const trace_id_hex = func -> string => hex(trace_id);
 
         /// @brief The parent id as 16 lowercase hex digits.
         .NoDiscard
-        export let parent_id_hex = func -> string => hex(parent_id);
+        export const parent_id_hex = func -> string => hex(parent_id);
 
         /// @brief The version-00 header value, with the flags this version does not define cleared.
         .NoDiscard
-        export let to_header = func -> string =>
+        export const to_header = func -> string =>
             "00-" + hex(trace_id) + "-" + hex(parent_id) + "-" + hex_byte(flags & KnownFlags);
 
         /// @brief The same trace continued by a new span: the same trace id, `span_id` as the parent id, the
         /// known flags kept (the random-trace-id flag must not change while the trace id is kept). Traps like
         /// `init` on a bad `span_id`.
         .NoDiscard
-        export let child = func(span_id: uint8[list]) -> TraceParent =>
+        export const child = func(span_id: uint8[list]) -> TraceParent =>
             new TraceParent(0, trace_id, span_id, flags & KnownFlags);
 
         /// @brief As `child` with the sampled flag set to `sample`; the spec allows changing it only together
         /// with the parent id.
         .NoDiscard
-        export let child_sampled = func(span_id: uint8[list], sample: bool) -> TraceParent =>
+        export const child_sampled = func(span_id: uint8[list], sample: bool) -> TraceParent =>
             new TraceParent(0, trace_id, span_id, (flags & RandomTraceIdFlag) + (if (sample) SampledFlag else 0));
 
         /// @brief Equal when the version, both ids and the flags are.
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is that: TraceParent) {
                 return false;
             }
@@ -107,7 +106,7 @@ export let TraceParent = module (
         };
 
         /// @brief Combines the version, flags and id bytes.
-        export override let hash_code = func -> uint32 {
+        export override const hash_code = func -> uint32 {
             let hash = hashing.combine(17, (version * 256 + flags) as uint32);
             for (let b in trace_id) {
                 hash = hashing.combine(hash, b as uint32);
@@ -119,7 +118,7 @@ export let TraceParent = module (
         };
 
         /// @brief The version-00 header value.
-        export override let to_string = func -> string => to_header();
+        export override const to_string = func -> string => to_header();
     );
 
     /// @brief Parses a `traceparent` value by the rules described for the module.

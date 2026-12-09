@@ -27,21 +27,21 @@ import Std.Crypto.Internal.Words as words;
 export let CrLite = module (
     /// @brief The hash of a cascade's layers.
     .Since("0.3.0")
-    export let CascadeHash = enum (MurmurHash3, Sha256Low32, Sha256Counter);
+    export const CascadeHash = enum (MurmurHash3, Sha256Low32, Sha256Counter);
 
     /// @brief The revocation decision for one certificate.
     .Since("0.3.0")
-    export let Decision = enum (Revoked, NotRevoked, NotCovered);
+    export const Decision = enum (Revoked, NotRevoked, NotCovered);
 
     /// @brief One Bloom filter layer.
-    .[Final, Since("0.3.0")]
-    export let BloomLayer = class (
+    .[Since("0.3.0")]
+    export const BloomLayer = class (
         /// @brief The number of bits.
         export last size: uint32;
         export last hash_count: uint32;
         export last bits: uint8[list];
 
-        export let init = func(bit_count: uint32, hashes: uint32, data: uint8[list]) {
+        export const init = func(bit_count: uint32, hashes: uint32, data: uint8[list]) {
             size = bit_count;
             hash_count = hashes;
             bits = data;
@@ -50,7 +50,7 @@ export let CrLite = module (
         /// @brief Whether the bit count, hash count and bytes match.
         /// @see [Std.Crypto.Pki.CrLite](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Pki-CrLite)
         .[NoDiscard, Since("0.3.0")]
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is that: BloomLayer) {
                 return false;
             }
@@ -60,15 +60,15 @@ export let CrLite = module (
         /// @brief A hash of the layer dimensions and bytes.
         /// @see [Std.Crypto.Pki.CrLite](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Pki-CrLite)
         .[NoDiscard, Since("0.3.0")]
-        export override let hash_code = func -> uint32 =>
+        export override const hash_code = func -> uint32 =>
             hashing.combine(hashing.combine(size, hash_count), der.hash_range(bits, 0, bits.length));
 
-        export override let to_string = func -> string => $"BloomLayer({size} bits, {hash_count} hashes)";
+        export override const to_string = func -> string => $"BloomLayer({size} bits, {hash_count} hashes)";
     );
 
     /// @brief A parsed filter cascade. Compared by its encoding.
-    .[Final, Since("0.3.0")]
-    export let FilterCascade = class (
+    .[Since("0.3.0")]
+    export const FilterCascade = class (
         export last version: int;
         export last inverted: bool;
         export last salt: uint8[list];
@@ -76,7 +76,7 @@ export let CrLite = module (
         export last layers: BloomLayer[list];
         export last encoded: uint8[list];
 
-        export let init = func(format_version: int, is_inverted: bool, salt_bytes: uint8[list], algorithm: CascadeHash,
+        export const init = func(format_version: int, is_inverted: bool, salt_bytes: uint8[list], algorithm: CascadeHash,
             filters: BloomLayer[list], bytes: uint8[list]) {
             version = format_version;
             inverted = is_inverted;
@@ -87,7 +87,7 @@ export let CrLite = module (
         };
 
         /// @brief Whether the key is in the cascade.
-        export let has = func(key: uint8[list]) -> bool {
+        export const has = func(key: uint8[list]) -> bool {
             let state = new IndexState(hash, key, salt);
             let result = false;
             for (let layer in layers) {
@@ -108,7 +108,7 @@ export let CrLite = module (
             return if (inverted) !result else result;
         };
 
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is that: FilterCascade) {
                 return false;
             }
@@ -123,14 +123,13 @@ export let CrLite = module (
             return true;
         };
 
-        export override let hash_code = func -> uint32 => der.hash_range(encoded, 0, encoded.length);
+        export override const hash_code = func -> uint32 => der.hash_range(encoded, 0, encoded.length);
 
-        export override let to_string = func -> string => $"FilterCascade({layers.length} layers, {encoded.length} bytes)";
+        export override const to_string = func -> string => $"FilterCascade({layers.length} layers, {encoded.length} bytes)";
     );
 
     /// @brief The index generator of rust-cascade's CascadeIndexGenerator, one per lookup.
-    .Final
-    let IndexState = class (
+    const IndexState = class (
         last algorithm: CascadeHash;
         last key: uint8[list];
         last salt: uint8[list];
@@ -139,20 +138,20 @@ export let CrLite = module (
         let state: uint8[list] = new;
         let available: int = 0;
 
-        export let init = func(which: CascadeHash, key_bytes: uint8[list], salt_bytes: uint8[list]) {
+        export const init = func(which: CascadeHash, key_bytes: uint8[list], salt_bytes: uint8[list]) {
             algorithm = which;
             key = key_bytes;
             salt = salt_bytes;
         };
 
-        export let next_layer = func {
+        export const next_layer = func {
             if (algorithm != CascadeHash.Sha256Counter) {
                 counter = 0;
                 depth = depth + 1;
             }
         };
 
-        export let next = func(range: uint32) -> uint32 {
+        export const next = func(range: uint32) -> uint32 {
             let value: uint32 = 0;
             if (algorithm == CascadeHash.MurmurHash3) {
                 value = murmur3(key, ((counter << 16) + depth));
@@ -197,7 +196,7 @@ export let CrLite = module (
             return value % range;
         };
 
-        export override let to_string = func -> string => "IndexState";
+        export override const to_string = func -> string => "IndexState";
     );
 
     /// @brief MurmurHash3 x86 32-bit of the key with the seed.

@@ -51,7 +51,7 @@ export let Character = module (
     /// @brief The General_Category values in Unicode's order. Java's getType constants map one to one:
     /// OpenPunctuation is START_PUNCTUATION, ClosePunctuation END_PUNCTUATION, SpacingMark
     /// COMBINING_SPACING_MARK, DecimalNumber DECIMAL_DIGIT_NUMBER, and NonspacingMark NON_SPACING_MARK.
-    export let GeneralCategory = enum (
+    export const GeneralCategory = enum (
         UppercaseLetter, LowercaseLetter, TitlecaseLetter, ModifierLetter, OtherLetter, NonspacingMark,
         SpacingMark, EnclosingMark, DecimalNumber, LetterNumber, OtherNumber, ConnectorPunctuation,
         DashPunctuation, OpenPunctuation, ClosePunctuation, InitialPunctuation, FinalPunctuation, OtherPunctuation,
@@ -61,7 +61,7 @@ export let Character = module (
 
     /// @brief The Bidi_Class values, in the order of Java's DIRECTIONALITY constants, and Undefined, which
     /// get_directionality returns for code points that are not defined.
-    export let BidiClass = enum (
+    export const BidiClass = enum (
         LeftToRight, RightToLeft, ArabicLetter, EuropeanNumber, EuropeanSeparator, EuropeanTerminator,
         ArabicNumber, CommonSeparator, NonspacingMark, BoundaryNeutral, ParagraphSeparator, SegmentSeparator,
         WhiteSpace, OtherNeutral, LeftToRightEmbedding, LeftToRightOverride, RightToLeftEmbedding,
@@ -72,24 +72,24 @@ export let Character = module (
     /// @brief One Unicode scalar value with value semantics: equal when the code points are equal, hashed as
     /// the code point (Java's hashCode is the char value), ordered by code point, and printed as the
     /// character itself.
-    .[Final, NoDiscard, Immutable, ThreadSafe]
-    export let Character = class implements Comparable<Character> (
+    .[NoDiscard, Immutable, ThreadSafe]
+    export const Character = class implements Comparable<Character> (
         /// @brief The Unicode scalar value.
         export last code_point: uint32;
 
         /// @brief The character of a Unicode scalar value. Traps with "invalid argument: not a Unicode scalar
         /// value" for a surrogate or a value above 0x10FFFF.
-        export let init = func(value: uint32) {
+        export const init = func(value: uint32) {
             ucd.check_scalar(value);
             code_point = value;
         };
 
         /// @brief The one-character string.
         .Pure
-        export override let to_string = func -> string => ucd.text(code_point);
+        export override const to_string = func -> string => ucd.text(code_point);
 
         /// @brief Tests whether another Character holds the same code point.
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is that: Character) {
                 return false;
             }
@@ -98,132 +98,132 @@ export let Character = module (
 
         /// @brief The code point, as for a uint32 (Stdlib.md section 5.2).
         .Pure
-        export override let hash_code = func -> uint32 => code_point;
+        export override const hash_code = func -> uint32 => code_point;
 
         /// @brief Orders by code point.
         .Pure
-        export let compare_to = func(other: Character) -> Ordering => order(code_point, other.code_point);
+        export const compare_to = func(other: Character) -> Ordering => order(code_point, other.code_point);
 
         /// @brief The general category.
         .Pure
-        export let get_type = func -> GeneralCategory => category_of(ucd.category(code_point));
+        export const get_type = func -> GeneralCategory => category_of(ucd.category(code_point));
 
         /// @brief The directionality (Bidi_Class), Undefined for an unassigned character.
         .Pure
-        export let get_directionality = func -> BidiClass => bidi_of(ucd.directionality(code_point));
+        export const get_directionality = func -> BidiClass => bidi_of(ucd.directionality(code_point));
 
         /// @brief Tests the Uppercase property.
         .Pure
-        export let is_upper = func -> bool => ucd.has(data.Uppercase, code_point);
+        export const is_upper = func -> bool => ucd.has(data.Uppercase, code_point);
 
         /// @brief Tests the Lowercase property.
         .Pure
-        export let is_lower = func -> bool => ucd.has(data.Lowercase, code_point);
+        export const is_lower = func -> bool => ucd.has(data.Lowercase, code_point);
 
         /// @brief Tests for general category Lt.
         .Pure
-        export let is_title_case = func -> bool => ucd.category(code_point) == 2;
+        export const is_title_case = func -> bool => ucd.category(code_point) == 2;
 
         /// @brief Tests for a letter (general category L).
         .Pure
-        export let is_letter = func -> bool => ucd.is_letter(code_point);
+        export const is_letter = func -> bool => ucd.is_letter(code_point);
 
         /// @brief Tests for a decimal digit (general category Nd).
         .Pure
-        export let is_digit = func -> bool => ucd.is_digit(code_point);
+        export const is_digit = func -> bool => ucd.is_digit(code_point);
 
         /// @brief Tests for a letter or a decimal digit.
         .Pure
-        export let is_letter_or_digit = func -> bool => ucd.is_letter_or_digit(code_point);
+        export const is_letter_or_digit = func -> bool => ucd.is_letter_or_digit(code_point);
 
         /// @brief Tests the Alphabetic property.
         .Pure
-        export let is_alphabetic = func -> bool => ucd.has(data.Alphabetic, code_point);
+        export const is_alphabetic = func -> bool => ucd.has(data.Alphabetic, code_point);
 
         /// @brief Tests for a letter, as is_letter.
         .Pure
-        export let is_alpha = func -> bool => ucd.is_letter(code_point);
+        export const is_alpha = func -> bool => ucd.is_letter(code_point);
 
         /// @brief Tests for a Unicode numeric value.
         .Pure
-        export let is_numeric = func -> bool => ucd.numeric_index(code_point) != 0;
+        export const is_numeric = func -> bool => ucd.numeric_index(code_point) != 0;
 
         /// @brief Tests for a letter or a character with a numeric value.
         .Pure
-        export let is_alpha_numeric = func -> bool =>
+        export const is_alpha_numeric = func -> bool =>
             ucd.is_letter(code_point) || ucd.numeric_index(code_point) != 0;
 
         /// @brief Tests Java's white space set.
         .Pure
-        export let is_whitespace = func -> bool => ucd.is_whitespace(code_point);
+        export const is_whitespace = func -> bool => ucd.is_whitespace(code_point);
 
         /// @brief Tests for general category Zs, Zl, or Zp.
         .Pure
-        export let is_space_char = func -> bool => ucd.is_space_char(code_point);
+        export const is_space_char = func -> bool => ucd.is_space_char(code_point);
 
         /// @brief Tests the White_Space property.
         .Pure
-        export let is_space = func -> bool => ucd.has(data.WhiteSpace, code_point);
+        export const is_space = func -> bool => ucd.has(data.WhiteSpace, code_point);
 
         /// @brief Tests for an ISO control character.
         .Pure
-        export let is_iso_control = func -> bool => ucd.is_iso_control(code_point);
+        export const is_iso_control = func -> bool => ucd.is_iso_control(code_point);
 
         /// @brief Tests whether the character is assigned (its category is not Unassigned).
         .Pure
-        export let is_defined = func -> bool => ucd.category(code_point) != ucd.Unassigned;
+        export const is_defined = func -> bool => ucd.category(code_point) != ucd.Unassigned;
 
         /// @brief Tests the Ideographic property.
         .Pure
-        export let is_ideographic = func -> bool => ucd.has(data.Ideographic, code_point);
+        export const is_ideographic = func -> bool => ucd.has(data.Ideographic, code_point);
 
         /// @brief Tests the Bidi_Mirrored property.
         .Pure
-        export let is_mirrored = func -> bool => ucd.has(data.BidiMirrored, code_point);
+        export const is_mirrored = func -> bool => ucd.has(data.BidiMirrored, code_point);
 
         /// @brief Tests whether the character is in the Basic Multilingual Plane.
         .Pure
-        export let is_bmp = func -> bool => code_point < MinSupplementaryCodePoint;
+        export const is_bmp = func -> bool => code_point < MinSupplementaryCodePoint;
 
         /// @brief Tests whether the character is outside the Basic Multilingual Plane.
         .Pure
-        export let is_supplementary = func -> bool => code_point >= MinSupplementaryCodePoint;
+        export const is_supplementary = func -> bool => code_point >= MinSupplementaryCodePoint;
 
         /// @brief The simple uppercase mapping.
         .Pure
-        export let to_upper = func -> Character => new(ucd.simple_case(code_point, 0));
+        export const to_upper = func -> Character => new(ucd.simple_case(code_point, 0));
 
         /// @brief The simple lowercase mapping.
         .Pure
-        export let to_lower = func -> Character => new(ucd.simple_case(code_point, 1));
+        export const to_lower = func -> Character => new(ucd.simple_case(code_point, 1));
 
         /// @brief The simple titlecase mapping.
         .Pure
-        export let to_title = func -> Character => new(ucd.simple_case(code_point, 2));
+        export const to_title = func -> Character => new(ucd.simple_case(code_point, 2));
 
         /// @brief The full uppercase mapping, as String.to_upper_case gives it.
         .Pure
-        export let to_upper_string = func -> string => unicode_case.upper(ucd.text(code_point), "");
+        export const to_upper_string = func -> string => unicode_case.upper(ucd.text(code_point), "");
 
         /// @brief The full lowercase mapping, as String.to_lower_case gives it.
         .Pure
-        export let to_lower_string = func -> string => unicode_case.lower(ucd.text(code_point), "");
+        export const to_lower_string = func -> string => unicode_case.lower(ucd.text(code_point), "");
 
         /// @brief The digit value in the radix, or -1; see the module function digit.
         .Pure
-        export let digit = func(radix: int) -> int => ucd.digit(code_point, radix);
+        export const digit = func(radix: int) -> int => ucd.digit(code_point, radix);
 
         /// @brief The numeric value; see the module function numeric_value.
         .Pure
-        export let numeric_value = func -> int => ucd.numeric_value(code_point);
+        export const numeric_value = func -> int => ucd.numeric_value(code_point);
 
         /// @brief The number of UTF-16 code units, 1 or 2.
         .Pure
-        export let char_count = func -> int => if (code_point >= MinSupplementaryCodePoint) 2 else 1;
+        export const char_count = func -> int => if (code_point >= MinSupplementaryCodePoint) 2 else 1;
 
         /// @brief The number of UTF-8 bytes, 1 through 4.
         .Pure
-        export let utf8_length = func -> int => utf8_bytes(code_point);
+        export const utf8_length = func -> int => utf8_bytes(code_point);
     );
 
     /// @brief The two-letter category abbreviations in declaration order.

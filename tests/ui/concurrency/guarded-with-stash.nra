@@ -9,7 +9,7 @@ let Box = class (
 
 let stash: Box = nil;
 
-let run = func() {
+const run = func() {
     let guard = guards.create<Box>(func -> Box => new Box());
     guard.with<bool>(func(state: Box) -> bool {
         stash = state;

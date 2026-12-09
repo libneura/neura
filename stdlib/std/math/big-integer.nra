@@ -26,8 +26,8 @@ export let BigInteger = module (
     const KaratsubaLimbs: int = 48;
 
     /// @brief An immutable signed integer with a normalized little-endian magnitude.
-    .[Final, NoDiscard]
-    export let BigInteger = class implements Comparable<BigInteger> (
+    .[NoDiscard]
+    export const BigInteger = class implements Comparable<BigInteger> (
         /// @brief The normalized sign, which is minus one, zero, or one.
         last signum: int;
         /// @brief The magnitude in base 2^32 with no high zero limbs.
@@ -38,7 +38,7 @@ export let BigInteger = module (
         /// Zero limbs at the top are dropped, and a zero magnitude has sign 0 whatever `sign` says; otherwise
         /// only the sign of `sign` matters. The new value owns `limbs`: the caller must not change the list
         /// afterwards.
-        export let init = func(sign: int, limbs: uint32[list]) {
+        export const init = func(sign: int, limbs: uint32[list]) {
             while (limbs.length > 0 && limbs[limbs.length - 1] == 0) {
                 limbs.remove_at(limbs.length - 1);
             }
@@ -58,33 +58,33 @@ export let BigInteger = module (
 
         /// @brief Returns minus one, zero, or one according to the sign.
         .Pure
-        export let sign = func -> int => signum;
+        export const sign = func -> int => signum;
 
         /// @brief Reports whether this integer is zero.
         .Pure
-        export let is_zero = func -> bool => signum == 0;
+        export const is_zero = func -> bool => signum == 0;
 
         /// @brief Tests divisibility by two, including zero.
         .Pure
-        export let is_even = func -> bool => signum == 0 || (magnitude[0] & 1) == 0;
+        export const is_even = func -> bool => signum == 0 || (magnitude[0] & 1) == 0;
 
         /// @brief Returns the value with its sign reversed.
-        export let negate = func -> BigInteger => new(-signum, magnitude);
+        export const negate = func -> BigInteger => new(-signum, magnitude);
 
         /// @brief Returns the nonnegative magnitude.
-        export let abs = func -> BigInteger => new(signum * signum, magnitude);
+        export const abs = func -> BigInteger => new(signum * signum, magnitude);
 
         /// @brief Returns the exact sum, subject to the limb limit.
-        export let add = func(other: BigInteger) -> BigInteger =>
+        export const add = func(other: BigInteger) -> BigInteger =>
             signed_sum(signum, magnitude, other.signum, other.magnitude);
 
         /// @brief Returns the exact difference, subject to the limb limit.
-        export let subtract = func(other: BigInteger) -> BigInteger =>
+        export const subtract = func(other: BigInteger) -> BigInteger =>
             signed_sum(signum, magnitude, -other.signum, other.magnitude);
 
         /// @brief Schoolbook with uint64 partial products; Karatsuba when both operands have at least 48 limbs.
         .Pure
-        export let multiply = func(other: BigInteger) -> BigInteger {
+        export const multiply = func(other: BigInteger) -> BigInteger {
             if (signum == 0 || other.signum == 0) {
                 return new(0, new);
             }
@@ -93,34 +93,34 @@ export let BigInteger = module (
 
         /// @brief The quotient truncated toward zero and the remainder with the dividend's sign, from one
         /// division. A zero divisor traps (reason 1) in the division by the divisor's sign.
-        export let divide_and_remainder = func(other: BigInteger) -> (BigInteger, BigInteger) {
+        export const divide_and_remainder = func(other: BigInteger) -> (BigInteger, BigInteger) {
             let _ = signum / other.signum;
             let (quotient, rest) = divide_magnitudes(magnitude, other.magnitude);
             return (new BigInteger(signum * other.signum, quotient), new BigInteger(signum, rest));
         };
 
         /// @brief Returns the quotient truncated toward zero. A zero divisor traps.
-        export let divide = func(other: BigInteger) -> BigInteger {
+        export const divide = func(other: BigInteger) -> BigInteger {
             let (quotient, rest) = divide_and_remainder(other);
             return quotient;
         };
 
         /// @brief Returns the remainder from truncating division. A zero divisor traps.
-        export let remainder = func(other: BigInteger) -> BigInteger {
+        export const remainder = func(other: BigInteger) -> BigInteger {
             let (quotient, rest) = divide_and_remainder(other);
             return rest;
         };
 
         /// @brief The remainder with the modulus's sign: non-negative for a positive modulus. A zero modulus
         /// traps (reason 1).
-        export let floor_mod = func(m: BigInteger) -> BigInteger {
+        export const floor_mod = func(m: BigInteger) -> BigInteger {
             last rest = remainder(m);
             return if (rest.signum != 0 && rest.signum != m.signum) rest.add(m) else rest;
         };
 
         /// @brief Square and multiply. pow(0) is 1; a negative exponent traps.
         .Pure
-        export let pow = func(exponent: int) -> BigInteger {
+        export const pow = func(exponent: int) -> BigInteger {
             if (exponent < 0) {
                 trap_with_message("invalid argument: negative exponent");
             }
@@ -155,7 +155,7 @@ export let BigInteger = module (
         };
 
         /// @brief Euclid's algorithm with remainders; the result is non-negative and gcd(0, 0) is 0.
-        export let gcd = func(other: BigInteger) -> BigInteger {
+        export const gcd = func(other: BigInteger) -> BigInteger {
             let a = magnitude;
             let b = other.magnitude;
             while (b.length > 0) {
@@ -168,7 +168,7 @@ export let BigInteger = module (
 
         /// @brief this^exponent mod modulus, in 0 through modulus - 1: left-to-right binary exponentiation
         /// reducing after each step. A negative exponent or a modulus that is not positive traps.
-        export let mod_pow = func(exponent: BigInteger, modulus: BigInteger) -> BigInteger {
+        export const mod_pow = func(exponent: BigInteger, modulus: BigInteger) -> BigInteger {
             if (modulus.signum <= 0) {
                 trap_with_message("invalid argument: modulus not positive");
             }
@@ -191,7 +191,7 @@ export let BigInteger = module (
 
         /// @brief The x in 0 through modulus - 1 with this * x = 1 (mod modulus), by extended Euclid, or nil
         /// when gcd(this, modulus) is not 1. A modulus that is not positive traps.
-        export let mod_inverse = func(modulus: BigInteger) -> BigInteger {
+        export const mod_inverse = func(modulus: BigInteger) -> BigInteger {
             if (modulus.signum <= 0) {
                 trap_with_message("invalid argument: modulus not positive");
             }
@@ -215,7 +215,7 @@ export let BigInteger = module (
 
         /// @brief this * 2^n. A negative n traps.
         .Pure
-        export let shift_left = func(n: int) -> BigInteger {
+        export const shift_left = func(n: int) -> BigInteger {
             if (n < 0) {
                 trap_with_message("invalid argument: negative shift count");
             }
@@ -224,7 +224,7 @@ export let BigInteger = module (
 
         /// @brief floor(this / 2^n): rounds toward negative infinity. A negative n traps.
         .Pure
-        export let shift_right = func(n: int) -> BigInteger {
+        export const shift_right = func(n: int) -> BigInteger {
             if (n < 0) {
                 trap_with_message("invalid argument: negative shift count");
             }
@@ -237,7 +237,7 @@ export let BigInteger = module (
 
         /// @brief The number of bits of the magnitude; 0 for zero.
         .Pure
-        export let bit_length = func -> int {
+        export const bit_length = func -> int {
             if (signum == 0) {
                 return 0;
             }
@@ -247,7 +247,7 @@ export let BigInteger = module (
 
         /// @brief Bit n of the magnitude. A negative n traps.
         .Pure
-        export let test_bit = func(n: int) -> bool {
+        export const test_bit = func(n: int) -> bool {
             if (n < 0) {
                 trap_with_message("invalid argument: negative bit index");
             }
@@ -257,7 +257,7 @@ export let BigInteger = module (
 
         /// @brief Compares signed values by sign and then magnitude.
         .Pure
-        export let compare_to = func(other: BigInteger) -> Ordering {
+        export const compare_to = func(other: BigInteger) -> Ordering {
             if (signum != other.signum) {
                 return if (signum < other.signum) Ordering.Less else Ordering.Greater;
             }
@@ -270,7 +270,7 @@ export let BigInteger = module (
 
         /// @brief Tests whether another BigInteger has the same sign and magnitude.
         /// Reading the argument can run its class hook.
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is value: BigInteger) {
                 return false;
             }
@@ -280,7 +280,7 @@ export let BigInteger = module (
         /// @brief Starts at 0, combines each limb from most to least significant, then negates (wrapping) for a
         /// negative value.
         .Pure
-        export override let hash_code = func -> uint32 {
+        export override const hash_code = func -> uint32 {
             let h: uint32 = 0;
             for (let i = magnitude.length - 1; i >= 0; i--) {
                 h = hashing.combine(h, magnitude[i]);
@@ -290,7 +290,7 @@ export let BigInteger = module (
 
         /// @brief Returns Some when the value fits in int64, or None otherwise.
         .[NoDiscard, Pure]
-        export let to_int64 = func -> Optional<int64> {
+        export const to_int64 = func -> Optional<int64> {
             if (magnitude.length > 2) {
                 return Optional<int64>.None;
             }
@@ -318,7 +318,7 @@ export let BigInteger = module (
 
         /// @brief The nearest float64, ties to even; an infinity beyond the range.
         .Pure
-        export let to_float64 = func -> float64 {
+        export const to_float64 = func -> float64 {
             if (magnitude.length <= 2) {
                 let value: uint64 = 0;
                 if (magnitude.length > 0) {
@@ -338,11 +338,11 @@ export let BigInteger = module (
 
         /// @brief Decimal, by repeated division by 10^9 and nine-digit groups.
         .Pure
-        export override let to_string = func -> string => magnitude_text(signum, magnitude, 10);
+        export override const to_string = func -> string => magnitude_text(signum, magnitude, 10);
 
         /// @brief Lowercase digits. A radix outside 2 through 36 traps.
         .Pure
-        export let to_string_radix = func(radix: int) -> string {
+        export const to_string_radix = func(radix: int) -> string {
             integer_text.check_radix(radix);
             return magnitude_text(signum, magnitude, radix);
         };

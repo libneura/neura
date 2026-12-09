@@ -2,7 +2,7 @@
 // order; `neura fmt` writes them in the canonical order.
 import Std.Program as program;
 
-export extension let shout = func(text: string) -> string => text + "!";
+export extension const shout = func(text: string) -> string => text + "!";
 
 sealed let Shape = class (
     export let sides = func -> int => 0;

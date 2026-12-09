@@ -33,15 +33,15 @@ import Std.Text.Strings as strings;
 .Since("0.3.0")
 export let Uri = module (
     /// @brief Restricts construction of Uri values to this module.
-    let Seal = enum (Token);
+    const Seal = enum (Token);
 
     /// @brief The form of a URI's host (RFC 3986 section 3.2.2).
     .Since("0.3.0")
-    export let HostKind = enum (RegName, Ipv4, Ipv6, IpFuture);
+    export const HostKind = enum (RegName, Ipv4, Ipv6, IpFuture);
 
     /// @brief A URI or relative reference, its components as written.
-    .[Final, Immutable, ThreadSafe, Since("0.3.0")]
-    export let Uri = class (
+    .[Immutable, ThreadSafe, Since("0.3.0")]
+    export const Uri = class (
         /// @brief The scheme as written, without `:`; None for a relative reference.
         export last scheme: optional.Optional<string>;
         /// @brief The userinfo as written, without `@`.
@@ -59,7 +59,7 @@ export let Uri = module (
         export last fragment: optional.Optional<string>;
 
         /// @brief Builds a URI from checked components; only this module can name the seal.
-        export let init = func(seal: Seal, scheme_part: optional.Optional<string>,
+        export const init = func(seal: Seal, scheme_part: optional.Optional<string>,
             userinfo_part: optional.Optional<string>, host_part: optional.Optional<string>,
             port_part: optional.Optional<int>, path_part: string, query_part: optional.Optional<string>,
             fragment_part: optional.Optional<string>) {
@@ -74,59 +74,59 @@ export let Uri = module (
 
         /// @brief Tests whether the URI has an authority (`//` after the scheme).
         .Pure
-        export let has_authority = func -> bool => optional.is_some<string>(host);
+        export const has_authority = func -> bool => optional.is_some<string>(host);
 
         /// @brief Tests whether this is a relative reference (no scheme).
         .Pure
-        export let is_relative = func -> bool => optional.is_none<string>(scheme);
+        export const is_relative = func -> bool => optional.is_none<string>(scheme);
 
         /// @brief The authority as written (`userinfo@host:port`), if any.
         .Pure
-        export let authority = func -> optional.Optional<string> {
+        export const authority = func -> optional.Optional<string> {
             return unless (has_authority()) optional.Optional<string>.None;
             return optional.Optional<string>.Some(authority_text(userinfo, host, port));
         };
 
         /// @brief The kind of host, if any.
         .Pure
-        export let host_kind = func -> optional.Optional<HostKind> => match (host) {
+        export const host_kind = func -> optional.Optional<HostKind> => match (host) {
             optional.Optional.Some(h) => optional.Optional<HostKind>.Some(kind_of_host(h)),
             optional.Optional.None => optional.Optional<HostKind>.None,
         };
 
         /// @brief The host without the brackets of an IP literal, as written; None without an authority.
         .Pure
-        export let host_name = func -> optional.Optional<string> => match (host) {
+        export const host_name = func -> optional.Optional<string> => match (host) {
             optional.Optional.Some(h) => optional.Optional<string>.Some(unbracket(h)),
             optional.Optional.None => optional.Optional<string>.None,
         };
 
         /// @brief The userinfo percent-decoded, or empty when absent. Errors as in PercentEncoding.decode.
         .NoDiscard
-        export let decoded_userinfo = func -> Result<string> => decode_optional(userinfo);
+        export const decoded_userinfo = func -> Result<string> => decode_optional(userinfo);
 
         /// @brief The host percent-decoded without IP-literal brackets, or empty when absent. Errors as in
         /// PercentEncoding.decode.
         .NoDiscard
-        export let decoded_host = func -> Result<string> => decode_optional(host_name());
+        export const decoded_host = func -> Result<string> => decode_optional(host_name());
 
         /// @brief The path percent-decoded. Errors as in PercentEncoding.decode.
         .NoDiscard
-        export let decoded_path = func -> Result<string> => percent.decode(path);
+        export const decoded_path = func -> Result<string> => percent.decode(path);
 
         /// @brief The query percent-decoded (`+` stays `+`), or empty when absent. Errors as in
         /// PercentEncoding.decode.
         .NoDiscard
-        export let decoded_query = func -> Result<string> => decode_optional(query);
+        export const decoded_query = func -> Result<string> => decode_optional(query);
 
         /// @brief The fragment percent-decoded, or empty when absent. Errors as in PercentEncoding.decode.
         .NoDiscard
-        export let decoded_fragment = func -> Result<string> => decode_optional(fragment);
+        export const decoded_fragment = func -> Result<string> => decode_optional(fragment);
 
         /// @brief The path's segments, each percent-decoded; the empty segment before a leading `/` is left
         /// out, so `/a/b/` gives `a`, `b`, and the empty text. Errors as in PercentEncoding.decode.
         .NoDiscard
-        export let path_segments = func -> Result<string[list]> {
+        export const path_segments = func -> Result<string[list]> {
             last segments: string[list] = new;
             if (path.byte_length == 0) {
                 return Result<string[list]>.Ok(segments);
@@ -142,13 +142,13 @@ export let Uri = module (
 
         /// @brief The query parsed into key/value pairs (an empty list when absent). Errors as in Query.parse.
         .NoDiscard
-        export let query_parameters = func(mode: queries.QueryMode) -> Result<queries.QueryString> =>
+        export const query_parameters = func(mode: queries.QueryMode) -> Result<queries.QueryString> =>
             queries.parse(optional.value_or<string>(query, ""), mode);
 
         /// @brief The target of a reference resolved against this URI (RFC 3986 section 5.2.2, strict).
         /// Errors: Parse Syntax when this URI has no scheme.
         .NoDiscard
-        export let resolve = func(reference: Uri) -> Result<Uri> =>
+        export const resolve = func(reference: Uri) -> Result<Uri> =>
             resolve_reference(base: copy(), reference: reference);
 
         /// @brief The normalized URI: syntax-based normalization (RFC 3986 section 6.2.2: lowercase scheme and
@@ -158,11 +158,11 @@ export let Uri = module (
         /// decoded and converted with Idna.to_ascii. Errors: those of PercentEncoding.decode and Idna.to_ascii
         /// for such a name.
         .NoDiscard
-        export let normalize = func -> Result<Uri> => normalize_uri(copy());
+        export const normalize = func -> Result<Uri> => normalize_uri(copy());
 
         /// @brief Tests whether both URIs normalize to the same components; when either does not normalize,
         /// compares them as written.
-        export let equivalent = func(other: Uri) -> bool {
+        export const equivalent = func(other: Uri) -> bool {
             last mine = normalize();
             last theirs = other.normalize();
             return match (mine) {
@@ -175,7 +175,7 @@ export let Uri = module (
         };
 
         /// @brief Equal when every component is equal as written (not normalized).
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is that: Uri) {
                 return false;
             }
@@ -184,14 +184,14 @@ export let Uri = module (
 
         /// @brief The hash of the recomposed text, consistent with equals.
         .Pure
-        export override let hash_code = func -> uint32 => hashing.combine(17, to_string().hash_code());
+        export override const hash_code = func -> uint32 => hashing.combine(17, to_string().hash_code());
 
         /// @brief The recomposed reference (RFC 3986 section 5.3).
         .Pure
-        export override let to_string = func -> string => compose(scheme, userinfo, host, port, path, query, fragment);
+        export override const to_string = func -> string => compose(scheme, userinfo, host, port, path, query, fragment);
 
         /// @brief A new Uri with the same components (the language has no expression for the receiver).
-        let copy = func -> Uri => new Uri(Seal.Token, scheme, userinfo, host, port, path, query, fragment);
+        const copy = func -> Uri => new Uri(Seal.Token, scheme, userinfo, host, port, path, query, fragment);
     );
 
     /// @brief Parses a URI or relative reference (RFC 3986 appendix A, `URI-reference`).
@@ -353,8 +353,8 @@ export let Uri = module (
     /// @brief Collects URI components and builds a checked Uri. Setters without `raw` percent-encode their
     /// argument for the component; `raw` setters take text that is already encoded. The builder does not
     /// return itself from setters (the language has no receiver expression); call them as statements.
-    .[Final, NotThreadSafe, Since("0.3.0")]
-    export let UriBuilder = class (
+    .[NotThreadSafe, Since("0.3.0")]
+    export const UriBuilder = class (
         let scheme_text = optional.Optional<string>.None;
         let userinfo_text = optional.Optional<string>.None;
         let host_text = optional.Optional<string>.None;
@@ -364,38 +364,38 @@ export let Uri = module (
         let fragment_text = optional.Optional<string>.None;
 
         /// @brief An empty builder: no components, empty path.
-        export let init = func {
+        export const init = func {
         };
 
         /// @brief Sets the scheme (checked by build).
-        export let set_scheme = func(scheme: string) {
+        export const set_scheme = func(scheme: string) {
             scheme_text = optional.Optional<string>.Some(scheme);
         };
 
         /// @brief Removes the scheme.
-        export let clear_scheme = func {
+        export const clear_scheme = func {
             scheme_text = optional.Optional<string>.None;
         };
 
         /// @brief Sets the userinfo from decoded text, encoding it with the UserInfo set.
-        export let set_userinfo = func(text: string) {
+        export const set_userinfo = func(text: string) {
             userinfo_text = optional.Optional<string>.Some(percent.encode(text, percent.EncodeSet.UserInfo));
         };
 
         /// @brief Sets the userinfo as already-encoded text.
-        export let set_raw_userinfo = func(raw: string) {
+        export const set_raw_userinfo = func(raw: string) {
             userinfo_text = optional.Optional<string>.Some(raw);
         };
 
         /// @brief Removes the userinfo.
-        export let clear_userinfo = func {
+        export const clear_userinfo = func {
             userinfo_text = optional.Optional<string>.None;
         };
 
         /// @brief Sets the host from a name or address: text with a `:` is an IPv6 address and gets brackets
         /// (a `%` zone separator becomes `%25`); other text is encoded with the RegName set, except that its
         /// non-ASCII bytes are kept, and build converts a host with non-ASCII with Idna.to_ascii.
-        export let set_host = func(name: string) {
+        export const set_host = func(name: string) {
             if (strings.contains(name, ":") && !strings.starts_with(name, "[")) {
                 host_text = optional.Optional<string>.Some("[" + strings.replace(name, "%", "%25") + "]");
             } else if (has_non_ascii(name)) {
@@ -406,58 +406,58 @@ export let Uri = module (
         };
 
         /// @brief Sets the host as written (IP literals with brackets).
-        export let set_raw_host = func(raw: string) {
+        export const set_raw_host = func(raw: string) {
             host_text = optional.Optional<string>.Some(raw);
         };
 
         /// @brief Removes the host, and with it the authority.
-        export let clear_host = func {
+        export const clear_host = func {
             host_text = optional.Optional<string>.None;
         };
 
         /// @brief Sets the port (checked by build).
-        export let set_port = func(port: int) {
+        export const set_port = func(port: int) {
             port_value = optional.Optional<int>.Some(port);
         };
 
         /// @brief Removes the port.
-        export let clear_port = func {
+        export const clear_port = func {
             port_value = optional.Optional<int>.None;
         };
 
         /// @brief Sets the path from decoded text, encoding it with the Path set (`/` separates segments).
-        export let set_path = func(text: string) {
+        export const set_path = func(text: string) {
             path_text = percent.encode(text, percent.EncodeSet.Path);
         };
 
         /// @brief Sets the path as already-encoded text.
-        export let set_raw_path = func(raw: string) {
+        export const set_raw_path = func(raw: string) {
             path_text = raw;
         };
 
         /// @brief Appends `/` and the segment encoded with the PathSegment set (so `/` in it is encoded).
-        export let add_path_segment = func(segment: string) {
+        export const add_path_segment = func(segment: string) {
             path_text += "/" + percent.encode(segment, percent.EncodeSet.PathSegment);
         };
 
         /// @brief Sets the query from decoded text, encoding it with the Query set.
-        export let set_query = func(text: string) {
+        export const set_query = func(text: string) {
             query_text = optional.Optional<string>.Some(percent.encode(text, percent.EncodeSet.Query));
         };
 
         /// @brief Sets the query as already-encoded text.
-        export let set_raw_query = func(raw: string) {
+        export const set_raw_query = func(raw: string) {
             query_text = optional.Optional<string>.Some(raw);
         };
 
         /// @brief Sets the query from key/value pairs, encoded for the mode.
-        export let set_query_parameters = func(parameters: queries.QueryString, mode: queries.QueryMode) {
+        export const set_query_parameters = func(parameters: queries.QueryString, mode: queries.QueryMode) {
             query_text = optional.Optional<string>.Some(parameters.encode(mode));
         };
 
         /// @brief Appends `key=value` to the query (with `&` when it is not empty), both encoded with the
         /// QueryComponent set.
-        export let add_query_parameter = func(key: string, value: string) {
+        export const add_query_parameter = func(key: string, value: string) {
             last pair = percent.encode(key, percent.EncodeSet.QueryComponent) + "="
                 + percent.encode(value, percent.EncodeSet.QueryComponent);
             last current = optional.value_or<string>(query_text, "");
@@ -465,27 +465,27 @@ export let Uri = module (
         };
 
         /// @brief Removes the query.
-        export let clear_query = func {
+        export const clear_query = func {
             query_text = optional.Optional<string>.None;
         };
 
         /// @brief Sets the fragment from decoded text, encoding it with the Fragment set.
-        export let set_fragment = func(text: string) {
+        export const set_fragment = func(text: string) {
             fragment_text = optional.Optional<string>.Some(percent.encode(text, percent.EncodeSet.Fragment));
         };
 
         /// @brief Sets the fragment as already-encoded text.
-        export let set_raw_fragment = func(raw: string) {
+        export const set_raw_fragment = func(raw: string) {
             fragment_text = optional.Optional<string>.Some(raw);
         };
 
         /// @brief Removes the fragment.
-        export let clear_fragment = func {
+        export const clear_fragment = func {
             fragment_text = optional.Optional<string>.None;
         };
 
         /// @brief Copies every component of a URI into the builder.
-        export let set_all = func(uri: Uri) {
+        export const set_all = func(uri: Uri) {
             scheme_text = uri.scheme;
             userinfo_text = uri.userinfo;
             host_text = uri.host;
@@ -504,7 +504,7 @@ export let Uri = module (
         /// raw components; those of PercentEncoding.decode and Idna.to_ascii for a non-ASCII host (which build
         /// decodes, converts, and encodes with the RegName set again).
         .NoDiscard
-        export let build = func -> Result<Uri> {
+        export const build = func -> Result<Uri> {
             let host = host_text;
             match (host_text) {
                 optional.Optional.Some(h) => {
@@ -542,7 +542,7 @@ export let Uri = module (
         };
 
         /// @brief The text the components recompose to, unchecked.
-        export override let to_string = func -> string =>
+        export override const to_string = func -> string =>
             compose(scheme_text, userinfo_text, host_text, port_value, path_text, query_text, fragment_text);
     );
 

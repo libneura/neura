@@ -9,21 +9,18 @@ let Owner = class (
     export let score: int = 0;
 );
 
-let Leaf = enum (Plain(int), Owned(Owner, int));
-let Link = class (
-    export last item: Tagged;
-    export let init = func(item: Tagged) => set;
-);
-let Tagged = enum (Plain(int), Owned(Owner, int), Pair(Leaf, Link));
+const Leaf = enum (Plain(int), Owned(Owner, int));
+let Link = class (export item: Tagged);
+const Tagged = enum (Plain(int), Owned(Owner, int), Pair(Leaf, Link));
 
-let make = func(i: int) -> Tagged {
+const make = func(i: int) -> Tagged {
     let owner = new Owner();
     owner.name = "owner" + i.to_string();
     owner.score = i;
     return if (i % 3 == 0) Tagged.Plain(i) else if (i % 3 == 1) Tagged.Owned(owner, i) else Tagged.Pair(Leaf.Owned(owner, i), new Link(Tagged.Plain(i)));
 };
 
-let sum = func(item: Tagged) -> int => match (item) {
+const sum = func(item: Tagged) -> int => match (item) {
     Tagged.Plain(n) => n,
     Tagged.Owned(owner, n) if owner.score > 1000 => 0,
     Tagged.Owned(owner, n) => owner.score + n,

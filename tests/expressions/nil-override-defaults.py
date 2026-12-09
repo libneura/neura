@@ -43,7 +43,7 @@ def main():
         return item.id == id;
     };
 );
-let probe = func(value: Item) -> bool => value.equals(nil);
+const probe = func(value: Item) -> bool => value.equals(nil);
 """, encoding="utf-8")
         warnings = diagnostics(invoke("check", "--error-format=json", unguarded))
         assert [item["code"] for item in warnings] == ["W0006"], warnings

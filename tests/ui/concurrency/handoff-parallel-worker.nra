@@ -4,7 +4,7 @@ import Std.Net.AcceptedConnection as accepted;
 import Std.Concurrent.Parallel as parallel;
 import Std.Net.TcpStream as streams;
 
-let served = func(connection: accepted.AcceptedConnection) -> bool {
+const served = func(connection: accepted.AcceptedConnection) -> bool {
     match (streams.adopt(connection)) {
         _ => {
             return true;
@@ -12,5 +12,5 @@ let served = func(connection: accepted.AcceptedConnection) -> bool {
     }
 };
 
-let serve_all = func(connections: accepted.AcceptedConnection[]) -> bool[] =>
+const serve_all = func(connections: accepted.AcceptedConnection[]) -> bool[] =>
     parallel.map<accepted.AcceptedConnection, bool>(connections, served, parallel.limits(1000, 1000));

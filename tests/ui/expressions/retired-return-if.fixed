@@ -1,18 +1,18 @@
 // 'return if' with '->' arms is retired (E0279): the fix removes each '->'
 // and each ';' between arms, and keeps a comment and a line break.
-let pick = func(a: int32, b: int32) -> int32 {
+const pick = func(a: int32, b: int32) -> int32 {
     return if (a > b) a else b;
 };
-let grade = func(x: int32) -> string {
+const grade = func(x: int32) -> string {
     return if (x > 9) "high" else if (x > 4) "mid" else "low";
 };
-let spread = func(c: bool) -> int32 {
+const spread = func(c: bool) -> int32 {
     return if (c) // the first
         1
     else
         2; // the second
 };
-let ranges = func(c: bool) -> int32 {
+const ranges = func(c: bool) -> int32 {
     let total = 0;
     for (let i in {0 .. 3}) {
         total += i;

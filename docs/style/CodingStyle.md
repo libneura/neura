@@ -63,9 +63,9 @@ Both enum type names and their variants must use `PascalCase`:
 ```neura
 import Std.Program as program;
 
-let HttpMethod = enum (Get, Post, Delete);
+const HttpMethod = enum (Get, Post, Delete);
 
-let status = func -> program.ExitCode => program.ExitCode.Ok;
+const status = func -> program.ExitCode => program.ExitCode.Ok;
 ```
 
 #### Constants (`PascalCase`)
@@ -114,7 +114,7 @@ export let Config = class (
 );
 
 // Local variables
-let describe = func(config: Config) -> string {
+const describe = func(config: Config) -> string {
     last retries = config.retry_limit.to_string();
     let text = prefix + ": " + retries;
     if (config.show_timestamp) {
@@ -136,7 +136,7 @@ import Std.Core.Optional as optional;
 All function parameters must use `snake_case`. Parameters of one type may share it as a group, `func(width, height: int)`. In a constructor written with assignments, a parameter that would have the name of a field it initializes takes another name, so that the constructor can assign the field by its bare name; a [class header](../lang/Types.md#class-headers) needs no such renaming:
 <!-- example: check -->
 ```neura
-let format_log = func(log_message: string, log_level: int) -> string {
+const format_log = func(log_message: string, log_level: int) -> string {
     return "[" + log_level.to_string() + "] " + log_message;
 };
 ```
@@ -215,7 +215,7 @@ Choose the introducer by how often the binding is assigned:
 ```neura
 const DefaultTimeoutMs = 1000;
 
-let timeout_ms = func(retrying: bool, attempts: int) -> int {
+const timeout_ms = func(retrying: bool, attempts: int) -> int {
     last base: int;
     if (retrying) {
         base = 5000;
@@ -405,12 +405,11 @@ let ServiceMonitor = module (
     export let default_service_name: string = "auth_service";
 
     // Enums: PascalCase, variants PascalCase
-    export let Health = enum (Healthy, Degraded, Down);
+    export const Health = enum (Healthy, Degraded, Down);
 
     // Classes: PascalCase, documented, then tagged
     /// The settings of one monitored service.
-    .Final
-    export let ServiceConfig = class (
+    export const ServiceConfig = class (
         // Set once by the constructor: last
         export last service_name: string;
         export let retry_count: int = MaxConnectionAttempts;
@@ -419,17 +418,17 @@ let ServiceMonitor = module (
         export let checks_run: int = 0;
             | get: checks_run;
 
-        export let init = func(name: string) {
+        export const init = func(name: string) {
             service_name = name;
         };
 
         // Methods: snake_case
         .NoDiscard
-        export let connection_info = func() -> string {
+        export const connection_info = func() -> string {
             return service_name + ":" + DefaultPort;
         };
 
-        export let record_check = func() {
+        export const record_check = func() {
             checks_run++;
         };
     );

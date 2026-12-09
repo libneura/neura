@@ -24,7 +24,7 @@ let Resource = class implements closeable.Closeable (
     };
 );
 
-let numbers = func(failing: bool) -> Result<int[]> {
+const numbers = func(failing: bool) -> Result<int[]> {
     using (const resource = new Resource(failing)) {
         let values = [4, 7, 11];
         return Result<int[]>.Ok(values);

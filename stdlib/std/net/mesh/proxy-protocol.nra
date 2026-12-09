@@ -72,14 +72,14 @@ export let ProxyProtocol = module (
 
     /// @brief What the connection is: relayed for a client (PROXY) or opened by the proxy itself (LOCAL, health
     /// checks; version 2 only).
-    export let Command = enum (Local, Proxy);
+    export const Command = enum (Local, Proxy);
 
     /// @brief The relayed transport: unspecified, a stream (TCP, Unix stream) or datagrams (UDP, Unix datagram).
-    export let Transport = enum (Unspec, Stream, Dgram);
+    export const Transport = enum (Unspec, Stream, Dgram);
 
     /// @brief The original endpoints: none, an IP pair (both IPv4 or both IPv6), or a Unix pair where `None` is an
     /// unnamed socket.
-    export let Addresses = enum (
+    export const Addresses = enum (
         Unspecified,
         Inet { source: sockets.SocketAddr, destination: sockets.SocketAddr },
         Unix { source: Optional<unixes.UnixAddr>, destination: Optional<unixes.UnixAddr> }
@@ -87,11 +87,10 @@ export let ProxyProtocol = module (
 
     /// @brief What the first bytes of a connection are: too few to tell, a version 1 or 2 header, or not a PROXY
     /// header at all (section 2.2: such a connection must be dropped).
-    export let Detection = enum (NeedMore, V1, V2, NotProxy);
+    export const Detection = enum (NeedMore, V1, V2, NotProxy);
 
     /// @brief One version 2 Type-Length-Value vector.
-    .Final
-    export let Tlv = class (
+    export const Tlv = class (
         /// @brief The type, 0 to 255.
         export last type_code: int;
         /// @brief The value bytes, at most 65535.
@@ -99,7 +98,7 @@ export let ProxyProtocol = module (
 
         /// @brief A TLV. Traps with "invalid argument: type_code" outside 0 to 255 and "invalid argument: value"
         /// above 65535 bytes.
-        export let init = func(code: int, bytes: uint8[list]) {
+        export const init = func(code: int, bytes: uint8[list]) {
             if (code < 0 || code > 255) {
                 trap_with_message("invalid argument: type_code");
             }
@@ -111,7 +110,7 @@ export let ProxyProtocol = module (
         };
 
         /// @brief Equal when the type and every value byte are.
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is that: Tlv) {
                 return false;
             }
@@ -119,16 +118,15 @@ export let ProxyProtocol = module (
         };
 
         /// @brief Combines the type and the value bytes.
-        export override let hash_code = func -> uint32 => hashing.combine(type_code as uint32, hash_bytes(value));
+        export override const hash_code = func -> uint32 => hashing.combine(type_code as uint32, hash_bytes(value));
 
         /// @brief Text such as "Tlv(1, 2 bytes)": the type in decimal and the value length.
-        export override let to_string = func -> string =>
+        export override const to_string = func -> string =>
             "Tlv(" + type_code.to_string() + ", " + value.length.to_string() + " bytes)";
     );
 
     /// @brief The decoded value of a `PP2_TYPE_SSL` TLV (section 2.2.6).
-    .Final
-    export let SslInfo = class (
+    export const SslInfo = class (
         /// @brief The `PP2_CLIENT_*` bit field.
         export last client: int;
         /// @brief Zero when the client certificate was presented and verified.
@@ -137,7 +135,7 @@ export let ProxyProtocol = module (
         export last subs: Tlv[list];
 
         /// @brief An SSL record. Traps with "invalid argument: client" outside 0 to 255.
-        export let init = func(client_bits: int, verify_result: uint32, sub_tlvs: Tlv[list]) {
+        export const init = func(client_bits: int, verify_result: uint32, sub_tlvs: Tlv[list]) {
             if (client_bits < 0 || client_bits > 255) {
                 trap_with_message("invalid argument: client");
             }
@@ -151,20 +149,20 @@ export let ProxyProtocol = module (
         };
 
         /// @brief Whether the client connected over TLS (`PP2_CLIENT_SSL`).
-        export let is_tls = func -> bool => (client & ClientSsl) != 0;
+        export const is_tls = func -> bool => (client & ClientSsl) != 0;
 
         /// @brief Whether the client gave a certificate on this connection (`PP2_CLIENT_CERT_CONN`).
-        export let cert_on_connection = func -> bool => (client & ClientCertConn) != 0;
+        export const cert_on_connection = func -> bool => (client & ClientCertConn) != 0;
 
         /// @brief Whether the client gave a certificate in this TLS session (`PP2_CLIENT_CERT_SESS`).
-        export let cert_in_session = func -> bool => (client & ClientCertSess) != 0;
+        export const cert_in_session = func -> bool => (client & ClientCertSess) != 0;
 
         /// @brief Whether `verify` is zero.
-        export let verified = func -> bool => verify == 0;
+        export const verified = func -> bool => verify == 0;
 
         /// @brief The text of the first sub-TLV of type `code`, if present and UTF-8.
         .NoDiscard
-        export let text = func(code: int) -> Optional<string> {
+        export const text = func(code: int) -> Optional<string> {
             for (let t in subs) {
                 if (t.type_code == code) {
                     return text_of(t.value);
@@ -175,27 +173,27 @@ export let ProxyProtocol = module (
 
         /// @brief The TLS version (`PP2_SUBTYPE_SSL_VERSION`).
         .NoDiscard
-        export let version = func -> Optional<string> => text(SubtypeSslVersion);
+        export const version = func -> Optional<string> => text(SubtypeSslVersion);
 
         /// @brief The client certificate's Common Name (`PP2_SUBTYPE_SSL_CN`).
         .NoDiscard
-        export let common_name = func -> Optional<string> => text(SubtypeSslCn);
+        export const common_name = func -> Optional<string> => text(SubtypeSslCn);
 
         /// @brief The cipher (`PP2_SUBTYPE_SSL_CIPHER`).
         .NoDiscard
-        export let cipher = func -> Optional<string> => text(SubtypeSslCipher);
+        export const cipher = func -> Optional<string> => text(SubtypeSslCipher);
 
         /// @brief The certificate signature algorithm (`PP2_SUBTYPE_SSL_SIG_ALG`).
         .NoDiscard
-        export let signature_algorithm = func -> Optional<string> => text(SubtypeSslSigAlg);
+        export const signature_algorithm = func -> Optional<string> => text(SubtypeSslSigAlg);
 
         /// @brief The certificate key algorithm (`PP2_SUBTYPE_SSL_KEY_ALG`).
         .NoDiscard
-        export let key_algorithm = func -> Optional<string> => text(SubtypeSslKeyAlg);
+        export const key_algorithm = func -> Optional<string> => text(SubtypeSslKeyAlg);
 
         /// @brief The TLV this record encodes to.
         .NoDiscard
-        export let to_tlv = func -> Tlv {
+        export const to_tlv = func -> Tlv {
             last bytes: uint8[list] = new;
             bytes.append(client as uint8);
             put_u32(bytes, verify);
@@ -206,7 +204,7 @@ export let ProxyProtocol = module (
         };
 
         /// @brief Equal when the bits, the verify result and the sub-TLVs are.
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is that: SslInfo) {
                 return false;
             }
@@ -214,17 +212,16 @@ export let ProxyProtocol = module (
         };
 
         /// @brief Combines the fields.
-        export override let hash_code = func -> uint32 =>
+        export override const hash_code = func -> uint32 =>
             hashing.combine(hashing.combine(client as uint32, verify), hash_tlvs(subs));
 
         /// @brief Text such as "SslInfo(client 7, verify 0, 5 sub-TLVs)".
-        export override let to_string = func -> string => "SslInfo(client " + client.to_string() + ", verify "
+        export override const to_string = func -> string => "SslInfo(client " + client.to_string() + ", verify "
             + verify.to_string() + ", " + subs.length.to_string() + " sub-TLVs)";
     );
 
     /// @brief A PROXY protocol header, parsed or to be sent.
-    .Final
-    export let ProxyHeader = class (
+    export const ProxyHeader = class (
         /// @brief The protocol version it was read in or is meant for: 1 or 2.
         export last version: int;
         /// @brief LOCAL or PROXY.
@@ -237,7 +234,7 @@ export let ProxyProtocol = module (
         export last tlvs: Tlv[list];
 
         /// @brief A header. Traps with "invalid argument: version" unless the version is 1 or 2.
-        export let init = func(protocol_version: int, cmd: Command, proto: Transport, endpoints: Addresses,
+        export const init = func(protocol_version: int, cmd: Command, proto: Transport, endpoints: Addresses,
             extensions: Tlv[list]) {
             if (protocol_version != 1 && protocol_version != 2) {
                 trap_with_message("invalid argument: version");
@@ -255,7 +252,7 @@ export let ProxyProtocol = module (
 
         /// @brief The original client address, when the header carries IP addresses.
         .NoDiscard
-        export let source = func -> Optional<sockets.SocketAddr> => match (addresses) {
+        export const source = func -> Optional<sockets.SocketAddr> => match (addresses) {
             Addresses.Inet { source, destination } => Optional<sockets.SocketAddr>.Some(source),
             Addresses.Unspecified => Optional<sockets.SocketAddr>.None,
             Addresses.Unix { source, destination } => Optional<sockets.SocketAddr>.None,
@@ -263,18 +260,18 @@ export let ProxyProtocol = module (
 
         /// @brief The original destination address, when the header carries IP addresses.
         .NoDiscard
-        export let destination = func -> Optional<sockets.SocketAddr> => match (addresses) {
+        export const destination = func -> Optional<sockets.SocketAddr> => match (addresses) {
             Addresses.Inet { source, destination } => Optional<sockets.SocketAddr>.Some(destination),
             Addresses.Unspecified => Optional<sockets.SocketAddr>.None,
             Addresses.Unix { source, destination } => Optional<sockets.SocketAddr>.None,
         };
 
         /// @brief Whether the proxy opened the connection itself (LOCAL): use the real endpoints.
-        export let is_local = func -> bool => command == Command.Local;
+        export const is_local = func -> bool => command == Command.Local;
 
         /// @brief The value of the first TLV of type `code`.
         .NoDiscard
-        export let tlv = func(code: int) -> Optional<uint8[list]> {
+        export const tlv = func(code: int) -> Optional<uint8[list]> {
             for (let t in tlvs) {
                 if (t.type_code == code) {
                     return Optional<uint8[list]>.Some(copy_bytes(t.value));
@@ -285,23 +282,23 @@ export let ProxyProtocol = module (
 
         /// @brief The ALPN protocol bytes (`PP2_TYPE_ALPN`).
         .NoDiscard
-        export let alpn = func -> Optional<uint8[list]> => tlv(TypeAlpn);
+        export const alpn = func -> Optional<uint8[list]> => tlv(TypeAlpn);
 
         /// @brief The authority (`PP2_TYPE_AUTHORITY`), when present and UTF-8.
         .NoDiscard
-        export let authority = func -> Optional<string> => text_tlv(TypeAuthority);
+        export const authority = func -> Optional<string> => text_tlv(TypeAuthority);
 
         /// @brief The unique connection id (`PP2_TYPE_UNIQUE_ID`).
         .NoDiscard
-        export let unique_id = func -> Optional<uint8[list]> => tlv(TypeUniqueId);
+        export const unique_id = func -> Optional<uint8[list]> => tlv(TypeUniqueId);
 
         /// @brief The network namespace (`PP2_TYPE_NETNS`), when present and UTF-8.
         .NoDiscard
-        export let netns = func -> Optional<string> => text_tlv(TypeNetns);
+        export const netns = func -> Optional<string> => text_tlv(TypeNetns);
 
         /// @brief The checksum carried in a `PP2_TYPE_CRC32C` TLV (already verified by the decoder).
         .NoDiscard
-        export let crc32c = func -> Optional<uint32> => match (tlv(TypeCrc32c)) {
+        export const crc32c = func -> Optional<uint32> => match (tlv(TypeCrc32c)) {
             Optional.Some(bytes) => if (bytes.length == 4) Optional<uint32>.Some(get_u32(bytes, 0))
                 else Optional<uint32>.None,
             Optional.None => Optional<uint32>.None,
@@ -309,7 +306,7 @@ export let ProxyProtocol = module (
 
         /// @brief The decoded `PP2_TYPE_SSL` TLV.
         .NoDiscard
-        export let ssl = func -> Optional<SslInfo> {
+        export const ssl = func -> Optional<SslInfo> {
             for (let t in tlvs) {
                 if (t.type_code == TypeSsl) {
                     return match (decode_ssl(t.value, 0)) {
@@ -322,7 +319,7 @@ export let ProxyProtocol = module (
         };
 
         /// @brief Equal when every field and TLV are.
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is that: ProxyHeader) {
                 return false;
             }
@@ -331,7 +328,7 @@ export let ProxyProtocol = module (
         };
 
         /// @brief Combines the fields.
-        export override let hash_code = func -> uint32 {
+        export override const hash_code = func -> uint32 {
             let hash = hashing.combine(version as uint32, if (command == Command.Local) 1 else 2);
             hash = hashing.combine(hash, transport_code(transport) as uint32);
             hash = hashing.combine(hash, addresses_text(addresses).hash_code());
@@ -339,12 +336,12 @@ export let ProxyProtocol = module (
         };
 
         /// @brief Text such as "ProxyHeader(v2 PROXY STREAM 192.168.0.1:56324 -> 192.168.0.11:443, 0 TLVs)".
-        export override let to_string = func -> string => "ProxyHeader(v" + version.to_string() + " "
+        export override const to_string = func -> string => "ProxyHeader(v" + version.to_string() + " "
             + (if (command == Command.Local) "LOCAL" else "PROXY") + " " + transport_name(transport) + " "
             + addresses_text(addresses) + ", " + tlvs.length.to_string() + " TLVs)";
 
         /// @brief The first TLV of type `code` as UTF-8 text.
-        let text_tlv = func(code: int) -> Optional<string> => match (tlv(code)) {
+        const text_tlv = func(code: int) -> Optional<string> => match (tlv(code)) {
             Optional.Some(bytes) => text_of(bytes),
             Optional.None => Optional<string>.None,
         };
@@ -485,8 +482,8 @@ export let ProxyProtocol = module (
     /// Push bytes, then call `next`: it returns the header, `None` while more bytes are needed, or the failure.
     /// `needed` says how many more bytes `next` needs at least, so a reader can avoid reading past the header.
     /// After the header, `remaining` holds the bytes that followed it. After a failure the decoder stays failed.
-    .[Final, NotThreadSafe]
-    export let ProxyDecoder = class (
+    .[NotThreadSafe]
+    export const ProxyDecoder = class (
         /// @brief Bytes received so far.
         let buffer: uint8[list] = new;
         /// @brief The header length once decoded, else -1.
@@ -497,20 +494,20 @@ export let ProxyProtocol = module (
         let failure: Error[list] = new;
 
         /// @brief An empty decoder.
-        export let init = func {
+        export const init = func {
         };
 
         /// @brief Adds received bytes.
-        export let push = func(chunk: uint8[list]) {
+        export const push = func(chunk: uint8[list]) {
             append_all(buffer, chunk);
         };
 
         /// @brief The number of bytes received.
-        export let buffered = func -> int => buffer.length;
+        export const buffered = func -> int => buffer.length;
 
         /// @brief The header, `None` while more bytes are needed, or the failure.
         .NoDiscard
-        export let next = func -> Result<Optional<ProxyHeader>> {
+        export const next = func -> Result<Optional<ProxyHeader>> {
             if (failure.length > 0) {
                 return Result<Optional<ProxyHeader>>.Err(failure[0]);
             }
@@ -541,7 +538,7 @@ export let ProxyProtocol = module (
         /// least 15 bytes long), then for version 1 one byte at a time up to the CRLF, and for version 2 the rest of
         /// the 16 fixed bytes and then the announced length. Reading exactly this many never reads past the header. Zero once a header or a failure is known.
         .NoDiscard
-        export let needed = func -> int {
+        export const needed = func -> int {
             if (found.length > 0 || failure.length > 0) {
                 return 0;
             }
@@ -565,7 +562,7 @@ export let ProxyProtocol = module (
 
         /// @brief The bytes received after the header (empty before the header is decoded).
         .NoDiscard
-        export let remaining = func -> uint8[list] {
+        export const remaining = func -> uint8[list] {
             last rest: uint8[list] = new;
             if (consumed < 0) {
                 return rest;
@@ -577,26 +574,25 @@ export let ProxyProtocol = module (
         };
 
         /// @brief Text such as "ProxyDecoder(12 bytes buffered)".
-        export override let to_string = func -> string =>
+        export override const to_string = func -> string =>
             "ProxyDecoder(" + buffer.length.to_string() + " bytes buffered)";
     );
 
     /// @brief A decoded header and its length in bytes.
-    .Final
-    let Decoded = class (
+    const Decoded = class (
         /// @brief The header.
         export last header: ProxyHeader;
         /// @brief Its length on the wire.
         export last length: int;
 
         /// @brief Pairs the header with its length.
-        export let init = func(value: ProxyHeader, size: int) {
+        export const init = func(value: ProxyHeader, size: int) {
             header = value;
             length = size;
         };
 
         /// @brief The fixed text "Decoded".
-        export override let to_string = func -> string => "Decoded";
+        export override const to_string = func -> string => "Decoded";
     );
 
     /// @brief The 12-byte version 2 signature `\r\n\r\n\0\r\nQUIT\n`.

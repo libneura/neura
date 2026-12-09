@@ -1,1 +1,1 @@
-let invalid = func<T>(value: T = nil) -> bool => true;
+const invalid = func<T>(value: T = nil) -> bool => true;

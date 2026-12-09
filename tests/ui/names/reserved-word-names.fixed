@@ -4,7 +4,7 @@ let Gate = class (
     export let open = func(sealed_: bool) -> bool => !sealed_;
 );
 
-let count = func(record_: int, scope_: int) -> int {
+const count = func(record_: int, scope_: int) -> int {
     let last_ = record_ + scope_;
     for (let extension_ in [1, 2]) {
         last_ = last_ + extension_;
@@ -12,34 +12,34 @@ let count = func(record_: int, scope_: int) -> int {
     return last_;
 };
 
-let use = func() -> int => count(record_: 1, scope_: 2);
+const use = func() -> int => count(record_: 1, scope_: 2);
 
 let with_ = 3;
 
-let more = func() -> int => with_ + 1;
+const more = func() -> int => with_ + 1;
 
 // A pattern's binding, positional, after a label, or after `is`.
-let Wrap = enum (One(int), Zero);
+const Wrap = enum (One(int), Zero);
 
-let Pair = enum (Both { first: int, second: int }, Neither);
+const Pair = enum (Both { first: int, second: int }, Neither);
 
 let Shape = class ();
 
-let unwrap = func(w: Wrap) -> int {
+const unwrap = func(w: Wrap) -> int {
     match (w) {
         Wrap.One(loop_) => { return loop_; },
         Wrap.Zero => { return 0; }
     }
 };
 
-let head = func(p: Pair) -> int {
+const head = func(p: Pair) -> int {
     match (p) {
         Pair.Both { first: select_, second: n } => { return select_ + n; },
         Pair.Neither => { return 0; }
     }
 };
 
-let known = func(value: any) -> bool {
+const known = func(value: any) -> bool {
     if (value is sealed_: Shape) {
         return sealed_ != nil;
     }
@@ -47,7 +47,7 @@ let known = func(value: any) -> bool {
 };
 
 // The modifier `last` before a local named `last` stays.
-let final_index = func(items: int[]) -> int {
+const final_index = func(items: int[]) -> int {
     last last_ = items.length - 1;
     return last_;
 };

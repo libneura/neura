@@ -33,15 +33,15 @@ let Adapter = class(
         | set: { log += "w"; item = value; };
 );
 
-let actuals = func(items: ...Session) { items[0].id(); };
-let Stored = enum(None, Some(Session));
+const actuals = func(items: ...Session) { items[0].id(); };
+const Stored = enum(None, Some(Session));
 let global: Session = nil;
-let forward = func(session: Session) -> Session => session;
-let replace_before_store = func -> Session {
+const forward = func(session: Session) -> Session => session;
+const replace_before_store = func -> Session {
     global = new;
     return nil;
 };
-let print_log = func {
+const print_log = func {
     console.print_line(log);
     log = "";
 };

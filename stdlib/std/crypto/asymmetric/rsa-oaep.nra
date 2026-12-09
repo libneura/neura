@@ -23,8 +23,8 @@ import Std.Crypto.Internal.RsaCore as rsa_core;
 .Since("0.3.0")
 export let RsaOaep = module (
     /// @brief RSA-OAEP with one hash.
-    .[Final, Since("0.3.0")]
-    export let RsaOaep = class implements CryptographicPrimitive<RsaOaep> (
+    .[Since("0.3.0")]
+    export const RsaOaep = class implements CryptographicPrimitive<RsaOaep> (
         /// @brief The hash of the label and of MGF1.
         export last hash: Algorithm;
         let generator: drbg.ChaCha20Drbg;
@@ -32,7 +32,7 @@ export let RsaOaep = module (
 
         /// @brief SHA-256, or the given SHA-2 or SHA-3 hash (another traps), with seeds from
         /// `Entropy.os_bytes`, or from the given generator.
-        export let init = func {
+        export const init = func {
             hash = Algorithm.Sha256;
             check();
         } or func(digest: Algorithm) {
@@ -45,24 +45,24 @@ export let RsaOaep = module (
             check();
         };
 
-        let check = func {
+        const check = func {
             crypto_policy.require(Algorithm.RsaOaep);
             asym_hash.check(hash);
             crypto_policy.require(hash);
         };
 
         /// @brief `Algorithm.RsaOaep`.
-        export let algorithm = func -> Algorithm => Algorithm.RsaOaep;
+        export const algorithm = func -> Algorithm => Algorithm.RsaOaep;
 
         /// @brief The largest message for the key, k - 2 hLen - 2 bytes.
         .NoDiscard
-        export let max_message_length = func(key: rsa.RsaPublicKey) -> int =>
+        export const max_message_length = func(key: rsa.RsaPublicKey) -> int =>
             key.core.k - 2 * asym_hash.output_length(hash) - 2;
 
         /// @brief The ciphertext (k bytes) with the given hLen-byte seed. A message too long or a seed of
         /// another length traps.
         .NoDiscard
-        export let encrypt_with_seed = func(key: rsa.RsaPublicKey, message: uint8[list], label: uint8[list],
+        export const encrypt_with_seed = func(key: rsa.RsaPublicKey, message: uint8[list], label: uint8[list],
             seed: uint8[list]) -> uint8[list] {
             last core = key.core;
             last em = rsa_core.oaep_encode(hash, core.k, message, label, seed);
@@ -71,7 +71,7 @@ export let RsaOaep = module (
 
         /// @brief The ciphertext with a fresh seed. A message too long traps; an entropy failure is returned.
         .NoDiscard
-        export let encrypt = func(key: rsa.RsaPublicKey, message: uint8[list], label: uint8[list]) -> Result<uint8[list]> {
+        export const encrypt = func(key: rsa.RsaPublicKey, message: uint8[list], label: uint8[list]) -> Result<uint8[list]> {
             last h_len = asym_hash.output_length(hash);
             last seed: Result<uint8[list]> = if (has_generator) Result<uint8[list]>.Ok(generator.fill(h_len))
                 else entropy.os_bytes(h_len);
@@ -87,7 +87,7 @@ export let RsaOaep = module (
 
         /// @brief The message, or `Custom` code `crypto.decryption` for any decryption failure. A wiped key traps.
         .NoDiscard
-        export let decrypt = func(key: rsa.RsaPrivateKey, ciphertext: uint8[list], label: uint8[list])
+        export const decrypt = func(key: rsa.RsaPrivateKey, ciphertext: uint8[list], label: uint8[list])
             -> Result<uint8[list]> {
             last core = key.core;
             core.require_live();
@@ -111,6 +111,6 @@ export let RsaOaep = module (
             return Result<uint8[list]>.Ok(decoded[0]);
         };
 
-        export override let to_string = func -> string => "RsaOaep(<redacted>)";
+        export override const to_string = func -> string => "RsaOaep(<redacted>)";
     );
 );

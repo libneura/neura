@@ -12,7 +12,9 @@ let Session = class (
         return instance;
     };
     export let user: string = "";
-    export let init = func(user: string) => set;
+    export let init = func(user: string) {
+        instance.user = user;
+    };
 );
 let Admin = class : Session (
     export let init = func(user: string) {

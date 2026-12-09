@@ -23,7 +23,7 @@ let rows_view = html(indexes: frozen.FrozenList<int32>, keys: string[list], view
     </ul>
 };
 
-let make_row = func(key: string) -> ui.Component {
+const make_row = func(key: string) -> ui.Component {
     last count = new ui.State<int32>(0);
     last add = new func(event: ui.ClickEvent) {
         count.update(func(value: int32) -> int32 => value + 1);

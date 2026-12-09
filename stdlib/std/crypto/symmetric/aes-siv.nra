@@ -22,20 +22,20 @@ export let AesSiv = module (
     /// @brief AES-SIV with a 32-, 48- or 64-byte key: the first half keys CMAC, the second half CTR. As an
     /// `AeadCipher`, `seal(nonce, plaintext, data)` uses the items [data] for an empty nonce (deterministic) and
     /// [data, nonce] otherwise, so a nonce may have any length. `seal_items` takes RFC 5297's item vector.
-    .[Final, Since("0.3.0")]
-    export let AesSiv = class implements AeadCipher<SymmetricKey<AesSiv>, uint8[list], uint8[list]> (
+    .[Since("0.3.0")]
+    export const AesSiv = class implements AeadCipher<SymmetricKey<AesSiv>, uint8[list], uint8[list]> (
         let mac_key: uint8[list] = new;
         let ctr_cipher: aes.Cipher;
         let alg: Algorithm = Algorithm.Aes512Siv;
 
         /// @brief Keys the cipher with a 32-, 48- or 64-byte key (typed, or raw bytes); another length traps.
-        export let init = func(key: SymmetricKey<AesSiv>) {
+        export const init = func(key: SymmetricKey<AesSiv>) {
             setup(key.expose());
         } or func(key: uint8[list]) {
             setup(key);
         };
 
-        let setup = func(key: uint8[list]) {
+        const setup = func(key: uint8[list]) {
             aead.check_key(key.length == 32 || key.length == 48 || key.length == 64, "AES-SIV", "32, 48 or 64");
             if (key.length == 32) {
                 alg = Algorithm.Aes256Siv;
@@ -49,19 +49,19 @@ export let AesSiv = module (
         };
 
         /// @brief `Aes256Siv`, `Aes384Siv` or `Aes512Siv` (named by the total key size).
-        export let algorithm = func -> Algorithm => alg;
+        export const algorithm = func -> Algorithm => alg;
         /// @brief 0: AES-SIV takes a nonce of any length, or none.
-        export let nonce_length = func -> int => 0;
+        export const nonce_length = func -> int => 0;
         /// @brief 16, the synthetic IV.
-        export let tag_length = func -> int => 16;
+        export const tag_length = func -> int => 16;
 
-        export let seal = func(nonce: uint8[list], plaintext: uint8[list], associated_data: uint8[list]) -> uint8[list] =>
+        export const seal = func(nonce: uint8[list], plaintext: uint8[list], associated_data: uint8[list]) -> uint8[list] =>
             seal_items(items_of(nonce, associated_data), plaintext);
 
-        export let open = func(nonce: uint8[list], sealed_bytes: uint8[list], associated_data: uint8[list])
+        export const open = func(nonce: uint8[list], sealed_bytes: uint8[list], associated_data: uint8[list])
             -> Result<uint8[list]> => open_items(items_of(nonce, associated_data), sealed_bytes);
 
-        let items_of = func(nonce: uint8[list], data: uint8[list]) -> uint8[list][list] {
+        const items_of = func(nonce: uint8[list], data: uint8[list]) -> uint8[list][list] {
             let items: uint8[list][list] = new([data]);
             if (nonce.length > 0) {
                 items.append(nonce);
@@ -71,7 +71,7 @@ export let AesSiv = module (
 
         /// @brief The IV followed by the ciphertext, for up to 126 associated-data items (more trap).
         .NoDiscard
-        export let seal_items = func(items: uint8[list][list], plaintext: uint8[list]) -> uint8[list] {
+        export const seal_items = func(items: uint8[list][list], plaintext: uint8[list]) -> uint8[list] {
             last iv = s2v(items, plaintext);
             let out = words.copy(iv);
             words.append_all(out, ctr(iv, plaintext));
@@ -80,7 +80,7 @@ export let AesSiv = module (
 
         /// @brief The plaintext of `seal_items`' output, or the "crypto.authentication" error.
         .NoDiscard
-        export let open_items = func(items: uint8[list][list], sealed_bytes: uint8[list]) -> Result<uint8[list]> {
+        export const open_items = func(items: uint8[list][list], sealed_bytes: uint8[list]) -> Result<uint8[list]> {
             if (sealed_bytes.length < 16) {
                 return aead.failure();
             }
@@ -94,7 +94,7 @@ export let AesSiv = module (
         };
 
         /// @brief S2V of RFC 5297, section 2.4, with the plaintext as the last string.
-        let s2v = func(items: uint8[list][list], plaintext: uint8[list]) -> uint8[list] {
+        const s2v = func(items: uint8[list][list], plaintext: uint8[list]) -> uint8[list] {
             if (items.length > 126) {
                 trap_with_message("invalid argument: AES-SIV takes at most 126 associated-data items");
             }
@@ -121,7 +121,7 @@ export let AesSiv = module (
         };
 
         /// @brief CTR from the IV with bits 63 and 31 cleared, as a 128-bit big-endian counter.
-        let ctr = func(iv: uint8[list], bytes: uint8[list]) -> uint8[list] {
+        const ctr = func(iv: uint8[list], bytes: uint8[list]) -> uint8[list] {
             let counter = words.copy(iv);
             counter[8] = counter[8] & 127;
             counter[12] = counter[12] & 127;
@@ -141,6 +141,6 @@ export let AesSiv = module (
             return out;
         };
 
-        export override let to_string = func -> string => "AesSiv(<redacted>)";
+        export override const to_string = func -> string => "AesSiv(<redacted>)";
     );
 );

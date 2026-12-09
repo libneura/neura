@@ -1,8 +1,8 @@
 warning[W0007]: argument for parameter 'next' may be nil
  --> $DIR/accepted-copies.nra:6:24
   |
-5 | let Node = record (value: int, next: Node);
-  |                                ---- requires a non-nil reference
+5 | const Node = record (value: int, next: Node);
+  |                                  ---- requires a non-nil reference
 6 | let node = new Node(1, nil);
   |                        ^^^ may supply nil here
   |

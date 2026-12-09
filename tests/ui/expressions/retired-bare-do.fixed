@@ -1,7 +1,7 @@
 // A `do` block that no `while` follows is retired for `loop { ... }`
 // (E0281, CoreLanguage.md, Loops). The fix writes `loop` for the word and
 // keeps a comment after it and a line break before the block.
-let count = func(n: int) -> int {
+const count = func(n: int) -> int {
     let i = 0;
     loop {
         i += 1;
@@ -14,7 +14,7 @@ let count = func(n: int) -> int {
         return i;
     }
 };
-let post = func() -> int {
+const post = func() -> int {
     let i = 0;
     do {
         i += 1;

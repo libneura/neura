@@ -7,34 +7,34 @@ import Std.Io.Console as console;
 import Std.Program as program;
 
 // Direct recursion: both subtrees are boxed.
-let Tree = enum (Empty, Leaf(int), Node(Tree, Tree));
+const Tree = enum (Empty, Leaf(int), Node(Tree, Tree));
 
 // A list: the tail is boxed, the head stays inline.
-let Ints = enum (Nil, Cons(int, Ints));
+const Ints = enum (Nil, Cons(int, Ints));
 
 // Mutual recursion: A.X's payload and B.Y's payload are boxed.
-let A = enum (Stop, X(B));
-let B = enum (Y(A), Z(int));
+const A = enum (Stop, X(B));
+const B = enum (Y(A), Z(int));
 
 // Through a tuple: each tuple payload is one box, shared by Sum and Product as a pool word.
-let Expression = enum (Number(int), Sum((Expression, Expression)), Product((Expression, Expression)));
+const Expression = enum (Number(int), Sum((Expression, Expression)), Product((Expression, Expression)));
 
 // Through a generic instance: Node's payload and Maybe<Branchy>'s Some are boxed.
-let Maybe = enum<T> (None, Some(T));
-let Branchy = enum (Tip, Node { label: string, child: Maybe<Branchy> });
+const Maybe = enum<T> (None, Some(T));
+const Branchy = enum (Tip, Node { label: string, child: Maybe<Branchy> });
 
 // A generic enum recursive in itself, decided per instance.
-let Chain = enum<T> (End, Link(T, Chain<T>));
+const Chain = enum<T> (End, Link(T, Chain<T>));
 
 // Named payloads, with a non-recursive payload beside the boxed one.
-let Repeat = enum (Atom(int), Many { item: Repeat, min: int, max: int });
+const Repeat = enum (Atom(int), Many { item: Repeat, min: int, max: int });
 
 // A spine, the last payload of the enum's own type, through a positional and a named variant: the generated
 // members walk it with a loop and write the closing brackets in reverse.
-let Mixed = enum (End, Plain(int, Mixed), Named { value: int, next: Mixed });
+const Mixed = enum (End, Plain(int, Mixed), Named { value: int, next: Mixed });
 
 // A record may hold a recursive enum.
-let Holder = record (tree: Tree, name: string);
+const Holder = record (tree: Tree, name: string);
 
 let Box = class (
     export let tree: Tree = Tree.Empty;
@@ -42,25 +42,25 @@ let Box = class (
 
 let global_tree: Tree = Tree.Leaf(0);
 
-let sum = func(tree: Tree) -> int => match (tree) {
+const sum = func(tree: Tree) -> int => match (tree) {
     Tree.Empty => 0,
     Tree.Leaf(value) => value,
     Tree.Node(left, right) => sum(left) + sum(right),
 };
 
-let leftmost = func(tree: Tree) -> int => match (tree) {
+const leftmost = func(tree: Tree) -> int => match (tree) {
     Tree.Node(Tree.Leaf(value), _) if value >= 0 => value,
     Tree.Node(left, _) => leftmost(left),
     Tree.Leaf(value) => value,
     Tree.Empty => -1,
 };
 
-let mirror = func(tree: Tree) -> Tree => match (tree) {
+const mirror = func(tree: Tree) -> Tree => match (tree) {
     Tree.Node(left, right) => Tree.Node(mirror(right), mirror(left)),
     _ => tree,
 };
 
-let length = func(list: Ints) -> int {
+const length = func(list: Ints) -> int {
     let count = 0;
     let cursor = list;
     let walking = true;
@@ -78,29 +78,29 @@ let length = func(list: Ints) -> int {
     return count;
 };
 
-let depth_a = func(value: A) -> int => match (value) {
+const depth_a = func(value: A) -> int => match (value) {
     A.Stop => 0,
     A.X(inner) => 1 + depth_b(inner),
 };
 
-let depth_b = func(value: B) -> int => match (value) {
+const depth_b = func(value: B) -> int => match (value) {
     B.Y(inner) => 1 + depth_a(inner),
     B.Z(_) => 1,
 };
 
-let evaluate = func(expression: Expression) -> int => match (expression) {
+const evaluate = func(expression: Expression) -> int => match (expression) {
     Expression.Number(value) => value,
     Expression.Sum((left, right)) => evaluate(left) + evaluate(right),
     Expression.Product(pair) => evaluate(pair[0]) * evaluate(pair[1]),
 };
 
-let labels = func(tree: Branchy) -> string => match (tree) {
+const labels = func(tree: Branchy) -> string => match (tree) {
     Branchy.Tip => "",
     Branchy.Node { label, child: Maybe.Some(inner) } => label + labels(inner),
     Branchy.Node { label, child: Maybe.None } => label,
 };
 
-let chain_sum = func(chain: Chain<int>) -> int => match (chain) {
+const chain_sum = func(chain: Chain<int>) -> int => match (chain) {
     Chain.End => 0,
     Chain.Link(value, rest) => value + chain_sum(rest),
 };

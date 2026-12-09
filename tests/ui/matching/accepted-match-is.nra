@@ -22,7 +22,7 @@ let App = module (
         export let Square = class : Shape ( );
     );
 );
-let classify = func(value: class) -> int => match.is (value) {
+const classify = func(value: class) -> int => match.is (value) {
     Circle => 1,
     square: App.Shapes.Square => 4,
     shape: Shape => 2,
@@ -31,18 +31,18 @@ let classify = func(value: class) -> int => match.is (value) {
     nil => 6,
     _ => 7,
 };
-let guarded = func(value: Shape) -> int => match.is (value) {
+const guarded = func(value: Shape) -> int => match.is (value) {
     Shape if value.sides > 2 => 1,
     Circle => 2,
     named: Named => 3,
     _ if value == nil => 4,
     _ => 5,
 };
-let bounded = func<T: Shape>(value: T) -> int => match . is (value) {
+const bounded = func<T: Shape>(value: T) -> int => match . is (value) {
     circle: Circle => circle.radius,
     _ => 0,
 };
-let shadow = func(v: int64) -> int64 {
+const shadow = func(v: int64) -> int64 {
     let total = v;
     match.is (total) {
         // A comment between arms.
@@ -54,7 +54,7 @@ let shadow = func(v: int64) -> int64 {
         },
     }
 };
-let twice = func(value: class) -> int => match.is (value) {
+const twice = func(value: class) -> int => match.is (value) {
     item: Circle => item.radius,
     item: Shape =>
         item.sides,

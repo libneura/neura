@@ -49,8 +49,8 @@ export let Nitro = module (
 
     /// @brief A numbered SHA-384 PCR measurement.
     /// @see [Std.Crypto.Enclave.Nitro](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
-    .[Final, Since("0.3.0")]
-    export let Measurement = class (
+    .[Since("0.3.0")]
+    export const Measurement = class (
         /// @brief The PCR number from 0 to 31.
         /// @see [Std.Crypto.Enclave.Nitro](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
         .Since("0.3.0")
@@ -60,7 +60,7 @@ export let Nitro = module (
         /// @brief Copies a 48-byte measurement. A wrong index or length traps.
         /// @see [Std.Crypto.Enclave.Nitro](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
         .Since("0.3.0")
-        export let init = func(register: int, bytes: uint8[list]) {
+        export const init = func(register: int, bytes: uint8[list]) {
             if (register < 0 || register > 31 || bytes.length != DigestBytes) {
                 trap_with_message("invalid argument: Nitro PCR needs an index from 0 to 31 and a 48-byte digest");
             }
@@ -71,12 +71,12 @@ export let Nitro = module (
         /// @brief A copy of the SHA-384 value.
         /// @see [Std.Crypto.Enclave.Nitro](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
         .[NoDiscard, Since("0.3.0")]
-        export let to_bytes = func -> uint8[list] => words.copy(digest);
+        export const to_bytes = func -> uint8[list] => words.copy(digest);
 
         /// @brief Whether the PCR numbers and measurements match.
         /// @see [Std.Crypto.Enclave.Nitro](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
         .Since("0.3.0")
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is right: Measurement) {
                 return false;
             }
@@ -86,18 +86,18 @@ export let Nitro = module (
         /// @brief A hash of the index and contents.
         /// @see [Std.Crypto.Enclave.Nitro](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
         .Since("0.3.0")
-        export override let hash_code = func -> uint32 => hash_bytes(digest, index as uint32);
+        export override const hash_code = func -> uint32 => hash_bytes(digest, index as uint32);
 
         /// @brief The PCR index.
         /// @see [Std.Crypto.Enclave.Nitro](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
         .Since("0.3.0")
-        export override let to_string = func -> string => "Nitro.Measurement(" + index.to_string() + ")";
+        export override const to_string = func -> string => "Nitro.Measurement(" + index.to_string() + ")";
     );
 
     /// @brief The decoded, signed claims. Use verify to authenticate and check the caller's policy.
     /// @see [Std.Crypto.Enclave.Nitro](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
-    .[Final, Since("0.3.0")]
-    export let Document = class (
+    .[Since("0.3.0")]
+    export const Document = class (
         /// @brief The issuing Nitro hypervisor module.
         /// @see [Std.Crypto.Enclave.Nitro](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
         .Since("0.3.0")
@@ -116,7 +116,7 @@ export let Nitro = module (
         /// @brief Records parsed evidence. Construction alone establishes no trust in the claims.
         /// @see [Std.Crypto.Enclave.Nitro](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
         .Since("0.3.0")
-        export let init = func(module_name: string, timestamp: uint64, pcrs: Measurement[list],
+        export const init = func(module_name: string, timestamp: uint64, pcrs: Measurement[list],
             nonce_bytes, user_bytes, key_bytes: Optional<uint8[list]>, cert, report: uint8[list]) {
             module_id = module_name;
             timestamp_millis = timestamp;
@@ -135,7 +135,7 @@ export let Nitro = module (
         /// @brief A PCR by index when the report includes it.
         /// @see [Std.Crypto.Enclave.Nitro](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
         .[NoDiscard, Since("0.3.0")]
-        export let pcr = func(index: int) -> Optional<Measurement> {
+        export const pcr = func(index: int) -> Optional<Measurement> {
             for (let measurement in registers) {
                 if (measurement.index == index) {
                     return Optional<Measurement>.Some(measurement);
@@ -147,7 +147,7 @@ export let Nitro = module (
         /// @brief A copy of the register list.
         /// @see [Std.Crypto.Enclave.Nitro](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
         .[NoDiscard, Since("0.3.0")]
-        export let pcrs = func -> Measurement[list] {
+        export const pcrs = func -> Measurement[list] {
             let copy: Measurement[list] = new;
             for (let measurement in registers) {
                 copy.append(measurement);
@@ -158,32 +158,32 @@ export let Nitro = module (
         /// @brief A copy of the optional challenge nonce.
         /// @see [Std.Crypto.Enclave.Nitro](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
         .[NoDiscard, Since("0.3.0")]
-        export let nonce = func -> Optional<uint8[list]> => copy_optional(request_nonce);
+        export const nonce = func -> Optional<uint8[list]> => copy_optional(request_nonce);
 
         /// @brief A copy of optional signed application data.
         /// @see [Std.Crypto.Enclave.Nitro](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
         .[NoDiscard, Since("0.3.0")]
-        export let user_data = func -> Optional<uint8[list]> => copy_optional(enclave_data);
+        export const user_data = func -> Optional<uint8[list]> => copy_optional(enclave_data);
 
         /// @brief A copy of the optional application public key.
         /// @see [Std.Crypto.Enclave.Nitro](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
         .[NoDiscard, Since("0.3.0")]
-        export let public_key = func -> Optional<uint8[list]> => copy_optional(enclave_key);
+        export const public_key = func -> Optional<uint8[list]> => copy_optional(enclave_key);
 
         /// @brief A copy of the infrastructure signing certificate in DER.
         /// @see [Std.Crypto.Enclave.Nitro](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
         .[NoDiscard, Since("0.3.0")]
-        export let certificate_der = func -> uint8[list] => words.copy(signing_certificate);
+        export const certificate_der = func -> uint8[list] => words.copy(signing_certificate);
 
         /// @brief A copy of the original encoded report.
         /// @see [Std.Crypto.Enclave.Nitro](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
         .[NoDiscard, Since("0.3.0")]
-        export let to_bytes = func -> uint8[list] => words.copy(encoded);
+        export const to_bytes = func -> uint8[list] => words.copy(encoded);
 
         /// @brief Whether the encodings match.
         /// @see [Std.Crypto.Enclave.Nitro](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
         .Since("0.3.0")
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is that: Document) {
                 return false;
             }
@@ -193,12 +193,12 @@ export let Nitro = module (
         /// @brief A hash of the original encoding.
         /// @see [Std.Crypto.Enclave.Nitro](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
         .Since("0.3.0")
-        export override let hash_code = func -> uint32 => hash_bytes(encoded, 384);
+        export override const hash_code = func -> uint32 => hash_bytes(encoded, 384);
 
         /// @brief A fixed name for the decoded evidence.
         /// @see [Std.Crypto.Enclave.Nitro](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
         .Since("0.3.0")
-        export override let to_string = func -> string => "Nitro.Document";
+        export override const to_string = func -> string => "Nitro.Document";
     );
 
     // A bounded cursor for the definite-length CBOR types in the AWS document.

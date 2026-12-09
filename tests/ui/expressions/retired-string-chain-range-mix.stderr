@@ -1,13 +1,13 @@
 error[E1100]: a string chain joins only strings, but this operand is int32
- --> $DIR/retired-string-chain-range-mix.nra:4:33
+ --> $DIR/retired-string-chain-range-mix.nra:4:35
   |
-4 | let range = func() -> string => 1 .. "a";
-  |                                 ^ this is int32
+4 | const range = func() -> string => 1 .. "a";
+  |                                   ^ this is int32
   |
   = note: '..' converts nothing to text; call 'to_string()' to join a value
 help: convert it to text
   |
-4 | let range = func() -> string => (1).to_string() .. "a";
-  |                                 + +++++++++++++
+4 | const range = func() -> string => (1).to_string() .. "a";
+  |                                   + +++++++++++++
 
 For more information about this error, try `neura explain E1100`.

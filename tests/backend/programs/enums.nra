@@ -4,7 +4,7 @@ import Std.Io.Console as console;
 import Std.Program as program;
 
 let Enums = module:program.Entry (
-    export let Light = enum (Red, Yellow, Green);
+    export const Light = enum (Red, Yellow, Green);
 
     let next = func(current: Light) -> Light {
         if (current == Light.Red) {

@@ -33,8 +33,8 @@ export let ChaCha20Drbg = module (
     /// the operating system. A fork-safe generator (`fork_safe`) checks Entropy.fork_generation before every
     /// output and reseeds from the operating system when it changes. It traps on a failed observation or
     /// reseed before producing output.
-    .[Final, NotThreadSafe, Since("0.3.0")]
-    export let ChaCha20Drbg = class (
+    .[NotThreadSafe, Since("0.3.0")]
+    export const ChaCha20Drbg = class (
         let key: uint8[list];
         let check_forks: bool = false;
         let generation: uint64 = 0;
@@ -42,7 +42,7 @@ export let ChaCha20Drbg = module (
 
         /// @brief A generator seeded with the bytes; a seed shorter than 32 bytes traps with "invalid argument:
         /// seed must be at least 32 bytes".
-        export let init = func(seed: uint8[list]) {
+        export const init = func(seed: uint8[list]) {
             crypto_policy.require(Algorithm.ChaCha20Drbg);
             if (seed.length < 32) {
                 trap_with_message("invalid argument: seed must be at least 32 bytes");
@@ -51,7 +51,7 @@ export let ChaCha20Drbg = module (
         };
 
         /// @brief Mixes more material into the key.
-        export let reseed = func(material: uint8[list]) {
+        export const reseed = func(material: uint8[list]) {
             last next = derive("Neura ChaCha20-DRBG reseed", key, material);
             words.wipe(key);
             key = next;
@@ -59,7 +59,7 @@ export let ChaCha20Drbg = module (
 
         /// @brief Mixes 32 bytes from the operating system into the key.
         .NoDiscard
-        export let reseed_from_entropy = func -> Result<Unit> {
+        export const reseed_from_entropy = func -> Result<Unit> {
             match (entropy.os_bytes(32)) {
                 Result.Ok(bytes) => {
                     reseed(bytes);
@@ -75,13 +75,13 @@ export let ChaCha20Drbg = module (
         /// @brief Turns on fork detection: from now on every output first compares Entropy.fork_generation with
         /// the value it saw last and reseeds from the operating system when it changed.
         .Internal
-        export let enable_fork_checks = func(initial: uint64) {
+        export const enable_fork_checks = func(initial: uint64) {
             generation = initial;
             check_forks = true;
         };
 
         /// @brief `count` random bytes. A negative count traps.
-        export let fill = func(count: int) -> uint8[list] {
+        export const fill = func(count: int) -> uint8[list] {
             if (count < 0) {
                 trap_with_message("invalid argument: negative length");
             }
@@ -107,14 +107,14 @@ export let ChaCha20Drbg = module (
         };
 
         /// @brief Four random bytes, little-endian.
-        export let next_uint32 = func -> uint32 => words.load32_le(fill(4), 0);
+        export const next_uint32 = func -> uint32 => words.load32_le(fill(4), 0);
 
         /// @brief Eight random bytes, little-endian.
-        export let next_uint64 = func -> uint64 => words.load64_le(fill(8), 0);
+        export const next_uint64 = func -> uint64 => words.load64_le(fill(8), 0);
 
         /// @brief Uniform in 0 up to but excluding `bound`, by rejection of 32-bit draws above the largest
         /// multiple of `bound`. A bound below 1 traps.
-        export let next_below = func(bound: int) -> int {
+        export const next_below = func(bound: int) -> int {
             if (bound < 1) {
                 trap_with_message("invalid argument: bound must be positive");
             }
@@ -128,13 +128,13 @@ export let ChaCha20Drbg = module (
         };
 
         /// @brief Overwrites the key. Later output traps.
-        export let wipe = func {
+        export const wipe = func {
             words.wipe(key);
             key = new;
         };
 
         /// @brief A fixed placeholder, never the key.
-        export override let to_string = func -> string => "ChaCha20Drbg(<redacted>)";
+        export override const to_string = func -> string => "ChaCha20Drbg(<redacted>)";
     );
 
     /// @brief A generator seeded with 32 bytes from the operating system. Fails as Entropy.os_bytes does.

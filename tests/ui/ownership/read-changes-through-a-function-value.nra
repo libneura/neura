@@ -9,7 +9,7 @@ let Point = class (
 
 let kept: Point = nil;
 
-let run = func(owner: UniquePointer<Point>) -> int64 {
+const run = func(owner: UniquePointer<Point>) -> int64 {
     let poke = func(target: Point) {
         target.x = 99;
     };

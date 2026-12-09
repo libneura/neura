@@ -7,13 +7,13 @@ import Std.Concurrent.Semaphore as semaphores;
 import Std.Concurrent.Guarded as guards;
 import Std.Collections.HashMap as maps;
 
-let bump = func(counter: atomics.AtomicInt64, rounds: int) {
+const bump = func(counter: atomics.AtomicInt64, rounds: int) {
     for (let i: int = 0; i < rounds; i++) {
         counter.add(1);
     }
 };
 
-let limited = func(permits: semaphores.Semaphore, active: atomics.AtomicInt64, peak: atomics.AtomicInt64) {
+const limited = func(permits: semaphores.Semaphore, active: atomics.AtomicInt64, peak: atomics.AtomicInt64) {
     match (permits.acquire()) {
         semaphores.AcquireOutcome.Acquired => { },
         semaphores.AcquireOutcome.Cancelled => { return; },
@@ -27,7 +27,7 @@ let limited = func(permits: semaphores.Semaphore, active: atomics.AtomicInt64, p
     permits.release();
 };
 
-let record_ = func(table: guards.Guarded<maps.HashMap<string, int>>, key: string, rounds: int) {
+const record_ = func(table: guards.Guarded<maps.HashMap<string, int>>, key: string, rounds: int) {
     for (let i: int = 0; i < rounds; i++) {
         table.with<bool>(func(entries: maps.HashMap<string, int>) -> bool {
             entries.set(key, entries.get_or(key, 0) + 1);
@@ -36,7 +36,7 @@ let record_ = func(table: guards.Guarded<maps.HashMap<string, int>>, key: string
     }
 };
 
-let wait_for_permit = func(permits: semaphores.Semaphore) -> bool => match (permits.acquire()) {
+const wait_for_permit = func(permits: semaphores.Semaphore) -> bool => match (permits.acquire()) {
     semaphores.AcquireOutcome.Acquired => true,
     semaphores.AcquireOutcome.Cancelled => false,
 };

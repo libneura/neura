@@ -4,9 +4,9 @@ error[E0504]: 'User' must have an exported field 'name: string' that can be assi
 3 |     let name: string;
   |         ---- 'name' is required here
 ...
-7 | let User = record implements Renamable (name: string);
-  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 'User' does not satisfy the property 'name' of 'Renamable'
-  |                                         ---- 'name' is declared here
+7 | const User = record implements Renamable (name: string);
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 'User' does not satisfy the property 'name' of 'Renamable'
+  |                                           ---- 'name' is declared here
   |
   = note: 'name' cannot be assigned after construction
 

@@ -3,4 +3,4 @@
 // acme/shapes.nra (in header-unexported-type-argument.files).
 import Acme.Shapes as shapes;
 
-let boxes = func(items: shapes.Hidden[list]) -> int => items.length;
+const boxes = func(items: shapes.Hidden[list]) -> int => items.length;

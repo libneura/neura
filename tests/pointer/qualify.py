@@ -39,7 +39,7 @@ import Std.DynamicForeign.ValueLayout as layouts;
 import Std.DynamicForeign.MemorySegment as segments;
 import Std.DynamicForeign.MethodHandle as methods;
 
-let native = func -> methods.MethodHandle {
+const native = func -> methods.MethodHandle {
     return new(segments.of_address(1), descriptor.of_void(layouts.Address), -1);
 };
 """

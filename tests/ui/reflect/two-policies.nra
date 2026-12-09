@@ -4,4 +4,4 @@ import Std.Reflect.Type.TypeDescriptor as types;
 
 let Secret = class implements policies.Strip, policies.Layout ( );
 
-let describe = func -> string => types.of<Secret>().name;
+const describe = func -> string => types.of<Secret>().name;

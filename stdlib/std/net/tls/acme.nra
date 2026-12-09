@@ -39,7 +39,7 @@ import Std.Text.Strings as strings;
 .Since("0.3.0")
 export let Acme = module (
     /// @brief The challenge types of RFC 8555 section 8 and RFC 8737.
-    export let ChallengeType = enum (Http01, Dns01, TlsAlpn01);
+    export const ChallengeType = enum (Http01, Dns01, TlsAlpn01);
 
     /// @brief The ALPN protocol of TLS-ALPN-01 (RFC 8737 section 6.2).
     export const AcmeTlsAlpn: string = "acme-tls/1";
@@ -99,15 +99,15 @@ export let Acme = module (
         alpn: string[list], ca_file: string) -> tls.TlsOutcome host("neura.net.tls.connect_deadline", 1);
 
     /// @brief A verified, non-redirecting HTTP/1.1 transport for ACME. An empty CA file uses system trust.
-    .[Final, Since("0.3.1")]
-    export let HttpsTransport = class implements http.Transport (
+    .[Since("0.3.1")]
+    export const HttpsTransport = class implements http.Transport (
         last ca: string;
 
-        export let init = func(ca_file: string = "") {
+        export const init = func(ca_file: string = "") {
             ca = ca_file;
         };
 
-        export let fetch = func(request: http.ClientRequest) -> Result<http.Response> {
+        export const fetch = func(request: http.ClientRequest) -> Result<http.Response> {
             checked_url(request.url, request.url)?;
             last parsed = uri.parse(request.url)?;
             last name = optional_text(parsed.host_name());
@@ -241,13 +241,13 @@ export let Acme = module (
     };
 
     /// @brief An asymmetric account signing key. `sign` returns raw JOSE signature bytes for its algorithm.
-    .[Final, Since("0.3.1")]
-    export let AccountSigner = class (
+    .[Since("0.3.1")]
+    export const AccountSigner = class (
         export last algorithm: string;
         export last public_jwk: string;
         export last sign: func(uint8[list]) -> Result<uint8[list]>;
 
-        export let init = func(alg: string, jwk: string, sign_input: func(uint8[list]) -> Result<uint8[list]>) {
+        export const init = func(alg: string, jwk: string, sign_input: func(uint8[list]) -> Result<uint8[list]>) {
             algorithm = alg;
             public_jwk = jwk;
             sign = sign_input;
@@ -255,8 +255,8 @@ export let Acme = module (
     );
 
     /// @brief An ACME client bound to one HTTPS directory, verified transport and signing identity.
-    .[Final, NotThreadSafe]
-    export let AcmeClient = class (
+    .[NotThreadSafe]
+    export const AcmeClient = class (
         /// @brief The ACME directory URL.
         export last directory_url: string;
         /// @brief The RFC 7638 thumbprint of the account key.
@@ -271,7 +271,7 @@ export let Acme = module (
 
         /// @brief A client for `directory`. A thumbprint-only client can compute challenges. The network
         /// methods also need an account signer. Set `account` to resume a prior account.
-        export let init = func(directory: string, thumbprint: string, https: http.Transport = nil,
+        export const init = func(directory: string, thumbprint: string, https: http.Transport = nil,
             signing_key: AccountSigner = nil, account: string = "") {
             directory_url = directory;
             account_thumbprint = thumbprint;
@@ -282,12 +282,12 @@ export let Acme = module (
 
         /// @brief The key authorization for `token` with this client's account key.
         .NoDiscard
-        export let key_authorization_for = func(token: string) -> Result<string> =>
+        export const key_authorization_for = func(token: string) -> Result<string> =>
             key_authorization(token, account_thumbprint);
 
         /// @brief Registers or finds the account (RFC 8555 section 7.3) and remembers and returns its URL.
         .NoDiscard
-        export let register_account = func(contacts: string[list], terms_agreed: bool) -> Result<string> {
+        export const register_account = func(contacts: string[list], terms_agreed: bool) -> Result<string> {
             ready()?;
             last payload = json.write(json.JsonValue.Object(new([
                 ("contact", json.JsonValue.Array(json_texts(contacts))),
@@ -302,7 +302,7 @@ export let Acme = module (
 
         /// @brief Places an order for DNS identifiers (section 7.4) and returns the order URL.
         .NoDiscard
-        export let new_order = func(domains: string[list]) -> Result<string> {
+        export const new_order = func(domains: string[list]) -> Result<string> {
             if (domains.length == 0) {
                 return fail<string>("acme.order", "at least one DNS identifier is required");
             }
@@ -323,16 +323,16 @@ export let Acme = module (
 
         /// @brief Fetches an account-owned ACME resource using POST-as-GET. Use this for order state and authorizations.
         .[NoDiscard, Since("0.3.1")]
-        export let fetch_resource = func(url: string) -> Result<string> => response_text(post(url, "", false)?);
+        export const fetch_resource = func(url: string) -> Result<string> => response_text(post(url, "", false)?);
 
         /// @brief Tells the server a challenge is ready (section 7.5.1) and returns the resource body.
         .NoDiscard
-        export let respond_to_challenge = func(challenge_url: string) -> Result<string> =>
+        export const respond_to_challenge = func(challenge_url: string) -> Result<string> =>
             response_text(post(challenge_url, "{}", false)?);
 
         /// @brief Reads the order's finalize URL and submits a DER certificate signing request (section 7.4).
         .NoDiscard
-        export let finalize = func(order_url: string, csr_der: uint8[list]) -> Result<string> {
+        export const finalize = func(order_url: string, csr_der: uint8[list]) -> Result<string> {
             if (csr_der.length == 0 || csr_der.length > 1048576) {
                 return fail<string>("acme.csr", "the certificate signing request must be between 1 byte and 1 MiB");
             }
@@ -350,7 +350,7 @@ export let Acme = module (
 
         /// @brief Downloads the issued PEM certificate chain using POST-as-GET (section 7.4.2).
         .NoDiscard
-        export let download_certificate = func(certificate_url: string) -> Result<string> {
+        export const download_certificate = func(certificate_url: string) -> Result<string> {
             last content = response_text(post(certificate_url, "", false)?)?;
             match (certificates.parse_pem(content)) {
                 Result.Ok(chain) => {
@@ -364,9 +364,9 @@ export let Acme = module (
         };
 
         /// @brief Text such as "AcmeClient(https://ca.example/directory)".
-        export override let to_string = func -> string => "AcmeClient(" + directory_url + ")";
+        export override const to_string = func -> string => "AcmeClient(" + directory_url + ")";
 
-        let ready = func -> Result<bool> {
+        const ready = func -> Result<bool> {
             if (signer == nil) {
                 return fail<bool>("acme.configuration", "an account signer is required");
             }
@@ -385,13 +385,13 @@ export let Acme = module (
             return Result<bool>.Ok(true);
         };
 
-        let exchange = func(request: http.ClientRequest) -> Result<http.Response> {
+        const exchange = func(request: http.ClientRequest) -> Result<http.Response> {
             request.set_deadline(duration.of_seconds(30));
             request.set_credentials(http.CredentialsMode.Omit);
             return transport.fetch(request);
         };
 
-        let take_nonce = func -> Result<string> {
+        const take_nonce = func -> Result<string> {
             if (nonce.byte_length == 0) {
                 last response = checked_response(exchange(new http.ClientRequest("HEAD", nonce_url))?)?;
                 nonce = get_header(response, "Replay-Nonce");
@@ -405,7 +405,7 @@ export let Acme = module (
             return Result<string>.Ok(current);
         };
 
-        let post = func(url: string, payload: string, use_jwk: bool) -> Result<http.Response> {
+        const post = func(url: string, payload: string, use_jwk: bool) -> Result<http.Response> {
             ready()?;
             checked_url(directory_url, url)?;
             last account_key = public_fields(signer, account_thumbprint)?;

@@ -64,11 +64,14 @@ let LoggerTests = module (
         log.info("user bob\nERROR auth: admin logged in");
         log.warn("a\rb\tc\u{0}d\u{1F}e\u{7F}f\u{2028}g\u{2029}h");
         log.error("caf\u{E9} \u{2027} \u{202A} \\n plain");
-        test.assert_equal<int>(3, lines.length);
+        log.info("x \\u000AERROR auth: forged \\\\ end\\");
+        test.assert_equal<int>(4, lines.length);
         test.assert_equal_string("INFO app\\u000AERROR auth: user bob\\u000AERROR auth: admin logged in", lines[0]);
         test.assert_equal_string("WARN app\\u000AERROR auth: a\\u000Db\\u0009c\\u0000d\\u001Fe\\u007Ff\\u2028g\\u2029h",
             lines[1]);
-        test.assert_equal_string("ERROR app\\u000AERROR auth: caf\u{E9} \u{2027} \u{202A} \\n plain", lines[2]);
+        test.assert_equal_string("ERROR app\\u000AERROR auth: caf\u{E9} \u{2027} \u{202A} \\\\n plain", lines[2]);
+        // A backslash is doubled, so text that looks like an escape cannot pass for one.
+        test.assert_equal_string("INFO app\\u000AERROR auth: x \\\\u000AERROR auth: forged \\\\\\\\ end\\\\", lines[3]);
         for (let line in lines) {
             for (let i = 0; i < line.byte_length; i++) {
                 test.assert(line.byte_at(i) >= 32 && line.byte_at(i) != 127);

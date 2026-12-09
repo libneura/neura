@@ -56,6 +56,38 @@ let StateTests = module (
         test.assert(test.assert_ok<bool>(filter.check_and_insert(first)));
     };
 
+    // A token recorded just before a rotation is still refused almost one window later, and an idle gap of under
+    // two windows keeps a token younger than one window.
+    export let test_window_boundaries = func {
+        last clock = fixed_clock.of(instant.Epoch);
+        last filter = replay.create(8192, 5, strings.to_bytes("k"), clock, duration.of_seconds(10));
+        test.assert(test.assert_ok<bool>(filter.check_and_insert(strings.to_bytes("start"))));
+        clock.advance(duration.of_nanos(10000000000 - 1));
+        test.assert(test.assert_ok<bool>(filter.check_and_insert(strings.to_bytes("late"))));
+        clock.advance(duration.of_nanos(1));
+        test.assert(!test.assert_ok<bool>(filter.check_and_insert(strings.to_bytes("late"))));
+        clock.advance(duration.of_nanos(10000000000 - 2));
+        test.assert(test.assert_ok<bool>(filter.may_contain(strings.to_bytes("late"))));
+        test.assert(test.assert_ok<bool>(filter.may_contain(strings.to_bytes("start"))));
+        last idle = replay.create(8192, 5, strings.to_bytes("k"), clock, duration.of_seconds(10));
+        test.assert(test.assert_ok<bool>(idle.check_and_insert(strings.to_bytes("first"))));
+        clock.advance(duration.of_seconds(9));
+        test.assert(test.assert_ok<bool>(idle.check_and_insert(strings.to_bytes("young"))));
+        clock.advance(duration.of_seconds(10));
+        test.assert(!test.assert_ok<bool>(idle.check_and_insert(strings.to_bytes("young"))));
+    };
+
+    // A window whose double overflows int64 neither traps nor forgets: the rotation check does not double it.
+    export let test_longest_window = func {
+        last clock = fixed_clock.of(instant.Epoch);
+        last filter = replay.create(8192, 5, strings.to_bytes("k"), clock, duration.of_nanos(9223372036854775807));
+        test.assert(test.assert_ok<bool>(filter.check_and_insert(strings.to_bytes("a"))));
+        clock.advance(duration.of_seconds(1));
+        test.assert(!test.assert_ok<bool>(filter.check_and_insert(strings.to_bytes("a"))));
+        clock.advance(duration.of_seconds(86400 * 365 * 100));
+        test.assert(test.assert_ok<bool>(filter.may_contain(strings.to_bytes("a"))));
+    };
+
     export let test_many_tokens_have_no_false_negatives = func {
         last clock = fixed_clock.of(instant.Epoch);
         last filter = replay.create(16384, 4, strings.to_bytes("seed"), clock, duration.of_seconds(60));

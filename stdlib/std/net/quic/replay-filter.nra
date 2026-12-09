@@ -123,11 +123,13 @@ export let ReplayFilter = module (
                 started = now;
                 return Result<bool>.Ok(false);
             }
-            if (now - started >= 2 * window_nanos) {
+            // `elapsed - window_nanos`, not `2 * window_nanos`, which overflows for a window over 2^62 ns.
+            last elapsed = now - started;
+            if (elapsed >= window_nanos && elapsed - window_nanos >= window_nanos) {
                 previous = empty_words(bits);
                 current = empty_words(bits);
                 started = now;
-            } else if (now - started >= window_nanos) {
+            } else if (elapsed >= window_nanos) {
                 previous = current;
                 current = empty_words(bits);
                 started = started + window_nanos;

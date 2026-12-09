@@ -300,6 +300,7 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 
 - `TlsConfigBuilder.build_server` refuses a CA file with a `tls.config` error that names `set_client_ca_file`: a server reads only the client-CA file, so a server built with `set_ca_file` asked for no client certificate. `QuicConnection.connect` with a server configuration traps with "invalid argument: a QUIC connection needs a client configuration", as `QuicEndpoint.bind` does with a client one.
 - `DynamicCertResolver` accepts a bundle only when every certificate and the key parse, the key matches the leaf (its public key is derived and compared: EC P-256, P-384, P-521 and secp256k1, Ed25519, Ed448, and RSA by modulus and exponent; PKCS #8, SEC1 and PKCS #1 forms), each certificate is issued by the next (names and signatures), the chain holds at most 16 certificates, and the leaf is valid at the resolver's clock; otherwise it keeps the current bundle and returns a `tls.certificate` error that names the check. It checked only the PEM markers, so a rotation to junk, a mismatched key or an expired certificate replaced a working bundle.
+- `ReplayFilter` rotates its generations without doubling the window, so a window over 2^62 nanoseconds no longer traps on the second check.
 
 ### Known limitations
 

@@ -4166,9 +4166,25 @@ IrNode Lowering::binary(const Expr& expr, Context& context, const IrType* expect
         Expr receiver{ExprKind::Name, expr.operands[0].span, "$operand", {}, {}, {}};
         Expr member{ExprKind::Member, expr.span, "equals", {std::move(receiver)}, {}, {}};
         Expr invocation{ExprKind::Call, expr.span, {}, {std::move(member), expr.operands[1]}, {}, {}};
+        // The argument is a copy of the right operand: a test that proved it
+        // present proves the copy.
+        PresentMirror mirror(*this);
+        mirror_present_reads(expr.operands[1], invocation.operands[1], mirror);
         IrNode result;
         try {
             result = call(invocation, context);
+        } catch (Diagnostic&) {
+            context.scopes.pop_back();
+            // An optional right operand: `a === b` with `b: C?` tests its
+            // absence first, as with an optional left one.
+            std::optional<IrNode> written;
+            try {
+                written = value(expr.operands[1], context);
+            } catch (Diagnostic&) {
+            }
+            if (written && optional_payload(written->type))
+                return optional_equality(expr, std::move(left), std::move(*written), context);
+            throw;
         } catch (...) {
             context.scopes.pop_back();
             throw;

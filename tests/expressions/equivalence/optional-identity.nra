@@ -1,0 +1,29 @@
+// '===' with an optional operand on either side: two absent operands are
+// equal, one absent is unequal to a present one, and two present ones are
+// compared with 'equals' (Types.md, Optional types).
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Key = class (
+    export last id: int;
+    export let init = func(id: int) => set;
+    export override let equals = func(other: class) -> bool {
+        if (other is Key) {
+            return (other as Key).id == id;
+        }
+        return false;
+    };
+);
+
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let a = new Key(1);
+        let b: Key? = new Key(1);
+        let c: Key? = new Key(2);
+        let none: Key? = nil;
+        let other: Key? = nil;
+        console.print_line($"{a === b} {b === a} {a === c} {a === none} {none === a}");
+        console.print_line($"{none === other} {none !== other} {a !== c} {b === c}");
+        return program.ExitCode.Ok;
+    };
+);

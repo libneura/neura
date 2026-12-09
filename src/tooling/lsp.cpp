@@ -846,6 +846,24 @@ class Server {
                                            "' is declared in the standard library, which a rename does not edit");
         if (selected.file.empty() || selected.name == "main" || selected.name == "init" || selected.name == "destroy")
             throw RequestError(-32602, "This language-defined symbol cannot be renamed");
+        // A member that implements a requirement of a library interface,
+        // such as a class's `convert` for Std.Core.Convertible, has the
+        // requirement's name: renaming it would end the conformance.
+        if (session_.program && selected.compiler_id < session_.program->symbols.size()) {
+            const auto &symbols = session_.program->symbols;
+            auto id = selected.compiler_id;
+            for (unsigned depth = 0; depth < 64 && symbols[id].kind == SymbolKind::Function &&
+                                     symbols[id].overrides < symbols.size();
+                 ++depth) {
+                id = symbols[id].overrides;
+                const auto owner = symbols[id].owner;
+                if (owner < symbols.size() && symbols[owner].kind == SymbolKind::Interface &&
+                    session_.in_library(symbols[id].span.file))
+                    throw RequestError(-32602, "'" + selected.name + "' implements a requirement of " +
+                                                   symbols[owner].name +
+                                                   " from the standard library, whose name a rename does not change");
+            }
+        }
         if (!valid_identifier(name))
             throw RequestError(-32602, "The new name must be a Neura identifier");
         // An import alias has no compiler symbol; it is renamed once lowering

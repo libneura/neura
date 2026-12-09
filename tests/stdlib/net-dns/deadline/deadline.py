@@ -1,0 +1,131 @@
+#!/usr/bin/env python3
+"""One time limit per DNS exchange (Std.Net.Dns.DnsTransport.ExchangeDeadline).
+
+client.nra runs one exchange with a one-second limit against a peer that
+keeps it busy without ever answering it:
+
+1. UDP: after the query the peer sends a datagram with the wrong ID from the
+   server's address every 0.1 s for up to SECONDS. Each one used to restart
+   the wait, so the exchange lasted as long as the peer kept sending.
+2. TCP: the peer accepts, reads the query, and sends a valid framed answer
+   one byte every 0.1 s, which would take SECONDS in all.
+
+The result is a count, not a time: how many datagrams or bytes the peer had
+sent when the client's exchange ended. With one deadline the exchange ends
+with TimedOut after about ten of them whatever SECONDS is; the check is that
+the count stays below a third of what the peer would send in SECONDS, and
+does not grow when the peer is given four times as long. With the clock
+capability denied, each wait gets the whole limit and the exchange ends after
+at most 32 waits.
+"""
+
+import argparse
+import pathlib
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+HERE = pathlib.Path(__file__).resolve().parent
+INTERVAL = 0.1
+WAITS_WITHOUT_CLOCK = 32
+# A response to the client's query 4660 for example.com A, with one answer.
+ANSWER = bytes.fromhex(
+    "123481800001000100000000076578616d706c6503636f6d0000010001"
+    "c00c000100010000012c0004c0000201")
+
+
+def udp_peer(sock, seconds, counter, stop):
+    data, peer = sock.recvfrom(4096)
+    end = time.monotonic() + seconds
+    while time.monotonic() < end and not stop.is_set():
+        try:
+            sock.sendto(b"\x00\x00\x81\x80" + b"\x00" * 8, peer)
+        except OSError:
+            break
+        counter[0] += 1
+        time.sleep(INTERVAL)
+
+
+def tcp_peer(listener, seconds, counter, stop):
+    connection, _ = listener.accept()
+    with connection:
+        length = connection.recv(2)
+        connection.recv(int.from_bytes(length, "big") if len(length) == 2 else 0)
+        framed = len(ANSWER).to_bytes(2, "big") + ANSWER
+        # Spread the answer over `seconds`: at most one byte per interval.
+        steps = min(len(framed), int(seconds / INTERVAL))
+        for index in range(steps):
+            if stop.is_set():
+                break
+            try:
+                connection.sendall(framed[index:index + 1])
+            except OSError:
+                break
+            counter[0] += 1
+            time.sleep(INTERVAL)
+
+
+def run(neura, image, mode, seconds, clock=True):
+    if mode == "udp":
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    else:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    sock.bind(("127.0.0.1", 0))
+    if mode == "tcp":
+        sock.listen(1)
+    port = sock.getsockname()[1]
+    counter = [0]
+    stop = threading.Event()
+    peer = threading.Thread(target=udp_peer if mode == "udp" else tcp_peer, args=(sock, seconds, counter, stop))
+    peer.start()
+    grants = ["--deny-all", "--allow-net"] + (["--allow-clock"] if clock else [])
+    result = subprocess.run([neura, "run", *grants, str(image), "--", mode, str(port)], capture_output=True,
+                            text=True, timeout=seconds + 60)
+    sent = counter[0]
+    stop.set()
+    peer.join()
+    sock.close()
+    return result, sent
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--neura", required=True)
+    parser.add_argument("--seconds", type=float, default=4.0)
+    args = parser.parse_args()
+    failures = []
+    with tempfile.TemporaryDirectory() as scratch:
+        image = pathlib.Path(scratch) / "client.nvr"
+        subprocess.run([args.neura, "build", str(HERE / "client.nra"), "-o", str(image)], check=True)
+        for mode in ("udp", "tcp"):
+            counts = []
+            for seconds in (args.seconds, 4 * args.seconds):
+                result, sent = run(args.neura, image, mode, seconds)
+                output = result.stdout.strip()
+                would = int(seconds / INTERVAL)
+                print(f"{mode} peer for {seconds:g} s: {output!r}, the peer sent {sent} of {would}")
+                if result.returncode != 0 or output != "error TimedOut":
+                    failures.append(f"{mode}: expected 'error TimedOut', got {output!r} {result.stderr.strip()!r}")
+                if sent * 3 >= would:
+                    failures.append(f"{mode}: the exchange lasted for {sent} of {would} peer steps")
+                counts.append(sent)
+            if counts[1] > 2 * max(counts[0], 1):
+                failures.append(f"{mode}: the wait grew with the peer: {counts}")
+            # Without the clock capability each wait gets the whole limit, and an exchange waits at most
+            # WAITS_WITHOUT_CLOCK times.
+            result, sent = run(args.neura, image, mode, 6.0, clock=False)
+            output = result.stdout.strip()
+            print(f"{mode} peer for 6 s, clock denied: {output!r}, the peer sent {sent}")
+            if output != "error TimedOut" or sent > WAITS_WITHOUT_CLOCK + 1:
+                failures.append(f"{mode}, clock denied: {output!r} after {sent} peer steps")
+    for failure in failures:
+        print("FAIL:", failure)
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

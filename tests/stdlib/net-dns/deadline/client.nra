@@ -1,0 +1,44 @@
+// One DNS exchange with a one-second limit against the peer that deadline.py runs: `udp` or `tcp`, then the
+// port. Prints the outcome: "answer <id>" or the error kind.
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Core.Error as errors;
+import * from Std.Core.Result;
+import Std.Net.Core.Ipv4Addr as ipv4;
+import Std.Net.Core.SocketAddr as socket_addrs;
+import Std.Net.Dns.DnsTransport as transports;
+import Std.Net.Dns.Message as messages;
+import Std.Net.Dns.Name as names;
+import Std.Net.Dns.TcpDnsTransport as tcp_dns;
+import Std.Net.Dns.UdpDnsTransport as udp_dns;
+import Std.Core.Int32 as int32s;
+import Std.Time.Duration as durations;
+
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        last port = match (int32s.parse(args[1])) {
+            Result.Ok(value) => value as int,
+            Result.Err(_) => 0,
+        };
+        last server = socket_addrs.of_v4(ipv4.of(127, 0, 0, 1), port);
+        last limit = durations.of_seconds(1);
+        last transport: transports.DnsTransport = if (args[0] == "udp") new udp_dns.UdpDnsTransport(server, limit)
+            else new tcp_dns.TcpDnsTransport(server, limit);
+        last name = match (names.parse("example.com.")) {
+            Result.Ok(value) => value,
+            Result.Err(_) => names.root(),
+        };
+        match (transport.exchange(messages.query(4660, name, messages.TypeA))) {
+            Result.Ok(message) => {
+                console.print_line("answer " + message.header.id.to_string());
+            },
+            Result.Err(problem) => {
+                console.print_line(match (problem) {
+                    errors.Error.Io { kind, message, path } => "error " + kind.to_string(),
+                    _ => "error " + problem.to_string(),
+                });
+            },
+        }
+        return program.ExitCode.Ok;
+    };
+);

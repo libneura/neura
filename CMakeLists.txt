@@ -760,6 +760,12 @@ if(NEURA_ENABLE_SQL AND NOT EMSCRIPTEN)
         target_link_libraries(neura_sql PRIVATE "${NEURA_LIBPQ_BUILD}/src/interfaces/libpq/libpq.a"
             "${NEURA_LIBPQ_BUILD}/src/common/libpgcommon_shlib.a" "${NEURA_LIBPQ_BUILD}/src/port/libpgport_shlib.a"
             neura_openssl Threads::Threads)
+        # A program that opens an engine pulls libpq in; CMake keeps the
+        # OpenSSL archives where another target first named them, often
+        # before libpq, so GNU ld also gets them after it.
+        if(NOT MSVC AND NOT APPLE)
+            target_link_libraries(neura_sql PRIVATE "-Wl,${OPENSSL_SSL_LIBRARY}" "-Wl,${OPENSSL_CRYPTO_LIBRARY}")
+        endif()
     endif()
 endif()
 
@@ -1393,7 +1399,7 @@ endif()
 if(UNIX AND NOT EMSCRIPTEN)
     find_package(Threads REQUIRED)
     add_library(neura_server_worker STATIC src/server/worker_messages.cpp src/server/request_worker.cpp
-        src/server/worker_zygote.cpp src/server/sql_channel.cpp src/server/sql_host.cpp)
+        src/server/worker_zygote.cpp src/server/sql_channel.cpp src/server/sql_host.cpp src/server/worker_calls.cpp)
     target_include_directories(neura_server_worker PUBLIC src PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
     target_link_libraries(neura_server_worker PUBLIC neura_server_worker_wire)
     if(TARGET neura_sql)
@@ -1452,6 +1458,20 @@ if(BUILD_TESTING AND NEURA_SDK)
         add_test(NAME server-decoder-fuzz-http1 COMMAND neura_server_decoder_fuzz run http1 --seed 1 --iterations 50000)
         set_tests_properties(server-decoder-fuzz-worker-wire server-decoder-fuzz-worker-messages server-decoder-fuzz-http1
             PROPERTIES TIMEOUT 120)
+
+        # Seeded mutation fuzzing of the host's answers to a worker's calls
+        # (configuration, metrics and, with SQL, every SQL operation on an
+        # SQLite pool), with the bytes held at once and the time per call
+        # sequence bounded.
+        add_executable(neura_worker_call_fuzz tests/fuzz/worker_call_fuzz.cpp)
+        target_link_libraries(neura_worker_call_fuzz PRIVATE neura_server_worker neura_nvm Threads::Threads)
+        if(TARGET neura_sql)
+            target_link_libraries(neura_worker_call_fuzz PRIVATE neura_sql neura_sqlite3)
+        endif()
+        target_include_directories(neura_worker_call_fuzz PRIVATE src)
+        neura_target_defaults(neura_worker_call_fuzz)
+        add_test(NAME server-worker-call-fuzz COMMAND neura_worker_call_fuzz run --seed 1 --iterations 20000)
+        set_tests_properties(server-worker-call-fuzz PROPERTIES TIMEOUT 300)
     endif()
 
     add_executable(neura_http_wire_tests

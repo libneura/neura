@@ -273,6 +273,7 @@ server-http-tls
 server-http-wire
 server-sql
 server-sql-postgres
+server-worker-call-fuzz
 server-worker-channel
 server-worker-wire
 service-cli-options

@@ -260,6 +260,7 @@ server-http-connection
 server-http-listeners
 server-http-wire
 server-sql
+server-worker-call-fuzz
 server-worker-channel
 server-worker-wire
 service-cli-options

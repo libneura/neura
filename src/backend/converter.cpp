@@ -510,6 +510,10 @@ public:
     void add_hint(std::uint32_t function, std::uint32_t block, lift::LiftedForm form) {
         hints_[{function, block}] = std::move(form);
     }
+    // A block of the debugger's build that holds only a `break` or
+    // `continue`: it does no work, but it is where that statement stops, so
+    // jump threading keeps it.
+    void keep_stop(std::uint32_t function, std::uint32_t block) { kept_stops_.insert({function, block}); }
     const nvr::Function& converted(std::uint32_t index) const { return image_.functions.at(index); }
     const nvr::Type& type_at(std::uint32_t index) const { return image_.types.at(index); }
     const nvr::Global& global_at(std::uint32_t index) const { return image_.globals.at(index); }
@@ -577,6 +581,7 @@ private:
     std::map<std::uint32_t, std::vector<std::string>> slot_names_;
     // Lifted forms by (function, block) for the LIFT section.
     std::map<std::pair<std::uint32_t, std::uint32_t>, lift::LiftedForm> hints_;
+    std::set<std::pair<std::uint32_t, std::uint32_t>> kept_stops_;
 
     // Members by owner and name, in symbol order; a name can repeat (member_for).
     std::multimap<std::pair<SymbolId, std::string>, SymbolId> members_;
@@ -1702,16 +1707,20 @@ void Converter::build_dispatch(const Dispatch& dispatch) {
 // target instead, and the bypassed blocks become unreachable. A chain that
 // loops back on itself is left alone, so an empty endless loop still runs.
 void Converter::thread_jumps() {
-    for (auto& function : image_.functions) {
+    for (std::uint32_t f = 0; f < image_.functions.size(); ++f) {
+        auto& function = image_.functions[f];
         const auto count = static_cast<std::uint32_t>(function.blocks.size());
+        const auto bypassed = [&](std::uint32_t b) {
+            return jump_only(function.blocks[b]) && !kept_stops_.contains({f, b});
+        };
         std::vector<std::uint32_t> forward(count);
         for (std::uint32_t b = 0; b < count; ++b) {
             auto target = b;
-            for (std::uint32_t hops = 0; hops <= count && jump_only(function.blocks[target]); ++hops) {
+            for (std::uint32_t hops = 0; hops <= count && bypassed(target); ++hops) {
                 target = function.blocks[target].exits.front().resume;
             }
             // A chain that does not reach a block with work cycles; keep it.
-            forward[b] = jump_only(function.blocks[target]) ? b : target;
+            forward[b] = bypassed(target) ? b : target;
         }
         for (auto& block : function.blocks) {
             for (auto& exit : block.exits) {
@@ -1924,12 +1933,18 @@ void Converter::names() {
     }
     names.layouts.resize(image_.layouts.size());
     names.fields.resize(image_.layouts.size());
+    // The fields read through a getter, own or inherited, for the debugger,
+    // which shows a field's storage and so refuses one whose getter it
+    // would have to call, even when the image no longer has the getter.
+    std::vector<nvr::FieldWord> getter_reads;
     for (const auto& [cls, layout] : layouts_) {
         names.layouts[layout] = qualified(cls);
         names.fields[layout].resize(image_.layouts[layout].fields.size());
         for (auto scope = cls; scope != no_symbol; scope = symbol(scope).base) {
             for (const auto& [field, index] : fields_) {
                 if (symbol(field).owner != scope) continue;
+                if (find_attribute(symbol(field), AttributeId::AccessorGet))
+                    getter_reads.push_back({layout, static_cast<std::uint32_t>(index)});
                 const auto words = word_names(symbol(field).name, symbol(field).type);
                 for (std::size_t i = 0; i < words.size(); ++i) {
                     if (index + i < names.fields[layout].size()) names.fields[layout][index + i] = words[i];
@@ -1961,6 +1976,10 @@ void Converter::names() {
         names.slots[function] = std::move(slots);
     }
     image_.other_sections.push_back(nvr::encode_names(names));
+    std::ranges::sort(getter_reads);
+    const auto [repeated, end] = std::ranges::unique(getter_reads);
+    getter_reads.erase(repeated, end);
+    if (!getter_reads.empty()) image_.other_sections.push_back(nvr::encode_getter_reads(getter_reads));
 }
 
 bool Converter::value_member(Role role) {
@@ -2655,11 +2674,17 @@ void FunctionCompiler::statement(const IrNode& node) {
         return;
     case IrOp::Break:
         leave_scopes(loops_.back().scopes, node.span, ExitEdge::Jump);
-        if (open()) jump(loops_.back().exit);
+        if (open()) {
+            if (c_.debug_statements()) c_.keep_stop(index_, current().index);
+            jump(loops_.back().exit);
+        }
         return;
     case IrOp::Continue:
         leave_scopes(loops_.back().scopes, node.span, ExitEdge::Jump);
-        if (open()) jump(loops_.back().next, loops_.back().poll_on_continue);
+        if (open()) {
+            if (c_.debug_statements()) c_.keep_stop(index_, current().index);
+            jump(loops_.back().next, loops_.back().poll_on_continue);
+        }
         return;
     case IrOp::Cleanup:
         // Registered from here to every exit of the enclosing block.

@@ -4,12 +4,16 @@
 The broad limits detect accidental quadratic prefix/token walks while allowing
 Debug builds and shared CI runners; release benchmarks use tighter budgets.
 """
+import concurrent.futures
+import os
 import pathlib
+import re
+import subprocess
 import tempfile
 import time
 import unittest
 
-from lsp_protocol import Client, params
+from lsp_protocol import BINARY, Client, params
 
 
 class Scaling(unittest.TestCase):
@@ -111,6 +115,52 @@ class Scaling(unittest.TestCase):
                 small, large = measure(n), measure(4 * n)
                 self.assertLess(large / max(small, 1e-3), 8, f'{name}: {small:.3f}s at {n}, {large:.3f}s at {4 * n}')
 
+    def test_rename_grows_linearly_with_the_workspace(self):
+        # A rename checks the files that can name the renamed declaration:
+        # for a local, its own file. With four times as many files that
+        # spell the name, a rename takes about four times as long (each
+        # analysis reads the workspace once), not sixteen.
+        def rename(n):
+            workspace = self.root / f'files{n}'
+            workspace.mkdir()
+            for i in range(n):
+                (workspace / f'f{i}.nra').write_text(
+                    f'let M{i} = module (\n    export let value{i} = func(v: int) -> int {{\n'
+                    f'        let total = v + 1;\n        return total;\n    }};\n);\n')
+            client = Client(workspace)
+            try:
+                path = workspace / 'f0.nra'
+                client.open(path, path.read_text())
+                edits = lambda: client.request('textDocument/rename', {**params(path, 2, 12), 'newName': 'sum'})
+                self.assertEqual(sum(len(change['edits']) for change in edits()['documentChanges']), 2)
+                return self.timed(edits)
+            finally:
+                client.close()
+
+        small, large = rename(50), rename(200)
+        self.assertLess(large / max(small, 1e-3), 8, f'{small:.3f}s at 50 files, {large:.3f}s at 200')
+
+    STATEMENT = {
+        'let': 'let z = 1;', 'const': 'const z = 1;', 'last': 'last z = 1;', 'if': 'if (true) { }',
+        'while': 'while (true) { }', 'loop': 'loop { break; }', 'do': 'do { } while (false);',
+        'for': 'for (let j = 0; j < 1; j++) { }', 'return': 'return 1;', 'match': 'match (c) { _ => { } }',
+        'scope': 'scope { }', 'spawn': 'spawn work();', 'select': 'select { }', 'defer': 'defer work();',
+        'using': 'using (const r = make()) { }', 'yield': 'yield 1;', 'new': 'new C<int>();',
+        'with': 'with (new C<int>()) { size: 2 };', 'typeof': 'typeof(1);', 'nameof': 'nameof(c);',
+        'export': 'export let z = 1;', 'static': 'static let z = 1;', 'override': 'override let z = 1;',
+        'sealed': 'sealed let Z = class ( );', 'synchronized': 'synchronized let Z = class ( );',
+        'extension': 'extension let z = func(x: int) -> int => x;', 'proof': 'proof let L: {==};',
+        'import': 'import Std.Io.Console;', 'break': 'break;', 'continue': 'continue;', 'else': 'else { }',
+    }
+    VALUE = {
+        'if': 'if (true) 1 else 2', 'match': 'match (c) { _ => 1 }', 'new': 'new C<int>()',
+        'with': 'with (new C<int>()) { size: 2 }', 'typeof': 'typeof(1)', 'nameof': 'nameof(c)', 'nil': 'nil',
+        'true': 'true', 'false': 'false', 'func': 'func() -> int => 1', 'iterator': 'iterator() -> int { yield 1; }',
+        'spawn': 'spawn make()', 'class': 'class ( )', 'interface': 'interface ( )', 'module': 'module ( )',
+        'enum': 'enum (A)', 'record': 'record (x: int)', 'singleton': 'singleton ( )', 'derive': 'derive j.Codec<P>',
+        'law': 'law (claim: { true == true : bool };)', 'unless': 'unless (false) 1', 'else': 'else 2',
+    }
+
     def test_completion_at_every_cut_of_a_program(self):
         # A buffer cut off after any token: completion at its end answers,
         # with no word that cannot follow, and the server keeps serving.
@@ -120,6 +170,7 @@ class Scaling(unittest.TestCase):
                   'let f = func(c: int) -> int {\n    let p = if (c > 0) 1 else 2;\n    loop {\n'
                   '        match (c) {\n            1 => { break; },\n            _ => { continue; },\n        }\n    }\n'
                   '    return unless (c > 0) with (new C<int>()) { size: 2 }.size;\n};\n')
+        offered = {}
         cuts = sorted({index for index, character in enumerate(source)
                        if character in ' \n;(){}<>,.=' or (index and source[index - 1] in '(){}<>,.;=')})
         for index, cut in enumerate(cuts):
@@ -130,8 +181,66 @@ class Scaling(unittest.TestCase):
             column = len(text) - (text.rfind('\n') + 1)
             items = self.client.request('textDocument/completion', params(path, line, column))['items']
             words = {item['label'] for item in items if item['kind'] == 14}
-            self.assertFalse(words & {'not', 'promote', 'mut'}, (cut, words))
+            self.assertFalse(words & {'not', 'promote', 'mut', 'invariant'}, (cut, words))
+            for word in words:
+                offered.setdefault(word, []).append(cut)
         self.assertTrue(self.client.request('textDocument/completion', params(path, 0, 0))['items'])
+        # Each word, at the first, a middle and the last cut it is offered
+        # at, parses there: written as a statement or as a value, before the
+        # rest of the program, before an operator joining it to the value
+        # that follows, or in place of the rest of the statement, one of
+        # them has no syntax error.
+        samples = sorted({(word, cuts[i]) for word, cuts in offered.items()
+                          for i in {0, len(cuts) // 2, len(cuts) - 1}})
+
+        def syntax_errors(text, name):
+            written = self.root / name
+            written.write_text(text)
+            stderr = subprocess.run([BINARY, 'check', str(written)], capture_output=True, text=True).stderr
+            return set(re.findall(r'error\[(E02\d\d)\]', stderr)), stderr
+
+        # The program's own syntax errors (a literal pattern) stay.
+        baseline, _ = syntax_errors(source, 'baseline.nra')
+
+        def statement_end(at):
+            # The `;` that ends the statement at `at`, or the closer of what
+            # holds it.
+            depth = 0
+            for index in range(at, len(source)):
+                if source[index] in '([{':
+                    depth += 1
+                elif source[index] in ')]}':
+                    if depth == 0:
+                        return index
+                    depth -= 1
+                elif source[index] == ';' and depth == 0:
+                    return index
+            return -1
+
+        def parses(sample):
+            word, cut = sample
+            # The word replaces the part of it already typed.
+            while cut and (source[cut - 1].isalnum() or source[cut - 1] == '_'):
+                cut -= 1
+            end = statement_end(cut)
+            candidates = []
+            if word in self.STATEMENT:
+                candidates += [self.STATEMENT[word] + source[cut:]]
+                if end >= 0: candidates.append(self.STATEMENT[word] + source[end + (source[end] == ';'):])
+            if word in self.VALUE:
+                candidates += [self.VALUE[word] + source[cut:], self.VALUE[word] + ' + ' + source[cut:]]
+                if end >= 0: candidates.append(self.VALUE[word] + source[end:])
+            stderr = ''
+            for index, rest in enumerate(candidates):
+                codes, stderr = syntax_errors(source[:cut] + rest, f'parse_{word}_{cut}_{index}.nra')
+                if codes <= baseline:
+                    return None
+            return stderr
+
+        with concurrent.futures.ThreadPoolExecutor(max(4, os.cpu_count() or 1)) as pool:
+            for (word, cut), stderr in zip(samples, pool.map(parses, samples)):
+                with self.subTest(word=word, cut=cut):
+                    self.assertIsNone(stderr, f'{word} at {source[:cut][-40:]!r}:\n{stderr}')
 
     def test_coordinate_index_changes_with_same_length_text(self):
         path = self.root / 'coordinates.nra'

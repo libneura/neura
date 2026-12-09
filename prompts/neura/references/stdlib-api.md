@@ -2269,7 +2269,7 @@ export let UnicodeScript = enum (Adlam, Ahom, AnatolianHieroglyphs, Arabic, Arme
 .Since("0.1.0") export let Version = module (
 export const Major: int = 0
 export const Minor: int = 3
-export const Patch: int = 0
+export const Patch: int = 1
 ```
 
 ## `Std.Crypto.Advanced.Bulletproofs`
@@ -2826,6 +2826,7 @@ let Generators = class (
 
 ```text
 .Since("0.3.0") export let Rsa = module (
+.Since("0.3.1") export const MaxExponentBits: int = 33
 .[Final, Since("0.3.0")] export let RsaPublicKey = class (
   export last core: rsa_core.PublicCore
   export let init = func(modulus: uint8[list], exponent: uint8[list])
@@ -3928,6 +3929,7 @@ let Filler = class (
 .Since("0.3.0") export let CrLite = module (
 .Since("0.3.0") export let CascadeHash = enum (MurmurHash3, Sha256Low32, Sha256Counter)
 .Since("0.3.0") export let Decision = enum (Revoked, NotRevoked, NotCovered)
+.Since("0.3.1") export const MaxHashCount: int = 32
 .[Final, Since("0.3.0")] export let BloomLayer = class (
   export last size: uint32
   export last hash_count: uint32
@@ -4319,6 +4321,7 @@ export const DecipherOnly: int = 8
 .Since("0.3.0") export let CertIdHash = enum (Sha1, Sha256, Sha384, Sha512)
 .Since("0.3.0") export let ResponseStatus = enum (Successful, MalformedRequest, InternalError, TryLater, SigRequired, Unauthorized)
 .Since("0.3.0") export let CertStatus = enum (Good, Revoked, Unknown)
+.Since("0.3.1") export const DefaultMaxAgeSeconds: int64 = 604800
 .[Final, Since("0.3.0")] export let CertId = class (
   export last hash_algorithm: Oid
   export last issuer_name_hash: uint8[list]
@@ -4337,6 +4340,7 @@ export const DecipherOnly: int = 8
   export last revocation_reason: int
   export last this_update: instant.Instant
   export last next_update: Optional<instant.Instant>
+  export last extensions: Extension[list]
   export let init = func(id: CertId, cert_status: CertStatus, revoked_at: Optional<instant.Instant>, reason: int, this_time: instant.Instant, next_time: Optional<instant.Instant>)
   export override let equals = func(other: class) -> bool
   export override let hash_code = func -> uint32
@@ -4384,6 +4388,8 @@ export const DecipherOnly: int = 8
 ```text
 .Since("0.3.0") export let Oid = module (
 .Since("0.3.0") export const MaxContentLength: int = 1024
+.Since("0.3.1") export const MaxArcLength: int = 20
+.Since("0.3.1") export const MaxArcs: int = 128
 .[Final, Since("0.3.0")] export let Oid = class (
   export last content: uint8[list]
   export last dotted: string
@@ -4530,6 +4536,7 @@ export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"
 ```text
 .Since("0.3.0") export let PathValidation = module (
 .Since("0.3.0") export const MaxNameComparisons: int = 100000
+.Since("0.3.1") export const MaxPartialPaths: int = 1024
 .[Final, Since("0.3.0")] export let ValidationOptions = class (
   export let time: instant.Instant
   export let verifier: SignatureVerifier
@@ -4542,9 +4549,10 @@ export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"
   export let ip_address: uint8[list] = new
   export let email_address: string = ""
   export let max_intermediates: int = 8
-  export let max_signature_checks: int = 64
+  export let signature_budget: int = 64
   export let strict_profile: bool = true
   export let min_rsa_bits: int = 2048
+  export let max_rsa_bits: int = 8192
   .Since("0.3.0") export let init = func(at: instant.Instant)
   export override let to_string = func -> string
 .[Final, Since("0.3.0")] export let ValidatedPath = class (
@@ -4556,19 +4564,24 @@ export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"
   export override let hash_code = func -> uint32
   export override let to_string = func -> string
 .Final let Search = class (
-  export last leaf: Certificate
-  export last intermediates: Certificate[list]
-  export last anchors: Certificate[list]
+  export let nodes: Certificate[list] = new
+  export last first_intermediate: int
+  export last first_anchor: int
   export last options: ValidationOptions
-  export let checks: int = 0
+  export let spent: int = 0
+  export let extended: int = 0
+  export let exhausted: bool = false
   export let first_error: Optional<Error> = Optional<Error>.None
-  export let edge_children: Certificate[list] = new
-  export let edge_issuers: Certificate[list] = new
+  export let edge_children: int[list] = new
+  export let edge_issuers: int[list] = new
   export let edge_results: bool[list] = new
+  export let issuer_states: int[list] = new
   export let init = func(end_entity: Certificate, pool: Certificate[list], trusted: Certificate[list], settings: ValidationOptions)
+  export let exhaust = func(message: string)
   export let note = func(e: Error)
   export override let to_string = func -> string
 .[NoDiscard, Since("0.3.0")] export let validate = func(leaf: Certificate, intermediates: Certificate[list], anchors: Certificate[list], options: ValidationOptions) -> Result<ValidatedPath>
+.[NoDiscard, Since("0.3.1")] export let signature_cost = func(key: SubjectPublicKeyInfo) -> int
 ```
 
 ## `Std.Crypto.Pki.Pem`

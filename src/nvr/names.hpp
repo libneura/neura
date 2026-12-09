@@ -2,6 +2,8 @@
 
 #include "image.hpp"
 
+#include <compare>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <vector>
@@ -27,5 +29,25 @@ inline constexpr std::array<char, 4> names_tag{'N', 'A', 'M', 'E'};
 RawSection encode_names(const Names& names);
 // The names of an image that has a well-formed NAME section.
 std::optional<Names> decode_names(const Image& image);
+
+// The optional GETR section (docs/runtime/NVR.md, Getter reads): the fields
+// that a program reads through a getter, each as a layout and the index of
+// the field's first word. Like NAME it is written for tools only; execution
+// never reads it. The loader validates a version-1 section and keeps any
+// other version as opaque bytes.
+inline constexpr std::array<char, 4> getter_reads_tag{'G', 'E', 'T', 'R'};
+inline constexpr std::uint32_t getter_reads_version = 1;
+
+struct FieldWord {
+    std::uint32_t layout = 0;
+    std::uint32_t field = 0;
+    auto operator<=>(const FieldWord&) const = default;
+};
+
+// `fields` must be nonempty, strictly ascending and name fields of the image.
+RawSection encode_getter_reads(const std::vector<FieldWord>& fields);
+// The fields of the image's version-1 GETR section, or nothing when the
+// image has no such section.
+std::optional<std::vector<FieldWord>> decode_getter_reads(const Image& image);
 
 } // namespace neura::nvr

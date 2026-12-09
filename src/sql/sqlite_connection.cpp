@@ -3,7 +3,10 @@
 // ...; SQLite takes them as named parameters, so the provider binds each by
 // its name and rejects any other form. A statement's busy timeout is the
 // time left until its deadline, and a progress handler interrupts it at the
-// deadline or when its session is cancelled.
+// deadline or when its session is cancelled. A connection reaches no file but
+// its own database (no ATTACH, VACUUM or path pragma; defensive mode, no
+// trusted schema, no extensions), and one that a statement left with session
+// state is closed instead of being lent again.
 
 #include "nvm/providers.hpp"
 #include "nvr/format.hpp"
@@ -38,6 +41,69 @@ int on_progress(void* context) {
     const auto* watch = static_cast<Watch*>(context);
     if (!watch->wait) return 0;
     return watch->wait->expired() || watch->wait->cancel_requested() ? 1 : 0;
+}
+
+bool equal_ascii_case(const char* text, std::string_view name) {
+    if (!text) return false;
+    std::size_t i = 0;
+    for (; text[i] != '\0'; ++i) {
+        if (i == name.size()) return false;
+        char c = text[i];
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+        if (c != name[i]) return false;
+    }
+    return i == name.size();
+}
+
+// Pragmas that take an argument and only read: they leave no session state.
+bool reading_pragma(const char* name) {
+    for (const std::string_view reader : {"table_info", "table_xinfo", "table_list", "index_info", "index_xinfo",
+                                          "index_list", "foreign_key_list", "foreign_key_check", "integrity_check",
+                                          "quick_check"}) {
+        if (equal_ascii_case(name, reader)) return true;
+    }
+    return false;
+}
+
+// The authorizer of every pooled connection (docs/runtime/Sql.md, "Files and
+// session state"). A database file is reached only through the pool's own
+// URL: ATTACH and DETACH are refused, which also refuses VACUUM, since
+// SQLite runs VACUUM and VACUUM INTO as an ATTACH, and so are the pragmas
+// that name a directory or file. A statement that leaves session state on
+// the connection (a pragma that writes, a temporary table, index, view or
+// trigger, a virtual table in temp) marks it, and the pool then closes the
+// connection instead of lending it again.
+int authorize(void* context, int action, const char* first, const char* second, const char* database,
+              const char*) {
+    auto* changed = static_cast<bool*>(context);
+    switch (action) {
+    case SQLITE_ATTACH:
+    case SQLITE_DETACH:
+        return SQLITE_DENY;
+    case SQLITE_PRAGMA:
+        if (equal_ascii_case(first, "temp_store_directory") || equal_ascii_case(first, "data_store_directory") ||
+            equal_ascii_case(first, "lock_proxy_file")) {
+            return SQLITE_DENY;
+        }
+        if (second != nullptr && !reading_pragma(first)) *changed = true;
+        return SQLITE_OK;
+    case SQLITE_CREATE_TEMP_INDEX:
+    case SQLITE_CREATE_TEMP_TABLE:
+    case SQLITE_CREATE_TEMP_TRIGGER:
+    case SQLITE_CREATE_TEMP_VIEW:
+        *changed = true;
+        return SQLITE_OK;
+    case SQLITE_CREATE_TABLE:
+    case SQLITE_CREATE_INDEX:
+    case SQLITE_CREATE_TRIGGER:
+    case SQLITE_CREATE_VIEW:
+    case SQLITE_CREATE_VTABLE:
+        // CREATE TABLE temp.name: an ordinary create in the temp schema.
+        if (equal_ascii_case(database, "temp")) *changed = true;
+        return SQLITE_OK;
+    default:
+        return SQLITE_OK;
+    }
 }
 
 class SqliteConnection;
@@ -138,7 +204,7 @@ public:
     }
 
     bool reset(const Wait& wait) override {
-        if (open_statements_ != 0) return false;
+        if (open_statements_ != 0 || session_changed_) return false;
         if (!sqlite3_get_autocommit(db_) && !run("ROLLBACK", wait).ok()) return false;
         return sqlite3_get_autocommit(db_) != 0;
     }
@@ -186,6 +252,20 @@ public:
         default:
             return Status::failure(host_error::other, std::move(message));
         }
+    }
+
+    // Refuses what reaches other files and marks session state from now on.
+    // Called after the pool's own setup pragmas, which are not session state.
+    Status guard() {
+        int value = 0;
+        sqlite3_limit(db_, SQLITE_LIMIT_ATTACHED, 0);
+        if (sqlite3_db_config(db_, SQLITE_DBCONFIG_DEFENSIVE, 1, &value) != SQLITE_OK || value != 1 ||
+            sqlite3_db_config(db_, SQLITE_DBCONFIG_TRUSTED_SCHEMA, 0, &value) != SQLITE_OK || value != 0 ||
+            sqlite3_db_config(db_, SQLITE_DBCONFIG_ENABLE_LOAD_EXTENSION, 0, &value) != SQLITE_OK || value != 0 ||
+            sqlite3_set_authorizer(db_, authorize, &session_changed_) != SQLITE_OK) {
+            return Status::failure(host_error::other, "cannot restrict the connection");
+        }
+        return Status::success();
     }
 
     void statement_opened() { ++open_statements_; }
@@ -294,6 +374,8 @@ private:
     sqlite3* db_;
     Watch watch_;
     int open_statements_ = 0;
+    // Set by the authorizer when a statement left session state.
+    bool session_changed_ = false;
 };
 
 SqliteCursor::~SqliteCursor() {
@@ -394,6 +476,10 @@ Status open_sqlite(const PoolConfig& config, const Wait& wait, std::unique_ptr<C
                                            : "PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;";
     if (auto status = opened->execute_script(setup, wait); !status.ok()) {
         status.detail = "cannot set up " + path + ": " + status.detail;
+        status.code = host_error::connection_refused;
+        return status;
+    }
+    if (auto status = opened->guard(); !status.ok()) {
         status.code = host_error::connection_refused;
         return status;
     }

@@ -770,6 +770,32 @@ void AnalysisSession::index_workspace() {
     // A directory that could not be read ends the walk early.
     if (error) workspace_truncated = true;
 }
+bool AnalysisSession::in_library(const std::string &path) const {
+    if (library.empty()) return false;
+    std::error_code error;
+    const auto base = fs::weakly_canonical(library, error).generic_string();
+    if (error || base.empty()) return false;
+    return path.size() > base.size() && path.starts_with(base) && path[base.size()] == '/';
+}
+const std::map<std::string, std::string, std::less<>> &AnalysisSession::library_sources() {
+    if (library_sources_)
+        return *library_sources_;
+    library_sources_.emplace();
+    if (library.empty())
+        return *library_sources_;
+    std::error_code error;
+    const auto options = fs::directory_options::skip_permission_denied;
+    for (fs::recursive_directory_iterator it(library, options, error), end; !error && it != end; it.increment(error)) {
+        if (!it->is_regular_file(error) || it->path().extension() != ".nra")
+            continue;
+        try {
+            const auto path = fs::weakly_canonical(it->path()).generic_string();
+            library_sources_->emplace(path, read_text(path));
+        } catch (const std::exception &) {
+        }
+    }
+    return *library_sources_;
+}
 void AnalysisSession::analyze(std::string_view uri) {
     auto *active = document(uri);
     if (!active)
@@ -1927,19 +1953,22 @@ Json AnalysisSession::semantic_tokens(const EditorDocument &doc) const {
 }
 
 // The language words that may be written where a word is being completed,
-// read from the tokens before it (docs/lang/CoreLanguage.md). Each word is
-// offered only where the parser takes it: a declaration's modifiers and
-// `let` at the start of a declaration, statements at the start of a
-// statement, `break` and `continue` in a loop of the same function, `yield`
-// directly in a generator, values where an expression begins, the kinds of
-// declaration, `derive`, and at file or module level `law` and `invariant`,
-// in a declaration's initializer, `unless` directly after `return`, and
-// `else` after an `if` that has none yet. A list whose items are not
-// statements or values, such as parameters, enum variants, a `match` or
-// `select` body or a `with` body, gets no words.
+// read from the tokens before it (docs/lang/Tooling.md, Editor tooling). A
+// word is offered only where the compiler accepts a form that begins with
+// it, whatever type the place expects: a declaration's modifiers where they
+// apply and combine, statements at the start of a statement, `spawn` in a
+// `scope` block, `break` and `continue` in a loop and `yield` in a generator,
+// each of the same function, values where an expression begins, the kinds of
+// declaration in an initializer outside a function, `derive` in a file or
+// module and `law` in a module, `unless` directly after `return`, `else`
+// after an `if` that has none yet, and `true` and `false` in a tag's
+// arguments. A list whose items are not statements or values, such as
+// parameters, enum variants, a `match` or `select` body or a `with` body,
+// gets no words.
 // `broken` says that a string left open, which the lexer ends at the line's
 // end, stands before the word: the word begins a new statement.
-static std::vector<std::string_view> completion_words(const std::vector<const Token *> &preceding, bool broken) {
+static std::vector<std::string_view> completion_words(const std::vector<const Token *> &preceding, bool broken,
+                                                      std::string_view following) {
     const auto text = [&](std::size_t index) -> std::string_view { return preceding[index]->text; };
     const auto opener = [](std::string_view t) { return t == "(" || t == "[" || t == "{"; };
     const auto closer = [](std::string_view t) { return t == ")" || t == "]" || t == "}"; };
@@ -1982,6 +2011,54 @@ static std::vector<std::string_view> completion_words(const std::vector<const To
         }
         return text(i);
     };
+    // The kind word of a declaration whose parenthesis is at `index`, past
+    // a base list: `class: Shape (` and `module:Base (` are a class and a
+    // module.
+    const auto declaration_word = [&](std::size_t index) -> std::string_view {
+        std::size_t i = index;
+        while (i-- > 0) {
+            const auto t = text(i);
+            if (t == ">") {
+                std::size_t depth = 0;
+                for (std::size_t j = i + 1; j-- > 0;) {
+                    if (text(j) == ">") ++depth;
+                    else if (text(j) == "<" && --depth == 0) {
+                        i = j;
+                        break;
+                    }
+                }
+                continue;
+            }
+            if (t == ":") return word_before(i);
+            if (t != "." && t != "," && preceding[i]->kind != TokenKind::Identifier) break;
+        }
+        return word_before(index);
+    };
+    // Whether the `.` or `#` at `index` begins a tag: it stands where a
+    // declaration may begin, perhaps after other tags.
+    const auto tag_start = [&](auto &self, std::size_t index) -> bool {
+        if (text(index) == "#" || index == 0) return true;
+        const auto before = text(index - 1);
+        if (before == ";" || before == "{" || before == "}" || before == "(") return true;
+        std::size_t name = index - 1;
+        if (before == ")") {
+            const auto open = matching(index - 1);
+            if (open == std::string_view::npos || open == 0) return false;
+            name = open - 1;
+        }
+        if (preceding[name]->kind != TokenKind::Identifier || name == 0) return false;
+        const auto mark = text(name - 1);
+        return (mark == "." || mark == "#") && self(self, name - 1);
+    };
+    // Whether the parenthesis at `index` holds a tag's arguments, as in
+    // `.Note(` or `#[A, B(`.
+    const auto tag_arguments = [&](std::size_t index) {
+        if (index < 2 || preceding[index - 1]->kind != TokenKind::Identifier) return false;
+        const auto mark = text(index - 2);
+        if (mark == "." || mark == "#") return tag_start(tag_start, index - 2);
+        const auto list = open_before(index);
+        return list != std::string_view::npos && list > 0 && text(list) == "[" && text(list - 1) == "#";
+    };
     enum class Block { None, Statements, Loop, Function, Generator };
     // What the brace at `index` opens.
     const auto block = [&](std::size_t index) {
@@ -1989,6 +2066,9 @@ static std::vector<std::string_view> completion_words(const std::vector<const To
         const auto head = text(index - 1);
         if (head == "loop" || head == "do") return Block::Loop;
         if (head == "else" || head == "scope" || head == "=>") return Block::Statements;
+        // `func {` and `iterator {`: a body without parameters or result.
+        if (head == "func") return Block::Function;
+        if (head == "iterator") return Block::Generator;
         std::size_t close = index - 1;
         if (head != ")") {
             // `-> T {`: the result type of a function or a generator.
@@ -2003,6 +2083,9 @@ static std::vector<std::string_view> completion_words(const std::vector<const To
                 } else if (depth == 0 && (t == ";" || t == "{" || t == "}" || t == "=")) break;
                 if (depth == 0 && t == "->") {
                     if (i > 0 && text(i - 1) == ")") close = i - 1;
+                    // `func -> T {` and `iterator -> T {`.
+                    else if (i > 0 && text(i - 1) == "func") return Block::Function;
+                    else if (i > 0 && text(i - 1) == "iterator") return Block::Generator;
                     break;
                 }
             }
@@ -2022,20 +2105,43 @@ static std::vector<std::string_view> completion_words(const std::vector<const To
     const auto container = open_before(count);
     const bool file_level = container == std::string_view::npos;
     const auto container_word = file_level ? std::string_view{} : text(container);
-    const auto head = file_level || container_word != "(" ? std::string_view{} : word_before(container);
+    const auto head = file_level || container_word != "(" ? std::string_view{} : declaration_word(container);
     const bool members = container_word == "(" &&
                          (head == "class" || head == "module" || head == "interface" || head == "singleton");
     // The function bodies and loops around the word, innermost first, up to
     // the nearest function or generator.
-    bool in_loop = false, in_generator = false, in_body = false, module_level = file_level;
+    bool in_loop = false, in_generator = false, in_body = false, in_scope = false, module_level = file_level;
+    // Whether the function's result is a `Result`, which a `using` needs to
+    // return a failed close (E0473): the type after its `->`.
+    bool returns_result = false;
+    const auto result_type = [&](std::size_t brace) {
+        std::size_t depth = 0;
+        for (std::size_t i = brace; i-- > 0 && brace - i < 64;) {
+            const auto t = text(i);
+            if (t == ">" || t == "]" || t == ")") ++depth;
+            else if (t == "<" || t == "[" || t == "(") {
+                if (depth == 0) break;
+                --depth;
+            } else if (depth == 0 && (t == ";" || t == "{" || t == "}" || t == "=")) break;
+            if (depth == 0 && t == "->") {
+                std::size_t name = i + 1;
+                while (name + 2 < brace && text(name + 1) == ".") name += 2;
+                return name < brace ? text(name) : std::string_view{};
+            }
+        }
+        return std::string_view{};
+    };
     if (container_word == "(" && head == "module") module_level = true;
     for (auto at = container; at != std::string_view::npos; at = open_before(at)) {
         if (text(at) != "{") continue;
         const auto kind = block(at);
         if (kind == Block::Loop) in_loop = true;
+        // `spawn` starts a task in a `scope` block of the same function (E0603).
+        if (at > 0 && text(at - 1) == "scope") in_scope = true;
         if (kind == Block::Function || kind == Block::Generator) {
             in_body = true;
-            in_generator = kind == Block::Generator && at == container;
+            in_generator = kind == Block::Generator;
+            returns_result = kind == Block::Function && result_type(at) == "Result";
             break;
         }
     }
@@ -2043,20 +2149,50 @@ static std::vector<std::string_view> completion_words(const std::vector<const To
     const auto previous = count ? text(count - 1) : std::string_view{};
     const auto previous_kind = count ? preceding[count - 1]->kind : TokenKind::End;
     std::vector<std::string_view> words;
+    // After a function's parameter list only `->`, `{` or `=>` follows: an
+    // operator there, as the `-` of a `->` being typed, takes no value.
+    if (count >= 2 && previous_kind == TokenKind::Symbol && previous != "{" && previous != "=>" && previous != "->" &&
+        text(count - 2) == ")") {
+        const auto open = matching(count - 2);
+        const auto word = open == std::string_view::npos ? std::string_view{} : word_before(open);
+        if (word == "func" || word == "iterator") return words;
+    }
     const auto add = [&](auto... list) { (words.emplace_back(list), ...); };
     const auto add_all = [&](const auto &list) { words.insert(words.end(), list.begin(), list.end()); };
-    static constexpr std::array<std::string_view, 12> values{
-        "if", "match", "new", "with", "typeof", "nameof", "func", "iterator", "spawn", "nil", "true", "false"};
-    static constexpr std::array<std::string_view, 18> statement_words{
-        "let", "const", "last", "if", "while", "loop", "do", "for", "match", "scope", "select", "spawn",
-        "defer", "using", "new", "with", "typeof", "nameof"};
+    static constexpr std::array<std::string_view, 11> values{
+        "if", "match", "new", "with", "typeof", "nameof", "func", "iterator", "nil", "true", "false"};
+    static constexpr std::array<std::string_view, 13> statement_words{
+        "let", "const", "last", "if", "while", "loop", "do", "for", "match", "new", "with", "typeof", "nameof"};
+    // Statements of a function body only (E0607, E0606, E0472).
+    static constexpr std::array<std::string_view, 4> body_words{"scope", "select", "defer", "return"};
     // After a value: `else` when an `if` before it, in the same statement,
     // has none yet.
-    const bool after_value = !broken && ((previous_kind == TokenKind::Identifier && previous != "yield") ||
+    bool after_value = !broken && ((previous_kind == TokenKind::Identifier && previous != "yield") ||
                                          previous_kind == TokenKind::Integer || previous_kind == TokenKind::Float ||
                                          previous_kind == TokenKind::String || previous == ")" || previous == "]" ||
                                          previous == "}" || previous == "true" || previous == "false" ||
                                          previous == "nil");
+    // The `)` of a condition, as in `if (c)`, ends no value: an arm begins.
+    if (after_value && previous == ")") {
+        const auto open = matching(count - 1);
+        const auto word = open == std::string_view::npos || open == 0 ? std::string_view{} : text(open - 1);
+        if (word == "if" || word == "unless") {
+            after_value = false;
+            // An `if` statement goes on with its block; an `if` value with
+            // its arm, where a value begins.
+            const auto before = open > 1 ? text(open - 2) : std::string_view{};
+            const bool else_block = before == "else" && open > 2 && text(open - 3) == "}";
+            if (open < 2 || before == ";" || before == "{" || before == "}" || else_block) return words;
+        }
+    }
+    // A function body in a value, as in `let g = func() { }`, ends a value
+    // that its statement goes on after: no statement begins.
+    bool closes_value = false;
+    if (after_value && previous == "}") {
+        const auto open = matching(count - 1);
+        const auto kind = open == std::string_view::npos ? Block::None : block(open);
+        closes_value = kind == Block::Function || kind == Block::Generator;
+    }
     if (after_value) {
         std::size_t ifs = 0, elses = 0;
         for (std::size_t i = count; i-- > 0;) {
@@ -2073,19 +2209,60 @@ static std::vector<std::string_view> completion_words(const std::vector<const To
             if (t == "else") ++elses;
         }
         if (ifs > elses) add("else");
-        if (previous != "}" || (!file_level && statements == Block::None && !members)) return words;
+        if (previous != "}" || closes_value || (!file_level && statements == Block::None && !members)) return words;
+    }
+    // `import { a, b }` goes on with `from`.
+    if (!broken && previous == "}") {
+        const auto open = matching(count - 1);
+        if (open != std::string_view::npos && open > 0 && text(open - 1) == "import") return words;
     }
     const bool start = broken || !count || previous == ";" || previous == "}" || (previous == "{" && statements != Block::None) ||
                        (previous == "(" && members) || (previous == "{" && file_level);
+    // Where each declaration modifier is accepted (docs/lang/CoreLanguage.md,
+    // Modifiers), and which modifiers already written it combines with.
+    const bool in_module = head == "module", in_class = head == "class" || head == "singleton";
+    const bool in_interface = head == "interface";
+    std::vector<std::string_view> written;
+    for (std::size_t i = count; i-- > 0 && modifier_word(text(i));) written.push_back(text(i));
+    const auto conflicts = [](std::string_view a, std::string_view b) {
+        const auto pair = [&](std::string_view x, std::string_view y) {
+            return (a == x && b == y) || (a == y && b == x);
+        };
+        return a == b || pair("static", "override") || pair("static", "extension") ||
+               pair("static", "synchronized") || pair("override", "extension") || pair("override", "sealed") ||
+               ((a == "proof") != (b == "proof") && a != "export" && b != "export");
+    };
+    const auto modifier_here = [&](std::string_view word) {
+        if (word == "mut") return false;
+        if (std::ranges::any_of(written, [&](std::string_view w) { return conflicts(w, word); })) return false;
+        if (word == "static") return head == "class" || in_interface;
+        if (word == "override") return in_class || in_module;
+        if (word == "sealed" || word == "synchronized") return !in_interface;
+        if (word == "extension") return file_level || in_module;
+        if (word == "proof") return in_module;
+        return true;
+    };
+    const auto introducers = [&] {
+        add("let");
+        if (std::ranges::none_of(written, [](std::string_view w) { return w == "extension" || w == "proof"; })) {
+            add("const");
+            // An interface declares no `last` member (E0573).
+            if (std::ranges::find(written, "override") == written.end() && !in_interface) add("last");
+        }
+    };
     if (start) {
         if (file_level || members) {
-            add("let", "const", "last", "import");
+            introducers();
+            // An import stands in a file or a module (E0704).
+            if (file_level || in_module) add("import");
             for (const auto word : modifier_words)
-                if (word != "mut" && (word != "extension" || file_level || head == "module")) words.push_back(word);
+                if (modifier_here(word)) words.push_back(word);
             if (file_level) add_all(statement_words);
         } else if (statements != Block::None) {
             add_all(statement_words);
-            add("return");
+            if (in_body) add_all(body_words);
+            if (returns_result) add("using");
+            if (in_scope) add("spawn");
             if (in_loop) add("break", "continue");
             if (in_generator) add("yield");
         }
@@ -2094,10 +2271,9 @@ static std::vector<std::string_view> completion_words(const std::vector<const To
     // After a modifier: the other modifiers and the words of a declaration.
     if (modifier_word(previous)) {
         if (file_level || members) {
-            add("let", "const", "last");
+            introducers();
             for (const auto word : modifier_words)
-                if (word != "mut" && word != previous && (word != "extension" || file_level || head == "module"))
-                    words.push_back(word);
+                if (modifier_here(word)) words.push_back(word);
         }
         return words;
     }
@@ -2107,16 +2283,42 @@ static std::vector<std::string_view> completion_words(const std::vector<const To
         add("if");
         return words;
     }
-    const bool member_access = previous == "." || previous == "?.";
-    if (member_access || after_value || previous == ":" || previous == "->" || previous == "<" ||
-        (previous_kind == TokenKind::Keyword && previous != "return" && previous != "else"))
+    // After `.` or `?.` comes a member, and after `#` a tag's name.
+    const bool member_access = previous == "." || previous == "?." || previous == "#";
+    // A type argument closed by the `>` or `,` after the place, as in
+    // `open<§>(1)`, begins a type: of the words only `func`, a function
+    // type. Before anything else a `<` may compare, which no word here
+    // is offered for.
+    if (previous == "<") {
+        if (count >= 2 && preceding[count - 2]->kind == TokenKind::Identifier && (following == ">" || following == ","))
+            add("func");
         return words;
-    if (container_word == "(" &&
+    }
+    // The iterable of `for (let x in §)` is a value.
+    const bool iterable = previous == "in" && container_word == "(" && head == "for";
+    // The value of a match arm, `pattern => §`, in the braces of a `match`.
+    const auto match_body = [&](std::size_t brace) {
+        if (brace == 0 || text(brace - 1) != ")") return false;
+        const auto open = matching(brace - 1);
+        return open != std::string_view::npos && open > 0 && text(open - 1) == "match";
+    };
+    const bool arm_value = previous == "=>" && container_word == "{" && match_body(container);
+    if (!iterable && (member_access || after_value || previous == ":" || previous == "->" ||
+                      (previous_kind == TokenKind::Keyword && previous != "return" && previous != "else")))
+        return words;
+    if (!iterable && container_word == "(" &&
         (head == "func" || head == "iterator" || head == "enum" || head == "record" || head == "law" ||
          (members && previous == "(") || head == "for" || head == "using"))
         return words;
-    if (container_word == "{" && statements == Block::None) return words;
+    if (!arm_value && container_word == "{" && statements == Block::None) return words;
+    // A tag's arguments are literals and names (E0910): of the words, only
+    // `true` and `false`.
+    if (container_word == "(" && tag_arguments(container)) {
+        add("true", "false");
+        return words;
+    }
     add_all(values);
+    if (in_scope) add("spawn");
     if (previous == "return") add("unless");
     // A declaration's initializer: `let name = ` or `let name: T = `.
     if (previous == "=") {
@@ -2125,10 +2327,18 @@ static std::vector<std::string_view> completion_words(const std::vector<const To
         bool declaration = false;
         for (std::size_t j = i; j + 1 < count; ++j)
             if (text(j) == "let" || text(j) == "const" || text(j) == "last") declaration = true;
+        // A codec is derived by a member of a file or module (E0579), and a
+        // law is a member of a module (E1421). An invariant law is not
+        // accepted anywhere yet (E1421), so `invariant` is not offered.
         if (declaration) {
-            add("derive");
-            if (!in_body) add("class", "interface", "module", "enum", "record", "singleton");
-            if (module_level && !in_body) add("law", "invariant");
+            if (module_level && !in_body) add("derive");
+            if (!in_body) add("class", "interface", "module", "enum", "record");
+            // A singleton is a member of a file or module, or a static class
+            // member (E0511).
+            bool is_static = false;
+            for (std::size_t j = i; j + 1 < count; ++j) is_static = is_static || text(j) == "static";
+            if (!in_body && (module_level || is_static)) add("singleton");
+            if (in_module && !in_body) add("law");
         }
     }
     return words;
@@ -3222,7 +3432,24 @@ Json AnalysisSession::completion(const EditorDocument &doc, std::size_t offset, 
                 else if (!comment && c == '"') broken = true;
             }
         }
-        for (const auto word : completion_words(preceding, broken)) add(std::string(word), 14);
+        // Inside an operator, as between the `-` and `>` of `->`, no word
+        // begins.
+        const bool inside = std::ranges::any_of(doc.tokens, [&](const Token &token) {
+            return token.kind != TokenKind::End && token.kind != TokenKind::Identifier && token.span.offset < start &&
+                   token.span.offset + token.span.length > start;
+        });
+        if (!inside)
+        {
+            // The token after the place, past the word being typed.
+            std::string_view following;
+            for (const auto &token : doc.tokens)
+                if (token.kind != TokenKind::End && token.span.offset >= offset &&
+                    !(token.span.offset == start && token.kind == TokenKind::Identifier)) {
+                    following = token.text;
+                    break;
+                }
+            for (const auto word : completion_words(preceding, broken, following)) add(std::string(word), 14);
+        }
     }
     return Json{{"isIncomplete", false}, {"items", items}};
 }

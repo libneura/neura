@@ -57,4 +57,18 @@ let PasetoLocalTests = module (
         test.assert_equal_string("Paseto.OpenedToken(<redacted>)", result.to_string());
         test.assert_equal_string("Paseto.Local(<redacted>)", local.to_string());
     };
+
+    export let test_altered_and_truncated_tokens_are_refused = func {
+        last rows = vectors.local;
+        last local = cipher(rows[1]);
+        last token = rows[6];
+        let _ = test.assert_ok(local.decrypt(token, new));
+        // Positions in the header, the nonce, the ciphertext and the tag.
+        for (let at in [3, 12, 30, token.byte_length - 20, token.byte_length - 2]) {
+            last replacement = if (token.slice(at, at + 1) == "A") "B" else "A";
+            let _ = test.assert_err(local.decrypt(token.slice(0, at) + replacement + token.slice(at + 1, token.byte_length), new));
+        }
+        let _ = test.assert_err(local.decrypt(token.slice(0, token.byte_length - 4), new));
+        let _ = test.assert_err(local.decrypt(vectors.public_tokens[6], new));
+    };
 );

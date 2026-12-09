@@ -13,7 +13,7 @@ import Std.Text.Strings as strings;
 /// match is found the client MUST NOT consider records with a different Order"). A rule with flag "S", "A" or "U"
 /// is terminal; one with empty flags continues the lookup at its replacement. `follow` walks non-terminal
 /// replacement rules to a terminal one, at most `MaxRewrites` steps. The REGEXP field is returned as text and not
-/// evaluated (Neura 0.3.0 has no POSIX ERE engine): `follow` skips rules that use a regexp instead of a
+/// evaluated (Neura 0.3.1 has no POSIX ERE engine): `follow` skips rules that use a regexp instead of a
 /// replacement and says so in its error when nothing else matches.
 /// @see [Std.Net.Dns.NaptrLookup](https://github.com/libneura/neura/wiki/Stdlib-Net-Dns-NaptrLookup)
 .Since("0.3.0")
@@ -133,7 +133,7 @@ export let NaptrLookup = module (
                     Result.Err(_) => {
                         if (used_regexp) {
                             return Result<NaptrRule>.Err(errors.custom("dns.naptr",
-                                "only regexp rules match; REGEXP is not evaluated in Neura 0.3.0"));
+                                "only regexp rules match; REGEXP is not evaluated in Neura 0.3.1"));
                         }
                         return next;
                     },

@@ -122,11 +122,11 @@ The following public declarations are taken from the module source; each links t
   The 20-byte SHA-1 hash (FIPS 180-4) of the bytes. Exposed for the handshake and for tests of it. SHA-1 is not collision resistant; do not use it for new integrity or signature purposes. Tagged `.NoDiscard`, `.Pure`.
 - **Handshake** · [`export let accept_key = func(key: string) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L253)
   The Sec-WebSocket-Accept value for a key: base64(SHA-1(key + Guid)) (RFC 6455 section 4.2.2). Tagged `.NoDiscard`, `.Pure`.
-- **Handshake** · [`export let generate_key = func(random: Random) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L261)
-  A fresh Sec-WebSocket-Key: 16 bytes from `random`, base64 encoded (RFC 6455 section 4.1). RFC 6455 asks for a randomly selected nonce; pass a Random seeded from entropy in production and a seeded one in tests. Tagged `.NoDiscard`.
+- **Handshake** · [`export let generate_key = func(random: RandomSource) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L261)
+  A fresh Sec-WebSocket-Key: 16 bytes from `random`, base64 encoded (RFC 6455 section 4.1). RFC 6455 asks for a randomly selected nonce: pass `SecureRandom.create()` in production. A seeded `Random`, or one from `Random.from_entropy`, makes the key predictable; use it only in tests. Tagged `.NoDiscard`.
 - **Handshake** · [`export let is_valid_key = func(key: string) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L265)
   Whether the key is base64 text that decodes to exactly 16 bytes. Tagged `.NoDiscard`, `.Pure`.
-- **Handshake** · [`export let client_request = func(host: string, path: string, random: Random, protocols: string[list], extensions: string) -> ClientRequest`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L273)
+- **Handshake** · [`export let client_request = func(host: string, path: string, random: RandomSource, protocols: string[list], extensions: string) -> ClientRequest`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L273)
   A client request for `path` on `host` with a key from `random`, offering the protocols and the extension offer (empty for none). Tagged `.NoDiscard`.
 - **Handshake** · [`export let header_value = func(headers: Header[list], name: string) -> Optional<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L279)
   The comma-joined value of every header named `name` (ASCII case ignored), or `None` when absent. Tagged `.NoDiscard`.

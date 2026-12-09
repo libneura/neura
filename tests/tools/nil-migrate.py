@@ -224,7 +224,7 @@ let f = func(b: Box?) -> int {
     return (b as Sub).v;
 };
 let g = func() -> int => f(nil);
-""", contains=["casts used as a receiver (kept, they trap as the read did): 1"])
+""", contains=["casts used as a receiver or into a declaration left as written (kept, they trap as the read did): 1"])
 
 # Type arguments: a nil a caller passes into a generic's `T` makes the
 # instance's argument optional, never the template's `T`.
@@ -268,6 +268,19 @@ export let take = func(b: Box) -> int => 0;
 let f = func() -> int => take(nil);
 """, path="stdlib/std/demo.nra",
      contains=["author rows (exported from a public library module, not rewritten): 1", "in: nil at stdlib/std/demo.nra:4:31"])
+
+# A possibly absent value that flows into an author row left as written is
+# cast where it flows, which keeps today's trap; a nil itself is listed.
+case("author-row-flow", """
+export let take = func(b: Box) -> int => 0;
+export let give = func() -> Box { let x: Box = nil; return x; };
+let f = func() -> int { let y: Box = nil; take(nil); return take(y) + take((y)); };
+""", """
+export let take = func(b: Box) -> int => 0;
+export let give = func() -> Box { let x: Box? = nil; return x as Box; };
+let f = func() -> int { let y: Box? = nil; take(nil); return take(y as Box) + take((y) as Box); };
+""", path="stdlib/std/demo.nra", contains=["flows into declarations left as written 3",
+                                          "stdlib/std/demo.nra:5:48 nil into"])
 
 # An exported member of a class its module does not export is not reachable
 # from outside the file, so it is rewritten like any other declaration.

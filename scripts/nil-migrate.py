@@ -597,7 +597,8 @@ class Migration:
         return bool(self.only) and any(file == p or file.startswith(p + "/") for p in self.only)
 
     def decision(self, node):
-        for key in ((node.file, node.path, node.kind, node.elem, node.line), (node.file, node.path, node.kind, node.elem, None)):
+        path = stable_path(node.path)
+        for key in ((node.file, path, node.kind, node.elem, node.line), (node.file, path, node.kind, node.elem, None)):
             if key in self.decisions:
                 return self.decisions[key]
         # The design makes these producers' results optional (the foreign
@@ -918,6 +919,12 @@ def plan(migration):
     def marked_now(key):
         return key in migration.marked
 
+    # A local without a written type whose initializer is a marked value
+    # takes the optional type from it, whatever seeded the local itself.
+    initialized_optional = {target for source in migration.marked if source[0] != "targ"
+                            for target, kind, site, narrowed, cast in migration.edges.get(source, ())
+                            if kind == "initializer" and narrowed != "kept"}
+
     # 1. Declarations.
     for key in sorted(migration.marked):
         if key[0] == "targ":
@@ -946,7 +953,8 @@ def plan(migration):
                                       "binds; that declaration is not optional", node.label()))
             continue
         if how == "inferred":
-            if reason == "initializer" or (node.kind == "result" and reason == "return"):
+            if reason == "initializer" or (node.kind == "result" and reason == "return") or \
+                    key in initialized_optional:
                 report["inferred"].append((node, reason))
                 continue
             spelling = spell(spellings, written_canon(node), node.file, sources)
@@ -1001,9 +1009,12 @@ def plan(migration):
     for key in sorted(k for k in migration.marked if k[0] == "targ"):
         _, parameter, argument = key
         sites = targ_sites.get((parameter, argument), [])
-        sites = [s for s in sites if kept(s[0])]
         if not sites:
             report["refused-targ"].append((parameter, argument, "the instance is never written with this argument"))
+            continue
+        # Written only in files of another part: that part's run writes them.
+        sites = [s for s in sites if kept(s[0])]
+        if not sites:
             continue
         for file, offset, length in sites:
             text = sources.text(file)
@@ -1060,14 +1071,60 @@ def plan(migration):
         edits.add(file, offset + length, 0, f" as {spelling})".encode(), length, f"receiver {expression} as {spelling}")
         report["receivers"].append((site, expression, spelling, slot))
 
-    # 4. Casts of such a value.
+    # 3b. A possibly absent value that flows into a declaration left as
+    # written (an author row decided present, or not decided): `(e as C)`
+    # at the flow keeps the text checking and traps where today's nil would
+    # have gone on. A flow of a `nil` itself is the author's and is listed.
+    wrapped = set(receiver_sites)
+    for key in sorted(migration.blocked):
+        target = nodes.get(key)
+        if target is None or migration.decided.get(key) == "optional":
+            continue
+        for origin, reason, site in sorted(migration.blocked[key], key=lambda b: (str(b[0]), b[1], str(b[2]))):
+            if not (isinstance(site, tuple) and len(site) == 3 and isinstance(site[1], int)) or not kept(site[0]):
+                continue
+            if origin is None or reason not in ("argument", "return", "initializer", "assignment"):
+                report["flows-listed"].append((site, reason, key))
+                continue
+            file, offset, length = site
+            if site in wrapped:
+                continue
+            text = sources.text(file)
+            expression = text[offset:offset + length].decode("utf-8", "replace") if text else ""
+            spelling = spell(spellings, written_canon(target), file, sources)
+            if not expression or not balanced(expression) or spelling is None or target.elem:
+                report["flows-listed"].append((site, reason, key))
+                continue
+            after = text[offset + length:]
+            if re.match(rb'\)?\s*as\s+' + re.escape(spelling.encode()) + rb'(?![A-Za-z0-9_.?])', after):
+                continue    # already written `e as C`
+            wrapped.add(site)
+            before = text[:offset].rstrip()
+            # A whole argument, initializer or returned value needs no
+            # parentheses around its cast.
+            alone = (before.endswith((b"(", b",", b"=", b"=>")) or re.search(rb'\breturn$', before)) and \
+                after.lstrip()[:1] in (b")", b",", b";")
+            if alone:
+                edits.add(file, offset + length, 0, f" as {spelling}".encode(), length,
+                          f"receiver flow {expression} as {spelling}")
+            else:
+                edits.add(file, offset, 0, b"(", -length, "receiver flow")
+                edits.add(file, offset + length, 0, f" as {spelling})".encode(), length,
+                          f"receiver flow {expression} as {spelling}")
+            report["flows"].append((site, expression, spelling, key))
+
+    # 4. Casts of such a value. One whose value flows into a declaration
+    # left as written is the cast step 3b writes: it keeps `as D`.
+    casts_into_present = {cast for targets in migration.edges.values()
+                          for target, kind, site, narrowed, cast in targets
+                          if cast is not None and target in migration.cut and migration.decided.get(target) != "optional"}
     for site, consumers in sorted(migration.cast_consumers.items()):
         if site not in migration.casts or not kept(site[0]):
             continue
         sources_absent = [c for c in consumers if absent(c[1], c[2])]
         if not sources_absent:
             continue
-        if all(kind == "receiver" for kind, _, _ in sources_absent):
+        if all(kind == "receiver" for kind, _, _ in sources_absent) or site in casts_into_present:
             report["casts-kept"].append(site)
             continue
         file, offset, length = site
@@ -1322,11 +1379,12 @@ def write_report(out, migration, edits, report, applied):
     counts = collections.Counter(reason.split(" ")[0] if not reason.startswith(("receiver", "cast", "type"))
                                  else reason.split(" ")[0] for edits_ in edits.by_file.values() for *_, reason in edits_)
     w(f"rewrites: declarations {len(report['declarations'])}, receivers {len(report['receivers'])}, casts "
-      f"{len(report['casts'])}, Optional spellings {len(report['optional-spelling'])}, foreign "
+      f"{len(report['casts'])}, flows into declarations left as written {len(report['flows'])}, Optional spellings {len(report['optional-spelling'])}, foreign "
       f"{len(report['foreign'])}, type-argument sites {sum(len(s) for _, _, s in report['type-arguments'])}\n")
     w(f"declarations whose type follows from the initializer (no edit): {len(report['inferred'])}\n")
     w(f"marked declarations already written optional (no edit of their own): {len(report['already-optional'])}\n")
-    w(f"casts used as a receiver (kept, they trap as the read did): {len(report['casts-kept'])}\n")
+    w(f"casts used as a receiver or into a declaration left as written (kept, they trap as the read did): "
+      f"{len(report['casts-kept'])}\n")
     refused = (len(report['refused']) + len(report['refused-use']) + len(report['refused-cast']) +
                len(report['refused-optional']) + len(report['refused-foreign']) + len(report['refused-targ']) +
                len(edits.refused))
@@ -1416,6 +1474,12 @@ def write_report(out, migration, edits, report, applied):
     w("\nreceivers wrapped in 'as C':\n")
     for site, expression, spelling, slot in report["receivers"]:
         w(f"  {place(site)} ({expression} as {spelling}) ; {node_label(slot)}\n")
+    w("\nflows into a declaration left as written, wrapped in 'as C':\n")
+    for site, expression, spelling, key in report["flows"]:
+        w(f"  {place(site)} ({expression} as {spelling}) into {node_label(key)}\n")
+    w("\nflows into a declaration left as written that it cannot wrap (a nil, or no text to wrap):\n")
+    for site, reason, key in sorted(report["flows-listed"], key=lambda r: (r[0], r[1], r[2])):
+        w(f"  {place(site)} {reason} into {node_label(key)}\n")
     w("\ncasts rewritten to 'as D?':\n")
     for site, expression in report["casts"]:
         w(f"  {place(site)} {expression}\n")
@@ -1719,8 +1783,18 @@ def read_decisions(path, sources):
                 raise SystemExit(f"nil-migrate: {path}:{number}: expected 'FILE PATH KIND[[]] optional|present [LINE]'")
             kind = parts[2]
             elem = kind.endswith("[]")
-            decisions[(parts[0], parts[1], kind.rstrip("[]"), elem, int(parts[4]) if len(parts) == 5 else None)] = parts[3]
+            decisions[(parts[0], stable_path(parts[1]), kind.rstrip("[]"), elem,
+                       int(parts[4]) if len(parts) == 5 else None)] = parts[3]
     return decisions
+
+
+def stable_path(path):
+    """A declaration's path without the numbers that tell overloads apart
+    (`String.content_equals$1269$1.other`), which change with the text."""
+    return re.sub(r'(\$\d+)+', '', path or "")
+
+
+DEFAULT_DECISIONS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "nil-migrate.decisions")
 
 
 def main(argv=None):
@@ -1781,6 +1855,10 @@ def main(argv=None):
                 literal.block = path
                 corpus_programs_.append(path)
                 args.only.append(literal.name)
+    if args.corpus and not args.decisions and os.path.exists(DEFAULT_DECISIONS):
+        # The library's author decisions, for every part: a part's marks can
+        # follow a flow out of a library declaration decided optional.
+        args.decisions = DEFAULT_DECISIONS
     migration = Migration(sources, read_decisions(args.decisions, sources), cuts=not args.no_cuts, only=args.only)
     for path in args.graph:
         with open(path, encoding="utf-8") as handle:

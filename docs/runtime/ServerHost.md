@@ -129,6 +129,8 @@ neura-server-host [options] <image.nvr>
 
 The host prints one `admin on` line per admin listener, one `listening on` line per listener, and then `ready` on standard output.
 
+A request's SQL statements are held to the [SQL memory bounds](Sql.md#memory-bounds): one value is bounded by what the worker channel carries, SQLite's memory by `sql.memory_bytes` shared by every pool of the host, and one PostgreSQL row is not bounded, so size `sql.memory_bytes` and the PostgreSQL pools for workers that run code you do not trust.
+
 `neura-server-host migrate [options] <image.nvr>` applies the pending [migrations](Sql.md#migrations) of the configured pools and exits without listening. Before a host listens, it opens one connection of each pool and checks its migrations: with `sql.<name>.migrate=on_start` it applies them, and otherwise it refuses to start while any is pending.
 
 Before it listens, the host runs one worker with a *startup check*: `Context.serve` answers it with 204 without calling the handler. If `serve` fails or the worker does not exit with status 0, the host does not listen and exits with status 1.

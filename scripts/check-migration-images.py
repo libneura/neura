@@ -1072,7 +1072,9 @@ def main() -> int:
     ignored = set(options.ignore_section)
     library = None if options.no_library_program or shard != 1 else options.library_modules
     diff = subprocess.check_output(["git", "diff", "-U0", "--no-ext-diff", "--no-color", revisions["BASE"],
-                                    revisions["TIP"], "--", "*.nra"], cwd=root, text=True)
+                                    revisions["TIP"], "--", "*.nra"], cwd=root)
+    # A test file may hold bytes that are not UTF-8 on purpose; they stay as they are.
+    diff = diff.decode("utf-8", "surrogateescape")
     hunks = diff_hunks(diff)
     if options.expect_split_imports:
         splits = split_imports(diff)

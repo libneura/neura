@@ -68,12 +68,13 @@ class Scaling(unittest.TestCase):
 
     def timed(self, request):
         """The least of three runs of a request: the noise of a shared machine
-        only adds time."""
+        only adds time. perf_counter, since Windows' monotonic clock moves in
+        steps of about 16 ms, which is longer than a short request."""
         times = []
         for _ in range(3):
-            started = time.monotonic()
+            started = time.perf_counter()
             request()
-            times.append(time.monotonic() - started)
+            times.append(time.perf_counter() - started)
         return min(times)
 
     def test_completion_words_and_alias_renames_grow_linearly(self):
@@ -160,10 +161,10 @@ class Scaling(unittest.TestCase):
             try:
                 client.open(path, source)
                 client.request('textDocument/hover', params(path, 1, 30))
-                started = time.monotonic()
+                started = time.perf_counter()
                 found = client.request('textDocument/references', {**params(path, 0, source.index('of_seconds')),
                                                                    'context': {'includeDeclaration': True}})
-                return time.monotonic() - started, {pathlib.Path(item['uri']).name for item in found}
+                return time.perf_counter() - started, {pathlib.Path(item['uri']).name for item in found}
             finally:
                 client.close()
 

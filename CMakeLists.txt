@@ -725,8 +725,11 @@ if(NEURA_ENABLE_SQL AND NOT EMSCRIPTEN)
     # Upstream C, compiled without the project's warnings.
     add_library(neura_sqlite3 STATIC "${neura_sqlite_source}")
     target_include_directories(neura_sqlite3 SYSTEM PUBLIC "${neura_sqlite_dir}/sqlite-amalgamation-3540100")
+    # SQLITE_TEMP_STORE=3: temporary tables, indexes, sorts and statement
+    # journals stay in memory, under the host's bound on SQLite's memory, and
+    # no statement writes a temporary file (PRAGMA temp_store is ignored).
     target_compile_definitions(neura_sqlite3 PRIVATE SQLITE_THREADSAFE=1 SQLITE_OMIT_LOAD_EXTENSION SQLITE_DQS=0
-        SQLITE_DEFAULT_MEMSTATUS=0 SQLITE_LIKE_DOESNT_MATCH_BLOBS)
+        SQLITE_DEFAULT_MEMSTATUS=0 SQLITE_LIKE_DOESNT_MATCH_BLOBS SQLITE_TEMP_STORE=3)
     set_target_properties(neura_sqlite3 PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
     if(NOT MSVC)
         target_compile_options(neura_sqlite3 PRIVATE -w)
@@ -1470,7 +1473,7 @@ if(BUILD_TESTING AND NEURA_SDK)
         endif()
         target_include_directories(neura_worker_call_fuzz PRIVATE src)
         neura_target_defaults(neura_worker_call_fuzz)
-        add_test(NAME server-worker-call-fuzz COMMAND neura_worker_call_fuzz run --seed 1 --iterations 20000)
+        add_test(NAME server-worker-call-fuzz COMMAND neura_worker_call_fuzz run --seed 1 --iterations 20000 --large-values)
         set_tests_properties(server-worker-call-fuzz PROPERTIES TIMEOUT 300)
     endif()
 
@@ -1876,8 +1879,15 @@ if(BUILD_TESTING AND NEURA_SDK)
     set_tests_properties(stdlib-net-tcp-started PROPERTIES TIMEOUT 1800)
     # One time limit per DNS exchange over UDP and TCP against loopback peers that keep sending without answering:
     # six runs of a one-second exchange, the peers stopping after at most 16 s.
+    # DNS over TLS is part of the run only in a build that has TLS: without it the client refuses the
+    # transport before it connects.
+    set(dns_deadline_options)
+    if(NEURA_ENABLE_SERVER_TLS)
+        list(APPEND dns_deadline_options --tls)
+    endif()
     add_test(NAME stdlib-net-dns-deadline COMMAND "${Python3_EXECUTABLE}"
-        "${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib/net-dns/deadline/deadline.py" --neura "$<TARGET_FILE:neura>")
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib/net-dns/deadline/deadline.py" --neura "$<TARGET_FILE:neura>"
+        ${dns_deadline_options})
     set_tests_properties(stdlib-net-dns-deadline PROPERTIES TIMEOUT 300)
     # Whether a Std.Random.Random's output predicts its later output: it does
     # for from_entropy (xoshiro256**) and does not for SecureRandom.
@@ -2440,7 +2450,8 @@ if(BUILD_TESTING AND NEURA_SDK)
     target_link_libraries(neura_backend_tests PRIVATE neura_compiler neura_nvm neura_decompiler neura_runner)
     if(TARGET neura_sql)
         # The SQL engine's lease checks (host.sql_*); NEURA_HAS_SQL comes with it.
-        target_link_libraries(neura_backend_tests PRIVATE neura_sql)
+        # SQLite itself for a VFS that counts temporary files.
+        target_link_libraries(neura_backend_tests PRIVATE neura_sql neura_sqlite3)
     endif()
     target_include_directories(neura_backend_tests PRIVATE tests)
     neura_target_defaults(neura_backend_tests)
@@ -2958,7 +2969,16 @@ if(BUILD_TESTING AND NEURA_SDK)
             # The native codec test covers typed Unsupported in this configuration.
             set(split_files)
         endif()
-        add_test(NAME stdlib-${area} COMMAND ${CMAKE_COMMAND}
+        # The mutation fuzzing also runs each input alone under a step budget proportional to its length
+        # (tests/fuzz/README.md, "The HTTP mutation tests"), after the area's own run of the file.
+        set(area_wrapper)
+        if(area STREQUAL "net-fuzz")
+            set(area_wrapper "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib/net-fuzz/budget.py"
+                --neura "${CMAKE_CURRENT_BINARY_DIR}/stdlib-install/prefix/bin/neura${CMAKE_EXECUTABLE_SUFFIX}"
+                --file "${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib/net-fuzz/http1-tests.nra"
+                --work "${CMAKE_CURRENT_BINARY_DIR}/stdlib-tests/${area}-budget" --)
+        endif()
+        add_test(NAME stdlib-${area} COMMAND ${area_wrapper} ${CMAKE_COMMAND}
             "-DNEURA=${CMAKE_CURRENT_BINARY_DIR}/stdlib-install/prefix/bin/neura${CMAKE_EXECUTABLE_SUFFIX}"
             "-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}"
             "-DTEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/stdlib-tests/${area}"
@@ -2974,6 +2994,12 @@ if(BUILD_TESTING AND NEURA_SDK)
             if(area STREQUAL "crypto-core")
                 set(supported_wrapper "${Python3_EXECUTABLE}"
                     "${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib/crypto-core/locked-supported.py" --)
+            endif()
+            if(area STREQUAL "net-fuzz")
+                set(supported_wrapper "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib/net-fuzz/budget.py"
+                    --neura "${CMAKE_CURRENT_BINARY_DIR}/stdlib-install/prefix/bin/neura${CMAKE_EXECUTABLE_SUFFIX}"
+                    --file "${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib/net-fuzz/${file}.nra"
+                    --work "${CMAKE_CURRENT_BINARY_DIR}/stdlib-tests/${area}-${part}-budget" --)
             endif()
             add_test(NAME stdlib-${area}-${part} COMMAND ${supported_wrapper} ${CMAKE_COMMAND}
                 "-DNEURA=${CMAKE_CURRENT_BINARY_DIR}/stdlib-install/prefix/bin/neura${CMAKE_EXECUTABLE_SUFFIX}"

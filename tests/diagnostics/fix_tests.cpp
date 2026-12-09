@@ -92,13 +92,15 @@ void probe(const neura::Expr& expr) {
 }
 
 // How many E0288 notes the sink held, at most, when lowering met an
-// expression of `arrays_file`, and how many array literals it met there.
-std::string arrays_file;
+// expression of the file named `arrays_name`, and how many array literals it
+// met there. The name alone identifies the file: a span's path is the
+// compiler's spelling of it, which on Windows is not the test's.
+constexpr std::string_view arrays_name = "bracket-literals-probe.nra";
 std::size_t array_notes = 0;
 std::size_t array_literals = 0;
 
 void array_probe(const neura::Expr& expr) {
-    if (expr.span.file != arrays_file) return;
+    if (std::filesystem::path(expr.span.file).filename() != arrays_name) return;
     if (expr.kind == neura::Expr::Kind::Collection && !expr.parenthesized_tuple) ++array_literals;
     if (const auto* sink = neura::DiagnosticSink::current()) {
         std::size_t notes = 0;
@@ -498,15 +500,14 @@ int retired_suite(const fs::path& directory, const fs::path& library) {
     // for the retired tuple spelling (E0288): its literals do not pass
     // through the sink, so it pays nothing per literal.
     neura::set_lowering_probe_for_testing(array_probe);
-    const auto arrays = directory / "arrays.nra";
+    const auto arrays = directory / arrays_name;
     write(arrays, "let sum = func(xs: int32[]) -> int32 => xs[0] + xs[1];\n"
                   "let grid: int32[][] = [[1, 2], [3]];\n"
                   "let pairs: (int32, int32)[] = [(1, 2), (3, 4)];\n"
                   "let make = func() -> int32[] {\n    return [5, 6];\n};\n"
                   "let run = func() -> int32 {\n    let xs = [7, 8];\n    let ys: int32[] = [9];\n"
                   "    return sum([1, 2]) + sum(xs) + ys[0] + grid[1][0] + pairs[0][0] + make()[0];\n};\n");
-    arrays_file = arrays.string();
-    const auto checked_arrays = run({"check", "--color=never", arrays_file}, neura::cli::check);
+    const auto checked_arrays = run({"check", "--color=never", arrays.string()}, neura::cli::check);
     CHECK(checked_arrays.status == 0 && checked_arrays.err.empty());
     CHECK(array_literals == 8 && array_notes == 0);
     if (array_literals != 8 || array_notes != 0) std::cout << array_literals << ' ' << array_notes << '\n';

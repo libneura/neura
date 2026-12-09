@@ -54,6 +54,12 @@ inline constexpr std::uint32_t serialization = 22;
 inline constexpr std::uint32_t redirect_downgrade = 23;
 inline constexpr std::uint32_t redirect_body = 24;
 inline constexpr std::uint32_t not_processed = 25;
+// The QUIC services' own codes (docs/runtime/NVM.md, "QUIC services"): a
+// connection that holds its open-stream limit, and one that has taken its
+// stream lifetime limit. The library reports them as quic.stream_limit and
+// quic.stream_lifetime.
+inline constexpr std::uint32_t stream_limit = 26;
+inline constexpr std::uint32_t stream_lifetime = 27;
 // The one code the providers use for every failure without a kind of its
 // own, including an exhausted ID table.
 inline constexpr std::uint32_t other = 100;

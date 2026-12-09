@@ -312,15 +312,12 @@ void add_quic_services(const QuicAdder& add, const QuicOverlapAdder& overlap, St
                        const Capabilities& capabilities, const std::vector<ResolvedPath>& prefixes);
 void close_quic(StandardServices::Tables& tables);
 // A test seam: how many connections an endpoint holds in their handshake
-// (quic_provider.cpp, max_handshaking); -1 for an ID that is not a live
+// (quic_provider.cpp, HandshakeLimits); -1 for an ID that is not a live
 // endpoint, and in a build without QUIC.
 std::int64_t quic_handshakes_for_testing(StandardServices::Tables& tables, std::int64_t endpoint);
-// Test seams: how many streams a connection holds (not released); -1 for an
-// ID that is not a live connection. And the held-stream limit of every
-// connection (max_held_streams, 1,024), which a test lowers to reach it
-// quickly; zero restores it.
+// A test seam: how many streams a connection holds (not released); -1 for
+// an ID that is not a live connection.
 std::int64_t quic_streams_for_testing(StandardServices::Tables& tables, std::int64_t connection);
-void set_quic_stream_limit_for_testing(std::size_t limit);
 void add_net_services(const Adder& add, const OverlapAdder& overlap, StandardServices::Tables& tables,
                       const Capabilities& capabilities);
 void add_ffi_services(const Adder& add, StandardServices::Tables& tables, const Capabilities& capabilities);

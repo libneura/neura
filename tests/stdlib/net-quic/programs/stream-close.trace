@@ -1,5 +1,5 @@
 neura-trace 1
-request neura.net.quic.connect 1 ["127.0.0.1", 4433, 0, "localhost", ["probe"], 0, 30000000000, 1200, 0, 0, 0]
+request neura.net.quic.connect 2 ["127.0.0.1", 4433, 0, "localhost", ["probe"], 0, 30000000000, 1200, 0, 0, 0, 1024, 100000]
 ok [16777217, "probe", 0, "127.0.0.1", 4433]
 request neura.net.quic.open_stream 2 [16777217, 1]
 ok [0, 0, 18446744073709551615]

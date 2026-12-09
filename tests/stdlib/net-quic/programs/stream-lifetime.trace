@@ -1,0 +1,30 @@
+neura-trace 1
+request neura.console.write_line 1 ["default: lifetime 100000"]
+ok 0
+request neura.console.write_line 1 ["zero: quic.config: the stream lifetime limit must be 1 through 2^60"]
+ok 0
+request neura.console.write_line 1 ["above 2^60: quic.config: the stream lifetime limit must be 1 through 2^60"]
+ok 0
+request neura.console.write_line 1 ["2^60: lifetime 1152921504606846976"]
+ok 0
+request neura.net.quic.connect 2 ["127.0.0.1", 4433, 0, "localhost", ["probe"], 0, 30000000000, 1200, 0, 0, 0, 1024, 2]
+ok [16777217, "probe", 0, "127.0.0.1", 4433]
+request neura.net.quic.open_stream 2 [16777217, 1]
+ok [0, 0, 18446744073709551615]
+request neura.console.write_line 1 ["first: stream 0"]
+ok 0
+request neura.net.quic.open_stream 2 [16777217, 0]
+ok [2, 0, 18446744073709551615]
+request neura.console.write_line 1 ["second: stream 2"]
+ok 0
+request neura.net.quic.open_stream 2 [16777217, 1]
+error 27
+request neura.console.write_line 1 ["third: quic.stream_lifetime: QUIC stream open failed: the connection has taken 2 streams, its stream lifetime limit; open a new connection for more streams"]
+ok 0
+request neura.net.quic.accept_stream 1 [16777217, 0]
+error 27
+request neura.console.write_line 1 ["accept: quic.stream_lifetime: QUIC stream accept failed: the connection has taken 2 streams, its stream lifetime limit; open a new connection for more streams"]
+ok 0
+request neura.net.quic.close 1 [16777217, 0, 0, 0]
+ok 1
+outcome completed 0

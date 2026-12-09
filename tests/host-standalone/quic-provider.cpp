@@ -23,9 +23,14 @@
 // - Stream release: thousands of sequential streams, each released by both
 //   sides once done, leave no stream held and memory within a bound that
 //   separates them from unreleased streams; a released stream
-//   answers NotFound, pending operations included; at the held-stream limit
-//   (lowered here) open_stream answers Busy and accept_stream waits, quietly,
-//   until a release, or, blocking, answers Busy at once.
+//   answers NotFound, pending operations included; at the open-stream limit
+//   (4 here, through connect version 2 and listen version 3) open_stream
+//   answers StreamLimit and accept_stream waits, quietly, until a release,
+//   or, blocking, answers StreamLimit at once.
+// - The stream lifetime limit: past it a connection's open_stream and
+//   accept_stream answer StreamLifetime, pending accepts included, and the
+//   peer, given no more stream credit, finds its opens refused once its
+//   credit is spent; limits out of their bounds are refused at the call.
 // Winsock before anything that may include windows.h, in the order of
 // src/platform/windows.hpp.
 #ifdef _WIN32
@@ -874,18 +879,20 @@ int main(int argc, char** argv) {
         std::cout << "PASS tickets with a flipped byte are refused or used, never more\n";
     }
     {
-        // Stream release, and the held-stream limit.
+        // Stream release, and the open-stream limit, 4 on both sides.
         Fixture f;
-        const auto listened = f.now("listen", {text("127.0.0.1"), int32_value(0), text(cert), text(key),
-                                               texts({"spike"}), number(30 * seconds), int32_value(1200), text("")});
+        const auto listened = f.now("listen@3", {text("127.0.0.1"), int32_value(0), text(cert), text(key),
+                                                 texts({"spike"}), number(30 * seconds), int32_value(1200), text(""),
+                                                 number(0), number(64), number(8), number(4), number(100'000)});
         assert(listened.success);
         const auto endpoint = as_int64(listened.value.elements.at(0));
         const auto port = as_int32(listened.value.elements.at(1));
         const auto accepting = f.start("accept", {number(endpoint), number(10 * seconds)});
-        const auto client = first_int(f.take(f.start("connect", {text("127.0.0.1"), int32_value(port),
-                                                                 number(10 * seconds), text("localhost"),
-                                                                 texts({"spike"}), text(cert), number(30 * seconds),
-                                                                 int32_value(1200), text(""), text(""), text("")})));
+        const auto client = first_int(f.take(f.start("connect@2", {text("127.0.0.1"), int32_value(port),
+                                                                   number(10 * seconds), text("localhost"),
+                                                                   texts({"spike"}), text(cert), number(30 * seconds),
+                                                                   int32_value(1200), text(""), text(""), text(""),
+                                                                   number(4), number(100'000)})));
         const auto server = first_int(f.take(accepting));
         const auto held = [&](std::int64_t connection) { return quic_streams_for_testing(f.tables, connection); };
         const auto release = [&](std::int64_t connection, std::int64_t stream) {
@@ -973,8 +980,7 @@ int main(int argc, char** argv) {
         assert(release(client, pending_stream).success);
         std::cout << "PASS a released stream answers NotFound, also to a read pending at its release\n";
 
-        // The held-stream limit, lowered to 4 for the test.
-        set_quic_stream_limit_for_testing(4);
+        // The open-stream limit, 4 on both sides.
         std::vector<std::int64_t> mine;
         for (int i = 0; i < 4; ++i) {
             const auto next = f.now("open_stream", {number(client), scalar(1)});
@@ -983,8 +989,8 @@ int main(int argc, char** argv) {
             assert(f.take(f.start("stream_write", {number(client), number(mine.back()), text("q"), scalar(0),
                                                    number(10 * seconds)})).success);
         }
-        expect_code(f.now("open_stream", {number(client), scalar(1)}), host_error::busy,
-                    "open_stream at the held-stream limit");
+        expect_code(f.now("open_stream", {number(client), scalar(1)}), host_error::stream_limit,
+                    "open_stream at the open-stream limit");
         // A fifth stream, sent after the client released one of its own.
         assert(release(client, mine.front()).success);
         const auto fifth_open = f.now("open_stream", {number(client), scalar(1)});
@@ -1001,8 +1007,8 @@ int main(int argc, char** argv) {
         assert(held(server) == 4);
         // A blocking accept_stream (no tasks) cannot wait for a release.
         const auto blocked_from = std::chrono::steady_clock::now();
-        expect_code(f.now("accept_stream", {number(server), number(0)}), host_error::busy,
-                    "a blocking accept_stream at the held-stream limit");
+        expect_code(f.now("accept_stream", {number(server), number(0)}), host_error::stream_limit,
+                    "a blocking accept_stream at the open-stream limit");
         assert(std::chrono::steady_clock::now() - blocked_from < std::chrono::seconds(1));
         const auto waiting = f.start("accept_stream", {number(server), number(10 * seconds)});
         const auto quiet = f.wakeups(300);
@@ -1011,9 +1017,139 @@ int main(int argc, char** argv) {
         assert(release(server, theirs.front()).success);
         const auto taken = f.take(waiting);
         assert(taken.success && as_int64(taken.value.elements.at(0)) == fifth && held(server) == 4);
-        set_quic_stream_limit_for_testing(0);
-        std::cout << "PASS at the held-stream limit open_stream answers Busy and accept_stream waits for a release\n";
+        std::cout << "PASS at the open-stream limit open_stream answers StreamLimit and accept_stream waits for a "
+                     "release\n";
         assert(f.now("close", {number(client), number(0), text(""), number(seconds)}).success);
+        assert(f.now("close", {number(endpoint), number(0), text(""), number(seconds)}).success);
+    }
+    {
+        // The stream lifetime limit: 6 on the server's side of the first
+        // connection, 2 on the client's side of the second.
+        Fixture f;
+        const auto listen_args = [&](std::int64_t total, std::int64_t per_source, std::int64_t open,
+                                     std::int64_t lifetime) {
+            return std::vector<HostValue>{text("127.0.0.1"), int32_value(0), text(cert), text(key), texts({"spike"}),
+                                          number(30 * seconds), int32_value(1200), text(""), number(0),
+                                          number(total), number(per_source), number(open), number(lifetime)};
+        };
+        const auto listened = f.now("listen@3", listen_args(64, 8, 1024, 6));
+        assert(listened.success);
+        const auto endpoint = as_int64(listened.value.elements.at(0));
+        const auto port = as_int32(listened.value.elements.at(1));
+        const auto connect_args = [&](std::int64_t open, std::int64_t lifetime) {
+            return std::vector<HostValue>{text("127.0.0.1"), int32_value(port), number(10 * seconds),
+                                          text("localhost"), texts({"spike"}), text(cert), number(30 * seconds),
+                                          int32_value(1200), text(""), text(""), text(""), number(open),
+                                          number(lifetime)};
+        };
+        // Limits out of their bounds are refused before any socket.
+        for (const auto& [open, lifetime] : std::vector<std::pair<std::int64_t, std::int64_t>>{
+                 {0, 10}, {65'537, 10}, {4, 0}, {4, (std::int64_t{1} << 60) + 1}}) {
+            expect_code(f.now("connect@2", connect_args(open, lifetime)), host_error::invalid_input,
+                        "connect with a stream limit out of bounds");
+        }
+        for (const auto& [total, per_source] : std::vector<std::pair<std::int64_t, std::int64_t>>{
+                 {0, 1}, {1'025, 8}, {64, 0}, {8, 9}}) {
+            expect_code(f.now("listen@3", listen_args(total, per_source, 1024, 6)), host_error::invalid_input,
+                        "listen with a handshake limit out of bounds");
+        }
+        expect_code(f.now("listen@3", listen_args(64, 8, 1024, 0)), host_error::invalid_input,
+                    "listen with a stream lifetime limit out of bounds");
+        std::cout << "PASS stream and handshake limits out of their bounds are refused\n";
+
+        const auto accepting = f.start("accept", {number(endpoint), number(10 * seconds)});
+        const auto client = first_int(f.take(f.start("connect", {text("127.0.0.1"), int32_value(port),
+                                                                 number(10 * seconds), text("localhost"),
+                                                                 texts({"spike"}), text(cert), number(30 * seconds),
+                                                                 int32_value(1200), text(""), text(""), text("")})));
+        const auto server = first_int(f.take(accepting));
+        const auto open_and_write = [&](std::int64_t connection) {
+            const auto opened = f.now("open_stream", {number(connection), scalar(1)});
+            if (!opened.success) return std::pair{opened, std::int64_t{-1}};
+            const auto stream = as_int64(opened.value);
+            assert(f.take(f.start("stream_write", {number(connection), number(stream), text("a"), scalar(0),
+                                                   number(10 * seconds)})).success);
+            return std::pair{opened, stream};
+        };
+        // The server takes 6 of the client's streams, releasing each, so its
+        // open-stream limit is never near.
+        for (int i = 0; i < 6; ++i) {
+            const auto [opened, stream] = open_and_write(client);
+            assert(opened.success);
+            const auto taken = f.take(f.start("accept_stream", {number(server), number(10 * seconds)}));
+            assert(taken.success && as_int64(taken.value.elements.at(0)) == stream);
+            assert(f.now("stream_release", {number(server), number(stream)}).success);
+        }
+        // A seventh arrives; the server's accept refuses it at once, started
+        // or blocking, and its own open is refused too.
+        const auto [seventh_open, seventh] = open_and_write(client);
+        assert(seventh_open.success);
+        const auto refused_from = std::chrono::steady_clock::now();
+        expect_code(f.take(f.start("accept_stream", {number(server), number(10 * seconds)})),
+                    host_error::stream_lifetime, "an accept_stream past the stream lifetime limit");
+        expect_code(f.now("accept_stream", {number(server), number(0)}), host_error::stream_lifetime,
+                    "a blocking accept_stream past the stream lifetime limit");
+        assert(std::chrono::steady_clock::now() - refused_from < std::chrono::seconds(1));
+        expect_code(f.now("open_stream", {number(server), scalar(1)}), host_error::stream_lifetime,
+                    "open_stream past the stream lifetime limit, counting accepted streams");
+        assert(quic_streams_for_testing(f.tables, server) == 0);
+        std::cout << "PASS past the server's stream lifetime limit its accept_stream and open_stream answer "
+                     "StreamLifetime\n";
+
+        // What the client observes: its seventh stream is never answered
+        // (no data, no reset), and since the server takes no more of its
+        // streams it grants no more stream credit, so the client's opens
+        // stop at the peer's stream limit, Busy.
+        const auto unanswered = f.start("stream_read", {number(client), number(seventh), int32_value(16),
+                                                        number(10 * seconds)});
+        static_cast<void>(f.wakeups(300));
+        assert(!f.done.contains(unanswered));
+        f.pending.cancel(unanswered);
+        expect_code(f.take(unanswered), host_error::cancelled, "the read of an unanswered stream");
+        int more = 0;
+        for (;;) {
+            const auto [opened, stream] = open_and_write(client);
+            if (!opened.success) {
+                expect_code(opened, host_error::busy, "the client's open once the server withholds credit");
+                break;
+            }
+            ++more;
+            assert(more < 1'000 && "the server kept granting stream credit");
+        }
+        // Still refused after the server's acknowledgments had time to grant
+        // credit, had it granted any.
+        for (int i = 0; i < 10; ++i) {
+            f.background->run();
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        }
+        expect_code(f.now("open_stream", {number(client), scalar(1)}), host_error::busy,
+                    "the client's open after a pause");
+        std::cout << "  (the client opened " << more << " more streams past the seventh before its opens were "
+                  << "refused)\n";
+        std::cout << "PASS the peer of a connection past its stream lifetime limit gets no reply on its new streams "
+                     "and no more stream credit\n";
+        assert(f.now("close", {number(client), number(0), text(""), number(seconds)}).success);
+
+        // A client with lifetime limit 2: an accept_stream pending when its
+        // own opens spend the limit completes at once.
+        const auto second_accepting = f.start("accept", {number(endpoint), number(10 * seconds)});
+        const auto limited = first_int(f.take(f.start("connect@2", connect_args(1024, 2))));
+        static_cast<void>(f.take(second_accepting));
+        const auto parked = f.start("accept_stream", {number(limited), number(10 * seconds)});
+        for (auto& answer : f.pending.poll()) f.done.emplace(answer.sequence, answer.completion);
+        assert(!f.done.contains(parked));
+        for (int i = 0; i < 2; ++i) {
+            const auto opened = f.now("open_stream", {number(limited), scalar(i == 0 ? 1 : 0)});
+            assert(opened.success);
+            assert(f.now("stream_release", {number(limited), number(as_int64(opened.value))}).success);
+        }
+        expect_code(f.now("open_stream", {number(limited), scalar(1)}), host_error::stream_lifetime,
+                    "a client's open_stream past its stream lifetime limit");
+        expect_code(f.take(parked), host_error::stream_lifetime,
+                    "an accept_stream pending when the connection's opens spent its lifetime");
+        std::cout << "PASS a client's own opens spend its stream lifetime limit, and a pending accept_stream then "
+                     "answers StreamLifetime\n";
+        assert(f.now("close", {number(limited), number(0), text(""), number(seconds)}).success);
         assert(f.now("close", {number(endpoint), number(0), text(""), number(seconds)}).success);
     }
     {

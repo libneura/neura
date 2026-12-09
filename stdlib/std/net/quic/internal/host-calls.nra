@@ -62,6 +62,14 @@ export let HostCalls = module (
         idle_timeout_nanos: int64, max_payload: int, client_ca_file: string, handshake_timeout_nanos: int64)
         -> EndpointOutcome host("neura.net.quic.listen", 2);
 
+    /// @brief As `listen_bounded`, with the endpoint's handshake limits, in total (1 through 1,024) and per source (1
+    /// through the total), and the open-stream limit (1 through 65,536) and stream lifetime limit (1 through 2^60)
+    /// of each connection it accepts. A limit out of its bounds fails with `InvalidInput`.
+    export let listen_limited = func(host: string, port: int, certificate: string, key: string, alpn: string[list],
+        idle_timeout_nanos: int64, max_payload: int, client_ca_file: string, handshake_timeout_nanos: int64,
+        max_handshakes: int64, max_handshakes_per_source: int64, max_open_streams: int64, stream_lifetime: int64)
+        -> EndpointOutcome host("neura.net.quic.listen", 3);
+
     /// @brief Waits for a connection; zero waits without limit.
     export let accept = func(endpoint: int64, timeout_nanos: int64) -> ConnectionOutcome
         host("neura.net.quic.accept", 1);
@@ -72,12 +80,20 @@ export let HostCalls = module (
         alpn: string[list], ca_file: string, idle_timeout_nanos: int64, max_payload: int, certificate: string,
         key: string, ticket: uint8[list]) -> ConnectionOutcome host("neura.net.quic.connect", 1);
 
+    /// @brief As `connect`, with the connection's open-stream limit (1 through 65,536) and stream lifetime limit (1
+    /// through 2^60). A limit out of its bounds fails with `InvalidInput`.
+    export let connect_limited = func(host: string, port: int, timeout_nanos: int64, server_name: string,
+        alpn: string[list], ca_file: string, idle_timeout_nanos: int64, max_payload: int, certificate: string,
+        key: string, ticket: uint8[list], max_open_streams: int64, stream_lifetime: int64) -> ConnectionOutcome
+        host("neura.net.quic.connect", 2);
+
     /// @brief The newest resumable session of a client connection, serialized; none for a server connection or
     /// before the server's ticket arrived.
     export let session_ticket = func(connection: int64) -> TicketOutcome host("neura.net.quic.session_ticket", 1);
 
-    /// @brief Opens a stream of this side without waiting; `quic.busy` at the peer's stream limit, and
-    /// `ConnectionReset` on a connection that ended (`TimedOut` after its idle timeout).
+    /// @brief Opens a stream of this side without waiting; `quic.busy` at the peer's stream limit, code 26 at the
+    /// connection's open-stream limit and 27 past its stream lifetime limit, and `ConnectionReset` on a connection
+    /// that ended (`TimedOut` after its idle timeout).
     export let open_stream = func(connection: int64, bidirectional: bool) -> StreamOutcome
         host("neura.net.quic.open_stream", 1);
 
@@ -86,7 +102,8 @@ export let HostCalls = module (
     export let open_stream_or_ending = func(connection: int64, bidirectional: bool) -> OpenedOutcome
         host("neura.net.quic.open_stream", 2);
 
-    /// @brief Waits for a stream the peer opens.
+    /// @brief Waits for a stream the peer opens; code 27 past the connection's stream lifetime limit, and, in a
+    /// program without tasks, 26 at its open-stream limit.
     export let accept_stream = func(connection: int64, timeout_nanos: int64) -> AcceptedOutcome
         host("neura.net.quic.accept_stream", 1);
 
@@ -108,7 +125,7 @@ export let HostCalls = module (
     /// @brief Releases a stream the program has let go: the provider frees it at once, and its number fails with
     /// `Closed` from then on, an operation pending on it included. A send side the program finished is still
     /// delivered; one it did not finish is reset, and a receive side before the peer's FIN is stopped, both with
-    /// code 0. A connection holds at most 1,024 streams that are not released.
+    /// code 0. A connection holds at most its open-stream limit of streams that are not released.
     export let stream_release = func(connection: int64, stream: int64) -> ReleaseOutcome
         host("neura.net.quic.stream_release", 1);
 

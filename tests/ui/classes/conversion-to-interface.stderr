@@ -1,4 +1,4 @@
-error[E0585]: 'Square' converts to Shape, which it already is
+error[E0588]: 'Square' converts to Shape, which it already is
  --> $DIR/conversion-to-interface.nra:9:1
   |
 9 | let Square = class implements Shape, Convertible<Shape> (
@@ -6,4 +6,4 @@ error[E0585]: 'Square' converts to Shape, which it already is
   |
   = note: 'as' reaches the class itself, its bases and its interfaces without calling user code
 
-For more information about this error, try `neura explain E0585`.
+For more information about this error, try `neura explain E0588`.

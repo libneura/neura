@@ -291,7 +291,7 @@ Errors about inheritance, interfaces, construction, destruction, field accessors
 | [E0580](E0580.md) | type is not deeply immutable |
 | [E0581](E0581.md) | frozen storage is exposed or changed |
 | [E0584](E0584.md) | argument relies on an implicit conversion |
-| [E0585](E0585.md) | conversion to a type the value already has |
+| [E0588](E0588.md) | conversion to a type the value already has |
 
 ## E06xx: Concurrency
 

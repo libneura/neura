@@ -3025,7 +3025,7 @@ void Lowering::check_conversions(SymbolId id, const std::vector<IrType>& targets
         if (std::ranges::find(views, target) != views.end())
             throw Diagnostic(symbol(id).span, "'" + symbol(id).name + "' converts to " + describe(target) +
                                                   ", which it already is")
-                .with_code("E0585")
+                .with_code("E0588")
                 .label("conforms to Convertible<" + describe(target) + ">, and " + describe(target) +
                        (target == nominal ? " is the class itself" : " is a base or an interface of the class"))
                 .note("'as' reaches the class itself, its bases and its interfaces without calling user code");

@@ -294,7 +294,7 @@ Errors about inheritance, interfaces, construction, destruction, field accessors
 | [E0580](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0580.md) | type is not deeply immutable |
 | [E0581](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0581.md) | frozen storage is exposed or changed |
 | [E0584](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0584.md) | argument relies on an implicit conversion |
-| [E0585](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0585.md) | conversion to a type the value already has |
+| [E0588](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0588.md) | conversion to a type the value already has |
 
 ## E06xx: Concurrency
 

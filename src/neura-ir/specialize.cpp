@@ -447,7 +447,7 @@ private:
                 std::ranges::any_of(views, [&](const IrType& view) { return symbol_of(view) == converted; })) {
                 auto error = Diagnostic(where, "'" + name + "' converts to " + display(target) +
                                                    ", which it already is")
-                    .with_code("E0585")
+                    .with_code("E0588")
                     .label("its type arguments make a Convertible<T> conformance convert to the class, a base or "
                            "an interface it implements");
                 start(error);

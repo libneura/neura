@@ -3,7 +3,7 @@ import Std.Reflect.Internal.Model as model;
 /// @brief Type-erased values (docs/design/Reflect030.md, Dynamic values): a `Variant` holds a value of any type
 /// of the program's reflection universe with its type, and reads, writes, constructs and invokes through checked
 /// operations.
-/// @see [Std.Reflect.Dynamic.Variant](https://github.com/Kayyo321/neura/wiki/Stdlib-Reflect-Dynamic-Variant)
+/// @see [Std.Reflect.Dynamic.Variant](https://github.com/libneura/neura/wiki/Stdlib-Reflect-Dynamic-Variant)
 .Since("0.3.0")
 export let Variant = module (
     /// @brief A value with its type.

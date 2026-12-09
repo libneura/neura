@@ -23,7 +23,7 @@ import Std.Net.Realtime.Ws.WebSocket as ws;
 /// `WebSocket.over_upgraded`. They offer no extension, so permessage-deflate is not negotiated over HTTP/2. Opening
 /// an HTTP/3 stream is still a stub. Failures are Custom errors with the code `ws.handshake`, or the HTTP/2
 /// connection's own errors.
-/// @see [Std.Net.Realtime.Ws.ExtendedConnect](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Realtime-Ws-ExtendedConnect)
+/// @see [Std.Net.Realtime.Ws.ExtendedConnect](https://github.com/libneura/neura/wiki/Stdlib-Net-Realtime-Ws-ExtendedConnect)
 .Since("0.3.0")
 export let ExtendedConnect = module (
     /// @brief The identifier of SETTINGS_ENABLE_CONNECT_PROTOCOL in HTTP/2 (RFC 8441 section 9.1) and HTTP/3

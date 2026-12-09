@@ -6,7 +6,7 @@ import * from Std.Core.Result;
 ///
 /// Format: binary32's 8-bit exponent with a 7-bit fraction. Bit-level operations use the exact encoding (N1);
 /// text conversion follows section 7.5.
-/// @see [Std.Core.BFloat16](https://github.com/Kayyo321/neura/wiki/Stdlib-Core-BFloat16)
+/// @see [Std.Core.BFloat16](https://github.com/libneura/neura/wiki/Stdlib-Core-BFloat16)
 .Since("0.1.0")
 export let BFloat16 = module implements Additive<bfloat16>, Multiplicative<bfloat16>, Parseable<bfloat16> (
     /// @brief The largest finite value.

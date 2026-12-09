@@ -2,7 +2,7 @@
 
 [Standard library index](Stdlib) · [Standard library specification](Stdlib-Design) · [Language status](Status)
 
-Import this module as `Std.Collections.StringMap`. Its [source](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/string-map.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
+Import this module as `Std.Collections.StringMap`. Its [source](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
 
 ## API and shared contracts
 
@@ -17,67 +17,67 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **StringMap** · [`export let StringMap = class<V> implements MutableMap<string, V>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/string-map.nra#L23)
+- **StringMap** · [`export let StringMap = class<V> implements MutableMap<string, V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L23)
   A mutable hash table that visits entries in insertion order. Tagged `.NotThreadSafe`.
-- **StringMap.StringMap** · [`export let init = func(seal: Seal, table: hash_core.HashCore)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/string-map.nra#L34)
+- **StringMap.StringMap** · [`export let init = func(seal: Seal, table: hash_core.HashCore)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L34)
   Initializes a map over the empty table supplied by the module factory.
-- **StringMap.StringMap** · [`export let size = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/string-map.nra#L39)
+- **StringMap.StringMap** · [`export let size = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L39)
   Returns the number of entries.
-- **StringMap.StringMap** · [`export let is_empty = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/string-map.nra#L42)
+- **StringMap.StringMap** · [`export let is_empty = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L42)
   Returns true when there are no entries.
-- **StringMap.StringMap** · [`export let clear = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/string-map.nra#L45)
+- **StringMap.StringMap** · [`export let clear = func`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L45)
   Removes all entries, resets the table to its original size, and invalidates iterators.
-- **StringMap.StringMap** · [`export let contains_key = func(key: string) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/string-map.nra#L52)
+- **StringMap.StringMap** · [`export let contains_key = func(key: string) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L52)
   Reports whether an entry exists for `key`.
-- **StringMap.StringMap** · [`export let get = func(key: string) -> optional.Optional<V>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/string-map.nra#L56)
+- **StringMap.StringMap** · [`export let get = func(key: string) -> optional.Optional<V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L56)
   Returns the associated value as `Some`, or `None` when the key is absent. Tagged `.NoDiscard`.
-- **StringMap.StringMap** · [`export let get_or = func(key: string, fallback: V) -> V`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/string-map.nra#L65)
+- **StringMap.StringMap** · [`export let get_or = func(key: string, fallback: V) -> V`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L65)
   Returns the associated value, or `fallback` when the key is absent.
-- **StringMap.StringMap** · [`export let require = func(key: string) -> V`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/string-map.nra#L71)
+- **StringMap.StringMap** · [`export let require = func(key: string) -> V`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L71)
   Returns the associated value. Traps with `no such element` when the key is absent.
-- **StringMap.StringMap** · [`export let set = func(key: string, value: V)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/string-map.nra#L80)
+- **StringMap.StringMap** · [`export let set = func(key: string, value: V)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L80)
   Stores the value for `key`. Replacing an existing value preserves the key and iterator validity.
-- **StringMap.StringMap** · [`export let put = func(key: string, value: V) -> optional.Optional<V>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/string-map.nra#L91)
+- **StringMap.StringMap** · [`export let put = func(key: string, value: V) -> optional.Optional<V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L91)
   Stores the value for `key` and returns its previous value as `Some`, or `None` for a new key.
-- **StringMap.StringMap** · [`export let delete = func(key: string) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/string-map.nra#L105)
+- **StringMap.StringMap** · [`export let delete = func(key: string) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L105)
   Removes the entry for `key`. Returns true if an entry was present.
-- **StringMap.StringMap** · [`export let remove = func(key: string) -> optional.Optional<V>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/string-map.nra#L115)
+- **StringMap.StringMap** · [`export let remove = func(key: string) -> optional.Optional<V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L115)
   Removes the entry for `key` and returns its value as `Some`, or `None` when absent.
-- **StringMap.StringMap** · [`export let keys = func -> string[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/string-map.nra#L126)
+- **StringMap.StringMap** · [`export let keys = func -> string[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L126)
   Copies the keys to a new built-in list in insertion order.
-- **StringMap.StringMap** · [`export let values = func -> V[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/string-map.nra#L141)
+- **StringMap.StringMap** · [`export let values = func -> V[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L141)
   Copies the values to a new built-in list in insertion order.
-- **StringMap.StringMap** · [`export let entries = func -> (string, V)[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/string-map.nra#L156)
+- **StringMap.StringMap** · [`export let entries = func -> (string, V)[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L156)
   Copies the `[key, value]` tuples to a new built-in list in insertion order.
-- **StringMap.StringMap** · [`export let iterator = func -> Iterator<(string, V)>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/string-map.nra#L172)
+- **StringMap.StringMap** · [`export let iterator = func -> Iterator<(string, V)>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L172)
   Returns a fail-fast iterator over `[key, value]` tuples in insertion order.
-- **StringMap.StringMap** · [`export let put_all = func(other: StringMap<V>)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/string-map.nra#L176)
+- **StringMap.StringMap** · [`export let put_all = func(other: StringMap<V>)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L176)
   Sets each entry of `other` in its iteration order.
-- **StringMap.StringMap** · [`export let for_each = func(action: func(string, V) -> void)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/string-map.nra#L189)
+- **StringMap.StringMap** · [`export let for_each = func(action: func(string, V) -> void)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L189)
   Calls `action` with the key and value of each entry in insertion order. The action leaves the map structure unchanged.
-- **StringMap.StringMap** · [`export let remove_if = func(drop: func(string, V) -> bool) -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/string-map.nra#L206)
+- **StringMap.StringMap** · [`export let remove_if = func(drop: func(string, V) -> bool) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L206)
   Calls `drop` once per entry in insertion order, then removes the matches and compacts at most once. The predicate leaves the map structure unchanged. The number of removed entries.
-- **StringMap.StringMap** · [`export let get_or_put = func(key: string, make: func() -> V) -> V`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/string-map.nra#L238)
+- **StringMap.StringMap** · [`export let get_or_put = func(key: string, make: func() -> V) -> V`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L238)
   Returns the associated value, or calls `make` once, stores its result, and returns it when absent. The factory leaves the map structure unchanged.
-- **StringMap.StringMap** · [`export let merge = func(key: string, value: V, combine: func(V, V) -> V) -> V`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/string-map.nra#L255)
+- **StringMap.StringMap** · [`export let merge = func(key: string, value: V, combine: func(V, V) -> V) -> V`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L255)
   Stores and returns `value` when the key is absent. Otherwise stores and returns `combine(old, value)`. The combiner leaves the map structure unchanged.
-- **StringMap.StringMap** · [`export let compute = func(key: string, f: func(string, optional.Optional<V>) -> optional.Optional<V>) -> optional.Optional<V>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/string-map.nra#L275)
+- **StringMap.StringMap** · [`export let compute = func(key: string, f: func(string, optional.Optional<V>) -> optional.Optional<V>) -> optional.Optional<V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L275)
   Calls `f` with the key and its optional current value. Stores a `Some` result or removes the entry for `None`. The callback leaves the map structure unchanged. The result of the callback.
-- **StringMap.StringMap** · [`export let contains_value = func(value: V) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/string-map.nra#L305)
+- **StringMap.StringMap** · [`export let contains_value = func(value: V) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L305)
   Tests whether `value.equals(held_value)` is true for any entry.
-- **StringMap.StringMap** · [`export let trim = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/string-map.nra#L319)
+- **StringMap.StringMap** · [`export let trim = func`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L319)
   Compacts to the smallest table that holds the live entries and invalidates iterators.
-- **StringMap.StringMap** · [`export let validate = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/string-map.nra#L325)
+- **StringMap.StringMap** · [`export let validate = func`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L325)
   Traps with "invalid state: ..." on a broken table invariant or when a live key's hash differs from its cached hash.
-- **StringMap.StringMap** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/string-map.nra#L342)
+- **StringMap.StringMap** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L342)
   Another StringMap with the same size in which, for each of its entries, this map holds an equal value for the key.
-- **StringMap.StringMap** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/string-map.nra#L365)
+- **StringMap.StringMap** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L365)
   The wrapping sum over entries of the key hash exclusive-or the value hash.
-- **StringMap.StringMap** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/string-map.nra#L382)
+- **StringMap.StringMap** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L382)
   Formats entries as `{k: v, k2: v2}` in iteration order. The map prints "(this collection)" where its own text reaches it again.
-- **StringMap** · [`export let create = func<V> -> StringMap<V>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/string-map.nra#L517)
+- **StringMap** · [`export let create = func<V> -> StringMap<V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L517)
   Creates an empty map with the default table size.
-- **StringMap** · [`export let with_capacity = func<V>(capacity: int) -> StringMap<V>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/string-map.nra#L521)
+- **StringMap** · [`export let with_capacity = func<V>(capacity: int) -> StringMap<V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L521)
   Creates an empty map sized for `capacity` entries. Traps with `invalid argument: capacity` outside 0 through 2^29.
 <!-- END SOURCE API -->
 

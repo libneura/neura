@@ -23,7 +23,7 @@ import * from Std.Core.Unit;
 /// and each valid `retry` field replaces it. Optional exponential backoff doubles the wait after each
 /// consecutive failed fetch up to `max_backoff_millis`; `max_attempts` bounds the consecutive failed fetches.
 /// Errors are Custom errors with the codes `sse.failed` and `sse.gave_up`, or the parser's `sse.limit`.
-/// @see [Std.Net.Realtime.Sse.Client](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Realtime-Sse-Client)
+/// @see [Std.Net.Realtime.Sse.Client](https://github.com/libneura/neura/wiki/Stdlib-Net-Realtime-Sse-Client)
 .Since("0.3.0")
 export let Client = module (
     /// @brief The reconnection time before any `retry` field, in milliseconds. The specification leaves it to

@@ -14,7 +14,7 @@ import Std.Net.Dns.DnsTransport as transports;
 /// content type (section 4.2) and decode as a DNS message; its ID is then set back to the query's own ID so the
 /// resolver's matching works. It can use an injected `Std.Net.Http.Transport` or the client's default
 /// `neura.http.fetch` transport. The default needs the HTTP client capability and HTTPS support in the host.
-/// @see [Std.Net.Dns.DohTransport](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Dns-DohTransport)
+/// @see [Std.Net.Dns.DohTransport](https://github.com/libneura/neura/wiki/Stdlib-Net-Dns-DohTransport)
 .Since("0.3.0")
 export let DohTransport = module (
     /// @brief The media type of DNS messages over HTTP (RFC 8484 section 6).

@@ -11,7 +11,7 @@ import * from Std.Core.Result;
 /// permits needs `n * period` units. A request is granted whole or not at all. `retry_after` is the time until the
 /// level covers the request, and `reset_after` the time until the bucket is full, both rounded up to whole
 /// nanoseconds. `TokenBucketLimiter` keeps one bucket per key.
-/// @see [Std.Net.Resilience.TokenBucket](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Resilience-TokenBucket)
+/// @see [Std.Net.Resilience.TokenBucket](https://github.com/libneura/neura/wiki/Stdlib-Net-Resilience-TokenBucket)
 .Since("0.3.0")
 export let TokenBucket = module (
     /// @brief One token bucket over an injected clock.

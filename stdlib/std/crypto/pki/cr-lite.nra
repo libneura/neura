@@ -22,7 +22,7 @@ import Std.Crypto.Internal.Words as words;
 /// A cascade answers exactly only for the certificates it was built over; `check` therefore takes the issuers the
 /// filter covers, and a certificate outside them is `NotCovered`, never `NotRevoked`. Checking that the
 /// certificate was logged before the filter was built (its SCT timestamps) is the caller's part.
-/// @see [Std.Crypto.Pki.CrLite](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pki-CrLite)
+/// @see [Std.Crypto.Pki.CrLite](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Pki-CrLite)
 .Since("0.3.0")
 export let CrLite = module (
     /// @brief The hash of a cascade's layers.
@@ -48,7 +48,7 @@ export let CrLite = module (
         };
 
         /// @brief Whether the bit count, hash count and bytes match.
-        /// @see [Std.Crypto.Pki.CrLite](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pki-CrLite)
+        /// @see [Std.Crypto.Pki.CrLite](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Pki-CrLite)
         .[NoDiscard, Since("0.3.0")]
         export override let equals = func(other: class) -> bool {
             if (other !is that: BloomLayer) {
@@ -58,7 +58,7 @@ export let CrLite = module (
         };
 
         /// @brief A hash of the layer dimensions and bytes.
-        /// @see [Std.Crypto.Pki.CrLite](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pki-CrLite)
+        /// @see [Std.Crypto.Pki.CrLite](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Pki-CrLite)
         .[NoDiscard, Since("0.3.0")]
         export override let hash_code = func -> uint32 =>
             hashing.combine(hashing.combine(size, hash_count), der.hash_range(bits, 0, bits.length));

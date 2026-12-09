@@ -7,7 +7,7 @@ import Std.Collections.Sorting as sorting;
 
 /// @brief Resizable lists backed by a built-in list. Iterators check the backing list's structural version,
 /// including changes made through `items()` or a wrapped alias.
-/// @see [Std.Collections.ArrayList](https://github.com/Kayyo321/neura/wiki/Stdlib-Collections-ArrayList)
+/// @see [Std.Collections.ArrayList](https://github.com/libneura/neura/wiki/Stdlib-Collections-ArrayList)
 .Since("0.1.0")
 export let ArrayList = module (
     /// @brief A resizable list whose backing storage can be shared with callers.

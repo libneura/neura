@@ -22,7 +22,7 @@ import Std.Encoding.Utf8 as utf8;
 ///
 /// Elements are views: an `Element` keeps the input list and its position, and copies bytes only when asked.
 /// The input must not change while elements over it are in use.
-/// @see [Std.Crypto.Pki.Der](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pki-Der)
+/// @see [Std.Crypto.Pki.Der](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Pki-Der)
 .Since("0.3.0")
 export let Der = module (
     /// @brief Tag class of universal tags.

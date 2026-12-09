@@ -20,7 +20,7 @@ import * from Std.Core.Unit;
 /// the `Custom` error `mesh.proxy_header_invalid` (the text says the receiver must abort such a connection), so an
 /// accept loop can log it and accept again; a `read` failure also closes the connection and is returned as it is.
 /// There is no read timeout here: a client that sends nothing holds `accept` until the transport's own timeout.
-/// @see [Std.Net.Mesh.ProxyProtocolListener](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Mesh-ProxyProtocolListener)
+/// @see [Std.Net.Mesh.ProxyProtocolListener](https://github.com/libneura/neura/wiki/Stdlib-Net-Mesh-ProxyProtocolListener)
 .Since("0.3.0")
 export let ProxyProtocolListener = module (
     /// @brief The `Custom` error code for a connection whose PROXY header is invalid or incomplete.

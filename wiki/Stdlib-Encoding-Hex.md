@@ -2,7 +2,7 @@
 
 [Standard library index](Stdlib) · [Standard library specification](Stdlib-Design) · [Language status](Status)
 
-Import this module as `Std.Encoding.Hex`. Its [source](https://github.com/Kayyo321/neura/blob/main/stdlib/std/encoding/hex.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
+Import this module as `Std.Encoding.Hex`. Its [source](https://github.com/libneura/neura/blob/main/stdlib/std/encoding/hex.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
 
 ## API and shared contracts
 
@@ -17,9 +17,9 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Hex** · [`export let encode = func(bytes: uint8[list]) -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/encoding/hex.nra#L16)
+- **Hex** · [`export let encode = func(bytes: uint8[list]) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/encoding/hex.nra#L16)
   Two lowercase hex digits per byte, most significant first. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **Hex** · [`export let decode = func(text: string) -> Result<uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/encoding/hex.nra#L23)
+- **Hex** · [`export let decode = func(text: string) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/encoding/hex.nra#L23)
   The bytes the digits encode. A byte that is not a hex digit fails with an Encoding error at its offset ("invalid hex digit"); an odd number of digits fails at the text's length ("odd number of hex digits"). Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
 <!-- END SOURCE API -->
 
@@ -85,4 +85,4 @@ The module `Json`:
 
 ### Task safety
 
-A function that a spawned task calls must be task-safe ([Concurrency, section 5.2](https://github.com/Kayyo321/neura/blob/main/docs/lang/Concurrency.md#52-task-safe-calls)). `encode` and `decode` are task-safe: both run on built-in kernels and keep no module state. [Task safety of the library](StandardLibrary#task-safety) lists every exception, and `neura check --task-safety` reports the answer for any function.
+A function that a spawned task calls must be task-safe ([Concurrency, section 5.2](https://github.com/libneura/neura/blob/main/docs/lang/Concurrency.md#52-task-safe-calls)). `encode` and `decode` are task-safe: both run on built-in kernels and keep no module state. [Task safety of the library](StandardLibrary#task-safety) lists every exception, and `neura check --task-safety` reports the answer for any function.

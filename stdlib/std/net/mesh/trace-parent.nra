@@ -13,7 +13,7 @@ import * from Std.Random.Random;
 /// either the end of the text or a dash after the flags; anything after that dash is ignored. A `TraceParent` is
 /// always emitted as version 00, which is the downgrade the spec requires. A parse failure is an `Error.Parse`;
 /// the spec then has the receiver restart the trace and ignore `tracestate`.
-/// @see [Std.Net.Mesh.TraceParent](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Mesh-TraceParent)
+/// @see [Std.Net.Mesh.TraceParent](https://github.com/libneura/neura/wiki/Stdlib-Net-Mesh-TraceParent)
 .Since("0.3.0")
 export let TraceParent = module (
     /// @brief The sampled flag (bit 0): the caller may have recorded trace data.

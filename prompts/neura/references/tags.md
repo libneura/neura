@@ -1,6 +1,6 @@
 # Tags
 
-A tag, written with `#` on the lines above a declaration, tells the compiler how to treat it: warn at its uses, forbid subclasses, require that its result be used, check that it is pure, or guard it for tasks. Specification: [Tags](https://github.com/Kayyo321/neura/blob/main/docs/lang/Tags.md). `neura tags` prints the whole catalogue and `neura tags <Name>` one tag; trust that output over memory.
+A tag, written with `#` on the lines above a declaration, tells the compiler how to treat it: warn at its uses, forbid subclasses, require that its result be used, check that it is pure, or guard it for tasks. Specification: [Tags](https://github.com/libneura/neura/blob/main/docs/lang/Tags.md). `neura tags` prints the whole catalogue and `neura tags <Name>` one tag; trust that output over memory.
 
 ## Contents
 

@@ -10,7 +10,7 @@ import * from Std.Core.Result;
 /// nanoseconds exceed the `int64` range of `Duration` (only possible in hours, from 2562048H) to the largest
 /// duration. `format` picks the finest unit whose value fits 8 digits and rounds up, so a peer never sees a
 /// shorter budget than the sender has; a zero or negative duration formats as `0n`.
-/// @see [Std.Net.Rpc.Timeout](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Rpc-Timeout)
+/// @see [Std.Net.Rpc.Timeout](https://github.com/libneura/neura/wiki/Stdlib-Net-Rpc-Timeout)
 .Since("0.3.0")
 export let Timeout = module (
     /// @brief The header name.

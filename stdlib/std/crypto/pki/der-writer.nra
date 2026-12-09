@@ -10,7 +10,7 @@ import Std.Encoding.Utf8 as utf8;
 /// Lengths are always in their shortest form and integers are minimal, so the output is DER. A SET's
 /// elements are sorted. Values outside a type's rules (a PrintableString character, a time before 1950 for
 /// UTCTime) trap with "invalid argument: ...", because they are programming errors.
-/// @see [Std.Crypto.Pki.DerWriter](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pki-DerWriter)
+/// @see [Std.Crypto.Pki.DerWriter](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Pki-DerWriter)
 .Since("0.3.0")
 export let DerWriter = module (
     /// @brief The element with the tag class (0 to 3), construction, tag number and content.

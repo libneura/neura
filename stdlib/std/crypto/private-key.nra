@@ -1,7 +1,7 @@
 import * from Std.Crypto.SecretMemory;
 
 /// @brief The contract of a private key typed by its algorithm (Stdlib.md section 21.1).
-/// @see [Std.Crypto.PrivateKey](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-PrivateKey)
+/// @see [Std.Crypto.PrivateKey](https://github.com/libneura/neura/wiki/Stdlib-Crypto-PrivateKey)
 .Since("0.3.0")
 export let PrivateKey = module (
     /// @brief The encoded private key in secret memory. `Alg` is the class of the scheme that uses it.

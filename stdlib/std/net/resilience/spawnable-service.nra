@@ -12,7 +12,7 @@ import * from Std.Net.Service;
 /// object, array, or list, no function of that type can be spawned, even one that captures nothing. The compiler
 /// reports a violation at the program's call into the filter (E0601, E0602), with a label at the offending capture.
 /// A request type of its own for the hedged call keeps the rule local to that call.
-/// @see [Std.Net.Resilience.SpawnableService](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Resilience-SpawnableService)
+/// @see [Std.Net.Resilience.SpawnableService](https://github.com/libneura/neura/wiki/Stdlib-Net-Resilience-SpawnableService)
 .Since("0.3.0")
 export let SpawnableService = module (
     /// @brief A service that runs a spawnable function.

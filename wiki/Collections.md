@@ -1,7 +1,7 @@
 <!-- Generated from docs/lang/Collections.md by scripts/generate-wiki.py. Edit that file, not this one. -->
 # Arrays and lists
 
-[Wiki home](https://github.com/Kayyo321/neura/wiki) · [Language overview](https://github.com/Kayyo321/neura/wiki/Overview) · [Feature status and open decisions](https://github.com/Kayyo321/neura/wiki/Status)
+[Wiki home](https://github.com/libneura/neura/wiki) · [Language overview](https://github.com/libneura/neura/wiki/Overview) · [Feature status and open decisions](https://github.com/libneura/neura/wiki/Status)
 
 Arrays and lists are built-in, homogeneous collections. Their type is formed by adding a suffix to the element type:
 
@@ -42,7 +42,7 @@ let descending = 5 .. 0 : -2;          // [5, 3, 1]
 
 An expected array or list type determines the result and the integer type of the bounds and step; a list is constructed with `new(start .. stop)`. Without that context the result is an array and the start determines its element type. Bounds and step are evaluated once, from left to right. Construction checks the result length against the `int32` limit and the applicable stack or heap limit and does not advance past the last element. A constructed list starts with version zero.
 
-`start ..= stop` is the inclusive range ([design](https://github.com/Kayyo321/neura/blob/main/docs/design/Expressions030.md#ranges-with-), implemented, proposed): it also contains `stop` when the step reaches it, and otherwise has the typing, step, braces, evaluation order and failures of `..`. `3 ..= 3` has one element and `3 ..= 2` none. A range that ends at its type's largest or smallest value, such as `250 ..= 255` as `uint8`, is constructed without computing a value past it, and a range over a whole 32-bit or 64-bit domain fails with the length failure of an over-long `..` range. A range takes exactly two bounds, and `..=` does not combine with `..` (`E0263`). A statement that is exactly `place ..= value;` is not a range: on a string it is the retired append, [E0287](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0287.md), whose fix writes `place += value;`, and any other destination is `E0262`.
+`start ..= stop` is the inclusive range ([design](https://github.com/libneura/neura/blob/main/docs/design/Expressions030.md#ranges-with-), implemented, proposed): it also contains `stop` when the step reaches it, and otherwise has the typing, step, braces, evaluation order and failures of `..`. `3 ..= 3` has one element and `3 ..= 2` none. A range that ends at its type's largest or smallest value, such as `250 ..= 255` as `uint8`, is constructed without computing a value past it, and a range over a whole 32-bit or 64-bit domain fails with the length failure of an over-long `..` range. A range takes exactly two bounds, and `..=` does not combine with `..` (`E0263`). A statement that is exactly `place ..= value;` is not a range: on a string it is the retired append, [E0287](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0287.md), whose fix writes `place += value;`, and any other destination is `E0262`.
 
 <!-- example: run -->
 ```neura
@@ -65,7 +65,7 @@ export let Main = module : program.Entry (
 10 0 255
 ```
 
-Strings are joined with `+`, not `..`: when the first operand of `..` is a `string`, the expression is the retired [string chain](CoreLanguage#string-chains), [E0287](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0287.md), whose fix writes `+`. Binary operators bind more tightly than `..` and `..=`, and the conditional operator binds more loosely. Group a stepped range with parentheses or braces in a conditional's middle arm so its step colon stays separate from the conditional's colon. Ranges can be passed, returned, indexed after grouping, or used directly as a for-each source. A range literal written directly as a for-each source is counted without being built, so it allocates nothing and is not bound by the stack or heap limit ([Loops](CoreLanguage#loops)); its elements, evaluation order and failures are those of the built range.
+Strings are joined with `+`, not `..`: when the first operand of `..` is a `string`, the expression is the retired [string chain](CoreLanguage#string-chains), [E0287](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0287.md), whose fix writes `+`. Binary operators bind more tightly than `..` and `..=`, and the conditional operator binds more loosely. Group a stepped range with parentheses or braces in a conditional's middle arm so its step colon stays separate from the conditional's colon. Ranges can be passed, returned, indexed after grouping, or used directly as a for-each source. A range literal written directly as a for-each source is counted without being built, so it allocates nothing and is not bound by the stack or heap limit ([Loops](CoreLanguage#loops)); its elements, evaluation order and failures are those of the built range.
 
 A list can grow or shrink through its built-in operations. Both collections expose their current element count as `length`, of type `int` (`int32`). `append(value)` adds an element to a list, and `remove_at(index)` removes the element at an index and shifts subsequent elements left. These operations are not available on arrays.
 
@@ -73,7 +73,7 @@ A list's read-only `version` is a `uint64`. It starts at zero and advances modul
 
 ## Array lifetime
 
-A fresh array belongs to the lexical block that creates it, including each iteration of a loop. Leaving that block releases its storage. An inner block can borrow an outer array. Assignment aliases an array, with the same cells and identity. An assignment that would keep an array or any of its backing rows past their owner is an [E0451](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0451.md) error.
+A fresh array belongs to the lexical block that creates it, including each iteration of a loop. Leaving that block releases its storage. An inner block can borrow an outer array. Assignment aliases an array, with the same cells and identity. An assignment that would keep an array or any of its backing rows past their owner is an [E0451](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0451.md) error.
 
 A function can return a fresh array and its backing arrays by transferring their storage to the caller. Returning a parameter, global array, or a row borrowed from either is an error. The rule also applies to arrays inside tuple and enum results.
 
@@ -147,4 +147,4 @@ washer
 
 The storage is a `last` list field tagged [`#Frozen`](Tags#frozen), which only the standard library may write. The compiler checks that the constructor assigns it once, from a list the constructor created and only filled, and that the class reads it only by index and length (`E0581`); with that, the `#Immutable` check accepts the field. `ImmutableList`, `ImmutableSet` and `ImmutableMap` keep their meaning, read-only views of a shallow copy: they are not deeply immutable and are rejected where a deeply immutable type is required.
 
-See [collections.nra](https://github.com/Kayyo321/neura/blob/main/examples/types/collections.nra) for examples of indexing, mutation, and nested types; the test driver in `tests/backend/examples/collections-driver.nra` builds and runs it.
+See [collections.nra](https://github.com/libneura/neura/blob/main/examples/types/collections.nra) for examples of indexing, mutation, and nested types; the test driver in `tests/backend/examples/collections-driver.nra` builds and runs it.

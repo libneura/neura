@@ -9,7 +9,7 @@ import Std.Core.StringBuilder as builders;
 /// with the same label. The strict grammar of RFC 7468, section 3 applies inside a block: every Base64 line
 /// but the last has exactly 64 characters, the last has 1 to 64, and there are no headers, blank lines or
 /// spaces. Lines end in LF or CRLF. Text outside blocks is ignored, as the RFC allows.
-/// @see [Std.Crypto.Pki.Pem](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pki-Pem)
+/// @see [Std.Crypto.Pki.Pem](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Pki-Pem)
 .Since("0.3.0")
 export let Pem = module (
     /// @brief One PEM block: a label and the DER bytes.

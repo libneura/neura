@@ -11,7 +11,7 @@ import Std.Crypto.Internal.Words as words;
 /// A tuple hash covers a sequence of byte strings so that different sequences never collide by concatenation:
 /// ("ab", "c") and ("a", "bc") hash differently. Each item is absorbed as encode_string(item) into
 /// cSHAKE(N = "TupleHash", S = customization).
-/// @see [Std.Crypto.Hash.TupleHash](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Hash-TupleHash)
+/// @see [Std.Crypto.Hash.TupleHash](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Hash-TupleHash)
 .Since("0.3.0")
 export let TupleHash = module (
     /// @brief A running TupleHash128: `add` each item, then `finish(length)` for TupleHash128 or

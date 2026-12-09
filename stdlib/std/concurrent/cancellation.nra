@@ -5,7 +5,7 @@ import Std.Time.SystemClock as system_clock;
 
 /// @brief What the running task can ask about its own cancellation (Concurrency.md section 7). Cancellation is
 /// cooperative: a running task is never interrupted, so a loop that computes for long asks.
-/// @see [Std.Concurrent.Cancellation](https://github.com/Kayyo321/neura/wiki/Stdlib-Concurrent-Cancellation)
+/// @see [Std.Concurrent.Cancellation](https://github.com/libneura/neura/wiki/Stdlib-Concurrent-Cancellation)
 .Since("0.1.0")
 export let Cancellation = module (
     /// @brief Whether cancellation was requested for the scope that started this task, or for any scope

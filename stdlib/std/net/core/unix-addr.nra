@@ -15,7 +15,7 @@ import * from Std.Core.Result;
 /// itself is the same value on every host. Both kinds must be non-empty here; the empty
 /// abstract name (Linux autobind) is not modelled. A `UnixAddr` is an immutable class, so each value is one
 /// heap object; this runtime does not provide zero-allocation value types.
-/// @see [Std.Net.Core.UnixAddr](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Core-UnixAddr)
+/// @see [Std.Net.Core.UnixAddr](https://github.com/libneura/neura/wiki/Stdlib-Net-Core-UnixAddr)
 .Since("0.3.0")
 export let UnixAddr = module (
     /// @brief The most bytes a path or an abstract name may hold (108-byte `sun_path` less one).

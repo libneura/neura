@@ -32,7 +32,7 @@ import Std.Crypto.Internal.Words as words;
 /// X448 private key keeps the bytes it was made from; the function clamps them when it uses them. A context
 /// seals or opens messages in order: each success advances the sequence number, a failed `open` does not. The
 /// sequence number is a 64-bit count, far below the RFC's limit of 2^96 - 1, so the limit is never reached.
-/// @see [Std.Crypto.Asymmetric.Hpke](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Asymmetric-Hpke)
+/// @see [Std.Crypto.Asymmetric.Hpke](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Asymmetric-Hpke)
 .Since("0.3.0")
 export let Hpke = module (
     /// @brief The KEMs of RFC 9180, section 7.1.
@@ -697,7 +697,7 @@ export let Hpke = module (
         };
 
         /// @brief Whether both the encapsulation and ciphertext bytes match.
-        /// @see [Std.Crypto.Asymmetric.Hpke](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Asymmetric-Hpke)
+        /// @see [Std.Crypto.Asymmetric.Hpke](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Asymmetric-Hpke)
         .[NoDiscard, Since("0.3.0")]
         export override let equals = func(other: class) -> bool {
             if (other !is that: SealedMessage) {
@@ -707,7 +707,7 @@ export let Hpke = module (
         };
 
         /// @brief A hash of both byte sequences, including their lengths.
-        /// @see [Std.Crypto.Asymmetric.Hpke](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Asymmetric-Hpke)
+        /// @see [Std.Crypto.Asymmetric.Hpke](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Asymmetric-Hpke)
         .[NoDiscard, Since("0.3.0")]
         export override let hash_code = func -> uint32 {
             let hash = hashing.combine(enc.length as uint32, ciphertext.length as uint32);

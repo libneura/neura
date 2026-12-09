@@ -2121,6 +2121,23 @@ if(BUILD_TESTING AND NEURA_SDK)
     add_test(NAME app-ui-trace COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/apps/ui-ops/trace.py" "$<TARGET_FILE:neura>")
     set_tests_properties(app-ui-trace PROPERTIES TIMEOUT 180)
+    # The browser DOM host's copy of the template checker's rules must equal the checker's.
+    add_test(NAME app-ui-host-rules COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/apps/ui-ops/host-rules.py")
+    set_tests_properties(app-ui-host-rules PROPERTIES TIMEOUT 60)
+    # The attribute cases the browser DOM adapter also runs (tests/apps/ui-ops/attribute-cases.json), through
+    # neura check.
+    add_test(NAME app-ui-attribute-cases COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/apps/ui-ops/attribute-cases.py" --neura "$<TARGET_FILE:neura>")
+    set_tests_properties(app-ui-attribute-cases PROPERTIES TIMEOUT 300)
+    # The browser DOM adapter's batch validation in Node, on the same cases and its own checks
+    # (tests/apps/ui-ops/host-node-test.mjs); registered wherever Node is found.
+    find_program(NEURA_TEST_NODE node)
+    if(NEURA_TEST_NODE)
+        add_test(NAME app-ui-host-node COMMAND "${NEURA_TEST_NODE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/apps/ui-ops/host-node-test.mjs")
+        set_tests_properties(app-ui-host-node PROPERTIES TIMEOUT 120)
+    endif()
     add_test(NAME app-ui-model-host-events COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/apps/ui/model-host-events.py" "$<TARGET_FILE:neura>")
     set_tests_properties(app-ui-model-host-events PROPERTIES TIMEOUT 60)
@@ -2165,6 +2182,15 @@ if(BUILD_TESTING AND NEURA_SDK)
             --wasm "${NEURA_WEB_RUNTIME_DIR}" ${neura_web_browser_args} ${neura_web_require_browsers})
         set_tests_properties(project-web-browser PROPERTIES FIXTURES_REQUIRED stdlib)
         set_tests_properties(project-web-browser PROPERTIES TIMEOUT 600 SKIP_RETURN_CODE 77)
+    endif()
+    # The DOM adapter (hosts/web/dom.mjs) on the operation corpus, the attribute cases and its own tests
+    # (tests/apps/ui-ops/dom-test.mjs). It needs no runtime, only the browsers, so it is registered exactly when
+    # NEURA_TEST_BROWSERS names them, and each must be found.
+    if(NEURA_TEST_BROWSERS)
+        add_test(NAME app-ui-dom-browser COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/apps/ui-ops/browser.py"
+            ${neura_web_browser_args} ${neura_web_require_browsers})
+        set_tests_properties(app-ui-dom-browser PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77)
     endif()
 
     # Diagnostics: the core's unit tests, and one UI test per area under
@@ -2349,6 +2375,10 @@ if(BUILD_TESTING AND NEURA_SDK)
         tests/ir-optimization/support.cpp
     )
     target_link_libraries(neura_backend_tests PRIVATE neura_compiler neura_nvm neura_decompiler neura_runner)
+    if(TARGET neura_sql)
+        # The SQL engine's lease checks (host.sql_*); NEURA_HAS_SQL comes with it.
+        target_link_libraries(neura_backend_tests PRIVATE neura_sql)
+    endif()
     target_include_directories(neura_backend_tests PRIVATE tests)
     neura_target_defaults(neura_backend_tests)
     if(NEURA_ENABLE_SERVER_TLS)

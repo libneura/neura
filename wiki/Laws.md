@@ -1,7 +1,7 @@
 <!-- Generated from docs/lang/Laws.md by scripts/generate-wiki.py. Edit that file, not this one. -->
 # Laws
 
-[Wiki home](https://github.com/Kayyo321/neura/wiki) · [Language overview](https://github.com/Kayyo321/neura/wiki/Overview) · [Feature status and open decisions](https://github.com/Kayyo321/neura/wiki/Status)
+[Wiki home](https://github.com/libneura/neura/wiki) · [Language overview](https://github.com/libneura/neura/wiki/Overview) · [Feature status and open decisions](https://github.com/libneura/neura/wiki/Status)
 
 A law declares a proposition that the compiler checks with a proof. It quantifies over every value in its domain. A module can export a law as part of its contract or keep it private for use in its own proofs.
 
@@ -28,7 +28,7 @@ let BooleanLaws = module (
 );
 ```
 
-The proof considers both Boolean values. In each case `{==}` reduces the two sides and checks that the resulting terms are equal. The [source example](https://github.com/Kayyo321/neura/blob/main/examples/laws/boolean.nra) can be checked with `neura prove examples/laws/boolean.nra`.
+The proof considers both Boolean values. In each case `{==}` reduces the two sides and checks that the resulting terms are equal. The [source example](https://github.com/libneura/neura/blob/main/examples/laws/boolean.nra) can be checked with `neura prove examples/laws/boolean.nra`.
 
 ## Statements and proofs
 
@@ -48,4 +48,4 @@ Separately compiled modules retain law statements and certificates in [NeuraIR 1
 
 `neura prove` checks laws without compiling a circuit. A failed proof also prevents `neura check` and `neura build` from succeeding. [Diagnostics](Diagnostics#e14xx-laws-and-proofs) lists the law codes. E1412 is reserved for trap propositions. E1417 and E1418 are reserved for class invariants, and E1419 for the independent verdict checker. E1420 rejects an axiom declaration outside the trusted standard library. E1421 reports a feature deferred to a later phase.
 
-The [design](https://github.com/Kayyo321/neura/blob/main/docs/design/Laws031.md#7-phased-rollout-plan) describes later phases for machine numbers, traps, and trusted axioms, as well as interface and class declarations, generic laws, project-wide laws and loop induction. A later-phase construct receives a diagnostic when used with a Phase 1 compiler.
+The [design](https://github.com/libneura/neura/blob/main/docs/design/Laws031.md#7-phased-rollout-plan) describes later phases for machine numbers, traps, and trusted axioms, as well as interface and class declarations, generic laws, project-wide laws and loop induction. A later-phase construct receives a diagnostic when used with a Phase 1 compiler.

@@ -11,7 +11,7 @@ import * from Std.Net.Service;
 /// calls the service and reports its result to the breaker: a failure when the classifier returns true, a success
 /// otherwise. The default classifier counts every `Err` as a failure. A clock failure in the breaker is returned
 /// as the request's error.
-/// @see [Std.Net.Resilience.CircuitBreakerFilter](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Resilience-CircuitBreakerFilter)
+/// @see [Std.Net.Resilience.CircuitBreakerFilter](https://github.com/libneura/neura/wiki/Stdlib-Net-Resilience-CircuitBreakerFilter)
 .Since("0.3.0")
 export let CircuitBreakerFilter = module (
     /// @brief The error code of a request rejected by an open breaker.

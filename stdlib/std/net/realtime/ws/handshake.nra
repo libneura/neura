@@ -15,7 +15,7 @@ import Std.Text.Strings as strings;
 /// headers are read as one comma-separated list (RFC 9110 section 5.3). `request_text`, `response_text`,
 /// `parse_request_head` and `parse_response_head` read and write the HTTP/1.1 head that a byte transport
 /// carries. Failures are Custom errors with the code `ws.handshake`.
-/// @see [Std.Net.Realtime.Ws.Handshake](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Realtime-Ws-Handshake)
+/// @see [Std.Net.Realtime.Ws.Handshake](https://github.com/libneura/neura/wiki/Stdlib-Net-Realtime-Ws-Handshake)
 .Since("0.3.0")
 export let Handshake = module (
     /// @brief The GUID a server appends to the client's key (RFC 6455 section 1.3).

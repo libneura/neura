@@ -1,6 +1,6 @@
 /// @brief Typed, bounded channels: the default way for tasks to share work (Concurrency.md section 6). A channel
 /// has a sending end, a receiving end, and a closer; each is a handle that can be given to another task.
-/// @see [Std.Concurrent.Channel](https://github.com/Kayyo321/neura/wiki/Stdlib-Concurrent-Channel)
+/// @see [Std.Concurrent.Channel](https://github.com/libneura/neura/wiki/Stdlib-Concurrent-Channel)
 .Since("0.1.0")
 export let Channel = module (
     /// @brief What a send reports. Closure and cancellation are expected events, not errors.

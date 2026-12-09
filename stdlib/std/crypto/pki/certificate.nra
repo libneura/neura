@@ -27,7 +27,7 @@ import Std.Crypto.Hash.Sha2 as sha2;
 /// (section 4.1.1.2), each extension at most once (section 4.2), and every extension this module knows parsed
 /// into its typed field. Unknown extensions stay in `extensions` with their criticality; path validation refuses
 /// an unknown critical one. Profile rules about criticality and names are checked by path validation, not here.
-/// @see [Std.Crypto.Pki.Certificate](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pki-Certificate)
+/// @see [Std.Crypto.Pki.Certificate](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Pki-Certificate)
 .Since("0.3.0")
 export let Certificate = module (
     /// @brief The parts of a certificate while it is read. Internal to the parser.
@@ -220,7 +220,7 @@ export let Certificate = module (
     export let parse = func(bytes: uint8[list]) -> Result<Certificate> => parse_certificate(bytes, false);
 
     /// @brief Parses a historical AMD Milan CA certificate using its original signed bytes.
-    .[Hidden, NoDiscard, Since("0.3.0")]
+    .[Hidden, Internal, NoDiscard, Since("0.3.0")]
     export let parse_amd_milan_ca = func(bytes: uint8[list]) -> Result<Certificate> {
         last cert = parse_certificate(bytes, true)?;
         last names = cert.subject.common_names();

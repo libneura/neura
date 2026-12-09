@@ -1,6 +1,6 @@
 # The `neura` command line
 
-One executable compiles, runs, tests, packages, and decompiles Neura programs. Specification: [Tooling](https://github.com/Kayyo321/neura/blob/main/docs/lang/Tooling.md) and [Install](https://github.com/Kayyo321/neura/blob/main/docs/Install.md). `neura help` prints the full usage.
+One executable compiles, runs, tests, packages, and decompiles Neura programs. Specification: [Tooling](https://github.com/libneura/neura/blob/main/docs/lang/Tooling.md) and [Install](https://github.com/libneura/neura/blob/main/docs/Install.md). `neura help` prints the full usage.
 
 ## Contents
 
@@ -20,7 +20,7 @@ One executable compiles, runs, tests, packages, and decompiles Neura programs. S
 ## Install and check the tool
 
 ```sh
-curl --proto '=https' --tlsv1.2 -fsSL https://github.com/Kayyo321/neura/releases/latest/download/install.sh | sh
+curl --proto '=https' --tlsv1.2 -fsSL https://github.com/libneura/neura/releases/latest/download/install.sh | sh
 neura --version        # neura 0.2.0 (x86_64-linux-gnu, commit ...)
 neura doctor           # ok / warn / FAIL for the install and optional tools
 neura update --check   # status 4 when a newer release exists

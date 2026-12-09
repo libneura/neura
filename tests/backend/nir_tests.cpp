@@ -4911,8 +4911,9 @@ export let Main = module : program.Entry (
 // A standard library member tagged `.Internal` itself is not for programs,
 // even when it is exported and reached through a value. Forged on the
 // installed `Std.Ui.View.descriptor`: a read added
-// over a local and over a parameter, and a call of `Component.current_view`
-// repointed to `render_now`. Each is refused by the rule, by a build and
+// over a local and over a parameter, a call of `Component.current_view`
+// repointed to `render_now`, and a call of `TcpListener.accept` repointed to
+// `accept_closed`, a member one library module calls on another. Each is refused by the rule, by a build and
 // through an imported artifact. The generated `Std.Ui.Internal.Build` calls
 // of an HTML factory are accepted.
 NEURA_TEST(nir, a_program_uses_no_member_tagged_internal) {
@@ -4920,7 +4921,9 @@ NEURA_TEST(nir, a_program_uses_no_member_tagged_internal) {
     fs::remove_all(directory);
     fs::create_directories(directory);
     const auto library = fs::canonical(environment.source_dir / "stdlib");
-    std::ofstream(directory / "lib.nra") << R"nra(import Std.Ui as ui;
+    std::ofstream(directory / "lib.nra") << R"nra(import Std.Core.Result as result;
+import Std.Net.TcpListener as listeners;
+import Std.Ui as ui;
 
 export let Lib = module (
     export let describe = func(view: ui.View) -> string {
@@ -4929,12 +4932,24 @@ export let Lib = module (
     };
 
     export let current = func(top: ui.Component) -> bool => top.current_view() == nil;
+
+    export let first = func(listener: listeners.TcpListener) -> bool => match (listener.accept()) {
+        result.Result.Ok(_) => true,
+        result.Result.Err(_) => false,
+    };
 );
 )nra";
     const std::string main_text = R"nra(import Std.Io.Console as console;
+import Std.Core.Result as result;
+import Std.Net.TcpListener as listeners;
 import Std.Program as program;
 import Std.Ui as ui;
 import LIB as lib;
+
+let first = func(listener: listeners.TcpListener) -> bool => match (listener.accept()) {
+    result.Result.Ok(_) => true,
+    result.Result.Err(_) => false,
+};
 
 let labelled = html(label: string) {
     <p title={label}>{label}</p>
@@ -5018,6 +5033,18 @@ export let Main = module : program.Entry (
             return true;
         });
     };
+    // `listener.accept()` repointed to `accept_closed`, which has the same
+    // signature and is .Internal: the library's pending accept calls it.
+    const auto accept_closed = [&](IrProgram& program, std::string_view in) {
+        const auto accept = member(program, "TcpListener", "accept");
+        const auto closed = member(program, "TcpListener", "accept_closed");
+        check(accept != no_symbol && closed != no_symbol, "the TcpListener methods are in the program");
+        return program_body(program, in, [&](IrNode& node) {
+            if (node.symbol != accept) return false;
+            node.symbol = closed;
+            return true;
+        });
+    };
     const auto honest = lower_sources({fs::canonical(directory / "main.nra")}, {directory}, library);
     check(verify_ir(honest).empty(), "the honest program is valid NeuraIR");
     check(verify_library_visibility(honest).empty(), "the honest program passes the visibility rule");
@@ -5043,6 +5070,9 @@ export let Main = module : program.Entry (
          [&](IrProgram& p) { return read_descriptor(p, "describe"); }},
         {"a repointed call", "'Ui.Component.render_now'", [&](IrProgram& p) { return render_now(p, "main"); },
          [&](IrProgram& p) { return render_now(p, "current"); }},
+        {"a call of a member one library module calls on another", "'TcpListener.TcpListener.accept_closed'",
+         [&](IrProgram& p) { return accept_closed(p, "first"); },
+         [&](IrProgram& p) { return accept_closed(p, "first"); }},
     };
     const std::string rule = "a member reached through a value is the .Internal-tagged ";
     for (const auto& forge : forges) {

@@ -1,7 +1,7 @@
 <!-- Generated from docs/lang/ProjectStructure.md by scripts/generate-wiki.py. Edit that file, not this one. -->
 # Project structure
 
-[Wiki home](https://github.com/Kayyo321/neura/wiki) · [Language overview](https://github.com/Kayyo321/neura/wiki/Overview) · [Feature status and open decisions](https://github.com/Kayyo321/neura/wiki/Status)
+[Wiki home](https://github.com/libneura/neura/wiki) · [Language overview](https://github.com/libneura/neura/wiki/Overview) · [Feature status and open decisions](https://github.com/libneura/neura/wiki/Status)
 
 The [frontend](Tooling) uses this layout to find project-local modules. Give it one or more source roots with `-I`. It also searches beside the importing file and the explicit input files. If multiple files match an import, the frontend reports an ambiguity.
 
@@ -22,7 +22,7 @@ multi-file/                  # source root
 
 The imported file's named module is the value returned by the import. Only its `export` members are accessible to the importer. Imports are explicit in each file; an alias in one file is not available in another. The example prints `Hello, Neura!`.
 
-See [the complete example](https://github.com/Kayyo321/neura/blob/main/examples/modules/multi-file/main.nra). Its `Std.Io.Console` and `Std.Program` imports resolve in the installed standard library, separately from the project-local mapping above ([Modules](Modules#standard-library-imports)).
+See [the complete example](https://github.com/libneura/neura/blob/main/examples/modules/multi-file/main.nra). Its `Std.Io.Console` and `Std.Program` imports resolve in the installed standard library, separately from the project-local mapping above ([Modules](Modules#standard-library-imports)).
 
 ## Packages and open questions
 

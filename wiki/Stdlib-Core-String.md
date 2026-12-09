@@ -2,7 +2,7 @@
 
 [Standard library index](Stdlib) · [Standard library specification](Stdlib-Design) · [Language status](Status)
 
-Import this module as `Std.Core.String`. Its [source](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
+Import this module as `Std.Core.String`. Its [source](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
 
 ## API and shared contracts
 
@@ -19,119 +19,119 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **String** · [`export let Charset = charsets.Charset`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string.nra#L17)
+- **String** · [`export let Charset = charsets.Charset`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L17)
   Aliases the supported character encodings from Std.Text.Charsets.
-- **String** · [`export let concat = func(s: string, suffix: string) -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string.nra#L21)
+- **String** · [`export let concat = func(s: string, suffix: string) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L21)
   Returns the text with suffix appended. Tagged `.Pure`, `.ThreadSafe`.
-- **String** · [`export let substring = func(s: string, start: int) -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string.nra#L25)
+- **String** · [`export let substring = func(s: string, start: int) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L25)
   Returns the suffix beginning at a UTF-8 byte boundary. Tagged `.Pure`, `.ThreadSafe`.
-- **String** · [`export let sub_sequence = func(s: string, start: int, end: int) -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string.nra#L31)
+- **String** · [`export let sub_sequence = func(s: string, start: int, end: int) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L31)
   Returns the half-open byte range as an immutable string. Tagged `.Pure`, `.ThreadSafe`.
-- **String** · [`export let content_equals = func(s: string, other: string) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string.nra#L35)
+- **String** · [`export let content_equals = func(s: string, other: string) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L35)
   Tests for identical UTF-8 bytes. Tagged `.Pure`, `.ThreadSafe`.
-- **String** · [`export let compare_to = func(s: string, other: string) -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string.nra#L42)
+- **String** · [`export let compare_to = func(s: string, other: string) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L42)
   Compares UTF-8 bytes lexicographically and returns -1, 0, or 1. Tagged `.Pure`, `.ThreadSafe`.
-- **String** · [`export let compare_to_ignore_ascii_case = func(s: string, other: string) -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string.nra#L46)
+- **String** · [`export let compare_to_ignore_ascii_case = func(s: string, other: string) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L46)
   Compares UTF-8 bytes lexicographically after folding ASCII letters. Tagged `.Pure`, `.ThreadSafe`.
-- **String** · [`export let to_lower_case = func(s: string) -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string.nra#L51)
+- **String** · [`export let to_lower_case = func(s: string) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L51)
   Applies Unicode lowercase mapping with the root locale rules. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **String** · [`export let to_upper_case = func(s: string) -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string.nra#L58)
+- **String** · [`export let to_upper_case = func(s: string) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L58)
   Applies Unicode uppercase mapping with the root locale rules. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **String** · [`export let compare_to_ignore_case = func(s: string, other: string) -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string.nra#L65)
+- **String** · [`export let compare_to_ignore_case = func(s: string, other: string) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L65)
   Compares scalars after simple uppercase followed by simple lowercase mapping. Tagged `.Pure`, `.ThreadSafe`.
-- **String** · [`export let equals_ignore_case = func(s: string, other: string) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string.nra#L70)
+- **String** · [`export let equals_ignore_case = func(s: string, other: string) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L70)
   Tests equality using simple scalar case mapping. Tagged `.Pure`, `.ThreadSafe`.
-- **String** · [`export let case_fold = func(s: string) -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string.nra#L75)
+- **String** · [`export let case_fold = func(s: string) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L75)
   Applies full locale-independent Unicode case folding, which can expand a scalar. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **String** · [`export let compare_to_fold_case = func(s: string, other: string) -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string.nra#L79)
+- **String** · [`export let compare_to_fold_case = func(s: string, other: string) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L79)
   Orders the results of full Unicode case folding. Tagged `.Pure`, `.ThreadSafe`.
-- **String** · [`export let equals_fold_case = func(s: string, other: string) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string.nra#L84)
+- **String** · [`export let equals_fold_case = func(s: string, other: string) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L84)
   Tests equality of the results of full Unicode case folding. Tagged `.Pure`, `.ThreadSafe`.
-- **String** · [`export let starts_with_at = func(s: string, prefix: string, offset: int) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string.nra#L89)
+- **String** · [`export let starts_with_at = func(s: string, prefix: string, offset: int) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L89)
   Tests whether the prefix begins at the supplied byte offset. Tagged `.Pure`, `.ThreadSafe`.
-- **String** · [`export let region_matches = func(s: string, start: int, other: string, other_start: int, byte_count: int) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string.nra#L94)
+- **String** · [`export let region_matches = func(s: string, start: int, other: string, other_start: int, byte_count: int) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L94)
   Compares two equally sized UTF-8 byte ranges. Invalid regions return false. Tagged `.Pure`, `.ThreadSafe`.
-- **String** · [`export let region_matches_ignore_ascii_case = func(s: string, start: int, other: string, other_start: int, byte_count: int) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string.nra#L103)
+- **String** · [`export let region_matches_ignore_ascii_case = func(s: string, start: int, other: string, other_start: int, byte_count: int) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L103)
   Compares valid byte ranges after folding ASCII letters. Invalid regions return false.
-- **String** · [`export let region_matches_ignore_case = func(s: string, start: int, other: string, other_start: int, byte_count: int) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string.nra#L114)
+- **String** · [`export let region_matches_ignore_case = func(s: string, start: int, other: string, other_start: int, byte_count: int) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L114)
   Compares valid byte ranges using simple Unicode case mapping. Invalid regions return false.
-- **String** · [`export let index_of_range = func(s: string, needle: string, start: int, end: int) -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string.nra#L125)
+- **String** · [`export let index_of_range = func(s: string, needle: string, start: int, end: int) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L125)
   Finds the first occurrence wholly within the half-open byte range, or returns -1. Tagged `.Pure`, `.ThreadSafe`.
-- **String** · [`export let index_of_code_point = func(s: string, scalar: uint32) -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string.nra#L132)
+- **String** · [`export let index_of_code_point = func(s: string, scalar: uint32) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L132)
   Finds the first byte offset of the scalar, or returns -1. Tagged `.Pure`, `.ThreadSafe`.
-- **String** · [`export let last_index_of_from = func(s: string, needle: string, from: int) -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string.nra#L137)
+- **String** · [`export let last_index_of_from = func(s: string, needle: string, from: int) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L137)
   Finds the last occurrence starting at or before the specified byte offset, or returns -1. Tagged `.Pure`, `.ThreadSafe`.
-- **String** · [`export let last_index_of_code_point = func(s: string, scalar: uint32) -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string.nra#L153)
+- **String** · [`export let last_index_of_code_point = func(s: string, scalar: uint32) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L153)
   Finds the last byte offset of the scalar, or returns -1. Tagged `.Pure`, `.ThreadSafe`.
-- **String** · [`export let code_point_at = func(s: string, offset: int) -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string.nra#L158)
+- **String** · [`export let code_point_at = func(s: string, offset: int) -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L158)
   Returns the Unicode scalar beginning at a UTF-8 byte offset. Tagged `.Pure`, `.ThreadSafe`.
-- **String** · [`export let code_point_before = func(s: string, offset: int) -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string.nra#L162)
+- **String** · [`export let code_point_before = func(s: string, offset: int) -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L162)
   Returns the Unicode scalar ending at the supplied byte boundary. Tagged `.Pure`, `.ThreadSafe`.
-- **String** · [`export let code_point_count = func(s: string, start: int, end: int) -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string.nra#L167)
+- **String** · [`export let code_point_count = func(s: string, start: int, end: int) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L167)
   Counts Unicode scalars in a half-open UTF-8 byte range. Tagged `.Pure`, `.ThreadSafe`.
-- **String** · [`export let code_points = func(s: string) -> uint32[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string.nra#L172)
+- **String** · [`export let code_points = func(s: string) -> uint32[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L172)
   Copies all Unicode scalars into a list in order. Tagged `.Pure`, `.ThreadSafe`.
-- **String** · [`export let get_bytes = func(s: string) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string.nra#L175)
+- **String** · [`export let get_bytes = func(s: string) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L175)
   Copies the UTF-8 bytes into a new list.
-- **String** · [`export let try_get_bytes = func(s: string, charset: Charset) -> result.Result<uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string.nra#L185)
+- **String** · [`export let try_get_bytes = func(s: string, charset: Charset) -> result.Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L185)
   Encodes strictly and reports the byte offset of an unrepresentable scalar. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **String** · [`export let decode_bytes = func(bytes: uint8[list]) -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string.nra#L195)
+- **String** · [`export let decode_bytes = func(bytes: uint8[list]) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L195)
   Decodes UTF-8, substituting U+FFFD for each maximal malformed subpart.
-- **String** · [`export let try_decode_bytes = func(bytes: uint8[list]) -> result.Result<string>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string.nra#L204)
+- **String** · [`export let try_decode_bytes = func(bytes: uint8[list]) -> result.Result<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L204)
   Decodes UTF-8 strictly, returning an error at the first invalid sequence. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **String** · [`export let utf16_length = func(s: string) -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string.nra#L218)
+- **String** · [`export let utf16_length = func(s: string) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L218)
   Explicit UTF-16 adapters. Other positional operations use UTF-8. Tagged `.Pure`, `.ThreadSafe`.
-- **String** · [`export let char_at = func(s: string, index: int) -> uint16`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string.nra#L233)
+- **String** · [`export let char_at = func(s: string, index: int) -> uint16`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L233)
   Returns a UTF-16 code unit by index, including either half of a surrogate pair. Invalid indexes trap. Tagged `.Pure`, `.ThreadSafe`.
-- **String** · [`export let to_char_array = func(s: string) -> uint16[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string.nra#L253)
+- **String** · [`export let to_char_array = func(s: string) -> uint16[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L253)
   Copies the text into UTF-16 code units in a new list. Tagged `.Pure`, `.ThreadSafe`.
-- **String** · [`export let chars = func(s: string) -> uint16[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string.nra#L257)
+- **String** · [`export let chars = func(s: string) -> uint16[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L257)
   Returns the UTF-16 code units as a list. Tagged `.Pure`, `.ThreadSafe`.
-- **String** · [`export let get_chars = func(s: string, start: int, end: int, destination: uint16[], destination_start: int)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string.nra#L260)
+- **String** · [`export let get_chars = func(s: string, start: int, end: int, destination: uint16[], destination_start: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L260)
   Copies a half-open UTF-16 code-unit range into an existing array or list. Invalid ranges trap.
-- **String** · [`export let from_char_array = func(units: uint16[list]) -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string.nra#L275)
+- **String** · [`export let from_char_array = func(units: uint16[list]) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L275)
   Decodes UTF-16 code units. Unpaired surrogates trap. Tagged `.Pure`, `.ThreadSafe`.
-- **String** · [`export let offset_by_code_points = func(s: string, offset: int, count: int) -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string.nra#L300)
+- **String** · [`export let offset_by_code_points = func(s: string, offset: int, count: int) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L300)
   Moves a byte offset by a signed number of Unicode scalars. Invalid offsets or positions trap. Tagged `.Pure`, `.ThreadSafe`.
-- **String** · [`export override let trim = func(s: string) -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string.nra#L323)
+- **String** · [`export override let trim = func(s: string) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L323)
   Removes leading and trailing code points through U+0020. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **String** · [`export let is_blank = func(s: string) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string.nra#L334)
+- **String** · [`export let is_blank = func(s: string) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L334)
   Tests whether the entire string consists of whitespace, including the empty string. Tagged `.Pure`, `.ThreadSafe`.
-- **String** · [`export let strip = func(s: string) -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string.nra#L338)
+- **String** · [`export let strip = func(s: string) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L338)
   Removes whitespace from both ends using the companion's Unicode whitespace set. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **String** · [`export let strip_leading = func(s: string) -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string.nra#L342)
+- **String** · [`export let strip_leading = func(s: string) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L342)
   Removes leading whitespace using the companion's Unicode whitespace set. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **String** · [`export let strip_trailing = func(s: string) -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string.nra#L347)
+- **String** · [`export let strip_trailing = func(s: string) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L347)
   Removes trailing whitespace using the companion's Unicode whitespace set. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **String** · [`export override let lines = func(s: string) -> string[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string.nra#L361)
+- **String** · [`export override let lines = func(s: string) -> string[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L361)
   CR, LF, and CRLF each end a line. An empty string has no lines. Tagged `.Pure`, `.ThreadSafe`.
-- **String** · [`export let indent = func(s: string, count: int) -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string.nra#L386)
+- **String** · [`export let indent = func(s: string, count: int) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L386)
   Positive counts add spaces. Negative counts remove up to that many leading whitespace code points. Each resulting line ends with LF. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **String** · [`export let strip_indent = func(s: string) -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string.nra#L405)
+- **String** · [`export let strip_indent = func(s: string) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L405)
   Removes incidental indentation and trailing whitespace per line. A terminal line separator fixes the removable indentation at zero. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **String** · [`export let matches = func(s: string, pattern: string) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string.nra#L439)
+- **String** · [`export let matches = func(s: string, pattern: string) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L439)
   Tests whether a regex matches the whole string. An invalid pattern traps.
-- **String** · [`export let replace_code_point = func(s: string, target: uint32, replacement: uint32) -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string.nra#L444)
+- **String** · [`export let replace_code_point = func(s: string, target: uint32, replacement: uint32) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L444)
   Replaces every occurrence of a Unicode scalar with another scalar. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **String** · [`export let replace_all = func(s: string, pattern: string, replacement: string) -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string.nra#L449)
+- **String** · [`export let replace_all = func(s: string, pattern: string, replacement: string) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L449)
   Replaces all regex matches. An invalid pattern or replacement traps. Tagged `.NoDiscard`.
-- **String** · [`export let replace_first_regex = func(s: string, pattern: string, replacement: string) -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string.nra#L454)
+- **String** · [`export let replace_first_regex = func(s: string, pattern: string, replacement: string) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L454)
   Replaces the first regex match. An invalid pattern or replacement traps. Tagged `.NoDiscard`.
-- **String** · [`export let split_regex = func(s: string, pattern: string) -> string[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string.nra#L458)
+- **String** · [`export let split_regex = func(s: string, pattern: string) -> string[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L458)
   Splits at regex matches and keeps empty pieces.
-- **String** · [`export let split_regex_limit = func(s: string, pattern: string, limit: int) -> string[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string.nra#L462)
+- **String** · [`export let split_regex_limit = func(s: string, pattern: string, limit: int) -> string[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L462)
   Splits into at most the positive limit of pieces, leaving the remainder in the last one.
-- **String** · [`export let split_with_delimiters = func(s: string, pattern: string, limit: int) -> string[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string.nra#L466)
+- **String** · [`export let split_with_delimiters = func(s: string, pattern: string, limit: int) -> string[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L466)
   Splits into at most the positive limit of pieces and interleaves the matched delimiters.
-- **String** · [`export let formatted = func(s: string, args: ...) -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string.nra#L470)
+- **String** · [`export let formatted = func(s: string, args: ...) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L470)
   Formats the arguments into text with the console format grammar. Invalid formats trap.
-- **String** · [`export let vformatted = func(s: string, args: variadic.Argument[]) -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string.nra#L474)
+- **String** · [`export let vformatted = func(s: string, args: variadic.Argument[]) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L474)
   Formats a prebuilt variadic argument array into text. Invalid formats trap.
-- **String** · [`export let value_of = func<T>(value: T) -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string.nra#L478)
+- **String** · [`export let value_of = func<T>(value: T) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L478)
   Returns the value's to_string representation.
-- **String** · [`export let transform = func<T>(s: string, operation: func(string) -> T) -> T`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string.nra#L481)
+- **String** · [`export let transform = func<T>(s: string, operation: func(string) -> T) -> T`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L481)
   Applies the supplied callback to the text and returns its result.
-- **String** · [`export let translate_escapes = func(s: string) -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string.nra#L486)
+- **String** · [`export let translate_escapes = func(s: string) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L486)
   Decodes supported backslash and octal escapes and removes escaped line endings. Malformed escapes trap. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
 <!-- END SOURCE API -->
 
@@ -139,7 +139,7 @@ The following public declarations are taken from the module source; each links t
 
 ### String
 
-`Std.Core.String` is the companion module for the immutable `string` primitive. It inherits the receiver-first functions of [`Std.Text.Strings`](https://github.com/Kayyo321/neura/wiki/Stdlib-Design#81-strings), including `contains`, `repeat`, UTF-8 construction, and ASCII case mapping. Import the module to call those functions explicitly or use the [primitive member syntax](https://github.com/Kayyo321/neura/wiki/Types#primitive-companions) on a string value.
+`Std.Core.String` is the companion module for the immutable `string` primitive. It inherits the receiver-first functions of [`Std.Text.Strings`](https://github.com/libneura/neura/wiki/Stdlib-Design#81-strings), including `contains`, `repeat`, UTF-8 construction, and ASCII case mapping. Import the module to call those functions explicitly or use the [primitive member syntax](https://github.com/libneura/neura/wiki/Types#primitive-companions) on a string value.
 
 Text positions and range lengths count UTF-8 bytes except in the explicit UTF-16 adapters. Use `byte_length` for bytes, `scalar_count` for Unicode scalar values, and `utf16_length` for UTF-16 code units. A slice includes its start and excludes its end. Byte slice endpoints must be on UTF-8 boundaries.
 
@@ -158,13 +158,13 @@ Text positions and range lengths count UTF-8 bytes except in the explicit UTF-16
 | `trim(s)`, `strip(s)`, `strip_leading(s)`, `strip_trailing(s)`, `is_blank(s)` | `trim` removes values through U+0020 at either end. The other operations use the whitespace definition below. An empty string is blank. |
 | `lines(s)` | Split at CR, LF, or CRLF. The empty string gives no lines. A terminal separator contributes no extra line. |
 | `indent(s, count)`, `strip_indent(s)` | `indent` adds spaces for positive counts or removes up to the magnitude in leading whitespace scalars for negative counts, then ends each line with LF. `strip_indent` removes the indentation common to nonblank lines and the final line, strips trailing whitespace from each line, and normalizes separators to LF. A terminal separator fixes the common indentation at zero. |
-| `matches(s, pattern)`, `replace_all(s, pattern, replacement)`, `replace_first_regex(s, pattern, replacement)` | Compile with [`Std.Text.Regex`](https://github.com/Kayyo321/neura/wiki/Stdlib-Design#84-regex). `matches` requires a whole-string match. An invalid pattern or replacement traps. |
+| `matches(s, pattern)`, `replace_all(s, pattern, replacement)`, `replace_first_regex(s, pattern, replacement)` | Compile with [`Std.Text.Regex`](https://github.com/libneura/neura/wiki/Stdlib-Design#84-regex). `matches` requires a whole-string match. An invalid pattern or replacement traps. |
 | `split_regex(s, pattern)`, `split_regex_limit(s, pattern, limit)`, `split_with_delimiters(s, pattern, limit)` | Split at regular-expression matches. Limits must be positive and count pieces before interleaving matched delimiters. The last piece holds the remainder, and empty pieces are kept. |
 | `formatted(s, args...)`, `vformatted(s, args)` | Use the [console format grammar](#console-formatting) and return the result as text. The second accepts a prebuilt `Argument[]`. Invalid formats trap. Neither writes to a stream. |
 | `value_of<T>(value)`, `transform<T>(s, operation)` | Format a value that supports `to_string` or apply a callback of type `func(string) -> T`. |
 | `translate_escapes(s)` | Translate escaped quotes, backslash, space, and the `b`, `f`, `n`, `r`, and `t` escapes. Also accepts octal escapes through `377` and removes backslash followed by CR, LF, or CRLF. Unknown or incomplete escapes trap. |
 
-The whitespace set follows Java's `Character.isWhitespace` for strip and indentation, and is the set of [`Character.is_whitespace`](https://github.com/Kayyo321/neura/wiki/Stdlib-Design#85-character). It includes U+0009–000D, U+001C–0020, U+1680, U+2000–2006, U+2008–200A, U+2028, U+2029, U+205F, and U+3000. The original `Std.Text.Strings.trim` and `Std.Text.Strings.lines` retain their own behavior. [Java SE 25 Character](https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Character.html#isWhitespace(int))
+The whitespace set follows Java's `Character.isWhitespace` for strip and indentation, and is the set of [`Character.is_whitespace`](https://github.com/libneura/neura/wiki/Stdlib-Design#85-character). It includes U+0009–000D, U+001C–0020, U+1680, U+2000–2006, U+2008–200A, U+2028, U+2029, U+205F, and U+3000. The original `Std.Text.Strings.trim` and `Std.Text.Strings.lines` retain their own behavior. [Java SE 25 Character](https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Character.html#isWhitespace(int))
 
 Neura strings always contain valid UTF-8. Hashes, ordinary comparisons, and byte indexes use that representation. The explicit UTF-16 adapters work in code units. Regular-expression and formatting operations use Neura's syntax. `split` and `replace` from `Std.Text.Strings` use literal matching. JVM object interning and constant descriptors have no direct equivalent. [Java SE 26 String](https://docs.oracle.com/en/java/javase/26/docs/api/java.base/java/lang/String.html)
 

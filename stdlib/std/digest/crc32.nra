@@ -6,7 +6,7 @@ import Std.Internal.Kernels.Digest as kernels;
 /// The check value of the ASCII text 123456789 is 0xCBF43926. The built-in kernels neura.digest.crc32 and
 /// crc32_update compute it (docs/runtime/Kernels.md). The Neura implementation they replaced is the oracle of
 /// tests/stdlib/crc32/kernel-oracle.nra.
-/// @see [Std.Digest.Crc32](https://github.com/Kayyo321/neura/wiki/Stdlib-Digest-Crc32)
+/// @see [Std.Digest.Crc32](https://github.com/libneura/neura/wiki/Stdlib-Digest-Crc32)
 .Since("0.1.0")
 export let Crc32 = module (
     /// @brief The initial register value and final XOR mask.

@@ -16,7 +16,7 @@ import Std.Net.Mesh.TraceState as states;
 /// there is no parent. `inject` writes the headers back through `with_header(request, name, value)`, which must
 /// replace any earlier field of that name and return the request to send; an empty value means "remove the field",
 /// so a stale `tracestate` or an invalid `baggage` the request arrived with is not passed on.
-/// @see [Std.Net.Mesh.TraceContext](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Mesh-TraceContext)
+/// @see [Std.Net.Mesh.TraceContext](https://github.com/libneura/neura/wiki/Stdlib-Net-Mesh-TraceContext)
 .Since("0.3.0")
 export let TraceContext = module (
     /// @brief The `traceparent` header name.

@@ -18,7 +18,7 @@ import Std.Net.Dns.DnsTransport as transports;
 /// The host calls are the UDP wrappers of `Std.Net.Socket.Internal.HostCalls` (`neura.net.udp.bind`,
 /// `neura.net.udp.send_to`, `neura.net.udp.receive_from`, version 1). Those services do not overlap: a waiting receive
 /// blocks every task.
-/// @see [Std.Net.Dns.UdpDnsTransport](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Dns-UdpDnsTransport)
+/// @see [Std.Net.Dns.UdpDnsTransport](https://github.com/libneura/neura/wiki/Stdlib-Net-Dns-UdpDnsTransport)
 .Since("0.3.0")
 export let UdpDnsTransport = module (
     /// @brief The largest datagram read.

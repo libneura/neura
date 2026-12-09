@@ -4,7 +4,7 @@ import * from Std.Collections.Set;
 
 /// @brief Sets whose membership is fixed at construction. Elements use `equals` and
 /// `hash_code`. Iteration follows the order of first occurrence.
-/// @see [Std.Collections.ImmutableSet](https://github.com/Kayyo321/neura/wiki/Stdlib-Collections-ImmutableSet)
+/// @see [Std.Collections.ImmutableSet](https://github.com/libneura/neura/wiki/Stdlib-Collections-ImmutableSet)
 .Since("0.1.0")
 export let ImmutableSet = module (
     /// @brief A private token type that restricts construction to module factories.

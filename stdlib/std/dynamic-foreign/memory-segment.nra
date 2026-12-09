@@ -10,7 +10,7 @@ import Std.DynamicForeign.Internal.Scope as scopes;
 /// a violation traps with "invalid state: arena closed" or "invalid argument: out of bounds". A segment made from
 /// a raw address, such as a pointer returned by native code, has size 0 until `reinterpret` gives it a size.
 /// Values use the runner's native byte order. Needs the native capability.
-/// @see [Std.DynamicForeign.MemorySegment](https://github.com/Kayyo321/neura/wiki/Stdlib-DynamicForeign-MemorySegment)
+/// @see [Std.DynamicForeign.MemorySegment](https://github.com/libneura/neura/wiki/Stdlib-DynamicForeign-MemorySegment)
 .Since("0.1.0")
 export let MemorySegment = module (
     /// @brief A native address, a size in bytes, and the scope that owns the memory.

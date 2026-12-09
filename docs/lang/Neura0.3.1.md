@@ -303,7 +303,7 @@ From 0.3.1 on, Windows is a supported platform in its own right, not only throug
 On Windows 10 and 11, one command in PowerShell installs Neura. It has the same copy-and-paste form as `install.sh`:
 
 ```powershell
-irm https://github.com/Kayyo321/neura/releases/latest/download/install.ps1 | iex
+irm https://github.com/libneura/neura/releases/latest/download/install.ps1 | iex
 ```
 
 `install.ps1` follows the same rules as `install.sh`:

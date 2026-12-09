@@ -23,7 +23,7 @@ import * from Std.Core.Unit;
 ///
 /// The private key is held as an ordinary string: this runtime cannot lock it in memory or guarantee that it is
 /// erased. `to_string` never shows it.
-/// @see [Std.Net.Tls.DynamicCertResolver](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Tls-DynamicCertResolver)
+/// @see [Std.Net.Tls.DynamicCertResolver](https://github.com/libneura/neura/wiki/Stdlib-Net-Tls-DynamicCertResolver)
 .Since("0.3.0")
 export let DynamicCertResolver = module (
     /// @brief The PEM boundary of a certificate.

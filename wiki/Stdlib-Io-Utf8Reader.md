@@ -2,7 +2,7 @@
 
 [Standard library index](Stdlib) · [Standard library specification](Stdlib-Design) · [Language status](Status)
 
-Import this module as `Std.Io.Utf8Reader`. Its [source](https://github.com/Kayyo321/neura/blob/main/stdlib/std/io/utf8-reader.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
+Import this module as `Std.Io.Utf8Reader`. Its [source](https://github.com/libneura/neura/blob/main/stdlib/std/io/utf8-reader.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
 
 ## API and shared contracts
 
@@ -17,19 +17,19 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Utf8Reader** · [`export let Utf8Reader = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/io/utf8-reader.nra#L12)
+- **Utf8Reader** · [`export let Utf8Reader = class`](https://github.com/libneura/neura/blob/main/stdlib/std/io/utf8-reader.nra#L12)
   Decodes UTF-8 from a byte source and retains bytes read ahead. Tagged `.Final`, `.NotThreadSafe`.
-- **Utf8Reader.Utf8Reader** · [`export let init = func(input: func(int) -> result.Result<uint8[list]>)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/io/utf8-reader.nra#L21)
+- **Utf8Reader.Utf8Reader** · [`export let init = func(input: func(int) -> result.Result<uint8[list]>)`](https://github.com/libneura/neura/blob/main/stdlib/std/io/utf8-reader.nra#L21)
   Initializes the reader with a byte source and an empty buffer.
-- **Utf8Reader.Utf8Reader** · [`export let read_scalar = func -> result.Result<Optional<uint32>>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/io/utf8-reader.nra#L30)
+- **Utf8Reader.Utf8Reader** · [`export let read_scalar = func -> result.Result<Optional<uint32>>`](https://github.com/libneura/neura/blob/main/stdlib/std/io/utf8-reader.nra#L30)
   The next Unicode scalar value; None at the end of the stream. An invalid or truncated sequence fails with InvalidData; the bytes before the offending byte are consumed and that byte is not. Tagged `.NoDiscard`.
-- **Utf8Reader.Utf8Reader** · [`export let read_line = func -> result.Result<Optional<string>>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/io/utf8-reader.nra#L88)
+- **Utf8Reader.Utf8Reader** · [`export let read_line = func -> result.Result<Optional<string>>`](https://github.com/libneura/neura/blob/main/stdlib/std/io/utf8-reader.nra#L88)
   The next line without its LF or a CR before it; None at the end of the stream. A final line without an LF is returned. Invalid UTF-8 fails with InvalidData and consumes the line. Tagged `.NoDiscard`.
-- **Utf8Reader.Utf8Reader** · [`export let read_to_end = func -> result.Result<string>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/io/utf8-reader.nra#L117)
+- **Utf8Reader.Utf8Reader** · [`export let read_to_end = func -> result.Result<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/io/utf8-reader.nra#L117)
   The rest of the stream as text. Tagged `.NoDiscard`.
-- **Utf8Reader.Utf8Reader** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/io/utf8-reader.nra#L174)
+- **Utf8Reader.Utf8Reader** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/io/utf8-reader.nra#L174)
   Names the reader.
-- **Utf8Reader** · [`export let create = func(source: func(int) -> result.Result<uint8[list]>) -> Utf8Reader`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/io/utf8-reader.nra#L179)
+- **Utf8Reader** · [`export let create = func(source: func(int) -> result.Result<uint8[list]>) -> Utf8Reader`](https://github.com/libneura/neura/blob/main/stdlib/std/io/utf8-reader.nra#L179)
   Creates a UTF-8 reader over the supplied byte source. Tagged `.Pure`, `.ThreadSafe`.
 <!-- END SOURCE API -->
 
@@ -84,4 +84,4 @@ The three names are this page's shorthand. A type overlay cannot name a function
 
 ### Task safety
 
-A function that a spawned task calls must be task-safe ([Concurrency, section 5.2](https://github.com/Kayyo321/neura/blob/main/docs/lang/Concurrency.md#52-task-safe-calls)). `read_scalar`, `read_line`, and `read_to_end` call the reader's byte source, which is a function value, and the compiler judges such a call by every function value of that type the program can create. A function value exists only where code that can run creates it. `Std.Io.Console` has one that is not task-safe, the source that `Console.input()` returns. In a program that calls `Console.input()`, these three functions are therefore not task-safe whatever source the reader was built from; in a program that never calls it, a spawned task may use them. `create` is task-safe. [Task safety of the library](StandardLibrary#task-safety) lists every exception, and `neura check --task-safety` reports the answer for any function.
+A function that a spawned task calls must be task-safe ([Concurrency, section 5.2](https://github.com/libneura/neura/blob/main/docs/lang/Concurrency.md#52-task-safe-calls)). `read_scalar`, `read_line`, and `read_to_end` call the reader's byte source, which is a function value, and the compiler judges such a call by every function value of that type the program can create. A function value exists only where code that can run creates it. `Std.Io.Console` has one that is not task-safe, the source that `Console.input()` returns. In a program that calls `Console.input()`, these three functions are therefore not task-safe whatever source the reader was built from; in a program that never calls it, a spawned task may use them. `create` is task-safe. [Task safety of the library](StandardLibrary#task-safety) lists every exception, and `neura check --task-safety` reports the answer for any function.

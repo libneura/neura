@@ -6,7 +6,7 @@ import * from Std.Collections.MutableSet;
 /// Removing and reinserting an element moves it to the end. At most `max(size(), 7)`
 /// removed elements can remain reachable pending compaction. Iterators and member
 /// callbacks detect structural changes and trap with `collection modified during iteration`.
-/// @see [Std.Collections.HashSet](https://github.com/Kayyo321/neura/wiki/Stdlib-Collections-HashSet)
+/// @see [Std.Collections.HashSet](https://github.com/libneura/neura/wiki/Stdlib-Collections-HashSet)
 .Since("0.1.0")
 export let HashSet = module (
     /// @brief A private token type that restricts construction to module factories.

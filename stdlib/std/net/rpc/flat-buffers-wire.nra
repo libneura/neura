@@ -21,7 +21,7 @@ import Std.Text.Strings as strings;
 /// buffer position that is not a finished object) traps with "invalid argument". Reading never traps on
 /// input: an offset outside the buffer, a vtable or field that does not fit, a string without its NUL or not
 /// UTF-8 is a Parse error naming the byte offset.
-/// @see [Std.Net.Rpc.FlatBuffersWire](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Rpc-FlatBuffersWire)
+/// @see [Std.Net.Rpc.FlatBuffersWire](https://github.com/libneura/neura/wiki/Stdlib-Net-Rpc-FlatBuffersWire)
 .Since("0.3.1")
 export let FlatBuffersWire = module (
     /// @brief The largest buffer, in bytes: 2^31 - 1, as FlatBuffers allows.

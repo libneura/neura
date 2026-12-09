@@ -19,7 +19,7 @@ import Std.Encoding.Utf8 as utf8;
 /// implementation). `to_header` applies the propagation limits: it keeps whole members from the left while the
 /// result holds at most 64 members and 8192 bytes, and never emits a partial member. A `Baggage` is immutable;
 /// `set` and `remove` return a new one.
-/// @see [Std.Net.Mesh.Baggage](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Mesh-Baggage)
+/// @see [Std.Net.Mesh.Baggage](https://github.com/libneura/neura/wiki/Stdlib-Net-Mesh-Baggage)
 .Since("0.3.0")
 export let Baggage = module (
     /// @brief The most list-members `to_header` emits.

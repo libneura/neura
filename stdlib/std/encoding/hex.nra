@@ -8,7 +8,7 @@ import * from Std.Core.Result;
 /// The built-in kernels neura.encoding.hex_encode and hex_decode compute both directions
 /// (docs/runtime/Kernels.md). The Neura implementation they replaced is the oracle of
 /// tests/stdlib/hex/kernel-oracle.nra.
-/// @see [Std.Encoding.Hex](https://github.com/Kayyo321/neura/wiki/Stdlib-Encoding-Hex)
+/// @see [Std.Encoding.Hex](https://github.com/libneura/neura/wiki/Stdlib-Encoding-Hex)
 .Since("0.1.0")
 export let Hex = module (
     /// @brief Two lowercase hex digits per byte, most significant first.

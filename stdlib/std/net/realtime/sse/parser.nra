@@ -20,7 +20,7 @@ import Std.Text.Strings as strings;
 /// longer than `max_line_bytes`, or an event whose data exceeds `max_event_bytes`, fails `feed` with a Custom
 /// error of code `sse.limit`; the stream should then be abandoned. A `retry` value above `MaxRetryMillis`
 /// saturates at it.
-/// @see [Std.Net.Realtime.Sse.Parser](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Realtime-Sse-Parser)
+/// @see [Std.Net.Realtime.Sse.Parser](https://github.com/libneura/neura/wiki/Stdlib-Net-Realtime-Sse-Parser)
 .Since("0.3.0")
 export let Parser = module (
     /// @brief The default longest line, in bytes: 1 MiB.

@@ -8,7 +8,7 @@ import Std.Crypto.Internal.Words as words;
 ///
 /// Memory is one list of 64-bit words, 128 per 1 KiB block; lanes are filled one after another within each
 /// slice, which gives the same result as filling them in parallel. Argon2d and Argon2i are not offered.
-/// @see [Std.Crypto.Kdf.Argon2](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Kdf-Argon2)
+/// @see [Std.Crypto.Kdf.Argon2](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Kdf-Argon2)
 .Since("0.3.0")
 export let Argon2 = module (
     /// @brief The cost parameters of an Argon2id hash.

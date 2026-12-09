@@ -7,7 +7,7 @@ The numbered sections under a page's "Detailed contracts" heading are copies of 
 sections of docs/lang/Stdlib.md with the same number; they are refreshed too, with links
 rewritten as scripts/generate-wiki.py rewrites them (a same-page link points at the
 Stdlib-Design page). Every other part of a page is maintained by hand. Internal modules, members of non-exported classes, and declarations
-tagged `#Hidden` are omitted; `#Deprecated` and `#Since` tags, and the tags that
+tagged `#Hidden` or `#Internal` (which a program cannot use) are omitted; `#Deprecated` and `#Since` tags, and the tags that
 constrain callers, such as `#NoDiscard` and `#Final`, are shown in the notes.
 """
 
@@ -285,7 +285,7 @@ def exports(path, module):
             match = None
         owner = ".".join(item[1] for item in owners)
         public = all(item[2] for item in owners)
-        hidden = "Hidden" in tags
+        hidden = "Hidden" in tags or "Internal" in tags
         if container:
             owners.append((indent, container.group(3), "export" in container.group(2).split() and public and not hidden))
         if not match or not public or hidden or (indent == 0 and match.group(2) == module):
@@ -296,7 +296,7 @@ def exports(path, module):
 
 def render(path, module):
     source = path.relative_to(ROOT).as_posix()
-    url = f"https://github.com/Kayyo321/neura/blob/main/{source}"
+    url = f"https://github.com/libneura/neura/blob/main/{source}"
     output = [
         BEGIN,
         "The following public declarations are taken from the module source; each links to its definition. "

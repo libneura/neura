@@ -22,10 +22,11 @@ import * from Std.Core.Unit;
 /// host's accept reported (`neura.net.accept` version 3), or `None` when the host reported no numeric address;
 /// its `local_address` is the server's address when the server is bound to a specific address. After close,
 /// `accept` fails with Closed.
-/// @see [Std.Net.Socket.TcpServer](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Socket-TcpServer)
+/// @see [Std.Net.Socket.TcpServer](https://github.com/libneura/neura/wiki/Stdlib-Net-Socket-TcpServer)
 .Since("0.3.0")
 export let TcpServer = module (
     /// @brief A listening TCP socket that yields `TcpSocket`s.
+    /// Made by `bind` and `bind_with` of this module; its constructor is internal.
     .[Final, NoDiscard(reason: "a server must be closed"), NotThreadSafe]
     export let TcpServer = class implements Listener<SocketAddr, TcpSocket> (
         /// @brief The host's listener ID.
@@ -40,6 +41,7 @@ export let TcpServer = module (
         let open_now: bool = true;
 
         /// @brief Use `bind`; the handle comes from the library.
+        .Internal
         export let init = func(opened: socket.Handle, address: SocketAddr, uses_multipath: bool) {
             id = opened.id;
             bound = address;

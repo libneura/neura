@@ -4,7 +4,7 @@ import Std.Core.Result as result;
 
 /// @brief Reads UTF-8 text from a byte source (Stdlib.md section 11.1), requesting up to 8,192 bytes at a time.
 /// Invalid UTF-8 fails with InvalidData.
-/// @see [Std.Io.Utf8Reader](https://github.com/Kayyo321/neura/wiki/Stdlib-Io-Utf8Reader)
+/// @see [Std.Io.Utf8Reader](https://github.com/libneura/neura/wiki/Stdlib-Io-Utf8Reader)
 .Since("0.1.0")
 export let Utf8Reader = module (
     /// @brief Decodes UTF-8 from a byte source and retains bytes read ahead.

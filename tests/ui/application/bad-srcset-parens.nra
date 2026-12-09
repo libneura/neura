@@ -1,0 +1,1 @@
+let view = html() { <img alt="x" srcset="/a.png ((),data:image/png;base64,AAAA"> };

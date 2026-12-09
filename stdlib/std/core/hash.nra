@@ -1,6 +1,6 @@
 /// @brief Hash building blocks (Stdlib.md section 5.2). Every result is a uint32 and every step is computed
 /// without wrapping intrinsics.
-/// @see [Std.Core.Hash](https://github.com/Kayyo321/neura/wiki/Stdlib-Core-Hash)
+/// @see [Std.Core.Hash](https://github.com/libneura/neura/wiki/Stdlib-Core-Hash)
 .Since("0.1.0")
 export let Hash = module (
     /// @brief 31 * seed + value, modulo 2^32. The product is below 2^37 in uint64.

@@ -2,7 +2,7 @@
 
 [Standard library index](Stdlib) · [Standard library specification](Stdlib-Design) · [Language status](Status)
 
-Import this module as `Std.Encoding.Json`. Its [source](https://github.com/Kayyo321/neura/blob/main/stdlib/std/encoding/json.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
+Import this module as `Std.Encoding.Json`. Its [source](https://github.com/libneura/neura/blob/main/stdlib/std/encoding/json.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
 
 ## API and shared contracts
 
@@ -17,33 +17,33 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Json** · [`export let JsonValue = enum ( Null, Boolean(bool), Number(string), Text(string), Array(JsonValue[list]), Object((string, JsonValue)[list]) )`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/encoding/json.nra#L28)
+- **Json** · [`export let JsonValue = enum ( Null, Boolean(bool), Number(string), Text(string), Array(JsonValue[list]), Object((string, JsonValue)[list]) )`](https://github.com/libneura/neura/blob/main/stdlib/std/encoding/json.nra#L28)
   Represents null, booleans, number text, strings, arrays, and ordered object members. Since 0.1.0.
-- **Json** · [`export let number_of_int64 = func(v: int64) -> JsonValue`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/encoding/json.nra#L42)
+- **Json** · [`export let number_of_int64 = func(v: int64) -> JsonValue`](https://github.com/libneura/neura/blob/main/stdlib/std/encoding/json.nra#L42)
   A Number with the integer's decimal text. Tagged `.Pure`, `.ThreadSafe`.
-- **Json** · [`export let number_of_float64 = func(v: float64) -> JsonValue`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/encoding/json.nra#L49)
+- **Json** · [`export let number_of_float64 = func(v: float64) -> JsonValue`](https://github.com/libneura/neura/blob/main/stdlib/std/encoding/json.nra#L49)
   A Number with the float's shortest round-trip text (Stdlib.md section 7.5), which is valid JSON number text. NaN and the infinities trap with "invalid argument: number is not finite". Tagged `.Pure`, `.ThreadSafe`.
-- **Json** · [`export let member = func(members: (string, JsonValue)[list], name: string) -> Optional<JsonValue>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/encoding/json.nra#L58)
+- **Json** · [`export let member = func(members: (string, JsonValue)[list], name: string) -> Optional<JsonValue>`](https://github.com/libneura/neura/blob/main/stdlib/std/encoding/json.nra#L58)
   The value of the first member with the name. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **Json** · [`export let number_to_int64 = func(text: string) -> Optional<int64>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/encoding/json.nra#L70)
+- **Json** · [`export let number_to_int64 = func(text: string) -> Optional<int64>`](https://github.com/libneura/neura/blob/main/stdlib/std/encoding/json.nra#L70)
   Some(the value) when the text is a JSON number with no fraction and no exponent whose value fits in int64; otherwise None, including for text that is not a JSON number. Tagged `.Pure`, `.ThreadSafe`.
-- **Json** · [`export let number_to_float64 = func(text: string) -> float64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/encoding/json.nra#L106)
+- **Json** · [`export let number_to_float64 = func(text: string) -> float64`](https://github.com/libneura/neura/blob/main/stdlib/std/encoding/json.nra#L106)
   The float64 nearest the number, ties to even (Float64.parse). Text that is not a JSON number traps with "invalid argument: number text". Tagged `.Pure`, `.ThreadSafe`.
-- **Json** · [`export let number_to_big_decimal = func(text: string) -> big_decimals.BigDecimal`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/encoding/json.nra#L118)
+- **Json** · [`export let number_to_big_decimal = func(text: string) -> big_decimals.BigDecimal`](https://github.com/libneura/neura/blob/main/stdlib/std/encoding/json.nra#L118)
   The exact value: the number's digits as the unscaled value, with the scale of its fraction digits minus its exponent, so "1.50" has scale 2 and "15e-1" scale 1. Text that is not a JSON number traps with "invalid argument: number text"; a number whose scale leaves the int range, such as 1e3000000000, traps with "invalid argument: number exponent out of range".
-- **Json** · [`export let parse = func(text: string) -> Result<JsonValue>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/encoding/json.nra#L143)
+- **Json** · [`export let parse = func(text: string) -> Result<JsonValue>`](https://github.com/libneura/neura/blob/main/stdlib/std/encoding/json.nra#L143)
   The value, or a Parse error. Parsing is strict: no comments, no trailing commas, no leading zeros, and only space, tab, LF, and CR as whitespace. Nesting deeper than 512 arrays and objects fails. For a repeated member name the last value wins and the name keeps its first position. Offsets are byte offsets. The errors: - Empty, "no value": the text is empty or only whitespace (offset: its length). - UnexpectedEnd, "unexpected end of input": at the text's length. - Syntax: "expected a value", "expected ',' or ']'", "expected ',' or '}'", "expected a member name", "expected ':'", "unexpected text after value", at the offending byte. - InvalidCharacter: "invalid literal", "expected a digit", "leading zero", "control character in string" at the offending byte; "invalid escape", "invalid \u escape", and "unpaired surrogate" at the escape's backslash. - OutOfRange, "nesting deeper than 512": at the bracket that opens the 513th level. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **Json** · [`export let write = func(value: JsonValue) -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/encoding/json.nra#L159)
+- **Json** · [`export let write = func(value: JsonValue) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/encoding/json.nra#L159)
   The value's JSON text with no whitespace. A Number whose text is not a JSON number traps with "invalid argument: number text". Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **Json** · [`export let write_pretty = func(value: JsonValue, indent: int) -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/encoding/json.nra#L171)
+- **Json** · [`export let write_pretty = func(value: JsonValue, indent: int) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/encoding/json.nra#L171)
   The value's JSON text with each element and member on its own line, indented by `indent` spaces per level, and ": " after member names. Empty arrays and objects are [] and {}. A negative indent traps with "invalid argument: negative indent". Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **Json** · [`export let equals = func(a: JsonValue, b: JsonValue) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/encoding/json.nra#L187)
+- **Json** · [`export let equals = func(a: JsonValue, b: JsonValue) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/encoding/json.nra#L187)
   Structural equality. Numbers are equal when their exact decimal values are, so 1, 1.0, 10e-1, and -0 versus 0 compare by value. Arrays compare element by element. Objects are equal when they have the same number of members and each member of either has a member with the same name and an equal value in the other, in any order. A Number whose text is not a JSON number traps with "invalid argument: number text". Tagged `.Pure`, `.ThreadSafe`.
-- **Json** · [`export let hash = func(value: JsonValue) -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/encoding/json.nra#L238)
+- **Json** · [`export let hash = func(value: JsonValue) -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/encoding/json.nra#L238)
   A hash consistent with equals. Null is 1; Boolean(b) is Hash.combine(2, Hash.of_bool(b)); Number is Hash.combine(3, the hash of its canonical text); Text(s) is Hash.combine(4, s.hash_code()); Array starts at 5 and combines each element's hash in order; Object is Hash.combine(Hash.combine(6, member count), S), where S is the wrapping sum of the distinct values among the members' Hash.combine(name hash, value hash). The canonical text of a number is "0" for zero and otherwise an optional "-", the significant digits without leading or trailing zeros, "e", and the decimal exponent that makes them an integer: 120.50 is "1205e-1". Tagged `.ThreadSafe`.
-- **Json** · [`export let index = func(members: (string, JsonValue)[list]) -> StringMap<JsonValue>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/encoding/json.nra#L250)
+- **Json** · [`export let index = func(members: (string, JsonValue)[list]) -> StringMap<JsonValue>`](https://github.com/libneura/neura/blob/main/stdlib/std/encoding/json.nra#L250)
   A StringMap from each member name to its value, in member order. For a repeated name the last value wins and the name keeps its first position, as in parse. Tagged `.ThreadSafe`.
-- **Json** · [`export let Codec = interface<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/encoding/json.nra#L1178)
+- **Json** · [`export let Codec = interface<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/encoding/json.nra#L1178)
   Static signatures of a compiler-derived JSON codec for T.
 <!-- END SOURCE API -->
 

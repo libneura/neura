@@ -6,7 +6,7 @@ import * from Std.Core.Result;
 ///
 /// A limiter answers whether `permits` units of work for a key (a client IP, a tenant, an API key) may proceed now.
 /// `TokenBucketLimiter` and `GcraLimiter` implement it; `RateLimitFilter` applies one to requests.
-/// @see [Std.Net.Resilience.RateLimiter](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Resilience-RateLimiter)
+/// @see [Std.Net.Resilience.RateLimiter](https://github.com/libneura/neura/wiki/Stdlib-Net-Resilience-RateLimiter)
 .Since("0.3.0")
 export let RateLimiter = module (
     /// @brief Decides whether work for a key may proceed now.

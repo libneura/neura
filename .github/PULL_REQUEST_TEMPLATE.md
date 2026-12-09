@@ -18,7 +18,7 @@
 
 ## Checklist
 
-- [ ] The specification page that owns the behavior is updated, with its `wiki/` counterpart ([wiki maintenance](https://github.com/Kayyo321/neura/blob/main/docs/Wiki.md)).
+- [ ] The specification page that owns the behavior is updated, with its `wiki/` counterpart ([wiki maintenance](https://github.com/libneura/neura/blob/main/docs/Wiki.md)).
 - [ ] Tests cover an accepted case and a rejected or failing case at the stage that changed.
 - [ ] `CHANGELOG.md` has a line under **Unreleased** for behavior a user can observe.
 - [ ] Third-party material is identified with its origin and license.

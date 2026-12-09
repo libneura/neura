@@ -1,11 +1,11 @@
 <!-- Generated from docs/lang/ForeignInterop.md by scripts/generate-wiki.py. Edit that file, not this one. -->
 # Foreign interop
 
-[Wiki home](https://github.com/Kayyo321/neura/wiki) · [Language overview](https://github.com/Kayyo321/neura/wiki/Overview) · [Feature status and open decisions](https://github.com/Kayyo321/neura/wiki/Status)
+[Wiki home](https://github.com/libneura/neura/wiki) · [Language overview](https://github.com/libneura/neura/wiki/Overview) · [Feature status and open decisions](https://github.com/libneura/neura/wiki/Status)
 
 Neura programs can call native C code in two ways. `Std.DynamicForeign`, a standard library modeled on Java's Foreign Function and Memory API, loads shared libraries at run time. A [C import](#c-imports) reads a C header at compile time and links static libraries into the image. Native code runs in the [Neura Virtual Machine](NVM)'s process as a host service. It never becomes part of the circuit. Every native operation crosses the runtime boundary as a host request. The native group is granted by default, like every other host service, and `--deny-native` (or `--deny-all`) turns it off.
 
-[`examples/foreign/native.nra`](https://github.com/Kayyo321/neura/blob/main/examples/foreign/native.nra) uses both.
+[`examples/foreign/native.nra`](https://github.com/libneura/neura/blob/main/examples/foreign/native.nra) uses both.
 
 ## Safety and determinism
 

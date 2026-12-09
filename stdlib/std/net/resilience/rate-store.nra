@@ -9,7 +9,7 @@ import * from Std.Core.Result;
 /// processes share one limit: each reads the key, computes the new arrival time, and writes it only if the key
 /// still holds what it read, retrying otherwise. `InMemoryRateStore` is the in-process implementation. All
 /// limiters sharing a store must read the same wall clock, within the clock skew the limit can tolerate.
-/// @see [Std.Net.Resilience.RateStore](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Resilience-RateStore)
+/// @see [Std.Net.Resilience.RateStore](https://github.com/libneura/neura/wiki/Stdlib-Net-Resilience-RateStore)
 .Since("0.3.0")
 export let RateStore = module (
     /// @brief An atomic per-key store of theoretical arrival times.

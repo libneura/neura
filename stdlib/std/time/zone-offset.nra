@@ -6,7 +6,7 @@ import Std.Core.Result as result;
 
 /// @brief A fixed offset from UTC in whole minutes, -18:00 through +18:00 (Stdlib.md section 12.1). There are
 /// no named zones and no daylight-saving rules.
-/// @see [Std.Time.ZoneOffset](https://github.com/Kayyo321/neura/wiki/Stdlib-Time-ZoneOffset)
+/// @see [Std.Time.ZoneOffset](https://github.com/libneura/neura/wiki/Stdlib-Time-ZoneOffset)
 .Since("0.1.0")
 export let ZoneOffset = module (
     /// @brief An immutable fixed offset from UTC with whole-minute resolution.

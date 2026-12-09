@@ -3,7 +3,7 @@
 # this file as install.sh, so one command installs Neura:
 #
 #   curl --proto '=https' --tlsv1.2 -fsSL \
-#     https://github.com/Kayyo321/neura/releases/latest/download/install.sh | sh
+#     https://github.com/libneura/neura/releases/latest/download/install.sh | sh
 #
 # Options, after "sh -s --" when the script is piped:
 #
@@ -36,7 +36,7 @@
 main() {
     set -eu
 
-    repository=Kayyo321/neura
+    repository=libneura/neura
     version=""
     source=""
     force=""

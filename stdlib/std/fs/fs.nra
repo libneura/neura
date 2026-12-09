@@ -12,7 +12,7 @@ import * from Std.Core.Unit;
 ///
 /// Every function needs the fs capability. Functions that open files close them on every path before returning,
 /// including after a failure.
-/// @see [Std.Fs.Fs](https://github.com/Kayyo321/neura/wiki/Stdlib-Fs-Fs)
+/// @see [Std.Fs.Fs](https://github.com/libneura/neura/wiki/Stdlib-Fs-Fs)
 .Since("0.1.0")
 export let Fs = module (
     /// @brief Distinguishes regular files, directories, and other entries.

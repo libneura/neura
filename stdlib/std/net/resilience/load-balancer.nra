@@ -8,7 +8,7 @@ import * from Std.Core.Unit;
 /// calls `report` once with the selection, the observed latency, and whether it succeeded, which ends the pending
 /// request and feeds load-aware balancers. `RoundRobin`, `PowerOfTwoChoices`, and `PeakEwma` implement it. A
 /// balancer with no endpoints answers `pick` with the `Custom` error `resilience.no_endpoints`.
-/// @see [Std.Net.Resilience.LoadBalancer](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Resilience-LoadBalancer)
+/// @see [Std.Net.Resilience.LoadBalancer](https://github.com/libneura/neura/wiki/Stdlib-Net-Resilience-LoadBalancer)
 .Since("0.3.0")
 export let LoadBalancer = module (
     /// @brief The error code of a pick from a balancer with no endpoints.

@@ -229,13 +229,13 @@ private:
     // takes back to after falling off the block's end.
     std::size_t enter_scope(bool allocate_region, const IrNode* task_scope, const Span& span);
     void end_scope(std::size_t depth, const Span& span);
-    void lexical_region(const std::vector<IrNode>& statements, const Span& span);
+    void lexical_region(const std::vector<IrNode>& statements, const Span& span, std::size_t from = 0);
     Operand region_token();
     bool has_array_word(const std::vector<std::uint32_t>& types) const;
     bool owns_result(const FunctionOrigin& origin, const std::vector<std::uint32_t>& types) const;
 
     // Statements and expressions.
-    void region(const std::vector<IrNode>& statements);
+    void region(const std::vector<IrNode>& statements, std::size_t from = 0);
     void statement(const IrNode& node);
     void store(const IrNode& node);
     void store_hook(const IrNode& destination, const IrNode& admission);
@@ -243,6 +243,8 @@ private:
                           const IrType& type, const Span& span);
     void branch_statement(const IrNode& node);
     void loop(const IrNode& node);
+    const IrNode* do_while_condition(const IrNode& node) const;
+    void debug_do_while(const IrNode& node, const IrNode& condition);
     void batch_list_run(const IrNode& node, std::uint32_t head, std::uint32_t body, std::uint32_t latch);
     void destroy(const IrNode& node);
     Operand expression(const IrNode& node);
@@ -2508,19 +2510,21 @@ bool FunctionCompiler::needs_region(const IrNode& node) {
     return std::ranges::any_of(node.body, needs) || std::ranges::any_of(node.alternative, needs);
 }
 
-void FunctionCompiler::lexical_region(const std::vector<IrNode>& statements, const Span& span) {
+void FunctionCompiler::lexical_region(const std::vector<IrNode>& statements, const Span& span, std::size_t from) {
+    const auto rest = std::ranges::subrange(statements.begin() + static_cast<std::ptrdiff_t>(from), statements.end());
     const auto depth =
-        enter_scope(std::ranges::any_of(statements, [&](const auto& item) { return needs_region(item); }), nullptr, span);
-    region(statements);
+        enter_scope(std::ranges::any_of(rest, [&](const auto& item) { return needs_region(item); }), nullptr, span);
+    region(statements, from);
     end_scope(depth, span);
 }
 
 // ---------------------------------------------------------------------------
 // Statements
 
-void FunctionCompiler::region(const std::vector<IrNode>& statements) {
+void FunctionCompiler::region(const std::vector<IrNode>& statements, std::size_t from) {
     const auto depth = exit_stack_.size();
-    for (const auto& item : statements) {
+    for (std::size_t index = from; index < statements.size(); ++index) {
+        const auto& item = statements[index];
         if (!open()) {
             // Control cannot reach the rest of the region.
             break;
@@ -2810,7 +2814,75 @@ void FunctionCompiler::branch_statement(const IrNode& node) {
     begin(join, c_.debug_statements() ? Span{} : node.span);
 }
 
+// The condition C of a do-while loop as NeuraIR lowers it: a loop whose
+// head tests `$do_first || C` and whose body begins by storing false in
+// `$do_first`, a flag initialized to true before the loop. In a generator
+// the flag has moved into the generator's state, as a field `$temp<N>`.
+// Source cannot spell the `$`, and the flag's loads and the store that
+// clears it carry the loop statement's own span, which no statement inside
+// the loop has.
+const IrNode* FunctionCompiler::do_while_condition(const IrNode& node) const {
+    if (node.operands.size() != 1 || node.body.empty() || !node.alternative.empty()) return nullptr;
+    const auto at_loop = [&](const Span& span) {
+        return span.file == node.span.file && span.line == node.span.line && span.column == node.span.column &&
+               span.offset == node.span.offset && span.length == node.span.length;
+    };
+    const auto flag = [&](const IrNode& value) {
+        if (!at_loop(value.span) || value.symbol == no_symbol) return false;
+        const auto& name = c_.symbol(value.symbol).name;
+        if (value.op == IrOp::Load) return value.operands.empty() && name == "$do_first";
+        return value.op == IrOp::Field && value.operands.size() == 1 && value.operands.front().op == IrOp::Receiver &&
+               name.starts_with("$temp");
+    };
+    const auto& test = node.operands.front();
+    if (test.op != IrOp::ShortCircuit || test.text != "||" || test.operands.size() != 1 || test.body.size() != 1 ||
+        !flag(test.operands.front()))
+        return nullptr;
+    const auto& clear = node.body.front();
+    if (clear.op != IrOp::Store || !at_loop(clear.span) || clear.operands.size() != 2 ||
+        !flag(clear.operands.front()) || clear.operands.front().symbol != test.operands.front().symbol ||
+        clear.operands.back().op != IrOp::Boolean || clear.operands.back().text != "false")
+        return nullptr;
+    return &test.body.front();
+}
+
+// A do-while loop in the debugger's build. The ordinary form tests the flag
+// and the condition at the head, on the `do` line, and clears the flag at
+// the start of the body, also on the `do` line, so the `do` line was
+// visited once more than the body and the `while` line never. Here the
+// first pass enters the body directly, and the body's end and `continue`
+// go to a block on the condition's own position that tests it: the `do`
+// line is visited once, where the flag is initialized before the loop, and
+// the `while` line once per test. The flag is neither cleared nor read.
+void FunctionCompiler::debug_do_while(const IrNode& node, const IrNode& condition) {
+    const auto test = new_block();
+    const auto body = new_block();
+    const auto exit = new_block();
+    jump(body);
+    loops_.push_back({test, exit, node.poll, exit_stack_.size()});
+    begin(body, node.body.size() > 1 ? node.body[1].span : Span{});
+    lexical_region(node.body, node.span, 1);
+    if (open()) {
+        jump(test, node.poll);
+    }
+    loops_.pop_back();
+    begin(test, condition.span);
+    const auto depth = enter_scope(needs_region(condition), nullptr, condition.span);
+    auto value = expression(condition);
+    if (exit_stack_.back().token) spill(value);
+    end_scope(depth, condition.span);
+    value = resolve(value);
+    branch(value, body, exit);
+    begin(exit, node.span);
+}
+
 void FunctionCompiler::loop(const IrNode& node) {
+    if (c_.debug_statements()) {
+        if (const auto* condition = do_while_condition(node)) {
+            debug_do_while(node, *condition);
+            return;
+        }
+    }
     const auto head = new_block();
     jump(head);
     begin(head, node.span);

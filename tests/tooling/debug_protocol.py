@@ -1348,6 +1348,61 @@ let App = module:program.Entry (
                          ('App.main', 'parked.nra', 8, 13))
         self.client.request('continue')
         self.assertEqual(self.client.event('exited')['exitCode'], 134)
+        # `neura run` of an ordinary image names the select's line too: the
+        # block the task waits in, not the arm's binding it resumes at.
+        image = self.root / 'parked.nvr'
+        subprocess.run([str(NEURA), 'build', str(path), '-o', str(image)], check=True, capture_output=True)
+        for _ in range(2):
+            result = subprocess.run([str(NEURA), 'run', str(image)], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 134)
+            self.assertIn('parked: select of receive', result.stderr)
+            self.assertIn('    App.main at parked.nra:8:13\n', result.stderr)
+            self.assertNotIn('parked.nra:9:', result.stderr)
+
+    DO_WHILE = """import Std.Io.Console as console;
+import Std.Program as program;
+let App = module:program.Entry (
+    let counts = iterator(limit: int) -> int {
+        let n = 0;
+        do {
+            n = n + 1;
+            yield n;
+        } while (n < limit);
+    };
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let i = 0;
+        do {
+            i = i + 1;
+            if (i == 2) {
+                continue;
+            }
+            console.print_line(i.to_string());
+        } while ([i, 0][0] < 3);
+        do { i = i + 1; } while (i < 5);
+        let total = 0;
+        for (let v in counts(2)) {
+            total = total + v;
+        }
+        console.print_line($"{i} {total}");
+        return program.ExitCode.Ok;
+    };
+);
+"""
+
+    def test_a_do_while_stops_on_do_once_and_on_while_per_test(self):
+        # The debugger's build runs a do-while body first and tests the
+        # condition on its own line: the `do` line stops once per run of the
+        # statement, the `while` line once per test, also after `continue`
+        # and in a generator; a loop on one line stops once per iteration.
+        path = self.source('dowhile.nra', self.DO_WHILE)
+        self.assertEqual(self.stop_lines(path, [6, 7, 9, 13, 14, 18, 19, 20]),
+                         [13, 14, 18, 19, 14, 19, 14, 18, 19, 20, 20, 6, 7, 9, 7, 9])
+        outputs = ''.join(e['body']['output'] for e in self.client.events if e.get('event') == 'output')
+        self.assertIn('1\n3\n5 3\n', outputs)
+        self.client.close()
+        self.client = Client()
+        self.client.request('initialize', {'adapterID': 'neura', 'linesStartAt1': True, 'columnsStartAt1': True})
+        self.assertEqual(self.next_lines(path, 13, 9), [14, 15, 18, 19, 14, 15, 19, 14, 15])
 
     SCOPE_LOOP = """import Std.Io.Console as console;
 import Std.Program as program;

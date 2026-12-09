@@ -70,6 +70,13 @@ LIFETIME_MINOR = 14
 # is written as 1.15 whatever else it uses.
 EXPRESSIONS_MINOR = 15
 NIL_METADATA_MINOR = 16
+# NeuraIR 1.21 (nir_non_null_minor): a file that names a class, interface or
+# `any` type is written as 1.21, since an older reader would let such a type
+# hold nil (docs/NirFormat.md, Revision 1.21). Every fixture links a library
+# class, so its minor no longer tells which operations it uses; the listing
+# does, and a copy marked 1.20 must be refused for that reason.
+NON_NULL_MINOR = 21
+NON_NULL_ERROR = 'a class, interface or any type in NeuraIR before 1.21 may hold nil'
 EXPRESSIONS = re.compile(r'^[ \t]+(?:concat_text|type_of)\b', re.MULTILINE)
 LIFETIME = re.compile(r'^[ \t]+(?:cleanup|pending|yield)\b| @generator\.resume\(', re.MULTILINE)
 NIL_VERSION_ERRORS = ('nil summaries require NeuraIR format 1.16',
@@ -124,7 +131,14 @@ def check_minor(module, plain, failures):
         failures.append(f'{module.stem}: expected {expected} in the emitted NeuraIR')
 
     older = module.with_suffix('.older.nir')
-    if minor == NIL_METADATA_MINOR:
+    if minor == NON_NULL_MINOR:
+        data[6:8] = (NON_NULL_MINOR - 1).to_bytes(2, 'little')
+        older.write_bytes(data)
+        downgraded = run(['emit-ir', '--no-optimize', str(older)])
+        if downgraded.returncode == 0 or NON_NULL_ERROR not in downgraded.stderr:
+            failures.append(f'{module.stem}: expected 1.21 to be required by a class, interface or any type\n'
+                            f'{downgraded.stderr}')
+    elif minor == NIL_METADATA_MINOR:
         data[6:8] = EXPRESSIONS_MINOR.to_bytes(2, 'little')
         older.write_bytes(data)
         downgraded = run(['emit-ir', '--no-optimize', str(older)])

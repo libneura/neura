@@ -349,6 +349,49 @@ void retired_set_shorthand(const Declaration& owner, const Declaration& construc
                              explicit_init, Applicability::MachineApplicable));
     };
     if (branch || !constructor.overloads.empty()) return fallback("a header declares one constructor");
+    // With no parameters the shorthand stores nothing: it is the constructor
+    // a class without `init` has, so the fix removes it and writes no
+    // header, where nothing but the constructor's lines go.
+    if (constructor.parameters.empty()) {
+        if (!constructor.exported)
+            return fallback("the constructor is not exported, and the constructor of a class without 'init' is");
+        if (!constructor.tags.empty() || constructor.documentation || !constructor.generics.empty())
+            return fallback("the constructor carries a tag, documentation or type parameters");
+        if (!place.open || !place.close) return fallback("a class written as a type keeps its members' text");
+        const auto lines = member_lines(*file, constructor);
+        if (!lines) return fallback("a comment or other text shares the constructor's lines");
+        const auto open = tokens_[*place.open].span.offset;
+        const auto close = tokens_[*place.close].span.offset;
+        bool empty = true;
+        for (auto i = open + 1; i < close; ++i)
+            if ((i < lines->first || i >= lines->second) && !std::isspace(static_cast<unsigned char>(text[i])))
+                empty = false;
+        std::vector<DiagnosticEdit> edits;
+        if (empty) edits.push_back({text_span(*file, keyword.file, open, close + 1), "()"});
+        else {
+            // A blank line after the constructor goes with it where one is
+            // before it, or where the body's '(' is, so no run of blank lines
+            // is left.
+            auto to = lines->second;
+            // The line before the constructor's ends at lines->first - 1.
+            auto end_before = lines->first - 1;
+            while (end_before > open + 1 && (text[end_before - 1] == ' ' || text[end_before - 1] == '\t' ||
+                                             text[end_before - 1] == '\r'))
+                --end_before;
+            const bool blank_before = end_before == open + 1 || text[end_before - 1] == '\n';
+            const auto blank_line_at = [&](std::size_t at) {
+                while (at < close && (text[at] == ' ' || text[at] == '\t' || text[at] == '\r')) ++at;
+                return at < close && text[at] == '\n' ? at + 1 : std::size_t{0};
+            };
+            if (blank_before) {
+                if (const auto end = blank_line_at(to)) to = end;
+            }
+            edits.push_back({text_span(*file, keyword.file, lines->first, to), ""});
+        }
+        record(error.suggest("remove the constructor: a class without 'init' has this one", std::move(edits),
+                             Applicability::MachineApplicable));
+        return;
+    }
     if (!place.header || !place.open || !place.close) return fallback("a class written as a type takes no header");
     if (owner.base)
         return fallback("a header has no place for the base constructor's arguments", "the class has a base");

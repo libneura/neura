@@ -21,7 +21,9 @@ Generates each program here, so no large input is checked in, and checks:
   * that a value, a place and a type nested ten levels past the syntax
     limit in either form end with E0809, and nested just within it with an
     ordinary exit status (E0810 where lowering's own nesting ends first),
-    from `neura check` and `neura fmt --check`;
+    from `neura check` and `neura fmt --check`; and that 10,000 file-level
+    declarations of two names, each initialized from the next, end with
+    E0810;
   * that every prefix of a program holding each form, cut at each token,
     ends `neura check` and `neura fmt --check` with an ordinary exit status:
     never a crash or a hang.
@@ -179,6 +181,11 @@ def nested(problems: list[str]) -> None:
                     if wrong:
                         problems.append(f"{name} nested {depth} deep, {' '.join(command)}: status "
                                         f"{result.returncode}: {result.stderr[-1000:]}")
+        chain = "".join(f"let a{i}, b{i} = a{i + 1}, 0;\n" for i in range(10_000)) + "let a10000, b10000 = 1, 0;\n"
+        source.write_text(entry("", chain), encoding="utf-8")
+        result = run("check", source)
+        if result.returncode != 1 or "E0810" not in result.stderr:
+            problems.append(f"a chain of 10,000 declarations: status {result.returncode}: {result.stderr[-1000:]}")
 
 
 # The retired listed form is spelled with two blanks after `let`, which

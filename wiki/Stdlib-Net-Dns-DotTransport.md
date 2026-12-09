@@ -18,21 +18,25 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **DotTransport** · [`export const DotPort: int = 853`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/dot-transport.nra#L20)
+- **DotTransport** · [`export const DotPort: int = 853`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/dot-transport.nra#L26)
   The DoT port (RFC 7858 section 3.1).
-- **DotTransport** · [`export let DotTransport = class implements transports.DnsTransport`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/dot-transport.nra#L24)
+- **DotTransport** · [`export const DefaultLimitSeconds: int = 30`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/dot-transport.nra#L30)
+  The limit of an exchange after the handshake unless one is given: 30 seconds, the TLS stream's own read default. Since 0.3.1.
+- **DotTransport** · [`export let DotTransport = class implements transports.DnsTransport`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/dot-transport.nra#L34)
   A DoT transport: one TLS connection per exchange. Tagged `.Final`, `.NotThreadSafe`.
-- **DotTransport.DotTransport** · [`export last server: SocketAddr`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/dot-transport.nra#L26)
+- **DotTransport.DotTransport** · [`export last server: SocketAddr`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/dot-transport.nra#L36)
   The server.
-- **DotTransport.DotTransport** · [`export last config: TlsConfig`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/dot-transport.nra#L28)
+- **DotTransport.DotTransport** · [`export last config: TlsConfig`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/dot-transport.nra#L38)
   The TLS client configuration.
-- **DotTransport.DotTransport** · [`export let init = func(address: SocketAddr, client: TlsConfig)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/dot-transport.nra#L31)
-  A transport to `address` with a client configuration.
-- **DotTransport.DotTransport** · [`export let is_stream = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/dot-transport.nra#L37)
+- **DotTransport.DotTransport** · [`export last limit: durations.Duration`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/dot-transport.nra#L41)
+  The longest the query and the response may take after the handshake (zero: no limit beyond the TLS stream's 30-second read default).
+- **DotTransport.DotTransport** · [`export let init = func(address: SocketAddr, client: TlsConfig)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/dot-transport.nra#L46)
+  A transport to `address` with a client configuration and the default limit.
+- **DotTransport.DotTransport** · [`export let is_stream = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/dot-transport.nra#L61)
   A stream transport.
-- **DotTransport.DotTransport** · [`export let exchange = func(query: messages.Message) -> Result<messages.Message>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/dot-transport.nra#L40)
+- **DotTransport.DotTransport** · [`export let exchange = func(query: messages.Message) -> Result<messages.Message>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/dot-transport.nra#L64)
   Connects with TLS, sends the framed query, reads the framed response and closes.
-- **DotTransport.DotTransport** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/dot-transport.nra#L48)
+- **DotTransport.DotTransport** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/dot-transport.nra#L86)
   Text such as "DotTransport(192.0.2.53:853)".
 <!-- END SOURCE API -->
 

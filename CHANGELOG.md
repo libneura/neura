@@ -19,6 +19,8 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 
 ### Added
 
+- `Std.Random.Random.secure()` returns a `Random` with the same members whose output comes from the library's ChaCha20 DRBG (`Std.Crypto.Random.ChaCha20Drbg.fork_safe`), seeded with 256 bits from the operating system; it fails with the entropy capability's error and never falls back. `Std.Net.Core.IpAddr` gains `unmapped`, `is_unspecified`, `is_private`, `is_link_local`, `is_multicast` and `is_documentation`. [Standard library](docs/lang/Stdlib.md)
+- `UdpDnsTransport` and `TcpDnsTransport` take an optional `Std.Time.Clock`, and `DotTransport` an optional limit and clock. [Std.Net.Dns](docs/lang/Stdlib.md)
 - The negated type test `x !is T`, and `if (x !is name: T)` with the narrowing of `is not`; `!is` is one operator, and `x ! is T` is E0201 with a fix that removes the space.
 - The `if` expression `if (c) a else b`, wherever an expression stands but at the start of a statement; an arm extends as far right as it can, `else if` nests to the right, and `return if (c) a else b;` returns its value. An arm that begins with `{` is E0289.
 - Byte literals `b'A'`, `b'\n'`, `b'\xFF'`: a `byte` wherever they stand, with the escapes of a string but `\u`; `let d: int32 = b'B';` is E0403 with a help that writes `b'B' as int32`. A non-ASCII character is E0260, and a `\u` escape E0261.
@@ -101,6 +103,11 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 
 ### Changed
 
+- `Random.from_entropy()` requests 32 bytes and seeds all four words of the state (it requested 8); all-zero bytes are `InvalidData`. Values from a seeded generator or from `from_entropy` are predictable from other output of the same generator: the documentation of every network API that takes a `Random` (DNS query IDs, WebSocket masking keys and handshake keys, trace and span IDs, retry jitter, version 4 UUIDs) says to pass `Random.secure()` in production. [Standard library](docs/lang/Stdlib.md)
+- The time limit of a `UdpDnsTransport` or `TcpDnsTransport` covers the whole exchange rather than each receive or read; `DotTransport` has a 30-second limit by default. A DNS answer's TTL with the top bit set reads as 0 (RFC 2181 section 8), and an SOA MINIMUM likewise for negative caching. `DnsCache.negative_ttl` takes the queried name and counts only an SOA whose owner is that name or an ancestor of it. [Std.Net.Dns](docs/lang/Stdlib.md)
+- The range tests of `Ipv6Addr` (`is_loopback`, `is_unspecified`, `is_multicast`, `is_link_local`, `is_documentation`) and `IpAddr.is_loopback` look through an IPv4-mapped address to the IPv4 address it maps: `::ffff:127.0.0.1` is loopback. The runtime's address services read only the forms `inet_pton` accepts as numeric addresses; other text such as `127.1` or `0x7f.0.0.1` is a host name, which no name service answers (`NotFound`). [Host services](docs/runtime/NVM.md#host-services)
+- `Idna.to_unicode` checks the labels it decodes as `to_ascii` does and returns its error for one that fails. [Standard library](docs/lang/Stdlib.md)
+- `neura.net.ebpf.prog_attach` needs the file grant for a cgroup or namespace path, as a Unix socket path does; it opens the path without blocking, accepts only a cgroup v2 directory or a namespace file, refuses a second attachment of a program to the same target (`AlreadyExists`) and more than 64 attachments per program. [Host services](docs/runtime/NVM.md#host-services)
 - A pathname Unix-domain socket needs the file grant for its path as well as the network grant: `neura.net.unix.connect`, `listen`, `datagram` (with a path) and `send_to`, and `neura.net.unix.seqpacket.listen` and `connect`, answer `CapabilityDenied` without `--allow-fs`, and under `--allow-fs=prefix,...` for a path that does not resolve within a prefix, whether or not it exists. A program run with `--deny-all --allow-net` alone now reaches only abstract names (`@name`, Linux); give it `--allow-fs` for the socket's directory. [Capabilities](docs/lang/Tooling.md), [host services](docs/runtime/NVM.md#host-services)
 - The repository moved to `libneura/neura`, and the site to `https://libneura.github.io/neura/`: the installers, `neura update`, the links in diagnostics and the documentation name the new location. Files of 0.3.0 and earlier keep their build provenance under the previous owner: verify one with `gh attestation verify <file> --owner Kayyo321`. [Install](docs/Install.md#install-from-a-release-archive)
 - Tuples are written in parentheses: the type `(int32, string)`, the value `(1, "a")`, `let (a, b) = pair;` and the pattern `(x, y)`, with `(T,)` and `(e,)` for one element; `()` is E0204. The bracket spelling of a tuple type, destructuring or pattern is E0276, and a bracket literal that lowering makes a tuple is E0288; `neura check --fix` writes parentheses for both, and a program builds the same image with either spelling. Compiler messages, `typeof`, reflection's type names and a tuple's `to_string` spell a tuple as the source does: `(A, B)` and `(A,)`, a value `(1, a)` and `(7,)`. The library, tests, examples and documentation are written with parentheses.
@@ -295,6 +302,12 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 ### Security
 
 - The Unix-domain socket services check a pathname socket's path with the file grant before the path is used, as the file services do; abstract names need only the network grant.
+- `Random.secure()` gives values that other output does not predict; the library's network defaults and examples use it for DNS query IDs, WebSocket keys, trace identifiers, jitter and UUIDs.
+- The stub resolver caches a negative answer for a name only from the servers that serve that name, and only with an SOA of an enclosing zone.
+- A DNS exchange over UDP, TCP or TLS has one deadline for the whole exchange.
+- The address services and the library's address parser agree on which text is a numeric address, and the address range tests apply to IPv4-mapped addresses.
+- `Idna.to_unicode` returns only names that pass the IDNA validity checks.
+- eBPF attachment paths are checked with the file grant and the number of attachments per program is bounded.
 
 ### Known limitations
 

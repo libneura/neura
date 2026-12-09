@@ -1841,6 +1841,16 @@ if(BUILD_TESTING AND NEURA_SDK)
     add_test(NAME stdlib-net-tcp-started COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib/net/tcp-started.py" --neura "$<TARGET_FILE:neura>")
     set_tests_properties(stdlib-net-tcp-started PROPERTIES TIMEOUT 1800)
+    # One time limit per DNS exchange over UDP and TCP against loopback peers that keep sending without answering:
+    # six runs of a one-second exchange, the peers stopping after at most 16 s.
+    add_test(NAME stdlib-net-dns-deadline COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib/net-dns/deadline/deadline.py" --neura "$<TARGET_FILE:neura>")
+    set_tests_properties(stdlib-net-dns-deadline PROPERTIES TIMEOUT 300)
+    # Whether a Std.Random.Random's output predicts its later output: it does
+    # for from_entropy (xoshiro256**) and does not for secure().
+    add_test(NAME stdlib-random-prediction COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib/random/prediction/prediction.py" --neura "$<TARGET_FILE:neura>")
+    set_tests_properties(stdlib-random-prediction PROPERTIES TIMEOUT 300)
     foreach(suite IN ITEMS formatter_tests lsp_format_regressions test_protocol lsp_protocol lsp_editor_regressions lsp_parameters lsp_hooks lsp_scaling laws refactor_protocol debug_protocol coverage release_gate image_inspection)
         if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/tooling/${suite}.py")
             add_test(NAME tooling-${suite} COMMAND "${Python3_EXECUTABLE}"

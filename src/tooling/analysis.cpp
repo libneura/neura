@@ -2777,16 +2777,11 @@ Json AnalysisSession::completion(const EditorDocument &doc, std::size_t offset, 
         return target;
     };
     Target enclosing;
-    bool in_function = false;
     for (const auto &symbol : symbols)
         if (symbol.file == doc.path && symbol.declaration && contains(symbol.span, offset) &&
             (symbol.kind == 2 || symbol.kind == 5 || symbol.kind == 11) &&
             (!enclosing.declaration || symbol.span.length < enclosing.declaration->span.length))
             enclosing = {symbol.declaration, &doc};
-    for (const auto &symbol : symbols)
-        if (symbol.file == doc.path && symbol.declaration && symbol.declaration->kind == Declaration::Kind::Function &&
-            contains(symbol.span, offset) && (!enclosing.declaration || symbol.span.length < enclosing.declaration->span.length))
-            in_function = true;
     // Token context distinguishes declaration modifiers from ordinary members.
     std::vector<const Token *> preceding;
     for (const auto &token : doc.tokens)

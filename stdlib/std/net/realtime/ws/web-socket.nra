@@ -347,58 +347,65 @@ export let WebSocket = module (
         export let close_with = func(code: int, reason: string) -> Result<Unit> => close_within(code, reason, CloseWait);
 
         /// @brief As `close_with`, waiting at most `wait` for the peer's close frame; a negative wait traps with
-        /// "invalid argument: negative timeout".
+        /// "invalid argument: negative timeout". The second form also sets after how many discarded data messages
+        /// the wait ends (`CloseDrainLimit` in the first); a negative count traps with "invalid argument:
+        /// messages", and 0 ends the wait without reading.
         .Since("0.3.1")
-        export let close_within = func(code: int, reason: string, wait: Duration) -> Result<Unit> {
-            if (wait.is_negative()) {
-                trap_with_message("invalid argument: negative timeout");
-            }
-            if (state == ReadyState.Closed) {
-                return Result<Unit>.Ok(Unit.Value);
-            }
-            last body = close_status.encode_body(code, reason)?;
-            if (!sent_close) {
-                sent_close = true;
-                state = ReadyState.Closing;
-                last written = write_frame(frames.of(frames.Close, body));
-                match (written) {
-                    Result.Err(problem) => {
-                        state = ReadyState.Closed;
-                        let _ = transport.close();
-                        return Result<Unit>.Err(problem);
-                    },
-                    Result.Ok(_) => {},
+        export let close_within = func(code: int, reason: string, wait: Duration) -> Result<Unit> =>
+            close_within(code, reason, wait, CloseDrainLimit)
+            or func(code: int, reason: string, wait: Duration, messages: int) -> Result<Unit> {
+                if (wait.is_negative()) {
+                    trap_with_message("invalid argument: negative timeout");
                 }
-            }
-            last started = monotonic_nanos();
-            let discarded = 0;
-            while (state != ReadyState.Closed) {
-                if (discarded >= CloseDrainLimit || waited_past(started, wait)) {
-                    state = ReadyState.Closed;
-                    let _ = transport.close();
-                    return Result<Unit>.Err(errors.Error.Io { kind: errors.IoErrorKind.TimedOut,
-                        message: "the peer's close frame did not come within " + wait.to_string() + " or "
-                        + CloseDrainLimit.to_string() + " messages", path: "" });
+                if (messages < 0) {
+                    trap_with_message("invalid argument: messages");
                 }
-                last next = receive();
-                match (next) {
-                    Result.Err(problem) => {
-                        if (state != ReadyState.Closed) {
+                if (state == ReadyState.Closed) {
+                    return Result<Unit>.Ok(Unit.Value);
+                }
+                last body = close_status.encode_body(code, reason)?;
+                if (!sent_close) {
+                    sent_close = true;
+                    state = ReadyState.Closing;
+                    last written = write_frame(frames.of(frames.Close, body));
+                    match (written) {
+                        Result.Err(problem) => {
                             state = ReadyState.Closed;
                             let _ = transport.close();
-                        }
-                        return if (close_status.status_of(problem) == close_status.AbnormalClosure)
-                            Result<Unit>.Ok(Unit.Value) else Result<Unit>.Err(problem);
-                    },
-                    Result.Ok(got) => {
-                        if (is_some<Message>(got)) {
-                            discarded++;
-                        }
-                    },
+                            return Result<Unit>.Err(problem);
+                        },
+                        Result.Ok(_) => {},
+                    }
                 }
-            }
-            return Result<Unit>.Ok(Unit.Value);
-        };
+                last started = monotonic_nanos();
+                let discarded = 0;
+                while (state != ReadyState.Closed) {
+                    if (discarded >= messages || waited_past(started, wait)) {
+                        state = ReadyState.Closed;
+                        let _ = transport.close();
+                        return Result<Unit>.Err(errors.Error.Io { kind: errors.IoErrorKind.TimedOut,
+                            message: "the peer's close frame did not come within " + wait.to_string() + " or "
+                            + messages.to_string() + " messages", path: "" });
+                    }
+                    last next = receive();
+                    match (next) {
+                        Result.Err(problem) => {
+                            if (state != ReadyState.Closed) {
+                                state = ReadyState.Closed;
+                                let _ = transport.close();
+                            }
+                            return if (close_status.status_of(problem) == close_status.AbnormalClosure)
+                                Result<Unit>.Ok(Unit.Value) else Result<Unit>.Err(problem);
+                        },
+                        Result.Ok(got) => {
+                            if (is_some<Message>(got)) {
+                                discarded++;
+                            }
+                        },
+                    }
+                }
+                return Result<Unit>.Ok(Unit.Value);
+            };
 
         /// @brief Starts the closing handshake without waiting: sends a close frame with the status and reason
         /// and moves to Closing; `receive` then returns `None` once the peer's close frame arrives. Fails like

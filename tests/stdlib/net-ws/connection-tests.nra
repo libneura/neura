@@ -348,6 +348,23 @@ let ConnectionTests = module (
         test.assert(other_peer.closed);
     };
 
+    // The count of data messages the closing handshake discards is settable: with three before the peer's close
+    // frame, a limit of three ends the wait before that frame and a limit of four reaches it.
+    export let test_close_drain_limit_is_settable = func {
+        for (let most in [3, 4]) {
+            last peer = new Scripted();
+            for (let i = 0; i < 3; i++) {
+                peer.add(server_frame(text_frame("more")));
+            }
+            peer.add(server_frame(close_frame(1000, "bye")));
+            last socket = ws.over_upgraded(peer, frames.Role.Client, random.seeded(6), ws.default_options(),
+                optional.Optional<string>.None);
+            last closed = socket.close_within(1000, "", duration.of_seconds(5), most);
+            test.assert(result.is_ok<unit.Unit>(closed) == (most == 4));
+            test.assert(peer.closed);
+        }
+    };
+
     export let test_handshake_failures = func {
         // A wrong Sec-WebSocket-Accept fails the client and closes the transport.
         last peer = new Scripted();

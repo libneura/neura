@@ -218,6 +218,7 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 - `EventSourceClient` uses at most 5 minutes from a `retry` field unless `max_retry_millis` is raised.
 - `ProtoReader.read_message` fails on a message nested more than 100 deep unless the reader is made with a larger limit.
 - `DnsCache` with a TTL clamp above 2^32 - 1 seconds now traps when it is made.
+- `WebSocket.close_within` takes, in a four-argument form, how many discarded data messages end the closing handshake's wait (`CloseDrainLimit`, 64, in the other forms).
 
 ### Removed
 

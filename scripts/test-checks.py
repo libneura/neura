@@ -7,7 +7,7 @@
 requests, so each must accept valid input and reject each kind of problem it
 exists to find. The migration scripts (`check-expectation-shift.py`, the image
 reading of `check-migration-images.py`, and the source finding and report
-reading of `migrate.py`) are tested here on their own
+reading of `migrate.py`, and the rename of `rename-collections.py`) are tested here on their own
 inputs, which need no build. This script runs them on small inputs built in a temporary
 directory and compares the exit status and the reported problem.
 
@@ -1126,6 +1126,44 @@ def migration_images() -> None:
          "('Utf8Reader', 'std/io/utf8-reader.nra')")
 
 
+def collection_renames() -> None:
+    """rename-collections.py renames each collection by what its name is bound to in the file."""
+    module = load_script("rename-collections")
+    interface = ("import * from Std.Collections.Map;\nimport Std.Collections.HashMap as maps;\n"
+                 "let f = func(a: Map<int, int>, b: maps.HashMap<int, int>) -> HashMapIterator<int, int> => nil;\n")
+    same("rename-collections: the interface becomes MapView and the class Map, in one pass",
+         module.rename_text(interface),
+         "import * from Std.Collections.MapView;\nimport Std.Collections.Map as maps;\n"
+         "let f = func(a: MapView<int, int>, b: maps.Map<int, int>) -> MapIterator<int, int> => nil;\n")
+    aliased = "import Std.Collections.List as list;\nlet g = func(a: list.List<int>, b: other.List<int>) {};\n"
+    same("rename-collections: an alias of the interface's module, and no other",
+         module.rename_text(aliased),
+         "import Std.Collections.ListView as list;\nlet g = func(a: list.ListView<int>, b: other.List<int>) {};\n")
+    unbound = "let Set = enum (Set, Get);\nlet h = func(s: Set) -> Set<int> => s.Set;\n// a Set of names\n"
+    same("rename-collections: a name the file does not bind to the interface stays", module.rename_text(unbound),
+         unbound)
+    listed = "import { Set } from Std.Collections.Set;\nlet k = func(s: Set<int>) {};\n"
+    same("rename-collections: a name listed in an import", module.rename_text(listed),
+         "import { SetView } from Std.Collections.SetView;\nlet k = func(s: SetView<int>) {};\n")
+    own = "export let List = module (\n    export let List = interface<T>:Collection<T> ();\n);\n"
+    same("rename-collections: the interface's own file", module.rename_text(own),
+         "export let ListView = module (\n    export let ListView = interface<T>:Collection<T> ();\n);\n")
+    links = "/// @see [Std.Collections.HashSet](https://example/wiki/Stdlib-Collections-HashSet) LinkedHashMap\n"
+    same("rename-collections: module paths and wiki pages, not other words", module.rename_text(links),
+         "/// @see [Std.Collections.Set](https://example/wiki/Stdlib-Collections-Set) LinkedHashMap\n")
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        (root / "stdlib/std/collections").mkdir(parents=True)
+        (root / "stdlib/std/collections/list-view.nra").write_text("", encoding="utf-8")
+        subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+        subprocess.run(["git", "add", "-A"], cwd=root, check=True)
+        output = io.StringIO()
+        with redirect_stdout(output):
+            status = module.run(root, True)
+        same("rename-collections: a tree that has the new names is refused", f"{status} {output.getvalue().strip()}",
+             "2 refused: the tree already has the new collection names; the rename runs once, on the old text")
+
+
 def migrate_reading() -> None:
     """migrate.py finds embedded Neura source and reads check --fix reports."""
     module = load_script("migrate")
@@ -1557,6 +1595,7 @@ def main() -> int:
     tag_substitution()
     migration_images()
     migrate_reading()
+    collection_renames()
 
     print(f"{failures} unexpected results.")
     return 1 if failures else 0

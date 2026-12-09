@@ -116,16 +116,16 @@ export let BiscuitDatalog = module (
         export override let to_string = func -> string => "Biscuit Authorizer";
     );
 
+    /// @brief The work budget of one authorization: MaxWork units, shared by matching and expressions. A comparison
+    /// of terms is charged by their size, and expressions charge by the work their operations do.
     export let Budget = class (
-        let work: int = 0;
+        export last meter: expr.Meter = new(MaxWork);
 
-        export let step = func -> Result<Unit> {
-            if (work == MaxWork) {
-                return fail<Unit>("biscuit.limit", "too many Datalog matching steps");
-            }
-            work++;
-            return Result<Unit>.Ok(Unit.Value);
-        };
+        export let step = func -> Result<Unit> => meter.charge(1);
+
+        /// @brief Charges a comparison of two terms by their size.
+        export let compare = func(left: expr.Term, right: expr.Term) -> Result<Unit> =>
+            meter.charge(expr.pair_cost(left, right));
 
         export override let to_string = func -> string => "Biscuit Budget";
     );
@@ -195,6 +195,7 @@ export let BiscuitDatalog = module (
             if (term.kind == expr.Kind.Variable) {
                 match (bound(bindings, term.text, budget)?) {
                     Optional.Some(value) => {
+                        budget.compare(value, actual)?;
                         if (!value.equals(actual)) {
                             return Result<bool>.Ok(false);
                         }
@@ -203,8 +204,11 @@ export let BiscuitDatalog = module (
                         bindings.append((term.text, actual));
                     },
                 }
-            } else if (!term.equals(actual)) {
-                return Result<bool>.Ok(false);
+            } else {
+                budget.compare(term, actual)?;
+                if (!term.equals(actual)) {
+                    return Result<bool>.Ok(false);
+                }
             }
         }
         return Result<bool>.Ok(true);
@@ -296,7 +300,7 @@ export let BiscuitDatalog = module (
     let evaluate = func(query: Query, bindings: (string, expr.Term)[list], budget: Budget,
         registry: externals.Registry) -> Result<bool> {
         for (let code in query.expressions) {
-            last result = expr.evaluate(code, bindings, func -> Result<Unit> => budget.step(), registry)?;
+            last result = expr.evaluate(code, bindings, budget.meter, registry)?;
             if (!(expr.as_bool(result)?)) {
                 return Result<bool>.Ok(false);
             }
@@ -326,7 +330,15 @@ export let BiscuitDatalog = module (
     let add = func(facts: Fact[list], fact: Fact, budget: Budget) -> Result<Unit> {
         for (let current in facts) {
             budget.step()?;
-            if (current.origins == fact.origins && current.predicate.equals(fact.predicate)) {
+            last candidate = current.predicate;
+            if (current.origins != fact.origins || candidate.name != fact.predicate.name
+                || candidate.terms.length != fact.predicate.terms.length) {
+                continue;
+            }
+            for (let i = 0; i < candidate.terms.length; i++) {
+                budget.compare(candidate.terms[i], fact.predicate.terms[i])?;
+            }
+            if (candidate.equals(fact.predicate)) {
                 return Result<Unit>.Ok(Unit.Value);
             }
         }

@@ -1,0 +1,103 @@
+// test-options: --gpu=off --max-steps 1000000000
+import Std.Crypto.Token.Biscuit as biscuit;
+import Std.Crypto.Asymmetric.Ed25519 as ed25519;
+import Std.Test as test;
+import * from Std.Core.Error;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+
+// Each case runs under the step limit above. Before the work of an expression was charged by its size, the
+// first case alone took far more steps than that.
+let BiscuitLimitTests = module (
+    let bytes = func(offset: int) -> uint8[list] {
+        let out: uint8[list] = new;
+        for (let i = 0; i < 32; i++) {
+            out.append((i + offset) as uint8);
+        }
+        return out;
+    };
+
+    let root = func -> ed25519.Ed25519PrivateKey => new(bytes(0));
+
+    let repeat = func(text: string, count: int) -> string {
+        let out = "";
+        for (let i = 0; i < count; i++) {
+            out = out + text;
+        }
+        return out;
+    };
+
+    let numbers = func(count: int) -> string {
+        let out = "[";
+        for (let i = 0; i < count; i++) {
+            out = out + (if (i > 0) "," else "") + i.to_string();
+        }
+        return out + "]";
+    };
+
+    let code_of = func(result: Result<Unit>) -> string {
+        match (result) {
+            Result.Ok(_) => {
+                return "authorized";
+            },
+            Result.Err(error) => {
+                match (error) {
+                    Error.Custom(detail) => {
+                        return detail.code() + ": " + detail.message();
+                    },
+                    _ => {
+                        return error.to_string();
+                    },
+                }
+            },
+        }
+        return "";
+    };
+
+    /// @brief Mints a token, appends `check` as a block, and authorizes it with `policy`.
+    let run = func(check: string, policy: string) -> string {
+        last key = root();
+        last token = test.assert_ok(biscuit.mint_with("right(\"file1\", \"read\"); name(\"" + repeat("a", 1024) + "\");",
+            key, bytes(100)));
+        last attenuated = if (check == "") token else test.assert_ok(biscuit.append_with(token, key.public_key(), check,
+            bytes(200)));
+        return code_of(biscuit.authorize(attenuated, key.public_key(), policy));
+    };
+
+    let limited = "biscuit.limit: too many Datalog matching steps";
+
+    export let test_a_large_regular_expression_is_refused_before_it_runs = func {
+        last items = numbers(32);
+        last check = "check if name($s), " + items + ".any($a -> " + items + ".any($b -> $s.matches(\""
+            + repeat("a{0,999}", 5) + "b\")));";
+        test.assert_equal_string("biscuit.limit: Biscuit regular expression exceeds 512 instructions",
+            run(check, "allow if true;"));
+    };
+
+    export let test_repeated_matches_are_charged_by_their_size = func {
+        last items = numbers(32);
+        test.assert_equal_string(limited, run("check if name($s), " + items + ".any($a -> " + items
+            + ".any($b -> $s.matches(\"a{0,40}b\")));", "allow if true;"));
+        test.assert_equal_string(limited, run("check if name($s), " + items + ".any($a -> " + items + ".any($b -> "
+            + items + ".any($c -> $s.matches(\"b\"))));", "allow if true;"));
+        // One match of the largest pattern against the longest text costs more than the whole budget.
+        test.assert_equal_string(limited, run("check if name($s), $s.matches(\"a{0,200}b\");",
+            "allow if true;"));
+    };
+
+    export let test_text_and_set_operations_are_charged_by_their_size = func {
+        last items = numbers(32);
+        last members = items.slice(1, items.byte_length - 1);
+        test.assert_equal_string(limited, run("check if name($s), " + items + ".all($a -> " + items
+            + ".all($b -> $s.ends_with($s) && $s.starts_with($s)));", "allow if true;"));
+        test.assert_equal_string(limited, run("check if " + items + ".any($a -> " + items + ".any($b -> {"
+            + numbers(32).replace("[", "").replace("]", "") + "}.union({1}).contains(99)));", "allow if true;"));
+    };
+
+    export let test_ordinary_policies_still_authorize = func {
+        test.assert_equal_string("authorized", run("check if right($r, \"read\"), $r.matches(\"^file[0-9]+$\"), "
+            + "$r.starts_with(\"file\"), $r.ends_with(\"1\"), $r.contains(\"le\");",
+            "allow if name($s), $s.matches(\"^a+$\"), $s.matches(\"^a+$\"), {\"file1\", \"file2\"}.contains(\"file1\"), "
+            + numbers(32) + ".all($x -> $x < 32);"));
+    };
+);

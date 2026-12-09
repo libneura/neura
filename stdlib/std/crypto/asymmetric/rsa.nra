@@ -113,7 +113,7 @@ export let Rsa = module (
             return h;
         };
 
-        export override let to_string = func -> string => "RsaPublicKey(" + core.bits.to_string() + " bits)";
+        export override let to_string = func -> string => "RsaPublicKey(" + bits().to_string() + " bits)";
     );
 
     /// @brief An RSA private key in CRT form. `expose` gives the concatenated big-endian numbers d, p, q, dP, dQ

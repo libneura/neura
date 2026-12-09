@@ -30,7 +30,8 @@ export let Ui = module (
         .Internal
         export let init = func(descriptor: string, fragment: uint32, last_slot: storage.Slot = nil) => set;
 
-        export override let to_string = func -> string => "View(fragment " + fragment.to_string() + ")";
+        /// @brief "View": the template's fragment number is internal to the library.
+        export override let to_string = func -> string => "View";
     );
 
     /// @brief A URL checked for use in a template attribute.
@@ -900,7 +901,7 @@ export let Ui = module (
 
         /// @brief `Component(generation N, mounted)` or `Component(generation N)`.
         export override let to_string = func -> string {
-            if (owner != nil) {
+            if (is_mounted()) {
                 return "Component(generation " + generation_count.to_string() + ", mounted)";
             }
             return "Component(generation " + generation_count.to_string() + ")";
@@ -1756,16 +1757,12 @@ export let Ui = module (
             }
         };
 
-        /// @brief `Root(handle N)` with its state.
+        /// @brief `Root(open)`, `Root(faulted)` or `Root(closed)`.
         export override let to_string = func -> string {
-            let text = "Root(handle " + handle.to_string();
             if (closed) {
-                text += ", closed";
+                return "Root(closed)";
             }
-            if (faulted) {
-                text += ", faulted";
-            }
-            return text + ")";
+            return if (faulted) "Root(faulted)" else "Root(open)";
         };
     );
 

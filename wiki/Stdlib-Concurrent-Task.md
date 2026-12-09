@@ -26,7 +26,7 @@ The following public declarations are taken from the module source; each links t
 - **Task.Task** · [`export let is_finished = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/task.nra#L20)
   Whether the task has finished. Never waits.
 - **Task.Task** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/task.nra#L31)
-  Names the task and its identifier.
+  "Task(running)" or "Task(finished)".
 <!-- END SOURCE API -->
 
 ## Detailed contracts

@@ -309,6 +309,7 @@ public:
                 }
             }
         }
+        text_reads();
         std::ranges::sort(rows);
         rows.erase(std::unique(rows.begin(), rows.end()), rows.end());
     }
@@ -317,6 +318,63 @@ private:
     const IrProgram& program_;
     const LibraryVisibility visibility_;
     std::set<SymbolId> constants_;
+    std::map<SymbolId, const IrBody*> bodies_;
+
+    // `internal-text NAME: MEMBER`: an exported method of a class that returns a string (its `to_string` and any
+    // other text a program reads) and reads, in its body or a helper of its class it calls, a member of the class
+    // or a base tagged .Internal, or a field the program cannot read that is named and typed like a host ID. A
+    // record's derived `to_string` is a generated method that reads every field, so it is scanned as written ones are.
+    void text_reads() {
+        for (const auto& body : program_.bodies) bodies_[body.owner] = &body;
+        for (SymbolId id = 0; id < program_.symbols.size(); ++id) {
+            const auto& item = symbol(id);
+            if (!library_declaration(program_, id) || item.name.find('$') != std::string::npos || hidden(id)) continue;
+            if (item.kind != SymbolKind::Function || !item.exported || item.type.kind != TypeKind::String ||
+                !valid(item.owner) || symbol(item.owner).kind != SymbolKind::Class)
+                continue;
+            std::set<SymbolId> seen;
+            std::set<SymbolId> found;
+            read_in(id, chain(item.owner), seen, found);
+            for (const auto member : found) rows.push_back("internal-text " + qualified(id) + ": " + qualified(member));
+        }
+    }
+
+    // A class and its bases.
+    std::set<SymbolId> chain(SymbolId type) const {
+        std::set<SymbolId> out;
+        for (auto owner = type; valid(owner) && out.insert(owner).second; owner = symbol(owner).base) {}
+        return out;
+    }
+
+    // Tagged .Internal itself, or a field a program cannot read named and typed like a host ID.
+    bool secret(SymbolId id) const {
+        const auto& item = symbol(id);
+        if (has_tag(item, TagId::Internal)) return true;
+        return item.kind == SymbolKind::Field && !item.exported && id_name(item.name) && holds_id(item.type);
+    }
+
+    void read_in(SymbolId function, const std::set<SymbolId>& classes, std::set<SymbolId>& seen,
+                 std::set<SymbolId>& found) const {
+        if (!seen.insert(function).second) return;
+        const auto body = bodies_.find(function);
+        if (body == bodies_.end()) return;
+        for (const auto& node : body->second->instructions) read_in(node, classes, seen, found);
+    }
+
+    void read_in(const IrNode& node, const std::set<SymbolId>& classes, std::set<SymbolId>& seen,
+                 std::set<SymbolId>& found) const {
+        if (valid(node.symbol) && classes.contains(symbol(node.symbol).owner)) {
+            const auto& member = symbol(node.symbol);
+            if ((member.kind == SymbolKind::Field || member.kind == SymbolKind::Function) && secret(node.symbol))
+                found.insert(node.symbol);
+            // A helper of the class: what it reads is read by the text that calls it.
+            if (member.kind == SymbolKind::Function && (!member.exported || has_tag(member, TagId::Internal)))
+                read_in(node.symbol, classes, seen, found);
+        }
+        for (const auto& part : node.operands) read_in(part, classes, seen, found);
+        for (const auto& part : node.body) read_in(part, classes, seen, found);
+        for (const auto& part : node.alternative) read_in(part, classes, seen, found);
+    }
 
     const IrSymbol& symbol(SymbolId id) const { return program_.symbols[id]; }
     bool valid(SymbolId id) const { return id < program_.symbols.size(); }
@@ -639,7 +697,7 @@ void check_plumbing(const std::vector<std::string>& found, std::vector<std::stri
 // parameters of `Std.Ui.Host` and its implementations (`ModelHost`, the web host): "root" is not an ID word, since
 // that number is one the host implementer chooses, not a host ID. The test
 // lists them as giving none, so that a change in what the scan sees changes this statement too.
-constexpr const char* fixture_plumbing = R"(import Std.Core.Optional as optional;
+constexpr const char* fixture_plumbing = R"nra(import Std.Core.Optional as optional;
 
 export let Plumbing = module (
     let IdOutcome = enum (Ok(int64), Error(uint32));
@@ -698,8 +756,25 @@ export let Plumbing = module (
         export let ask = func(service: string) -> int => 0;
         let unexported = func(id: int64) -> int64 => id;
     );
+
+    // A program's own UI host chooses the number; the text of the class must not hand it back.
+    export let Root = class (
+        let handle: uint64;
+        let label: string;
+        .Internal
+        export let host_handle = func -> uint64 => handle;
+        export let init = func(name: string) {
+            handle = 0;
+            label = name;
+        };
+        export override let to_string = func -> string => "Root(handle " + handle.to_string() + ")";
+        export let describe = func -> string => text();
+        let text = func -> string => host_handle().to_string();
+        export let out_label = func -> string => label;
+    );
+    export let Tagged = record (.Internal secret: int, shown: int);
 );
-)";
+)nra";
 
 NEURA_TEST(boundary, each_kind_of_plumbing_is_found) {
     const auto directory = scratch("neura-boundary-plumbing-fixture");
@@ -744,6 +819,10 @@ NEURA_TEST(boundary, each_kind_of_plumbing_is_found) {
                        "id-parameter Plumbing.word(handle)",
                        "id-payload Plumbing.Event.Accepted(0)",
                        "id-result Plumbing.Holder.socket_id",
+                       "internal-text Plumbing.Root.describe: Plumbing.Root.handle",
+                       "internal-text Plumbing.Root.describe: Plumbing.Root.host_handle",
+                       "internal-text Plumbing.Root.to_string: Plumbing.Root.handle",
+                       "internal-text Plumbing.Tagged.to_string: Plumbing.Tagged.secret",
                        "id-result Plumbing.fd_result",
                        "id-result Plumbing.stream_pair",
                    },
@@ -891,6 +970,15 @@ NEURA_TEST(boundary, plumbing_of_the_public_library_is_internal) {
         "id-payload Ui.Wake.Completed(0)",
         // A test transport's next message ID.
         "id-field DnsTransport.MemoryTransport.wrong_id_next",
+        // Text that reads an internal member or a hidden ID-like field, and names only what the program knows:
+        // the window number Window.handle gives, the counts of streams this side opened, and the URL and CSS
+        // value the program passed to Std.Ui.url and to the CSS value functions of Std.Ui.
+        "internal-text Desktop.Call.to_string: Desktop.Call.window_handle",
+        "internal-text StreamId.StreamIdAllocator.to_string: StreamId.StreamIdAllocator.bidirectional_opened",
+        "internal-text StreamId.StreamIdAllocator.to_string: StreamId.StreamIdAllocator.unidirectional_opened",
+        "internal-text Ui.CssValue.to_string: Ui.CssValue.unit",
+        "internal-text Ui.CssValue.to_string: Ui.CssValue.value",
+        "internal-text Ui.Url.to_string: Ui.Url.text",
     };
     check_plumbing(found, wanted, "the public standard library");
 }

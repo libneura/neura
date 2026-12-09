@@ -27,8 +27,8 @@ export let Task = module (
         .Hidden
         export let join_selected = func(code: uint32) -> T => take<T>();
 
-        /// @brief Names the task and its identifier.
-        export override let to_string = func -> string => "Task(" + id.to_string() + ")";
+        /// @brief "Task(running)" or "Task(finished)".
+        export override let to_string = func -> string => "Task(" + (if (is_finished()) "finished" else "running") + ")";
     );
 
     let join_task = func<T>(task: uint64) -> T scheduler("join");

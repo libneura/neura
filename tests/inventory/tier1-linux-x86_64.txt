@@ -320,6 +320,7 @@ stdlib-crypto-core
 stdlib-crypto-core-generic-lock
 stdlib-crypto-core-lock
 stdlib-crypto-enclave
+stdlib-crypto-fuzz
 stdlib-crypto-hash
 stdlib-crypto-hybrid
 stdlib-crypto-kdf

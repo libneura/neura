@@ -95,6 +95,7 @@ export let HedgingFilter = module (
         };
 
         /// @brief Runs the request as described for the module.
+        /// @stub hedging a next service that is not a SpawnableService: its copies need a function to spawn
         export let apply = func(request: Req, next: Service<Req, Resp>) -> Result<Resp> {
             if (next !is spawnables.SpawnableService<Req, Resp>) {
                 return Result<Resp>.Err(errors.custom(UnsupportedCode,

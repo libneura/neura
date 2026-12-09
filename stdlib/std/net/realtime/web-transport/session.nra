@@ -15,7 +15,7 @@ import Std.Net.Realtime.WebTransport.Wire as wire;
 /// session's ID is the ID of the request stream. Streams are QUIC stream IDs (int64); the inherited `send` and
 /// `receive` carry datagrams. The request builder and validator, the settings and error codepoints, and the wire
 /// rules of `Std.Net.Realtime.WebTransport.Wire` are real, and so is the session logic over them. Moving bytes
-/// needs HTTP/3 over QUIC, which the runtime does not provide in 0.3.0: the private host-call wrappers
+/// needs HTTP/3 over QUIC, which the runtime does not provide in 0.3.1: the private host-call wrappers
 /// (`quic_*`, `h3_send_data`) and `connect` are stubs, so every session operation traps today. Validation
 /// failures are Custom errors with the code `webtransport.connect`.
 /// @see [Std.Net.Realtime.WebTransport.Session](https://github.com/libneura/neura/wiki/Stdlib-Net-Realtime-WebTransport-Session)
@@ -274,50 +274,50 @@ export let Session = module (
     /// @stub no HTTP/3 or QUIC transport in the runtime
     .NoDiscard
     export let connect = func(authority: string, path: string, origin: string) -> Result<WebTransportSession> {
-        trap_with_message("unsupported: Std.Net.Realtime.WebTransport.Session.connect is not implemented in Neura 0.3.0 (no HTTP/3 or QUIC transport in the runtime)");
+        trap_with_message("unsupported: Std.Net.Realtime.WebTransport.Session.connect is not implemented in Neura 0.3.1 (no HTTP/3 or QUIC transport in the runtime)");
     };
 
     /// @brief Host call: opens a locally initiated QUIC stream (`neura.net.quic_open_stream`, version 1).
     /// @stub no HTTP/3 or QUIC transport in the runtime
     let quic_open_stream = func(connection: int64, bidirectional: bool) -> Result<int64> {
-        trap_with_message("unsupported: Std.Net.Realtime.WebTransport.Session.quic_open_stream is not implemented in Neura 0.3.0 (no HTTP/3 or QUIC transport in the runtime)");
+        trap_with_message("unsupported: Std.Net.Realtime.WebTransport.Session.quic_open_stream is not implemented in Neura 0.3.1 (no HTTP/3 or QUIC transport in the runtime)");
     };
 
     /// @brief Host call: waits for the next peer-initiated QUIC stream (`neura.net.quic_accept_stream`, version 1).
     /// @stub no HTTP/3 or QUIC transport in the runtime
     let quic_accept_stream = func(connection: int64) -> Result<int64> {
-        trap_with_message("unsupported: Std.Net.Realtime.WebTransport.Session.quic_accept_stream is not implemented in Neura 0.3.0 (no HTTP/3 or QUIC transport in the runtime)");
+        trap_with_message("unsupported: Std.Net.Realtime.WebTransport.Session.quic_accept_stream is not implemented in Neura 0.3.1 (no HTTP/3 or QUIC transport in the runtime)");
     };
 
     /// @brief Host call: up to `max` bytes of a stream, empty at its end (`neura.net.quic_stream_read`, version 1).
     /// @stub no HTTP/3 or QUIC transport in the runtime
     let quic_stream_read = func(connection: int64, stream: int64, max: int) -> Result<uint8[list]> {
-        trap_with_message("unsupported: Std.Net.Realtime.WebTransport.Session.quic_stream_read is not implemented in Neura 0.3.0 (no HTTP/3 or QUIC transport in the runtime)");
+        trap_with_message("unsupported: Std.Net.Realtime.WebTransport.Session.quic_stream_read is not implemented in Neura 0.3.1 (no HTTP/3 or QUIC transport in the runtime)");
     };
 
     /// @brief Host call: writes every byte on a stream, then FIN when `fin` (`neura.net.quic_stream_write`, version 1).
     /// @stub no HTTP/3 or QUIC transport in the runtime
     let quic_stream_write = func(connection: int64, stream: int64, data: uint8[list], fin: bool) -> Result<Unit> {
-        trap_with_message("unsupported: Std.Net.Realtime.WebTransport.Session.quic_stream_write is not implemented in Neura 0.3.0 (no HTTP/3 or QUIC transport in the runtime)");
+        trap_with_message("unsupported: Std.Net.Realtime.WebTransport.Session.quic_stream_write is not implemented in Neura 0.3.1 (no HTTP/3 or QUIC transport in the runtime)");
     };
 
     /// @brief Host call: sends a QUIC DATAGRAM frame (`neura.net.quic_datagram_send`, version 1).
     /// @stub no HTTP/3 or QUIC transport in the runtime
     let quic_datagram_send = func(connection: int64, data: uint8[list]) -> Result<Unit> {
-        trap_with_message("unsupported: Std.Net.Realtime.WebTransport.Session.quic_datagram_send is not implemented in Neura 0.3.0 (no HTTP/3 or QUIC transport in the runtime)");
+        trap_with_message("unsupported: Std.Net.Realtime.WebTransport.Session.quic_datagram_send is not implemented in Neura 0.3.1 (no HTTP/3 or QUIC transport in the runtime)");
     };
 
     /// @brief Host call: the next QUIC DATAGRAM payload, `None` once the connection is closed (`neura.net.quic_datagram_receive`, version 1).
     /// @stub no HTTP/3 or QUIC transport in the runtime
     let quic_datagram_receive = func(connection: int64) -> Result<Optional<uint8[list]>> {
-        trap_with_message("unsupported: Std.Net.Realtime.WebTransport.Session.quic_datagram_receive is not implemented in Neura 0.3.0 (no HTTP/3 or QUIC transport in the runtime)");
+        trap_with_message("unsupported: Std.Net.Realtime.WebTransport.Session.quic_datagram_receive is not implemented in Neura 0.3.1 (no HTTP/3 or QUIC transport in the runtime)");
     };
 
     /// @brief Library call: writes an HTTP/3 DATA frame on a request stream (the HTTP/3 layer of
     /// `Std.Net.Http`, over `quic_stream_write`).
     /// @stub no HTTP/3 or QUIC transport in the runtime
     let h3_send_data = func(connection: int64, stream: int64, payload: uint8[list], fin: bool) -> Result<Unit> {
-        trap_with_message("unsupported: Std.Net.Realtime.WebTransport.Session.h3_send_data is not implemented in Neura 0.3.0 (no HTTP/3 or QUIC transport in the runtime)");
+        trap_with_message("unsupported: Std.Net.Realtime.WebTransport.Session.h3_send_data is not implemented in Neura 0.3.1 (no HTTP/3 or QUIC transport in the runtime)");
     };
 
     /// @brief The value of the field, or the empty string.

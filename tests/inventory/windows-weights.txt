@@ -189,6 +189,7 @@ stdlib-net-uri 30  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 app-html-typed 29  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 c-import-windows-coff 29  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 nir-link 29  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
+stdlib-crypto-fuzz 20  # estimate: not yet measured on Windows; 6 s on Linux
 nir-library-identity 5  # estimate: not yet measured on Windows (about 0.5 s on Linux, 14 neura runs)
 nir-core-roundtrip 20  # estimate: not yet measured on Windows (24 neura runs)
 migration-listings 60  # estimate: not yet measured on Windows (five checker runs, about 40 neura runs)

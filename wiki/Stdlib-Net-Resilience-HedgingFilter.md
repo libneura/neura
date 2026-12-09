@@ -26,19 +26,19 @@ The following public declarations are taken from the module source; each links t
   A hedging filter. Traps with "invalid argument: <name>" unless 1 <= percentile <= 100 and min_samples >= 1.
 - **HedgingFilter.HedgingFilter** · [`export let hedge_delay = func -> optional.Optional<durations.Duration>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/hedging-filter.nra#L86)
   The hedge delay now: the window's percentile, or None while it holds fewer than `min_samples` or when the percentile is zero (a zero delay would hedge every request). Tagged `.NoDiscard`.
-- **HedgingFilter.HedgingFilter** · [`export let apply = func(request: Req, next: Service<Req, Resp>) -> Result<Resp>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/hedging-filter.nra#L98)
+- **HedgingFilter.HedgingFilter** · [`export let apply = func(request: Req, next: Service<Req, Resp>) -> Result<Resp>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/hedging-filter.nra#L99)
   Runs the request as described for the module.
-- **HedgingFilter.HedgingFilter** · [`export let hedges = func -> int64`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/hedging-filter.nra#L117)
+- **HedgingFilter.HedgingFilter** · [`export let hedges = func -> int64`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/hedging-filter.nra#L118)
   Backup requests sent so far.
-- **HedgingFilter.HedgingFilter** · [`export let backup_wins = func -> int64`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/hedging-filter.nra#L120)
+- **HedgingFilter.HedgingFilter** · [`export let backup_wins = func -> int64`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/hedging-filter.nra#L121)
   Requests whose backup answered first, so far.
-- **HedgingFilter.HedgingFilter** · [`export let latencies = func -> windows.LatencyWindow`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/hedging-filter.nra#L123)
+- **HedgingFilter.HedgingFilter** · [`export let latencies = func -> windows.LatencyWindow`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/hedging-filter.nra#L124)
   The latency window.
-- **HedgingFilter.HedgingFilter** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/hedging-filter.nra#L126)
+- **HedgingFilter.HedgingFilter** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/hedging-filter.nra#L127)
   Text such as "HedgingFilter(p95, 3 hedges)".
-- **HedgingFilter** · [`export let of = func<Req, Resp>(window: int, percentile: int, min_samples: int, budget: budgets.RetryBudget, clock: Clock) -> HedgingFilter<Req, Resp>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/hedging-filter.nra#L197)
+- **HedgingFilter** · [`export let of = func<Req, Resp>(window: int, percentile: int, min_samples: int, budget: budgets.RetryBudget, clock: Clock) -> HedgingFilter<Req, Resp>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/hedging-filter.nra#L198)
   A filter hedging at percentile `percentile` of the last `window` latencies once it holds `min_samples`, with backups bounded by `budget`, sending backups to the same function. Tagged `.NoDiscard`.
-- **HedgingFilter** · [`export let with_replica = func<Req, Resp>(window: int, percentile: int, min_samples: int, budget: budgets.RetryBudget, clock: Clock, replica: func(Req) -> Result<Resp>) -> HedgingFilter<Req, Resp>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/hedging-filter.nra#L204)
+- **HedgingFilter** · [`export let with_replica = func<Req, Resp>(window: int, percentile: int, min_samples: int, budget: budgets.RetryBudget, clock: Clock, replica: func(Req) -> Result<Resp>) -> HedgingFilter<Req, Resp>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/hedging-filter.nra#L205)
   As `of`, sending backups to `replica`. Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 

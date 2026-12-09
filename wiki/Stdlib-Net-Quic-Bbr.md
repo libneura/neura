@@ -18,7 +18,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Bbr** · [`export let bbr3 = func(max_datagram_size: int64) -> Result<CongestionController>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/bbr.nra#L17)
+- **Bbr** · [`export let bbr3 = func(max_datagram_size: int64) -> Result<CongestionController>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/bbr.nra#L18)
   A BBRv3 controller for a path with this maximum datagram size: always `Err` with `IoErrorKind.Unsupported`, naming the two reasons. Before 0.3.1 it trapped. Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 

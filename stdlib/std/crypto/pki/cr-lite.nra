@@ -33,6 +33,12 @@ export let CrLite = module (
     .Since("0.3.0")
     export let Decision = enum (Revoked, NotRevoked, NotCovered);
 
+    /// @brief The most hash functions a layer may use. filter-cascade gives a layer ceil(log2(1 / p)) functions for
+    /// a false-positive rate p, so 32 stands for p = 2^-32, far below any rate a cascade is built with; a lookup
+    /// then derives at most 32 indices in each of at most 255 layers.
+    .Since("0.3.1")
+    export const MaxHashCount: int = 32;
+
     /// @brief One Bloom filter layer.
     .[Final, Since("0.3.0")]
     export let BloomLayer = class (
@@ -247,8 +253,9 @@ export let CrLite = module (
         Result<T>.Err(Error.Parse { kind: ParseErrorKind.Syntax, offset: offset, message: message });
 
     /// @brief Parses a cascade. A version other than 1 or 2, an inverted flag other than 0 or 1, a layer whose bits
-    /// run past the input, a layer of 0 bits, irregular layer numbers, mixed hash algorithms, an unknown algorithm,
-    /// or no layer at all is a `Parse` error.
+    /// run past the input, a layer of 0 bits, a layer with no hash function or more than `MaxHashCount`, irregular
+    /// layer numbers (a layer number is one byte, so there are at most 255 layers), mixed hash algorithms, an
+    /// unknown algorithm, or no layer at all is a `Parse` error.
     .[NoDiscard, Since("0.3.0")]
     export let parse = func(bytes: uint8[list]) -> Result<FilterCascade> {
         if (bytes.length < 2) {
@@ -300,6 +307,9 @@ export let CrLite = module (
             }
             if (size == 0) {
                 return fail<FilterCascade>(at + 1, "a layer must have at least one bit");
+            }
+            if (hashes == 0 || hashes > (MaxHashCount as uint32)) {
+                return fail<FilterCascade>(at + 5, "a layer must use 1 to 32 hash functions");
             }
             last byte_count = ((size as uint64) + 7) / 8;
             if (byte_count > ((bytes.length - at - 10) as uint64)) {

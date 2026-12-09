@@ -155,6 +155,8 @@ Char char
      "true false true 2\n2 0\ncd 4\n"),
 }
 
+# Neura has no hexadecimal integer literal: 55296 is 0xD800, 57343 0xDFFF
+# and 1114112 0x110000.
 TRAPS = {'surrogate-low': 55296, 'surrogate-high': 57343, 'above-maximum': 1114112}
 
 
@@ -194,13 +196,20 @@ class CharacterTests(unittest.TestCase):
     def test_traps(self):
         for name, value in TRAPS.items():
             with self.subTest(trap=name):
-                body = f'        let u: uint32 = {value};\n        console.print_line((u as char).to_string());\n'
+                # The value is known only at run time, so the conversion is
+                # not folded; the line printed first shows the program ran
+                # up to it, and nothing after it.
+                body = (f'        let u: uint32 = (args.length as uint32) + {value};\n'
+                        '        console.print_line("before " + u.to_string());\n'
+                        '        console.print_line((u as char).to_string());\n'
+                        '        console.print_line("after");\n')
                 for image in self.images(name, body):
                     for run in RUNS:
                         result = self.neura('run', *run, image, check=False)
                         self.assertNotEqual(result.returncode, 0, f'{image} {run}')
-                        self.assertEqual(result.stdout, '')
-                        self.assertIn('invalid argument: not a Unicode scalar value', result.stderr)
+                        self.assertEqual(result.stdout.replace('\r\n', '\n'), f'before {value}\n', f'{image} {run}')
+                        self.assertIn('trap: explicit program failure', result.stderr, f'{image} {run}')
+                        self.assertIn('invalid argument: not a Unicode scalar value', result.stderr, f'{image} {run}')
 
     def test_nir_version(self):
         def minor(name, body):

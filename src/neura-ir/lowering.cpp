@@ -38,6 +38,7 @@
 #include "tooling/json.hpp"
 #include "util/sha256.hpp"
 #include "util/source_map.hpp"
+#include "util/work_counts.hpp"
 #include "util/suggest.hpp"
 
 #include <algorithm>
@@ -1540,7 +1541,10 @@ void Lowering::check_import_items(const Declaration& decl, SymbolId owner) {
         std::vector<SymbolId> modules;
         if (const auto found = entries_[owner].promoted_by_item.find(&item);
             found != entries_[owner].promoted_by_item.end())
-            for (const auto index : found->second) modules.push_back(entries_[owner].promoted_names[index].module);
+            for (const auto index : found->second) {
+                work::add(work::Count::ImportNamesRead);
+                modules.push_back(entries_[owner].promoted_names[index].module);
+            }
         bool exported = false;
         bool hidden = false;
         for (const auto module : modules) {
@@ -1641,6 +1645,7 @@ SymbolId Lowering::find_unrecorded(std::string_view name, const Context& context
         if (const auto found = entries_[scope].promoted_by_name.find(name);
             found != entries_[scope].promoted_by_name.end())
             for (const auto index : found->second) {
+                work::add(work::Count::ImportNamesRead);
                 const auto& selected = entries_[scope].promoted_names[index];
                 sources.emplace_back(selected.module, selected.member);
             }
@@ -4779,6 +4784,7 @@ IrNode Lowering::concatenation_assignment(const Statement& stmt, Context& contex
 
 IrNode Lowering::expression(const Expr& expr, Context& context, const IrType* expected, bool call_argument,
                             ValueUse use) {
+    work::add(work::Count::LoweredExpressions);
     if (expr.reference_mark && lowering_mark_ != &expr) {
         // A '&' counts as reached only when what it marks has lowered: one
         // whose own expression fails has no note, so the error stands alone.

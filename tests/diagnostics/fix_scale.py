@@ -1,11 +1,21 @@
 #!/usr/bin/env python3
-"""Checks and fixes take time linear in the number of sites.
+"""Checks and fixes do work linear in the number of sites.
 
-Generates each program here, at 16,000 and at 64,000 sites, and checks that
-the larger takes less than eight times as long as the smaller: a pass that is
-linear takes about four times as long, and one that compares each site with
-every other takes about sixteen. Each size runs twice and its faster run
-counts. The programs:
+Generates each program here at three sizes, n, 2n and 4n sites, and runs
+`neura check` (or `neura check --fix`) on each with NEURA_TEST_WORK_COUNTS
+set, so that the compiler reports exact counts of the units of work the
+cases below once did in time quadratic or worse (util/work_counts.hpp):
+expressions lowered, `import { ... }` names read, diagnostics compared to
+drop a repeat, edits tested for a conflict, characters written to apply
+edits, characters of a line measured to print a diagnostic, and type key
+characters and type nodes built. For each count, with c(n), c(2n) and c(4n),
+the growth from 2n to 4n must be at most twice the growth from n to 2n,
+plus a small allowance: a linear count grows by exactly twice as much, one
+of n log n by twice as much and 2n more, and a quadratic one by four times
+as much. Counts are exact, so the result does not depend on the machine or
+its load; work the counts leave out is not checked. Names and numbers in the
+programs have a fixed width, so that a count of characters grows with the
+sites alone. The programs:
 
   * calls that bind a place as a reference, written with '&': a valid
     program, which `neura check` accepts, whatever notes lowering keeps of
@@ -14,7 +24,7 @@ counts. The programs:
     marks, and the fixed file checks clean;
   * the statement `t ..= a .. a;` (E0287 at each), which `neura check --fix`
     writes with '+=' and '+', and the fixed file checks clean;
-  * a '+' chain of 1,000 and of 4,000 operands (the syntax allows 4,096
+  * a '+' chain of 1,000, 2,000 and 4,000 operands (the syntax allows 4,096
     levels) whose first operand is an error, an unknown name or an optional
     access whose receiver's wrapper the loader adds on demand: each level
     of the chain once asked whether its failed operand was an `any` by
@@ -29,18 +39,18 @@ counts. The programs:
     reports, each with its fix, and which `neura check --fix` writes as byte
     literals, after which the file checks clean. A diagnostic shows the line
     that holds its literal, so on one line of n literals a renderer that
-    walks the line for each takes time n squared; those two shapes compare
-    8,000 sites with 32,000, where that would take minutes rather than hours;
-  * `import { ... } from M;` listing 4,000 and 16,000 exports of a module,
-    with and without `as`, and a use of each listed name: a valid program.
+    measures the line for each measures n squared characters;
+  * `import { ... } from M;` listing 4,000, 8,000 and 16,000 exports of a
+    module, with and without `as`, and a use of each listed name: a valid
+    program.
 
-It also checks a literal and a pattern nested 500 and 2,000 deep: an
+It also checks a literal and a pattern nested 500, 1,000 and 2,000 deep: an
 array, a one-tuple, and a one-tuple pattern that a match takes apart. Each
 level's type holds every level inside it, and the stages copy each node's
-type, so these take time quadratic in the depth: the deeper must take less
-than 32 times as long as the shallower. Sixteen is quadratic, and 64 is
-cubic, as checking each level's type by copying or keying the whole of it
-at each of its own levels was.
+type, so these do work quadratic in the depth: the growth from 1,000 to
+2,000 must be at most four times the growth from 500 to 1,000, plus the
+allowance. Eight times is cubic, as checking each level's type by copying or
+keying the whole of it at each of its own levels was.
 
 It also checks that `neura check --fix` writes the fix of a character
 literal in a statement that completed, beside one in a statement that
@@ -50,15 +60,29 @@ Usage: fix_scale.py <neura>
 """
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 import tempfile
-import time
 from pathlib import Path
 
 SMALL = 16_000
-LARGE = 64_000
-RATIO = 8.0
+# The growth beyond its linear (or quadratic) share that a count may have:
+# a hundredth of its first growth, and at least 16 units for a count that
+# barely grows. A count of n log n exceeds its share by about 2/log2(n) of
+# its first growth, an eighth at 16,000 sites.
+ALLOWANCE = 0.01
+ALLOWANCE_UNITS = 16
+
+
+def name(i: int) -> str:
+    """A fixed-width suffix for the i-th site."""
+    return f"{i:06d}"
+
+
+def number(i: int) -> int:
+    """A fixed-width integer literal for the i-th site."""
+    return 1_000_000 + i
 
 
 def calls(n: int, mark: str) -> str:
@@ -76,17 +100,17 @@ def error_chain(n: int, first: str) -> str:
 
 
 def arrays(n: int) -> str:
-    return ("let run = func() -> int32 {\n" + "".join(f"    let a{i}: int32[] = [{i}, 1];\n" for i in range(n)) +
+    return ("let run = func() -> int32 {\n" + "".join(f"    let a{name(i)}: int32[] = [{number(i)}, 1];\n" for i in range(n)) +
             "    return 0;\n};\n")
 
 
 def nested_arrays(n: int) -> str:
-    return "let xs: int32[][] = [" + ", ".join(f"[{i}]" for i in range(n)) + "];\n"
+    return "let xs: int32[][] = [" + ", ".join(f"[{number(i)}]" for i in range(n)) + "];\n"
 
 
 def bracket_tuples(n: int) -> str:
     return ("let run = func() -> int32 {\n" +
-            "".join(f"    let a{i}: (int32, int32) = [{i}, 1];\n" for i in range(n)) + "    return 0;\n};\n")
+            "".join(f"    let a{name(i)}: (int32, int32) = [{number(i)}, 1];\n" for i in range(n)) + "    return 0;\n};\n")
 
 
 def nested_array(n: int) -> str:
@@ -108,7 +132,7 @@ def nested_pattern(n: int) -> str:
 
 
 def characters(n: int) -> str:
-    return "let f = func() {\n" + "".join(f"    let a{i}: int32 = 'A';\n" for i in range(n)) + "};\n"
+    return "let f = func() {\n" + "".join(f"    let a{name(i)}: int32 = 'A';\n" for i in range(n)) + "};\n"
 
 
 def character_list(n: int) -> str:
@@ -125,76 +149,84 @@ def listed_imports(directory: Path, n: int, alias: bool) -> str:
     program, whose names lowering finds without a scan of the list."""
     module = f"Listed{n}"
     (directory / f"listed{n}.nra").write_text(
-        f"let {module} = module (\n" + "".join(f"    export let f{i} = func() -> int32 => {i};\n" for i in range(n)) +
+        f"let {module} = module (\n" + "".join(f"    export let f{name(i)} = func() -> int32 => {number(i)};\n" for i in range(n)) +
         ");\n", encoding="utf-8")
     bound = "g" if alias else "f"
-    return ("import { " + ", ".join(f"f{i} as g{i}" if alias else f"f{i}" for i in range(n)) + f" }} from {module};\n" +
-            "let run = func() -> int32 {\n" + "".join(f"    let v{i} = {bound}{i}();\n" for i in range(n)) +
+    return ("import { " + ", ".join(f"f{name(i)} as g{name(i)}" if alias else f"f{name(i)}" for i in range(n)) + f" }} from {module};\n" +
+            "let run = func() -> int32 {\n" + "".join(f"    let v{name(i)} = {bound}{name(i)}();\n" for i in range(n)) +
             "    return 0;\n};\n")
 
 
-def timed(arguments: list[str]) -> tuple[int, float]:
-    start = time.monotonic()
-    result = subprocess.run(arguments, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=600)
-    return result.returncode, time.monotonic() - start
+def counted(arguments: list[str], directory: Path, name: str) -> tuple[subprocess.CompletedProcess, dict[str, int]]:
+    """Runs `arguments` with the work counts on; its result and the counts."""
+    path = directory / f"{name}.counts"
+    environment = dict(os.environ, NEURA_TEST_WORK_COUNTS=str(path))
+    result = subprocess.run(arguments, capture_output=True, text=True, timeout=600, env=environment)
+    counts = {}
+    if path.exists():
+        for line in path.read_text(encoding="utf-8").splitlines():
+            key, value = line.split()
+            counts[key] = int(value)
+    return result, counts
 
 
 def measure(neura: str, directory: Path, name: str, source, fix: bool, problems: list[str],
-            error: str = "") -> float:
-    best = None
-    for attempt in range(2):
-        path = directory / f"{name}-{attempt}.nra"
-        path.write_text(source, encoding="utf-8")
-        if error:
-            start = time.monotonic()
-            result = subprocess.run([neura, "check", str(path)], capture_output=True, text=True, timeout=600)
-            seconds = time.monotonic() - start
-            if f"error[{error}]" not in result.stderr:
-                problems.append(f"{name}: expected {error}: {result.stderr[:400]}")
-            best = seconds if best is None else min(best, seconds)
-            continue
-        status, seconds = timed([neura, "check", "--fix", str(path)] if fix else [neura, "check", str(path)])
-        if status != 0:
-            problems.append(f"{name}: check{' --fix' if fix else ''} exited {status}")
-        if fix:
-            after = subprocess.run([neura, "check", str(path)], capture_output=True, text=True, timeout=600)
-            if after.returncode != 0:
-                problems.append(f"{name}: the fixed file does not check clean: {after.stderr[:400]}")
-        best = seconds if best is None else min(best, seconds)
-    return best
+            error: str = "") -> dict[str, int]:
+    path = directory / f"{name}.nra"
+    path.write_text(source, encoding="utf-8")
+    command = [neura, "check", "--fix", str(path)] if fix else [neura, "check", str(path)]
+    result, counts = counted(command, directory, name)
+    if error:
+        if f"error[{error}]" not in result.stderr:
+            problems.append(f"{name}: expected {error}: {result.stderr[:400]}")
+    elif result.returncode != 0:
+        problems.append(f"{name}: check{' --fix' if fix else ''} exited {result.returncode}")
+    if fix:
+        after = subprocess.run([neura, "check", str(path)], capture_output=True, text=True, timeout=600)
+        if after.returncode != 0:
+            problems.append(f"{name}: the fixed file does not check clean: {after.stderr[:400]}")
+    return counts
 
 
-def reported(neura: str, directory: Path, name: str, source: str, sites: int, problems: list[str]) -> float:
+def reported(neura: str, directory: Path, name: str, source: str, sites: int, problems: list[str]) -> dict[str, int]:
     """`neura check` of a file with `sites` retired character literals: it fails with E0290 at each, and no other
     error."""
-    best = None
-    for attempt in range(2):
-        path = directory / f"{name}-{attempt}.nra"
-        path.write_text(source, encoding="utf-8")
-        start = time.monotonic()
-        result = subprocess.run([neura, "check", "--color=never", str(path)], capture_output=True, text=True,
-                                timeout=600)
-        seconds = time.monotonic() - start
-        found = result.stderr.count("error[E0290]")
-        if result.returncode != 1 or found != sites or result.stderr.count("error[") != sites:
-            problems.append(f"{name}: check exited {result.returncode} with {found} of {sites} E0290 errors")
-        best = seconds if best is None else min(best, seconds)
-    return best
+    path = directory / f"{name}.nra"
+    path.write_text(source, encoding="utf-8")
+    result, counts = counted([neura, "check", "--color=never", str(path)], directory, name)
+    found = result.stderr.count("error[E0290]")
+    if result.returncode != 1 or found != sites or result.stderr.count("error[") != sites:
+        problems.append(f"{name}: check exited {result.returncode} with {found} of {sites} E0290 errors")
+    return counts
+
+
+def grows(name: str, sizes: tuple[int, int, int], counts: list[dict[str, int]], factor: int,
+          problems: list[str]) -> None:
+    """Each count grows from the middle size to the largest by at most `factor` times its growth from the
+    smallest to the middle (2 for linear work, 4 for quadratic), plus the allowance."""
+    if not counts[0] or not any(counts[0].values()):
+        problems.append(f"{name}: the compiler reported no work counts")
+        return
+    for key in counts[0]:
+        first, middle, last = (count.get(key, 0) for count in counts)
+        growth, then = middle - first, last - middle
+        bound = factor * growth + max(ALLOWANCE_UNITS, int(ALLOWANCE * growth))
+        if first or middle or last:
+            print(f"{name}: {key} {first} / {middle} / {last} at {sizes[0]} / {sizes[1]} / {sizes[2]}, "
+                  f"growth {growth} then {then} (at most {bound})")
+        if then > bound:
+            problems.append(f"{name}: {key} grew by {then} from {sizes[1]} to {sizes[2]}, more than {factor} times "
+                            f"its growth of {growth} from {sizes[0]} to {sizes[1]}")
 
 
 def compare(neura: str, directory: Path, name: str, make, fix: bool, problems: list[str],
-            sizes: tuple[int, int] = (SMALL, LARGE), error: str = "", errors: bool = False) -> None:
-    low, high = sizes
+            smallest: int = SMALL, error: str = "", errors: bool = False) -> None:
+    sizes = (smallest, 2 * smallest, 4 * smallest)
     if errors:
-        small = reported(neura, directory, f"{name}-{low}", make(low), low, problems)
-        large = reported(neura, directory, f"{name}-{high}", make(high), high, problems)
+        counts = [reported(neura, directory, f"{name}-{n}", make(n), n, problems) for n in sizes]
     else:
-        small = measure(neura, directory, f"{name}-{low}", make(low), fix, problems, error)
-        large = measure(neura, directory, f"{name}-{high}", make(high), fix, problems, error)
-    ratio = large / max(small, 1e-3)
-    print(f"{name}: {low} sites {small:.2f} s, {high} sites {large:.2f} s, ratio {ratio:.1f}")
-    if ratio >= RATIO:
-        problems.append(f"{name}: {high} sites take {ratio:.1f} times as long as {low}, not about four")
+        counts = [measure(neura, directory, f"{name}-{n}", make(n), fix, problems, error) for n in sizes]
+    grows(name, sizes, counts, 2, problems)
 
 
 def abandoned_sibling(neura: str, directory: Path, problems: list[str]) -> None:
@@ -221,47 +253,44 @@ def main() -> int:
         directory = Path(scratch)
         compare(neura, directory, "marked-calls", lambda n: calls(n, "&"), False, problems)
         compare(neura, directory, "unmarked-calls-fix", lambda n: calls(n, ""), True, problems)
-        fixed = directory / f"unmarked-calls-fix-{SMALL}-0.nra"
+        fixed = directory / f"unmarked-calls-fix-{SMALL}.nra"
         if fixed.read_text(encoding="utf-8").count("bump(&count);") != SMALL:
             problems.append("unmarked-calls-fix: the fix did not mark every call")
         compare(neura, directory, "append-fix", appends, True, problems)
         compare(neura, directory, "error-chain", lambda n: error_chain(n, "missing"), False, problems,
-                (1_000, 4_000), "E0304")
+                1_000, "E0304")
         compare(neura, directory, "restart-chain",
                 lambda n: error_chain(n, '(n.checked_add(1)?.to_string() ?? "x")'), False, problems,
-                (1_000, 4_000), "E0494")
-        fixed = directory / f"append-fix-{SMALL}-0.nra"
+                1_000, "E0494")
+        fixed = directory / f"append-fix-{SMALL}.nra"
         if fixed.read_text(encoding="utf-8").count("t += a + a;") != SMALL:
             problems.append("append-fix: the fix did not rewrite every statement")
         compare(neura, directory, "arrays", arrays, False, problems)
         compare(neura, directory, "nested-arrays", nested_arrays, False, problems)
         compare(neura, directory, "bracket-tuples-fix", bracket_tuples, True, problems)
-        fixed = directory / f"bracket-tuples-fix-{SMALL}-0.nra"
+        fixed = directory / f"bracket-tuples-fix-{SMALL}.nra"
         if fixed.read_text(encoding="utf-8").count(", 1);") != SMALL:
             problems.append("bracket-tuples-fix: the fix did not rewrite every literal")
         for name, make in (("nested-array", nested_array), ("nested-tuple", nested_tuple),
                            ("nested-pattern", nested_pattern)):
-            shallow = measure(neura, directory, f"{name}-500", make(500), False, problems)
-            deep = measure(neura, directory, f"{name}-2000", make(2000), False, problems)
-            ratio = deep / max(shallow, 1e-3)
-            print(f"{name}: depth 500 {shallow:.2f} s, depth 2000 {deep:.2f} s, ratio {ratio:.1f}")
-            if ratio >= 32.0:
-                problems.append(f"{name}: depth 2000 takes {ratio:.1f} times as long as depth 500, not about 16")
-        lines = (8_000, 32_000)
+            depths = (500, 1_000, 2_000)
+            counts = [measure(neura, directory, f"{name}-{depth}", make(depth), False, problems) for depth in depths]
+            grows(name, depths, counts, 4, problems)
+        lines = 8_000
         compare(neura, directory, "characters", characters, False, problems, errors=True)
         compare(neura, directory, "character-list", character_list, False, problems, lines, errors=True)
         compare(neura, directory, "character-holes", character_holes, False, problems, lines, errors=True)
         compare(neura, directory, "characters-fix", characters, True, problems)
-        fixed = directory / f"characters-fix-{SMALL}-0.nra"
+        fixed = directory / f"characters-fix-{SMALL}.nra"
         if fixed.read_text(encoding="utf-8").count("= b'A' as int32;") != SMALL:
             problems.append("characters-fix: the fix did not rewrite every literal")
         compare(neura, directory, "character-list-fix", character_list, True, problems, lines)
         compare(neura, directory, "character-holes-fix", character_holes, True, problems, lines)
         abandoned_sibling(neura, directory, problems)
         compare(neura, directory, "listed-imports", lambda n: listed_imports(directory, n, False), False, problems,
-                (4_000, 16_000))
+                4_000)
         compare(neura, directory, "listed-import-aliases", lambda n: listed_imports(directory, n, True), False,
-                problems, (4_000, 16_000))
+                problems, 4_000)
     for problem in problems:
         print(f"FAIL: {problem}")
     return 1 if problems else 0

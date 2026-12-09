@@ -569,6 +569,7 @@ add_library(neura_compiler STATIC
     src/ir-optimization/value_passes.cpp
     src/backend/converter.cpp
     src/util/source_map.cpp
+    src/util/work_counts.cpp
     src/tooling/analysis.cpp
     src/tooling/lsp.cpp
     src/tooling/formatter.cpp
@@ -2307,9 +2308,11 @@ if(BUILD_TESTING AND NEURA_SDK)
     add_test(NAME nesting-limits COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/diagnostics/nesting_limits.py" "$<TARGET_FILE:neura>" --tools)
     set_tests_properties(nesting-limits PROPERTIES TIMEOUT 600)
-    # Checks and fixes take time linear in the number of sites: '&' marks,
-    # E0286, E0287 and E0288 fixes, and array literals at 16,000 and 64,000 sites;
-    # and literals and patterns nested 500 and 2,000 deep, in time quadratic in the depth.
+    # Checks and fixes do work linear in the number of sites, counted exactly by
+    # the compiler (util/work_counts.hpp) at three sizes: '&' marks, E0286, E0287
+    # and E0288 fixes, character literals, listed imports and array literals; and
+    # literals and patterns nested 500, 1,000 and 2,000 deep, in work quadratic in
+    # the depth.
     add_test(NAME diagnostics-fix-scale COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/diagnostics/fix_scale.py" "$<TARGET_FILE:neura>")
     set_tests_properties(diagnostics-fix-scale PROPERTIES TIMEOUT 900)

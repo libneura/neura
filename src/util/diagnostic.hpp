@@ -2,6 +2,8 @@
 
 #include "deep_stack.hpp"
 
+#include "util/work_counts.hpp"
+
 #include <algorithm>
 #include <cstddef>
 #include <map>
@@ -288,6 +290,7 @@ public:
             const auto [found, added] = index.try_emplace(std::move(key), kept.size());
             const bool repeated = !added;
             if (repeated) {
+                work::add(work::Count::DiagnosticsCompared);
                 const auto k = found->second;
                 auto& earlier = kept[k];
                 if (pinned_[i]) kept_pinned[k] = true;

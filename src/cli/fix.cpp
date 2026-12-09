@@ -1,6 +1,7 @@
 #include "fix.hpp"
 
 #include "tooling/json.hpp"
+#include "util/work_counts.hpp"
 
 #include <algorithm>
 #include <iterator>
@@ -43,6 +44,7 @@ bool below(const fs::path& path, const fs::path& root) {
 } // namespace
 
 bool conflicts(const DiagnosticEdit& a, const DiagnosticEdit& b) {
+    work::add(work::Count::FixConflictTests);
     if (a.span.file != b.span.file) return false;
     if (a.span.offset == b.span.offset && a.span.length == b.span.length && a.replacement == b.replacement) return false;
     const auto a_end = a.span.offset + a.span.length;

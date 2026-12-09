@@ -9,6 +9,7 @@
 #include "law_program.hpp"
 #include "attributes.hpp"
 #include "tags.hpp"
+#include "util/work_counts.hpp"
 
 #include <algorithm>
 #include <utility>
@@ -65,6 +66,7 @@ void append_type_key(std::string& key, const IrType& type) {
 std::string type_key(const IrType& type) {
     std::string key;
     append_type_key(key, type);
+    work::add(work::Count::TypeKeyCharacters, key.size());
     return key;
 }
 

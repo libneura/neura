@@ -5,6 +5,7 @@ import json
 import os
 import pathlib
 import queue
+import re
 import subprocess
 import sys
 import tempfile
@@ -1358,6 +1359,21 @@ let App = module:program.Entry (
             self.assertIn('parked: select of receive', result.stderr)
             self.assertIn('    App.main at parked.nra:8:13\n', result.stderr)
             self.assertNotIn('parked.nra:9:', result.stderr)
+        # Without a source map the frame names the select's block, the one
+        # the source map places on the select's line.
+        bare = self.root / 'parked-bare.nvr'
+        subprocess.run([str(NEURA), 'build', '--no-source-map', str(path), '-o', str(bare)], check=True,
+                       capture_output=True)
+        result = subprocess.run([str(NEURA), 'run', str(bare)], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 134)
+        found = re.search(r'\n    (?:App\.main at )?function (\d+) block (\d+)\n', result.stderr)
+        self.assertTrue(found, result.stderr)
+        shown = subprocess.run([str(NEURA), 'inspect-image', '--json', str(image)], check=True,
+                               capture_output=True, text=True)
+        functions = json.loads(shown.stdout)['functions']
+        function = next(item for item in functions if item['id'] == int(found.group(1)))
+        block = next(item for item in function['blocks'] if item['id'] == int(found.group(2)))
+        self.assertEqual((block['source']['line'], block['source']['column']), (8, 13))
 
     DO_WHILE = """import Std.Io.Console as console;
 import Std.Program as program;

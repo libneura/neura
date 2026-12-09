@@ -148,7 +148,8 @@ export let Session = module (
     /// until the runtime provides QUIC: `open_stream` writes the stream header (`Wire.uni_stream_header` or
     /// `Wire.bidi_stream_header`), `accept_stream` reads and checks it, `send` and `receive` frame datagrams
     /// with the quarter stream ID (datagrams of other sessions are skipped), and `close_with` sends the
-    /// WT_CLOSE_SESSION capsule on the request stream and finishes it.
+    /// WT_CLOSE_SESSION capsule on the request stream and finishes it. Its constructor is internal, and no
+    /// library function makes a session yet.
     .[Final, NotThreadSafe]
     export let WebTransportSession = class implements MultiplexedTransport<int64, uint8[list]> (
         /// @brief The host handle of the QUIC connection.
@@ -160,6 +161,7 @@ export let Session = module (
 
         /// @brief A session with the given ID on a QUIC connection handle. An ID that is not a client-initiated
         /// bidirectional stream ID traps with "invalid argument: session id".
+        .Internal
         export let init = func(handle: int64, id: int64, client: bool) {
             if (!wire.is_valid_session_id(id)) {
                 trap_with_message("invalid argument: session id");

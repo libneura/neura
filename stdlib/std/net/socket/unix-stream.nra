@@ -24,6 +24,7 @@ import * from Std.Core.Unit;
 .Since("0.3.0")
 export let UnixStream = module (
     /// @brief One connected Unix-domain stream.
+    /// Made by `connect` of this module and `UnixListener.accept`; its constructor is internal.
     .[Final, NoDiscard(reason: "a socket must be closed"), NotThreadSafe]
     export let UnixStream = class implements StreamSocket<UnixAddr> (
         /// @brief The host's socket ID.
@@ -40,6 +41,7 @@ export let UnixStream = module (
         let open_now: bool = true;
 
         /// @brief Use `connect` or `UnixListener.accept`; the handle comes from the library.
+        .Internal
         export let init = func(opened: socket.Handle, dialed: Optional<UnixAddr>, local: Optional<UnixAddr>) {
             id = opened.id;
             label = opened.address;

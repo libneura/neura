@@ -13,15 +13,12 @@ The following public declarations are taken from the module source; each links t
   Randomized or identity preparation, each with a 48-byte or zero-byte salt. Since 0.3.0.
 - **RsaBlindSignature** · [`export let BlindRequest = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/rsa-blind-signature.nra#L42)
   A blinded request and its private, one-use unblinding state. Tagged `.Final`, `.NotThreadSafe`. Since 0.3.0.
-- **RsaBlindSignature.BlindRequest** · [`export let init = func(message: uint8[list], factor_inverse: uint8[list], issuer: rsa.RsaPublicKey, variant: Variant)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/rsa-blind-signature.nra#L49)
 - **RsaBlindSignature.BlindRequest** · [`export let message = func -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/rsa-blind-signature.nra#L60)
   A copy of the modulus-width message to send to the signer. Tagged `.NoDiscard`. Since 0.3.0.
 - **RsaBlindSignature.BlindRequest** · [`export let is_wiped = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/rsa-blind-signature.nra#L65)
   Whether the private inverse has been wiped or consumed. Tagged `.NoDiscard`. Since 0.3.0.
 - **RsaBlindSignature.BlindRequest** · [`export let wipe = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/rsa-blind-signature.nra#L70)
   Wipes the storage holding the inverse. Since 0.3.0.
-- **RsaBlindSignature.BlindRequest** · [`export let matches = func(issuer: rsa.RsaPublicKey, variant: Variant) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/rsa-blind-signature.nra#L73)
-- **RsaBlindSignature.BlindRequest** · [`export let consume = func(limbs: int) -> uint32[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/rsa-blind-signature.nra#L77)
 - **RsaBlindSignature.BlindRequest** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/rsa-blind-signature.nra#L86)
   A fixed placeholder for the request and inverse. Since 0.3.0.
 - **RsaBlindSignature** · [`export let Client = class implements Verifier<rsa.RsaPublicKey, uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/advanced/rsa-blind-signature.nra#L92)

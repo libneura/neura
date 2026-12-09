@@ -17,7 +17,6 @@ The following public declarations are taken from the module source; each links t
   The key's version under this label. Since 0.3.0.
 - **MemoryKeyStore.MemoryKeyHandle** · [`export last algorithm: Algorithm`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/enclave/memory-key-store.nra#L50)
   The key's algorithm. Since 0.3.0.
-- **MemoryKeyStore.MemoryKeyHandle** · [`export let init = func(store: Owner, name: string, generation: uint32, use: Algorithm)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/enclave/memory-key-store.nra#L53)
 - **MemoryKeyStore.MemoryKeyHandle** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/enclave/memory-key-store.nra#L63)
   Whether the handles identify the same key in the same store. Since 0.3.0.
 - **MemoryKeyStore.MemoryKeyHandle** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/enclave/memory-key-store.nra#L73)

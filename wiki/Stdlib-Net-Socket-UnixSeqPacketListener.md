@@ -20,8 +20,6 @@ The following public declarations are taken from the module source; each links t
 
 - **UnixSeqPacketListener** · [`export let UnixSeqPacketListener = class implements Listener<UnixAddr, UnixSeqPacketSocket>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/unix-seq-packet-listener.nra#L24)
   A listening Unix-domain sequenced-packet socket. Tagged `.Final`, `.NoDiscard(reason: "a listener must be closed")`, `.NotThreadSafe`.
-- **UnixSeqPacketListener.UnixSeqPacketListener** · [`export let init = func(opened: int64, address: UnixAddr)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/unix-seq-packet-listener.nra#L34)
-  Use `bind`; the ID comes from the library.
 - **UnixSeqPacketListener.UnixSeqPacketListener** · [`export let address = func -> UnixAddr`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/unix-seq-packet-listener.nra#L40)
   The bound address.
 - **UnixSeqPacketListener.UnixSeqPacketListener** · [`export let accept = func -> Result<UnixSeqPacketSocket>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/unix-seq-packet-listener.nra#L45)

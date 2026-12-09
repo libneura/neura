@@ -29,8 +29,6 @@ The following public declarations are taken from the module source; each links t
   A copy of `bytes` in native memory.
 - **Arena.Arena** · [`export let is_alive = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/dynamic-foreign/arena.nra#L65)
   Whether the arena is still open. Tagged `.Pure`.
-- **Arena.Arena** · [`export let scope = func -> scopes.Scope`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/dynamic-foreign/arena.nra#L69)
-  The scope shared with the arena's segments, for library code. Tagged `.Pure`.
 - **Arena.Arena** · [`export let close = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/dynamic-foreign/arena.nra#L73)
   Frees the arena's memory and unloads its libraries. Closing twice, or closing the global arena, traps.
 - **Arena.Arena** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/dynamic-foreign/arena.nra#L78)

@@ -177,8 +177,6 @@ The following public declarations are taken from the module source; each links t
 - **Sha3.CShake256** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha3.nra#L364)
 - **Sha3** · [`export let cshake256 = func(bytes: uint8[list], length: int, function_name: uint8[list], customization: uint8[list]) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha3.nra#L369)
   The first `length` bytes of cSHAKE256(bytes, length, function_name, customization). Tagged `.NoDiscard`. Since 0.3.0.
-- **Sha3** · [`export let start = func(rate: int, function_name: uint8[list], customization: uint8[list]) -> keccak.Sponge`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha3.nra#L379)
-  A cSHAKE sponge of the rate: SHAKE's when N and S are empty, otherwise primed with bytepad(encode_string(N) || encode_string(S), rate) and padded with 0x04. Also used by TupleHash and KMAC. Since 0.3.0.
 - **Sha3** · [`export let TurboShake128 = class implements ExtendableOutput<TurboShake128>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha3.nra#L391)
   TurboSHAKE128 (RFC 9861). The Keccak-p[1600, 12] sponge with a domain byte D from 0x01 to 0x7F (0x1F by default). Tagged `.Final`. Since 0.3.0.
 - **Sha3.TurboShake128** · [`export let init = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/hash/sha3.nra#L396)

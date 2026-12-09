@@ -220,7 +220,7 @@ export let Certificate = module (
     export let parse = func(bytes: uint8[list]) -> Result<Certificate> => parse_certificate(bytes, false);
 
     /// @brief Parses a historical AMD Milan CA certificate using its original signed bytes.
-    .[Hidden, NoDiscard, Since("0.3.0")]
+    .[Hidden, Internal, NoDiscard, Since("0.3.0")]
     export let parse_amd_milan_ca = func(bytes: uint8[list]) -> Result<Certificate> {
         last cert = parse_certificate(bytes, true)?;
         last names = cert.subject.common_names();

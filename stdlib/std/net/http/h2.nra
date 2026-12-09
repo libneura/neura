@@ -357,6 +357,7 @@ export let H2 = module (
 
     /// @brief A low-level HTTP/2 frame sender over a verified TLS connection. It does not read peer frames,
     /// acknowledge their settings, enforce stream lifecycle, or multiplex requests; `Http.Fetch` owns that driver.
+    /// Made by `connect` of this module; its constructor is internal.
     .[Final, NotThreadSafe]
     export let H2Connection = class (
         /// @brief The authority the connection was opened to.
@@ -366,6 +367,7 @@ export let H2 = module (
         let open_now: bool = true;
 
         /// @brief Created only by `connect` or `connect_with`.
+        .Internal
         export let init = func(seal: Seal, target: string, stream: int64, timeout: int64) {
             authority = target;
             id = stream;

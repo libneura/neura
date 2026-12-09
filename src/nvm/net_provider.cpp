@@ -35,6 +35,31 @@
 
 namespace neura::nvm::provider {
 
+namespace {
+
+// The TCP services check the kind of the socket they are given, against the
+// kinds the library passes to them. The stream services (neura.net.read and
+// neura.net.write in every version, and their pending forms) take a connected
+// stream: a TCP stream, and the Unix stream and sequenced-packet sockets that
+// Std.Net.Socket drives through TcpStream and neura.net.write. neura.net.accept
+// takes a TCP, Unix or sequenced-packet listener. A UDP or Unix datagram
+// socket, a pipe end and a raw socket are none of these; each has services of
+// its own. Any other kind is invalid_input, as a listener's ID is where a
+// stream is wanted. neura.net.local_port and neura.net.close are shared: see
+// their handlers.
+bool tcp_kind(const StandardServices::Tables::Socket& socket, bool listener) {
+    return !socket.raw && !socket.datagram && !socket.pipe && socket.listener == listener;
+}
+
+// The same check for a pending operation, which looks the ID up again at each
+// attempt: false once the program closed it.
+bool still_tcp_kind(const StandardServices::Tables& tables, std::int64_t id, bool listener) {
+    const auto found = tables.sockets.find(id);
+    return found != tables.sockets.end() && tcp_kind(found->second, listener);
+}
+
+} // namespace
+
 #ifdef _WIN32
 
 // Winsock 2 (W14). The services keep the POSIX contract: the sockets of the
@@ -376,7 +401,7 @@ void add_net_services(const Adder& add, const OverlapAdder& overlap, StandardSer
     const auto* granted = &capabilities;
     const auto lookup = [sockets](const HostValue& id, bool listener) -> StandardServices::Tables::Socket* {
         const auto found = sockets->sockets.find(as_int64(id));
-        if (found == sockets->sockets.end() || found->second.raw || found->second.listener != listener) return nullptr;
+        if (found == sockets->sockets.end() || !tcp_kind(found->second, listener)) return nullptr;
         return &found->second;
     };
     const auto remember = [sockets](NativeSocket socket, bool listener) {
@@ -464,8 +489,12 @@ void add_net_services(const Adder& add, const OverlapAdder& overlap, StandardSer
 
     add(signature("neura.net.local_port", {int64()}, int32()), [=](const HostRequest& request) {
         if (!granted->net) return denied();
+        // Shared: the library asks it for the port of a TCP listener, stream
+        // or connecting socket and of a UDP socket. Not of a pipe end or a raw
+        // socket.
         const auto found = sockets->sockets.find(as_int64(request.arguments.at(0)));
-        if (found == sockets->sockets.end() || found->second.raw) return fail(host_error::invalid_input);
+        if (found == sockets->sockets.end() || found->second.raw || found->second.pipe)
+            return fail(host_error::invalid_input);
         sockaddr_storage address{};
         int length = sizeof address;
         if (::getsockname(found->second.descriptor, reinterpret_cast<sockaddr*>(&address), &length) != 0) {
@@ -635,10 +664,9 @@ void add_net_services(const Adder& add, const OverlapAdder& overlap, StandardSer
             if (sockets->sockets.size() >= max_open_ids) return fail(host_error::other);
             const auto held = std::make_shared<const HeldSocket>(listener->descriptor);
             const auto accept_once = [=](bool cancelled) -> std::optional<HostCompletion> {
-                const auto found = sockets->sockets.find(id);
                 // The program closed the listener while the request was pending:
                 // not_found, which the library reports as Closed.
-                if (found == sockets->sockets.end() || !found->second.listener) return fail(host_error::not_found);
+                if (!still_tcp_kind(*sockets, id, true)) return fail(host_error::not_found);
                 if (sockets->sockets.size() >= max_open_ids) return fail(host_error::other);
                 if (ready_now(held->socket, platform::poll_in)) {
                     NativeSocket socket = invalid_native_socket;
@@ -684,8 +712,7 @@ void add_net_services(const Adder& add, const OverlapAdder& overlap, StandardSer
         const auto held = std::make_shared<const HeldSocket>(stream->descriptor);
         const auto count = std::min(static_cast<std::size_t>(max), max_read_bytes);
         const auto read_once = [=](bool cancelled) -> std::optional<HostCompletion> {
-            const auto found = sockets->sockets.find(id);
-            if (found == sockets->sockets.end() || found->second.listener) return fail(host_error::not_found);
+            if (!still_tcp_kind(*sockets, id, false)) return fail(host_error::not_found);
             if (ready_now(held->socket, platform::poll_in)) {
                 std::string buffer(count, '\0');
                 for (;;) {
@@ -730,8 +757,7 @@ void add_net_services(const Adder& add, const OverlapAdder& overlap, StandardSer
         // completes with that count; one that can store none waits, and a
         // cancel then answers Cancelled with nothing written.
         const auto write_once = [=](bool cancelled) -> std::optional<HostCompletion> {
-            const auto found = sockets->sockets.find(id);
-            if (found == sockets->sockets.end() || found->second.listener) return fail(host_error::not_found);
+            if (!still_tcp_kind(*sockets, id, false)) return fail(host_error::not_found);
             if (ready_now(held->socket, platform::poll_out)) {
                 const auto size = static_cast<int>(std::min<std::size_t>(data->size(), INT32_MAX));
                 for (;;) {
@@ -790,8 +816,7 @@ void add_net_services(const Adder& add, const OverlapAdder& overlap, StandardSer
         const auto data = std::make_shared<const std::string>(bytes);
         const auto sent = std::make_shared<std::size_t>(0);
         const auto write_more = [=](bool cancelled) -> std::optional<HostCompletion> {
-            const auto found = sockets->sockets.find(id);
-            if (found == sockets->sockets.end() || found->second.listener) return fail(host_error::not_found);
+            if (!still_tcp_kind(*sockets, id, false)) return fail(host_error::not_found);
             // At most write_bytes_per_check in this check, so that a fast
             // reader cannot hold the driver until the last byte.
             const auto bound = *sent + std::min(data->size() - *sent, write_bytes_per_check);
@@ -897,8 +922,7 @@ void add_net_services(const Adder& add, const OverlapAdder& overlap, StandardSer
         const auto data = std::make_shared<const std::string>(bytes);
         const auto sent = std::make_shared<std::size_t>(0);
         const auto write_more = [=](bool cancelled) -> std::optional<HostCompletion> {
-            const auto found = sockets->sockets.find(id);
-            if (found == sockets->sockets.end() || found->second.listener) return fail(host_error::not_found);
+            if (!still_tcp_kind(*sockets, id, false)) return fail(host_error::not_found);
             const auto bound = *sent + std::min(data->size() - *sent, write_bytes_per_check);
             while (*sent < bound && ready_now(held->socket, platform::poll_out)) {
                 const auto result = without_blocking(held->socket, [&] {
@@ -936,8 +960,7 @@ void add_net_services(const Adder& add, const OverlapAdder& overlap, StandardSer
             // another part.
             operation.expire_without_attempt = true;
             operation.expire = [=] {
-                const auto found = sockets->sockets.find(id);
-                if (found == sockets->sockets.end() || found->second.listener) return fail(host_error::not_found);
+                if (!still_tcp_kind(*sockets, id, false)) return fail(host_error::not_found);
                 return write_answer(*sent, host_error::timed_out);
             };
         }
@@ -958,6 +981,9 @@ void add_net_services(const Adder& add, const OverlapAdder& overlap, StandardSer
 
     add(signature("neura.net.close", {int64()}, void_type()), [=](const HostRequest& request) {
         if (!granted->net) return denied();
+        // Shared by every kind of the table: the library closes its TCP, Unix,
+        // sequenced-packet, UDP and raw sockets here, and a pipe end has no
+        // other close. A raw socket needs the raw capability.
         const auto found = sockets->sockets.find(as_int64(request.arguments.at(0)));
         if (found == sockets->sockets.end()) return fail(host_error::invalid_input);
         if (found->second.raw && !granted->raw) return denied();
@@ -1337,7 +1363,7 @@ void add_net_services(const Adder& add, const OverlapAdder& overlap, StandardSer
     };
     const auto lookup = [sockets](const HostValue& id, bool listener) -> StandardServices::Tables::Socket* {
         const auto found = sockets->sockets.find(as_int64(id));
-        if (found == sockets->sockets.end() || found->second.raw || found->second.listener != listener) return nullptr;
+        if (found == sockets->sockets.end() || !tcp_kind(found->second, listener)) return nullptr;
         return &found->second;
     };
     const auto remember = [sockets](int descriptor, bool listener) {
@@ -1419,8 +1445,12 @@ void add_net_services(const Adder& add, const OverlapAdder& overlap, StandardSer
 
     add(signature("neura.net.local_port", {int64()}, int32()), [=](const HostRequest& request) {
         if (!granted->net) return denied();
+        // Shared: the library asks it for the port of a TCP listener, stream
+        // or connecting socket and of a UDP socket. Not of a pipe end or a raw
+        // socket.
         const auto found = sockets->sockets.find(as_int64(request.arguments.at(0)));
-        if (found == sockets->sockets.end() || found->second.raw) return fail(host_error::invalid_input);
+        if (found == sockets->sockets.end() || found->second.raw || found->second.pipe)
+            return fail(host_error::invalid_input);
         sockaddr_storage address{};
         socklen_t length = sizeof address;
         if (::getsockname(found->second.descriptor, reinterpret_cast<sockaddr*>(&address), &length) != 0) {
@@ -1601,10 +1631,9 @@ void add_net_services(const Adder& add, const OverlapAdder& overlap, StandardSer
             const auto held = hold(id, listener->descriptor);
             if (!held) return errno_failure();
             const auto accept_once = [=](bool cancelled) -> std::optional<HostCompletion> {
-                const auto found = sockets->sockets.find(id);
                 // The program closed the listener while the request was pending:
                 // not_found, which the library reports as Closed.
-                if (found == sockets->sockets.end() || !found->second.listener) return fail(host_error::not_found);
+                if (!still_tcp_kind(*sockets, id, true)) return fail(host_error::not_found);
                 if (sockets->sockets.size() >= max_open_ids) return fail(host_error::other);
                 if (ready_now(held->fd, POLLIN)) {
                     // The listener's description is shared with the program's own
@@ -1654,8 +1683,7 @@ void add_net_services(const Adder& add, const OverlapAdder& overlap, StandardSer
         if (!held) return errno_failure();
         const auto count = std::min(static_cast<std::size_t>(max), max_read_bytes);
         const auto read_once = [=](bool cancelled) -> std::optional<HostCompletion> {
-            const auto found = sockets->sockets.find(id);
-            if (found == sockets->sockets.end() || found->second.listener) return fail(host_error::not_found);
+            if (!still_tcp_kind(*sockets, id, false)) return fail(host_error::not_found);
             if (ready_now(held->fd, POLLIN)) {
                 std::string buffer(count, '\0');
                 for (;;) {
@@ -1702,8 +1730,7 @@ void add_net_services(const Adder& add, const OverlapAdder& overlap, StandardSer
         // completes with that count; one that can store none waits, and a
         // cancel then answers Cancelled with nothing written.
         const auto write_once = [=](bool cancelled) -> std::optional<HostCompletion> {
-            const auto found = sockets->sockets.find(id);
-            if (found == sockets->sockets.end() || found->second.listener) return fail(host_error::not_found);
+            if (!still_tcp_kind(*sockets, id, false)) return fail(host_error::not_found);
             if (ready_now(held->fd, POLLOUT)) {
                 const auto size = std::min<std::size_t>(data->size(), INT32_MAX);
                 for (;;) {
@@ -1770,8 +1797,7 @@ void add_net_services(const Adder& add, const OverlapAdder& overlap, StandardSer
         constexpr int flags = 0;
 #endif
         const auto write_more = [=](bool cancelled) -> std::optional<HostCompletion> {
-            const auto found = sockets->sockets.find(id);
-            if (found == sockets->sockets.end() || found->second.listener) return fail(host_error::not_found);
+            if (!still_tcp_kind(*sockets, id, false)) return fail(host_error::not_found);
             // At most write_bytes_per_check in this check, so that a fast
             // reader cannot hold the driver until the last byte.
             const auto bound = *sent + std::min(data->size() - *sent, write_bytes_per_check);
@@ -1884,8 +1910,7 @@ void add_net_services(const Adder& add, const OverlapAdder& overlap, StandardSer
         constexpr int flags = 0;
 #endif
         const auto write_more = [=](bool cancelled) -> std::optional<HostCompletion> {
-            const auto found = sockets->sockets.find(id);
-            if (found == sockets->sockets.end() || found->second.listener) return fail(host_error::not_found);
+            if (!still_tcp_kind(*sockets, id, false)) return fail(host_error::not_found);
             const auto bound = *sent + std::min(data->size() - *sent, write_bytes_per_check);
             while (*sent < bound && ready_now(held->fd, POLLOUT)) {
                 const auto count = send_without_waiting(held->fd, data->data() + *sent, bound - *sent, flags);
@@ -1916,8 +1941,7 @@ void add_net_services(const Adder& add, const OverlapAdder& overlap, StandardSer
             // the driver expires the write without attempting it again.
             operation.expire_without_attempt = true;
             operation.expire = [=] {
-                const auto found = sockets->sockets.find(id);
-                if (found == sockets->sockets.end() || found->second.listener) return fail(host_error::not_found);
+                if (!still_tcp_kind(*sockets, id, false)) return fail(host_error::not_found);
                 return write_answer(*sent, host_error::timed_out);
             };
         }
@@ -1934,6 +1958,9 @@ void add_net_services(const Adder& add, const OverlapAdder& overlap, StandardSer
 
     add(signature("neura.net.close", {int64()}, void_type()), [=](const HostRequest& request) {
         if (!granted->net) return denied();
+        // Shared by every kind of the table: the library closes its TCP, Unix,
+        // sequenced-packet, UDP and raw sockets here, and a pipe end has no
+        // other close. A raw socket needs the raw capability.
         const auto found = sockets->sockets.find(as_int64(request.arguments.at(0)));
         if (found == sockets->sockets.end()) return fail(host_error::invalid_input);
         if (found->second.raw && !granted->raw) return denied();

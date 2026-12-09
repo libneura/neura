@@ -22,7 +22,6 @@ The following public declarations are taken from the module source; each links t
 - **Forms.FieldState** · [`export last touched: bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/forms.nra#L17)
 - **Forms.FieldState** · [`export last valid: bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/forms.nra#L18)
 - **Forms.FieldState** · [`export last message: string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/forms.nra#L19)
-- **Forms.FieldState** · [`export let init = func(draft: string, touched: bool, valid: bool, message: string)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/forms.nra#L22)
 - **Forms.FieldState** · [`export let shows_error = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/forms.nra#L25)
   Reports whether the field shows its error: it is touched and not valid.
 - **Forms.FieldState** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/forms.nra#L28)
@@ -65,7 +64,6 @@ The following public declarations are taken from the module source; each links t
 - **Forms.FormState** · [`export last attempts: int32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/forms.nra#L166)
 - **Forms.FormState** · [`export last submitted: int32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/forms.nra#L167)
 - **Forms.FormState** · [`export last first_invalid: string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/forms.nra#L168)
-- **Forms.FormState** · [`export let init = func(attempts: int32, submitted: int32, first_invalid: string)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/forms.nra#L171)
 - **Forms.FormState** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/forms.nra#L174)
   `FormState(` the counts and the first invalid field `)`.
 - **Forms.FormState** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/forms.nra#L179)

@@ -34,6 +34,7 @@ export let TcpSocket = module (
     let close_file = func(file: int64) -> FileDone host("neura.fs.close", 1);
 
     /// @brief One connected TCP socket.
+    /// Made by `connect` of this module, `TcpConnector.connect` and `TcpServer.accept`; its constructor is internal.
     .[Final, NoDiscard(reason: "a socket must be closed"), NotThreadSafe]
     export let TcpSocket = class implements StreamSocket<SocketAddr> (
         /// @brief The host's socket ID.
@@ -52,6 +53,7 @@ export let TcpSocket = module (
         let open_now: bool = true;
 
         /// @brief Use `connect`, `TcpConnector` or `TcpServer`; the handle comes from the library.
+        .Internal
         export let init = func(opened: socket.Handle, dialed: Optional<SocketAddr>, local: Optional<SocketAddr>,
             uses_multipath: bool) {
             id = opened.id;
@@ -92,7 +94,7 @@ export let TcpSocket = module (
 
         /// @brief The host's socket ID, for library modules that pass the socket to another host service
         /// (`Std.Net.Mesh.Ebpf.map_update_socket`).
-        .[Hidden, NoDiscard, Since("0.3.1")]
+        .[Hidden, Internal, NoDiscard, Since("0.3.1")]
         export let host_id = func -> int64 => id;
 
         /// @brief The peer this socket dialed or was accepted from, or `None` when the host reported none.

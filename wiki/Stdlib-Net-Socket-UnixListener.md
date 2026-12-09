@@ -20,8 +20,6 @@ The following public declarations are taken from the module source; each links t
 
 - **UnixListener** · [`export let UnixListener = class implements Listener<UnixAddr, UnixStream>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/unix-listener.nra#L24)
   A listening Unix-domain stream socket. Tagged `.Final`, `.NoDiscard(reason: "a listener must be closed")`, `.NotThreadSafe`.
-- **UnixListener.UnixListener** · [`export let init = func(opened: int64, address: UnixAddr)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/unix-listener.nra#L34)
-  Use `bind`; the ID comes from the library.
 - **UnixListener.UnixListener** · [`export let address = func -> UnixAddr`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/unix-listener.nra#L40)
   The bound address.
 - **UnixListener.UnixListener** · [`export let accept = func -> Result<UnixStream>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/unix-listener.nra#L45)

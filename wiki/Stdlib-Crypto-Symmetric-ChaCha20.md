@@ -23,8 +23,6 @@ The following public declarations are taken from the module source; each links t
   XChaCha20 (draft-irtf-cfrg-xchacha-03): ChaCha20 under HChaCha20(key, nonce[0:16]) with the nonce 0^4 || nonce[16:24], for a 24-byte nonce. Tagged `.NoDiscard`. Since 0.3.0.
 - **ChaCha20** · [`export let hchacha20 = func(key: uint8[list], nonce: uint8[list]) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/symmetric/cha-cha20.nra#L35)
   HChaCha20 of a 32-byte key and a 16-byte input: a 32-byte subkey. Tagged `.NoDiscard`. Since 0.3.0.
-- **ChaCha20** · [`export let short_nonce = func(nonce: uint8[list]) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/symmetric/cha-cha20.nra#L43)
-  0^4 || nonce[16:24]: the ChaCha20 nonce of an XChaCha20 nonce. Since 0.3.0.
 <!-- END SOURCE API -->
 
 ## Detailed contracts

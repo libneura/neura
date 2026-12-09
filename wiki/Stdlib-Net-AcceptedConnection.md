@@ -27,36 +27,32 @@ The following public declarations are taken from the module source; each links t
   The code of the Custom error of an accept at the listener's limit: "net.unadopted_limit".
 - **AcceptedConnection** · [`export const KindCode: string = "net.handoff_kind"`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/accepted-connection.nra#L43)
   The code of the Custom error of an adoption as the wrong kind of stream: "net.handoff_kind".
-- **AcceptedConnection** · [`export let AcceptedConnection = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/accepted-connection.nra#L47)
-  An accepted connection waiting for the task that will serve it. Tagged `.Final`, `.Immutable`.
-- **AcceptedConnection.AcceptedConnection** · [`export last kind: ConnectionKind`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/accepted-connection.nra#L49)
+- **AcceptedConnection** · [`export let AcceptedConnection = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/accepted-connection.nra#L48)
+  An accepted connection waiting for the task that will serve it. Made by `TcpListener.accept_handle` and `TlsAcceptor.accept_handle`; its constructor is internal. Tagged `.Final`, `.Immutable`.
+- **AcceptedConnection.AcceptedConnection** · [`export last kind: ConnectionKind`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/accepted-connection.nra#L50)
   The kind of stream it becomes.
-- **AcceptedConnection.AcceptedConnection** · [`export last id: int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/accepted-connection.nra#L51)
-  The host's connection ID, never reused within a run.
-- **AcceptedConnection.AcceptedConnection** · [`export last label: string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/accepted-connection.nra#L54)
+- **AcceptedConnection.AcceptedConnection** · [`export last label: string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/accepted-connection.nra#L56)
   The peer the accept reported, `address:port` with an IPv6 address in brackets, or "" when the host reported none. The adopted stream's text and error messages use it.
-- **AcceptedConnection.AcceptedConnection** · [`export last certificate_file: string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/accepted-connection.nra#L57)
+- **AcceptedConnection.AcceptedConnection** · [`export last certificate_file: string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/accepted-connection.nra#L59)
   For TLS, the certificate file of the acceptor's `TlsConfig`; empty for TCP. The TLS fields fix the server handshake that `TlsStream.adopt` runs.
-- **AcceptedConnection.AcceptedConnection** · [`export last key_file: string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/accepted-connection.nra#L59)
+- **AcceptedConnection.AcceptedConnection** · [`export last key_file: string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/accepted-connection.nra#L61)
   For TLS, the private key file; empty for TCP.
-- **AcceptedConnection.AcceptedConnection** · [`export last protocols: string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/accepted-connection.nra#L61)
+- **AcceptedConnection.AcceptedConnection** · [`export last protocols: string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/accepted-connection.nra#L63)
   For TLS, the ALPN protocols, most preferred first, in the library's packed form; empty for TCP.
-- **AcceptedConnection.AcceptedConnection** · [`export last handshake_nanos: int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/accepted-connection.nra#L63)
+- **AcceptedConnection.AcceptedConnection** · [`export last handshake_nanos: int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/accepted-connection.nra#L65)
   For TLS, the handshake deadline in nanoseconds, from the acceptor's `handshake_timeout`; 0 for TCP.
-- **AcceptedConnection.AcceptedConnection** · [`export last lowest_version: int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/accepted-connection.nra#L65)
+- **AcceptedConnection.AcceptedConnection** · [`export last lowest_version: int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/accepted-connection.nra#L67)
   For TLS, the lowest version, 12 or 13; 0 for TCP.
-- **AcceptedConnection.AcceptedConnection** · [`export last highest_version: int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/accepted-connection.nra#L67)
+- **AcceptedConnection.AcceptedConnection** · [`export last highest_version: int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/accepted-connection.nra#L69)
   For TLS, the highest version, 12 or 13; 0 for TCP.
-- **AcceptedConnection.AcceptedConnection** · [`export last client_ca_file: string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/accepted-connection.nra#L69)
+- **AcceptedConnection.AcceptedConnection** · [`export last client_ca_file: string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/accepted-connection.nra#L71)
   For TLS, the client CA file, empty when no client certificate is required.
-- **AcceptedConnection.AcceptedConnection** · [`export last kernel_offload: bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/accepted-connection.nra#L71)
+- **AcceptedConnection.AcceptedConnection** · [`export last kernel_offload: bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/accepted-connection.nra#L73)
   For TLS, whether the handshake requests kernel TLS.
-- **AcceptedConnection.AcceptedConnection** · [`export let init = func(opened: socket.Handle)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/accepted-connection.nra#L74)
-  A TCP connection. Only the library creates one: its argument comes from an internal module.
-- **AcceptedConnection.AcceptedConnection** · [`export let close = func -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/accepted-connection.nra#L106)
+- **AcceptedConnection.AcceptedConnection** · [`export let close = func -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/accepted-connection.nra#L109)
   Adopts the connection and closes it, for a connection no task will serve. Fails as `adopt` does, and then closes nothing: a connection another task adopted stays that task's. Tagged `.NoDiscard`.
-- **AcceptedConnection.AcceptedConnection** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/accepted-connection.nra#L115)
-  "AcceptedConnection(Tcp, ID)" or "AcceptedConnection(Tls, ID)".
+- **AcceptedConnection.AcceptedConnection** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/accepted-connection.nra#L119)
+  "AcceptedConnection(Tcp, from PEER)" or "AcceptedConnection(Tls, from PEER)", or the kind alone when the host reported no peer.
 <!-- END SOURCE API -->
 
 ## Detailed contracts

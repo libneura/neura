@@ -20,8 +20,6 @@ The following public declarations are taken from the module source; each links t
 
 - **UnixDatagram** · [`export let UnixDatagram = class implements DatagramSocket<UnixAddr>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/unix-datagram.nra#L27)
   One Unix-domain datagram socket. Tagged `.Final`, `.NoDiscard(reason: "a socket must be closed")`, `.NotThreadSafe`.
-- **UnixDatagram.UnixDatagram** · [`export let init = func(opened: int64, address: Optional<UnixAddr>)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/unix-datagram.nra#L39)
-  Use `bind` or `unbound`; the ID comes from the library.
 - **UnixDatagram.UnixDatagram** · [`export let local_address = func -> Result<UnixAddr>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/unix-datagram.nra#L46)
   The bound address. An unbound socket has none: Err with InvalidInput. Tagged `.NoDiscard`.
 - **UnixDatagram.UnixDatagram** · [`export let send_to = func(data: uint8[list], target: UnixAddr) -> Result<int>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/socket/unix-datagram.nra#L57)

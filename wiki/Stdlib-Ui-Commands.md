@@ -36,10 +36,6 @@ The following public declarations are taken from the module source; each links t
   Raised by each run, each cancel of a running command and each unmount of the owner.
 - **Commands.Command** · [`export let runs_in_flight = func -> int32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/commands.nra#L145)
   The number of this command's runs that have not finished.
-- **Commands.Command** · [`export let abandon = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/commands.nra#L149)
-  Unmounting the owner: cancel the runs in flight and raise the generation.
-- **Commands.Command** · [`export let finish = func(ticket: uint64, outcomes: channels.Receiver<Finished<O>>) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/commands.nra#L160)
-  Applies a finished run in the root's turn; false when its generation is old.
 - **Commands.Command** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/commands.nra#L197)
   `Command(generation N, M in flight)`.
 - **Commands** · [`export let run = func(root: ui.Root)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/ui/commands.nra#L207)

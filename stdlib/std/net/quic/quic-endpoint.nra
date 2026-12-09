@@ -24,6 +24,7 @@ import * from Std.Core.Unit;
 .Since("0.3.0")
 export let QuicEndpoint = module (
     /// @brief A listening QUIC endpoint.
+    /// Made by `bind` of this module; its constructor is internal.
     .[Final, Immutable]
     export let QuicEndpoint = class implements Listener<SocketAddr, QuicConnection> (
         /// @brief The provider's endpoint ID.
@@ -36,6 +37,7 @@ export let QuicEndpoint = module (
         last read_nanos: int64;
 
         /// @brief Use `bind`: only the library holds the seal and the provider's ID.
+        .Internal
         export let init = func(seal: host.Seal, endpoint: int64, address: SocketAddr, default_timeout: int64,
             read_timeout: int64) {
             id = endpoint;
@@ -79,20 +81,20 @@ export let QuicEndpoint = module (
         };
 
         /// @brief The provider's endpoint ID, for `Std.Net.Quic.QuicPending`.
-        .Hidden
+        .[Hidden, Internal]
         export let provider_id = func -> int64 => id;
 
         /// @brief The default accept timeout in nanoseconds, for `Std.Net.Quic.QuicPending`.
-        .Hidden
+        .[Hidden, Internal]
         export let default_nanos = func -> int64 => timeout_nanos;
 
         /// @brief The connection an accept answered, as `accept` returns it; for `Std.Net.Quic.QuicPending`.
-        .Hidden
+        .[Hidden, Internal]
         export let accepted = func(answer: (int64, string, bool, string, int)) -> Result<QuicConnection> =>
             connection_of(host.Seal.Library, answer, bound.to_string(), false, read_nanos, "");
 
         /// @brief The error of a failed accept, as `accept` returns it; for `Std.Net.Quic.QuicPending`.
-        .Hidden
+        .[Hidden, Internal]
         export let accept_failed = func(code: uint32) -> Result<QuicConnection> =>
             Result<QuicConnection>.Err(host.error_of(code, "QUIC accept failed", bound.to_string()));
     );

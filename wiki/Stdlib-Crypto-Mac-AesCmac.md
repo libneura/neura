@@ -17,8 +17,6 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **AesCmac** · [`export let double = func(block: uint8[list]) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/mac/aes-cmac.nra#L15)
-  The block doubled in GF(2^128): shifted left one bit, with 0x87 folded in when the top bit was set (by mask, not by branch). Also used by AES-SIV's S2V. Since 0.3.0.
 - **AesCmac** · [`export let AesCmac = class implements Authenticator`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/mac/aes-cmac.nra#L26)
   AES-CMAC under a 16-, 24- or 32-byte key, with a 16-byte tag. Tagged `.Final`. Since 0.3.0.
 - **AesCmac.AesCmac** · [`export let init = func(key: uint8[list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/mac/aes-cmac.nra#L35)

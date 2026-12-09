@@ -30,10 +30,6 @@ The following public declarations are taken from the module source; each links t
 - **ChaCha20Poly1305.ChaCha20Poly1305** · [`export let seal = func(nonce: uint8[list], plaintext: uint8[list], associated_data: uint8[list]) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/symmetric/cha-cha20-poly1305.nra#L45)
 - **ChaCha20Poly1305.ChaCha20Poly1305** · [`export let open = func(nonce: uint8[list], sealed_bytes: uint8[list], associated_data: uint8[list]) -> Result<uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/symmetric/cha-cha20-poly1305.nra#L50)
 - **ChaCha20Poly1305.ChaCha20Poly1305** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/symmetric/cha-cha20-poly1305.nra#L56)
-- **ChaCha20Poly1305** · [`export let seal_with = func(key: uint8[list], nonce: uint8[list], plaintext: uint8[list], data: uint8[list]) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/symmetric/cha-cha20-poly1305.nra#L78)
-  Seals under a 32-byte key and 12-byte nonce. Used by XChaCha20Poly1305 with its subkey. Since 0.3.0.
-- **ChaCha20Poly1305** · [`export let open_with = func(key: uint8[list], nonce: uint8[list], sealed_bytes: uint8[list], data: uint8[list]) -> Result<uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/symmetric/cha-cha20-poly1305.nra#L86)
-  Opens under a 32-byte key and 12-byte nonce. Used by XChaCha20Poly1305 with its subkey. Since 0.3.0.
 <!-- END SOURCE API -->
 
 ## Detailed contracts

@@ -32,7 +32,7 @@ The following public declarations are taken from the module source; each links t
 - **Scope.Scope** · [`export let deadline = func -> optional.Optional<duration.Duration>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/scope.nra#L54)
   The reading of the monotonic clock at which the scope's tasks are cancelled: the earlier of this scope's deadline and the one it inherited, or None.
 - **Scope.Scope** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/scope.nra#L68)
-  Names the scope and its identifier.
+  "Scope(active)" or "Scope(cancelled)".
 <!-- END SOURCE API -->
 
 ## Detailed contracts

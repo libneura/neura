@@ -13,7 +13,6 @@ The following public declarations are taken from the module source; each links t
   The supported binary wire encodings. Since 0.3.0.
 - **Macaroon** · [`export let Macaroon = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/token/macaroon.nra#L34)
   An immutable bearer token. Treat its serialization as a credential. Tagged `.Final`. Since 0.3.0.
-- **Macaroon.Macaroon** · [`export let init = func(location: uint8[list], identifier: uint8[list], records: CaveatRecord[list], tag: uint8[list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/token/macaroon.nra#L41)
 - **Macaroon.Macaroon** · [`export let location = func -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/token/macaroon.nra#L52)
   A copy of the unauthenticated location hint. Tagged `.NoDiscard`. Since 0.3.0.
 - **Macaroon.Macaroon** · [`export let identifier = func -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/token/macaroon.nra#L57)

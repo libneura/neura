@@ -32,8 +32,6 @@ The following public declarations are taken from the module source; each links t
 - **Csr.CertificationRequest** · [`export last challenge_password: Optional<string>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/csr.nra#L74)
 - **Csr.CertificationRequest** · [`export last signature_algorithm: AlgorithmIdentifier`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/csr.nra#L75)
 - **Csr.CertificationRequest** · [`export last signature: uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/csr.nra#L76)
-- **Csr.CertificationRequest** · [`export let init = func(encoded: uint8[list], info: uint8[list], name: Name, key: SubjectPublicKeyInfo, attrs: Attribute[list], requested: Extension[list], password: Optional<string>, algorithm: AlgorithmIdentifier, signature_bytes: uint8[list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/csr.nra#L80)
-  Takes the parts a successful `parse` read.
 - **Csr.CertificationRequest** · [`export let verify_signature = func -> SignatureCheck`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/csr.nra#L99)
   Checks the request's signature under its public key, with the signed part, the key, the algorithm and the signature read again from `der_bytes`; an encoding that does not parse is Invalid. A supplied verifier overrides the library's AlgorithmVerifier. Tagged `.NoDiscard`. Since 0.3.0.
 - **Csr.CertificationRequest** · [`export let subject_alt_names = func -> Result<Optional<GeneralName[list]>>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/pki/csr.nra#L111)

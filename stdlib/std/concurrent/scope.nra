@@ -64,8 +64,8 @@ export let Scope = module (
             return result.Result<Unit>.Ok(Unit.Value);
         };
 
-        /// @brief Names the scope and its identifier.
-        export override let to_string = func -> string => "Scope(" + id.to_string() + ")";
+        /// @brief "Scope(active)" or "Scope(cancelled)".
+        export override let to_string = func -> string => "Scope(" + (if (is_cancelled()) "cancelled" else "active") + ")";
     );
 
     let cancel_scope = func(scope_id: uint64) scheduler("scope.cancel");

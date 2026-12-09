@@ -51,6 +51,7 @@ export let TlsStream = module (
     let tls_peer_chain = func(stream: int64) -> ChainOutcome host("neura.net.tls.peer_chain", 1);
 
     /// @brief One TLS stream.
+    /// Made by `TlsConnector.connect`, `TlsAcceptor.accept` and `adopt` of this module; its constructor is internal.
     .[Final, NoDiscard(reason: "a stream must be closed"), NotThreadSafe]
     export let TlsStream = class implements StreamSocket<SocketAddr> (
         /// @brief The host's TLS stream ID.
@@ -79,6 +80,7 @@ export let TlsStream = module (
             else "TLS write failed", label);
 
         /// @brief Use `TlsConnector` or `TlsAcceptor`; the handle comes from the library.
+        .Internal
         export let init = func(opened: socket.Handle, dialed: Optional<SocketAddr>, selected: string) {
             id = opened.id;
             label = opened.address;

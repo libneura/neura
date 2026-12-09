@@ -35,6 +35,7 @@ export let TlsAcceptor = module (
     const DefaultHandshakeNanos: int64 = 30000000000;
 
     /// @brief A listening socket that accepts TLS streams.
+    /// Made by `bind` of this module; its constructor is internal.
     .[Final, NoDiscard(reason: "an acceptor must be closed"), NotThreadSafe]
     export let TlsAcceptor = class implements Listener<SocketAddr, TlsStream> (
         /// @brief The host's listener ID.
@@ -60,6 +61,7 @@ export let TlsAcceptor = module (
             };
 
         /// @brief Use `bind`; the handle comes from the library.
+        .Internal
         export let init = func(opened: socket.Handle, address: SocketAddr, server: TlsConfig) {
             id = opened.id;
             bound = address;

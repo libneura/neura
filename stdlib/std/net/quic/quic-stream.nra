@@ -23,6 +23,7 @@ import * from Std.Core.Unit;
 .Since("0.3.1")
 export let QuicStream = module (
     /// @brief A stream of a connection.
+    /// Made by `QuicConnection.open` and `QuicConnection.accept`; its constructor is internal.
     .[Final, Immutable]
     export let QuicStream = class (
         /// @brief The provider's connection ID.
@@ -37,6 +38,7 @@ export let QuicStream = module (
         last label: string;
 
         /// @brief Use `QuicConnection.open` or `accept`: only the library holds the seal and the provider's IDs.
+        .Internal
         export let init = func(seal: host.Seal, owner: int64, stream: int64, opened_here: bool, default_timeout: int64,
             address: string) {
             connection = owner;
@@ -143,31 +145,31 @@ export let QuicStream = module (
         };
 
         /// @brief The provider's connection ID, for `Std.Net.Quic.QuicPending`.
-        .Hidden
+        .[Hidden, Internal]
         export let connection_id = func -> int64 => connection;
 
         /// @brief The default timeout in nanoseconds, for `Std.Net.Quic.QuicPending`.
-        .Hidden
+        .[Hidden, Internal]
         export let default_nanos = func -> int64 => timeout_nanos;
 
         /// @brief What a read of at most `maximum` bytes answered, as `read` returns it; for
         /// `Std.Net.Quic.QuicPending`.
-        .Hidden
+        .[Hidden, Internal]
         export let read_answered = func(answer: (uint8[list], int, int64), maximum: int)
             -> Result<Optional<uint8[list]>> => read_result(answer, maximum);
 
         /// @brief The error of a failed read, as `read` returns it; for `Std.Net.Quic.QuicPending`.
-        .Hidden
+        .[Hidden, Internal]
         export let read_failed = func(code: uint32) -> Result<Optional<uint8[list]>> =>
             Result<Optional<uint8[list]>>.Err(host.error_of(code, "QUIC stream read failed", label));
 
         /// @brief What a write of `expected` bytes answered, as `write` returns it; for `Std.Net.Quic.QuicPending`.
-        .Hidden
+        .[Hidden, Internal]
         export let write_answered = func(answer: (int, int, int64, bool), expected: int) -> Result<Unit> =>
             write_result(answer, expected);
 
         /// @brief The error of a failed write, as `write` returns it; for `Std.Net.Quic.QuicPending`.
-        .Hidden
+        .[Hidden, Internal]
         export let write_failed = func(code: uint32) -> Result<Unit> =>
             Result<Unit>.Err(host.error_of(code, "QUIC stream write failed", label));
     );

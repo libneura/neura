@@ -356,10 +356,12 @@ CATEGORIES = {
     # writes `List<` before the element type once for each `[list]` and
     # replaces each `[list]` with `>`. Its own tests and pages keep the
     # suffix. The compiler already prints `List<T>`, so no message changes.
+    # The release notes are not skipped: their checked examples must follow
+    # the rule, and the running text that names the retired suffix is only
+    # listed, as all running text is.
     "list-type": Category(
         codes=("E0297",),
-        skip=HISTORY + ("tests/ui/lists/retired-list-suffix*", "docs/diagnostics/E0297.md",
-                        "docs/lang/Neura0.3.1.md"),
+        skip=HISTORY + ("tests/ui/lists/retired-list-suffix*", "docs/diagnostics/E0297.md"),
         prose=r"\[\s*list\s*\]",
         # From the element type, where `List<` is written, to the last
         # `[list]`: a name with its type arguments, or a parenthesized type.

@@ -1,4 +1,4 @@
-// test-options: --gpu=off --deny-entropy --max-steps 800000000
+// test-options: --gpu=off --allow-entropy --max-steps 800000000
 import Std.Encoding.Base64 as base64;
 import Std.Crypto.Random.ChaCha20Drbg as drbg;
 import Std.Core.Error as error;
@@ -40,7 +40,6 @@ let JweRsaTests = module (
         segments[0] = base64.encode_url_unpadded(utf8.encode("{\"alg\":\"RSA-OAEP\",\"enc\":\"A256GCM\"}"));
         test.assert_equal_string("crypto.invalid_jwe", code(test.assert_err(jwe.open(opener, strings.join(segments, ".")))));
 
-        let _ = test.assert_err(jwe.seal(wrapper, new));
         last token = test.assert_ok(jwe.seal(wrapper, bytes(row[11]), new drbg.ChaCha20Drbg(bytes(row[10]))));
         test.assert_equal_string(row[11], hex.encode(test.assert_ok(jwe.open(opener, token))));
     };

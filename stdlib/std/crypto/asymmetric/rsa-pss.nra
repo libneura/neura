@@ -10,6 +10,7 @@ import Std.Crypto.Random.Entropy as entropy;
 import Std.Core.Error as error;
 import Std.Crypto.Internal.Mp as mp;
 import Std.Crypto.Asymmetric.Rsa as rsa;
+import Std.Crypto.Internal.RsaBlinding as blinding;
 import Std.Crypto.Internal.RsaCore as rsa_core;
 import Std.Crypto.Internal.Words as words;
 
@@ -20,7 +21,11 @@ import Std.Crypto.Internal.Words as words;
 /// unless another is chosen (0 gives deterministic signatures). The salt comes from a `ChaCha20Drbg` given to
 /// the signer, or else from `Entropy.os_bytes`; `sign_with_salt` takes it directly for known-answer tests.
 /// Verification takes a fixed salt length, or any length with `RsaPssVerifier(key, hash, -1)`. A signature
-/// is exactly the modulus length; any other length is false.
+/// is exactly the modulus length; any other length is false. Since 0.3.1 signing is blinded: the encoded
+/// message is multiplied by r^e for a fresh random r (from the signer's generator, or else from
+/// `Entropy.os_bytes`, drawn after the salt) before the CRT exponentiation and the result by r^-1 after it, and
+/// the signature is checked with the public exponent before it is returned. The runtime does not guarantee
+/// constant time.
 /// @see [Std.Crypto.Asymmetric.RsaPss](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Asymmetric-RsaPss)
 .Since("0.3.0")
 export let RsaPss = module (
@@ -72,7 +77,8 @@ export let RsaPss = module (
         /// @brief The public key.
         export let public_key = func -> rsa.RsaPublicKey => key.public_key;
 
-        /// @brief The signature with the given salt. A wiped key or a salt of the wrong length traps.
+        /// @brief The signature with the given salt. Fails when no blinding factor can be drawn or the private
+        /// operation's check fails. A wiped key or a salt of the wrong length traps.
         .NoDiscard
         export let sign_with_salt = func(message: uint8[list], salt: uint8[list]) -> Result<uint8[list]> {
             last core = key.core;
@@ -81,11 +87,12 @@ export let RsaPss = module (
                 trap_with_message("invalid argument: RSA-PSS salt must be " + salt_length.to_string() + " bytes");
             }
             last em = rsa_core.pss_encode(hash, asym_hash.digest(hash, message), salt, core.public_core.bits - 1);
-            last y = core.apply(rsa_core.os2ip_below(core.public_core, em));
-            if (y.length == 0) {
-                return Result<uint8[list]>.Err(error.custom("crypto.fault", "RSA private operation failed its check"));
-            }
-            return Result<uint8[list]>.Ok(rsa_core.i2osp(core.public_core, y));
+            last representative = rsa_core.os2ip_below(core.public_core, em);
+            words.wipe(em);
+            last signature = blinding.apply_drawn(core, representative, func(count: int) -> Result<uint8[list]> =>
+                if (has_generator) Result<uint8[list]>.Ok(generator.fill(count)) else entropy.os_bytes(count));
+            blinding.wipe_limbs(representative);
+            return signature;
         };
 
         /// @brief The signature with a fresh salt. Fails when the entropy source or the private operation's

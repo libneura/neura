@@ -1,8 +1,11 @@
-// test-options: --gpu=off --deny-entropy
+// test-options: --gpu=off --deny-entropy --max-steps 800000000
 import Std.Crypto.Random.ChaCha20Drbg as drbg;
+import Std.Core.Error as error;
 import Std.Encoding.Hex as hex;
 import Std.Crypto.Token.Jwe as jwe;
+import Std.Crypto.Asymmetric.Rsa as rsa;
 import Std.Test as test;
+import JweRsaVectors as vectors;
 
 let JweEntropyTests = module (
     let seed = func(count: int) -> uint8[list] {
@@ -33,5 +36,21 @@ let JweEntropyTests = module (
         direct_key.wipe();
         wrapping_key.wipe();
         test.assert(direct_key.is_wiped() && wrapping_key.is_wiped());
+    };
+
+    export let test_rsa_unwrapping_returns_the_entropy_failure = func {
+        // The RSA private operation is blinded, so opening needs entropy; denied, the entropy error is returned
+        // before the token is read, for a valid token and a corrupted one alike.
+        last row = vectors.rsa256;
+        last private_key = test.assert_ok(rsa.parse_private_key(test.assert_ok(hex.decode(row[0])),
+            test.assert_ok(hex.decode(row[1])), test.assert_ok(hex.decode(row[2])), test.assert_ok(hex.decode(row[3])),
+            test.assert_ok(hex.decode(row[4])), test.assert_ok(hex.decode(row[5])), test.assert_ok(hex.decode(row[6])),
+            test.assert_ok(hex.decode(row[7]))));
+        last opener = new jwe.RsaUnwrappingKey(jwe.ContentEncryption.A256Gcm, private_key);
+        let _ = test.assert_err(jwe.seal(new jwe.RsaWrappingKey(jwe.ContentEncryption.A256Gcm, private_key.public_key), new));
+        last valid = error.message(test.assert_err(jwe.open(opener, row[13])));
+        last corrupted = error.message(test.assert_err(jwe.open(opener, row[14])));
+        test.assert_equal_string(valid, corrupted);
+        test.assert_with(valid != "JWE authentication failed", valid);
     };
 );

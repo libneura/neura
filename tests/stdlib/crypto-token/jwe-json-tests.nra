@@ -1,4 +1,4 @@
-// test-options: --gpu=off --deny-all --max-steps 800000000
+// test-options: --gpu=off --deny-all --allow-entropy --max-steps 800000000
 import * from Std.Core.Result;
 import Std.Crypto.Asymmetric.Ecdsa as ecdsa;
 import Std.Core.Error as error;

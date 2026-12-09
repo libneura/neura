@@ -477,6 +477,8 @@ export let Jwe = module (
         /// @brief Authenticates and decrypts an RSA-OAEP-256 compact JWE. Traps after the underlying key is
         /// wiped. On failure to recover the expected CEK, it still checks content authentication using a
         /// pseudorandom substitute derived under the private key, and returns the same authentication error.
+        /// Since 0.3.1 the RSA private operation is blinded, so this first draws 32 bytes from
+        /// `Entropy.os_bytes` and returns that call's error, before reading the token, when it fails.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .[NoDiscard, Since("0.3.0")]
         export let open = func(compact: string) -> Result<uint8[list]> {
@@ -497,7 +499,13 @@ export let Jwe = module (
         };
 
         let open_fields = func(fields: OpenFields) -> Result<uint8[list]> {
-            last oaep = new rsa_oaep.RsaOaep();
+            // The blinding factor's generator is seeded before the ciphertext is read, so an entropy failure is
+            // returned as it is and every decryption failure stays the one authentication error.
+            let blinding_seed = entropy.os_bytes(32)?;
+            last random = new drbg.ChaCha20Drbg(blinding_seed);
+            words.wipe(blinding_seed);
+            defer random.wipe();
+            last oaep = new rsa_oaep.RsaOaep(Algorithm.Sha256, random);
             last size = cek_length(encryption);
             let seed_input = words.utf8("Neura JWE RSA-OAEP-256 substitute key");
             words.append_all(seed_input, fields.wrapped);

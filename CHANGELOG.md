@@ -293,6 +293,7 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 
 ### Security
 
+- `Std.Crypto.Pki.Oid` decodes an OBJECT IDENTIFIER in time linear in its length: a subidentifier has at most `MaxArcLength` (20) bytes and an OID at most `MaxArcs` (128) arcs; longer input is a `Parse` error.
 - `Std.Crypto.Pki.CrLite.parse` refuses a filter layer with no hash function or more than `MaxHashCount` (32).
 
 ### Known limitations

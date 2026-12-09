@@ -204,8 +204,9 @@ std::vector<TagSyntax> Lowering::record_tags(const Declaration& decl) const {
 
 // The tags of a declaration, and the final tag that `const` stands for
 // (CoreLanguage.md, Closed and open declarations): a class declared `const`
-// is final, and so is a function member declared `const` of an interface,
-// of a class that is not final itself, or of a module that is not `const`.
+// is final, and so is a function member declared `const` of an interface
+// (one with a body: an abstract requirement declared `const` is E0583), of a
+// class that is not final itself, or of a module that is not `const`.
 // In a final class, a singleton or a `const` module the member is closed by
 // its owner, so `const` adds nothing there; a constructor, a destructor, a
 // static function and an extension function are never overridden, so
@@ -218,7 +219,7 @@ std::vector<TagSyntax> Lowering::declared_tags(const Declaration& decl, SymbolId
     const bool closes = decl.kind == DeclKind::Class ? !decl.singleton
         : decl.kind == DeclKind::Function && !decl.static_member && !decl.extension && decl.name != "init" &&
               decl.name != "deinit" &&
-              (owner == SymbolKind::Interface || (owner == SymbolKind::Class && !has_tag(symbol(lexical), TagId::Final) &&
+              ((owner == SymbolKind::Interface && decl.has_body) || (owner == SymbolKind::Class && !has_tag(symbol(lexical), TagId::Final) &&
                 symbol(lexical).singleton_instance == no_symbol) ||
                (owner == SymbolKind::Module && !symbol(lexical).constant));
     if (!closes) return decl.tags;
@@ -272,6 +273,18 @@ void Lowering::check_closed_declaration(const Declaration& decl, const Declarati
                                 .label("'const' would close the interface")
                                 .note("an interface is open: classes implement it and interfaces extend it")
                                 .suggest("declare the interface 'let'", decl.introducer, "let",
+                                         Applicability::MachineApplicable));
+        return;
+    }
+    const bool interface_member = owner && owner->kind == DeclKind::Interface;
+    if (interface_member && decl.kind == DeclKind::Function && decl.constant && !decl.has_body &&
+        !decl.static_member && !decl.cast_target) {
+        report_retired_form(Diagnostic(decl.introducer, "an interface's requirement must be declared 'let'")
+                                .with_code("E0583")
+                                .label("'const' would close it, so no class could implement it")
+                                .note("a requirement without a body is open: each class that implements the "
+                                      "interface gives it one")
+                                .suggest("declare the requirement 'let'", decl.introducer, "let",
                                          Applicability::MachineApplicable));
         return;
     }

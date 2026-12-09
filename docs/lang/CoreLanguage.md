@@ -120,7 +120,7 @@ synchronized let Counter = class (
 
 ### Closed and open declarations
 
-On a definition, the introducer also says whether it can be replaced. `const` is closed: a class declared `const` cannot be extended ([E0912](../diagnostics/E0912.md)), and a method declared `const` cannot be overridden or, in an interface, implemented ([E0913](../diagnostics/E0913.md)). `let` is open: a class or interface can be extended or implemented, and a method can be overridden. `last` is never a definition's introducer: `last` on a function, a method or a type is [E0582](../diagnostics/E0582.md), with no fix. A local function value (`last f = func ...` in a block) is a value, and `last` may introduce it.
+On a definition, the introducer also says whether it can be replaced. `const` is closed: a class declared `const` cannot be extended ([E0912](../diagnostics/E0912.md)), and a method declared `const` cannot be overridden, nor implemented again where an interface gives it a body ([E0913](../diagnostics/E0913.md)). `let` is open: a class or interface can be extended or implemented, and a method can be overridden. `last` is never a definition's introducer: `last` on a function, a method or a type is [E0582](../diagnostics/E0582.md), with no fix. A local function value (`last f = func ...` in a block) is a value, and `last` may introduce it.
 
 | Declaration | `const` | `let` |
 | --- | --- | --- |

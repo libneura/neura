@@ -5732,6 +5732,12 @@ bool Lowering::stable_place(const IrNode& node, bool binding_root) const {
         return item.kind == SymbolKind::Global && item.constant;
     }
     case IrOp::Field:
+        // A lambda's copy of a captured binding, which nothing assigns
+        // (E0402), is as stable as a `last` field.
+        if (node.symbol != no_symbol && symbol(node.symbol).kind == SymbolKind::Field &&
+            symbol(node.symbol).name.starts_with("$capture") && node.operands.size() == 1 &&
+            node.operands.front().op == IrOp::Receiver)
+            return true;
         return node.symbol != no_symbol && symbol(node.symbol).kind == SymbolKind::Field &&
                symbol(node.symbol).constant && node.operands.size() == 1 &&
                stable_place(node.operands.front(), binding_root);

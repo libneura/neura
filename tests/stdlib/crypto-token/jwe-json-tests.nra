@@ -1,5 +1,6 @@
-// test-options: --gpu=off --deny-all --allow-entropy --max-steps 800000000
+// test-options: --gpu=off --deny-all --max-steps 800000000
 import * from Std.Core.Result;
+import Std.Crypto.Random.ChaCha20Drbg as drbg;
 import Std.Crypto.Asymmetric.Ecdsa as ecdsa;
 import Std.Core.Error as error;
 import Std.Encoding.Hex as hex;
@@ -128,7 +129,7 @@ let JweJsonTests = module (
         last private_key = test.assert_ok(rsa.parse_private_key(bytes(row[0]), bytes(row[1]), bytes(row[2]), bytes(row[3]),
             bytes(row[4]), bytes(row[5]), bytes(row[6]), bytes(row[7])));
         defer private_key.wipe();
-        last key = new jwe.RsaUnwrappingKey(jwe.ContentEncryption.A256Gcm, private_key);
+        last key = new jwe.RsaUnwrappingKey(jwe.ContentEncryption.A256Gcm, private_key, new drbg.ChaCha20Drbg(bytes(row[10])));
         last plaintext = test.assert_ok(jwe.open_json(key, flattened(row[13]), 0));
         test.assert_equal_string(row[11], hex.encode(plaintext));
         require_error(AuthenticationFailed, jwe.open_json(key, flattened(row[14]), 0));

@@ -1,4 +1,4 @@
-// test-options: --gpu=off --allow-entropy --max-steps 800000000
+// test-options: --gpu=off --deny-entropy --max-steps 800000000
 import Std.Encoding.Base64 as base64;
 import Std.Crypto.Random.ChaCha20Drbg as drbg;
 import Std.Core.Error as error;
@@ -21,7 +21,7 @@ let JweRsaTests = module (
         last row = vectors.rsa256;
         last private_key = test.assert_ok(rsa.parse_private_key(bytes(row[0]), bytes(row[1]), bytes(row[2]), bytes(row[3]),
             bytes(row[4]), bytes(row[5]), bytes(row[6]), bytes(row[7])));
-        last opener = new jwe.RsaUnwrappingKey(jwe.ContentEncryption.A256Gcm, private_key);
+        last opener = new jwe.RsaUnwrappingKey(jwe.ContentEncryption.A256Gcm, private_key, new drbg.ChaCha20Drbg(bytes(row[10])));
         last wrapper = new jwe.RsaWrappingKey(jwe.ContentEncryption.A256Gcm, private_key.public_key);
 
         test.assert_equal_string(row[11], hex.encode(test.assert_ok(jwe.open(opener, row[13]))));

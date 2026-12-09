@@ -463,8 +463,11 @@ export let Jwe = module (
         .Since("0.3.0")
         export last encryption: ContentEncryption;
         last key: rsa.RsaPrivateKey;
+        let generator: drbg.ChaCha20Drbg;
+        let has_generator: bool = false;
 
-        /// @brief Retains the private key. A modulus shorter than 2048 bits traps.
+        /// @brief Retains the private key, with blinding factors from `Entropy.os_bytes`, or (since 0.3.1) from
+        /// the given generator. A modulus shorter than 2048 bits traps.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
         export let init = func(enc: ContentEncryption, rsa_key: rsa.RsaPrivateKey) {
@@ -472,12 +475,19 @@ export let Jwe = module (
             crypto_policy.require(Algorithm.Sha512);
             encryption = enc;
             key = rsa_key;
+        } or func(enc: ContentEncryption, rsa_key: rsa.RsaPrivateKey, random: drbg.ChaCha20Drbg) {
+            require_rsa(rsa_key.bits(), enc);
+            crypto_policy.require(Algorithm.Sha512);
+            encryption = enc;
+            key = rsa_key;
+            generator = random;
+            has_generator = true;
         };
 
         /// @brief Authenticates and decrypts an RSA-OAEP-256 compact JWE. Traps after the underlying key is
         /// wiped. On failure to recover the expected CEK, it still checks content authentication using a
         /// pseudorandom substitute derived under the private key, and returns the same authentication error.
-        /// Since 0.3.1 the RSA private operation is blinded, so this first draws 32 bytes from
+        /// Since 0.3.1 the RSA private operation is blinded: without a generator this first draws 32 bytes from
         /// `Entropy.os_bytes` and returns that call's error, before reading the token, when it fails.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .[NoDiscard, Since("0.3.0")]
@@ -492,6 +502,13 @@ export let Jwe = module (
             return open_fields(parse_json(serialized, recipient_index, aad, RsaOaep256, encryption, (key.bits() + 7) / 8)?);
         };
 
+        let seeded = func -> Result<drbg.ChaCha20Drbg> {
+            let blinding_seed = entropy.os_bytes(32)?;
+            last random = new drbg.ChaCha20Drbg(blinding_seed);
+            words.wipe(blinding_seed);
+            return Result<drbg.ChaCha20Drbg>.Ok(random);
+        };
+
         let require_live = func {
             if (key.is_wiped()) {
                 trap_with_message("invalid state: JWE RSA key is wiped");
@@ -499,13 +516,10 @@ export let Jwe = module (
         };
 
         let open_fields = func(fields: OpenFields) -> Result<uint8[list]> {
-            // The blinding factor's generator is seeded before the ciphertext is read, so an entropy failure is
-            // returned as it is and every decryption failure stays the one authentication error.
-            let blinding_seed = entropy.os_bytes(32)?;
-            last random = new drbg.ChaCha20Drbg(blinding_seed);
-            words.wipe(blinding_seed);
-            defer random.wipe();
-            last oaep = new rsa_oaep.RsaOaep(Algorithm.Sha256, random);
+            // Without a generator, one is seeded before the ciphertext is read, so an entropy failure is returned
+            // as it is and every decryption failure stays the one authentication error.
+            last oaep = if (has_generator) new rsa_oaep.RsaOaep(Algorithm.Sha256, generator)
+                else new rsa_oaep.RsaOaep(Algorithm.Sha256, seeded()?);
             last size = cek_length(encryption);
             let seed_input = words.utf8("Neura JWE RSA-OAEP-256 substitute key");
             words.append_all(seed_input, fields.wrapped);

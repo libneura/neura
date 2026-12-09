@@ -74,7 +74,7 @@ let RsaTests = module (
     export let test_wipe_clears_serialized_material_and_keeps_public_verification = func {
         last key = private_key("2048");
         last exposed = key.expose();
-        last signer = new rsa_pss.RsaPssSigner(key, Algorithm.Sha256, 0);
+        last signer = new rsa_pss.RsaPssSigner(key, Algorithm.Sha256, 0, new drbg.ChaCha20Drbg(seed_of(6)));
         last message: uint8[list] = new([1, 2, 3]);
         last signature = test.assert_ok(signer.sign_with_salt(message, new));
         key.wipe();
@@ -91,7 +91,8 @@ let RsaTests = module (
         for (let i = 0; i < rows.length; i += 6) {
             last key = private_key(rows[i]);
             last salt_length = test.assert_ok(int.parse(rows[i + 2]));
-            last signer = new rsa_pss.RsaPssSigner(key, hash_of(rows[i + 1]), salt_length);
+            last signer = new rsa_pss.RsaPssSigner(key, hash_of(rows[i + 1]), salt_length,
+                new drbg.ChaCha20Drbg(seed_of(7)));
             last message = decode(rows[i + 3]);
             last signature = test.assert_ok(signer.sign_with_salt(message, decode(rows[i + 4])));
             test.assert_equal_string(rows[i + 5], hex.encode(signature));
@@ -106,7 +107,7 @@ let RsaTests = module (
         last rows = vectors.oaep;
         for (let i = 0; i < rows.length; i += 6) {
             last key = private_key(rows[i]);
-            last oaep = new rsa_oaep.RsaOaep(hash_of(rows[i + 1]));
+            last oaep = new rsa_oaep.RsaOaep(hash_of(rows[i + 1]), new drbg.ChaCha20Drbg(seed_of(8)));
             last message = decode(rows[i + 2]);
             last label = decode(rows[i + 3]);
             last ciphertext = oaep.encrypt_with_seed(key.public_key, message, label, decode(rows[i + 4]));
@@ -152,7 +153,7 @@ let RsaTests = module (
         last keys: rsa.RsaPrivateKey[list] = new([private_key("2048"), private_key("3072"), private_key("4096")]);
         for (let i = 0; i < rows.length; i += 7) {
             last key = keys[if (rows[i + 1] == "2048") 0 else (if (rows[i + 1] == "3072") 1 else 2)];
-            last outcome = new rsa_oaep.RsaOaep(hash_of(rows[i + 2])).decrypt(key, decode(rows[i + 3]), decode(rows[i + 4]));
+            last outcome = new rsa_oaep.RsaOaep(hash_of(rows[i + 2]), new drbg.ChaCha20Drbg(seed_of(9))).decrypt(key, decode(rows[i + 3]), decode(rows[i + 4]));
             if (rows[i + 6] == "valid") {
                 test.assert_equal_string(rows[i + 5], hex.encode(test.assert_ok(outcome)));
             } else {

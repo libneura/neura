@@ -54,6 +54,16 @@ export let SlhDsaCore = module (
             }
         };
 
+        /// @brief Zeroes the chaining state and the message schedule, which hold the last message's words.
+        export let clear = func {
+            for (let i in 0 .. 8) {
+                state[i] = 0;
+            }
+            for (let t in 0 .. 80) {
+                schedule[t] = 0;
+            }
+        };
+
         /// @brief The 64-byte SHA-512 hash of the bytes.
         export let digest = func(bytes: uint8[list]) -> uint8[list] {
             state[0] = 7640891576956012808;
@@ -203,7 +213,9 @@ export let SlhDsaCore = module (
         last k: int;
         last m: int;
         last len: int;
-        /// @brief SHAKE256, reset for each message.
+        /// @brief SHAKE256, reset for each message. It, `sha512` and the message parts of `short_input` and
+        /// `pair_input` are cleared at the end of `keygen_root`, `sign` and `prf_msg`, since they hold SK.seed,
+        /// SK.prf or values derived from them.
         let xof: pqc_keccak.Xof = new(136, 31);
         /// @brief SHA-512 for the SHA-2 sets of categories 3 and 5.
         let sha512: Sha512 = new;
@@ -410,6 +422,7 @@ export let SlhDsaCore = module (
 
         /// @brief PRF_msg(SK.prf, opt_rand, M).
         export let prf_msg = func(sk_prf: uint8[list], opt_rand: uint8[list], message: uint8[list]) -> uint8[list] {
+            defer clear_state();
             if (shake) {
                 let sponge = xof;
                 sponge.reset();
@@ -729,7 +742,20 @@ export let SlhDsaCore = module (
         // ---- SLH-DSA internal functions (section 9) ----
 
         /// @brief slh_keygen_internal (Algorithm 18): PK.root for the seeds.
+        /// @brief Zeroes the hash states and the message parts of the reused SHA-2 inputs.
+        let clear_state = func {
+            xof.reset();
+            sha512.clear();
+            for (let i = short_input.length - n; i >= 0 && i < short_input.length; i++) {
+                short_input[i] = 0;
+            }
+            for (let i = pair_input.length - 2 * n; i >= 0 && i < pair_input.length; i++) {
+                pair_input[i] = 0;
+            }
+        };
+
         export let keygen_root = func(sk_seed: uint8[list], pk_seed: uint8[list]) -> uint8[list] {
+            defer clear_state();
             prepare(pk_seed);
             let adrs = words.zeros(32);
             set_word(adrs, 0, (d - 1) as uint32);
@@ -760,6 +786,7 @@ export let SlhDsaCore = module (
         /// @brief slh_sign_internal (Algorithm 19) with the private key SK.seed || SK.prf || PK.seed || PK.root
         /// and opt_rand (PK.seed for the deterministic variant).
         export let sign = func(message: uint8[list], sk: uint8[list], opt_rand: uint8[list]) -> uint8[list] {
+            defer clear_state();
             last sk_seed = words.slice(sk, 0, n);
             last sk_prf = words.slice(sk, n, 2 * n);
             last pk_seed = words.slice(sk, 2 * n, 3 * n);

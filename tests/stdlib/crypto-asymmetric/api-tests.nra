@@ -8,6 +8,7 @@ import Std.Encoding.Hex as hex;
 import Std.Crypto.Asymmetric.Hpke as hpke;
 import Std.Crypto.Asymmetric.Rsa as rsa;
 import Std.Crypto.Asymmetric.RsaOaep as rsa_oaep;
+import Std.Crypto.Random.ChaCha20Drbg as drbg;
 import Std.Crypto.Asymmetric.RsaPkcs1v15 as rsa_pkcs1v15;
 import Std.Crypto.Asymmetric.RsaPss as rsa_pss;
 import Std.Test as test;
@@ -79,10 +80,11 @@ let ApiTests = module (
         last rows = vectors.keys;
         last key = new rsa.RsaPrivateKey(decode(rows[1]), decode(rows[2]), decode(rows[3]), decode(rows[4]), decode(rows[5]));
         last digest = sha2.sha256(new([4, 5]));
-        last pss = test.assert_ok(new rsa_pss.RsaPssSigner(key, Algorithm.Sha256, 0).sign_with_salt(new([4, 5]), new));
+        last pss = test.assert_ok(new rsa_pss.RsaPssSigner(key, Algorithm.Sha256, 0,
+            new drbg.ChaCha20Drbg(seed(5, 32))).sign_with_salt(new([4, 5]), new));
         test.assert(new rsa_pss.RsaPssVerifier(key.public_key, Algorithm.Sha256, 0).verify_digest(digest, pss));
         test.assert(!new rsa_pss.RsaPssVerifier(key.public_key, Algorithm.Sha256, 32).verify_digest(digest, pss));
-        last oaep = new rsa_oaep.RsaOaep(Algorithm.Sha256);
+        last oaep = new rsa_oaep.RsaOaep(Algorithm.Sha256, new drbg.ChaCha20Drbg(seed(6, 32)));
         last most = oaep.max_message_length(key.public_key);
         test.assert_equal_int32(256 - 2 * 32 - 2, most);
         last ciphertext = oaep.encrypt_with_seed(key.public_key, seed(3, most), new, seed(4, 32));

@@ -6,6 +6,10 @@ import Std.Crypto.Core.CryptoPolicy as crypto_policy;
 import Std.Core.Error as error;
 import Std.Crypto.Internal.Words as words;
 import * from Std.Crypto.Algorithm;
+import Std.Crypto.Random.ChaCha20Drbg as drbg;
+import Std.Crypto.Random.Entropy as entropy;
+import Std.Crypto.Kdf.Hkdf as hkdf;
+import Std.Crypto.Hash.Sha2 as sha2;
 
 /// @brief Streaming authenticated encryption: the STREAM construction of Hoang, Reyhanitabar, Rogaway and Vizar
 /// over any AEAD with a nonce of at least 12 bytes (Stdlib.md section 21.7).
@@ -15,8 +19,27 @@ import * from Std.Crypto.Algorithm;
 /// the stream's associated data. Encrypting and decrypting hold one segment at a time, so a stream of any
 /// size needs memory for one segment. A decryptor rejects a changed, reordered, dropped or appended segment and
 /// a stream cut short: the final flag is part of the last segment's nonce, so a stream truncated at a segment
-/// boundary has no segment that opens as last. The prefix must be random or unique per stream under one key,
-/// and a stream holds at most 2^32 segments.
+/// boundary has no segment that opens as last. A stream holds at most 2^32 segments.
+///
+/// Two ways to start a stream. The keyed form (`keyed_encryptor`, `keyed_encryptor_with`, `keyed_decryptor`, `seal_segments_keyed`,
+/// `open_segments_keyed`) is the one to use: it takes the caller's key and derives a fresh key for every stream,
+/// so no nonce bookkeeping falls to the caller. The encryptor draws a 32-byte random salt and sends the 33-byte
+/// header 0x01 || salt before the segments; both sides compute the stream key as HKDF-SHA256 (RFC 5869) with
+/// the caller's key as input keying material, the salt as salt, the UTF-8 bytes of "Neura STREAM v1 " followed
+/// by the AEAD's algorithm name (`Algorithm.to_string`, such as "Aes256Gcm") as info, and the caller's key
+/// length as output length, and use the all-zero prefix under it. Each stream key seals one stream, and two
+/// streams share one only if their 256-bit salts collide. A changed header gives another key, so every segment
+/// then fails.
+///
+/// The explicit-prefix form (the `StreamEncryptor` and `StreamDecryptor` constructors, `seal_segments`,
+/// `open_segments`) uses the caller's AEAD and prefix as given, for a caller that keeps a counter: the prefix
+/// must never repeat under one key. A random prefix is not enough for an AEAD with 12-byte nonces (`AesGcm`,
+/// `ChaCha20Poly1305`, `AesGcmSiv`): its prefix is 7 bytes, two of q random prefixes collide with probability
+/// about q^2 / 2^57, and that passes the 2^-32 that NIST SP 800-38D allows for random GCM nonces after about
+/// 5,800 streams under one key. A repeated prefix repeats the nonce of every segment index the two streams
+/// share, which for AES-GCM and ChaCha20-Poly1305 reveals the exclusive or of their plaintexts and lets an
+/// attacker forge tags (for AES-GCM-SIV it reveals which segments are equal). XChaCha20Poly1305's prefix is 19
+/// bytes, so random prefixes do not collide in practice.
 /// @see [Std.Crypto.Symmetric.OnlineCipher](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Symmetric-OnlineCipher)
 .Since("0.3.0")
 export let OnlineCipher = module (
@@ -38,17 +61,23 @@ export let OnlineCipher = module (
         }
     };
 
+    /// @brief The length of a keyed stream's header: a version byte (1) and a 32-byte salt.
+    .Since("0.3.1")
+    export const HeaderLength: int = 33;
+
     /// @brief Seals a stream segment by segment.
     .[Final, Since("0.3.0")]
     export let StreamEncryptor = class<K> (
         last cipher: AeadCipher<K, uint8[list], uint8[list]>;
         last prefix: uint8[list];
         last data: uint8[list];
+        last stream_header: uint8[list];
         let index: uint64 = 0;
         let ended: bool = false;
 
         /// @brief A stream under the AEAD with the nonce prefix (the AEAD's nonce length less 5 bytes) and the
-        /// associated data that every segment authenticates.
+        /// associated data that every segment authenticates: the explicit-prefix form, for a caller whose prefix
+        /// never repeats under the AEAD's key (see the module). Its `header` is empty.
         export let init = func(aead: AeadCipher<K, uint8[list], uint8[list]>, nonce_prefix: uint8[list],
             associated_data: uint8[list]) {
             crypto_policy.require(Algorithm.Stream);
@@ -56,7 +85,21 @@ export let OnlineCipher = module (
             cipher = aead;
             prefix = words.copy(nonce_prefix);
             data = words.copy(associated_data);
+            stream_header = new;
+        } or func(aead: AeadCipher<K, uint8[list], uint8[list]>, nonce_prefix: uint8[list],
+            associated_data: uint8[list], header_bytes: uint8[list]) {
+            crypto_policy.require(Algorithm.Stream);
+            check_prefix(aead.nonce_length(), nonce_prefix);
+            cipher = aead;
+            prefix = words.copy(nonce_prefix);
+            data = words.copy(associated_data);
+            stream_header = words.copy(header_bytes);
         };
+
+        /// @brief The bytes to send before the first segment: the 33-byte header of a keyed stream, or nothing
+        /// for an explicit prefix.
+        .Since("0.3.1")
+        export let header = func -> uint8[list] => words.copy(stream_header);
 
         /// @brief The sealed next segment; `last_segment` marks the final one. A segment after the final one,
         /// or a 2^32nd segment, traps.
@@ -139,11 +182,14 @@ export let OnlineCipher = module (
     /// plaintext is one empty segment), each sealed.
     .[NoDiscard, Since("0.3.0")]
     export let seal_segments = func<K>(aead: AeadCipher<K, uint8[list], uint8[list]>, nonce_prefix: uint8[list],
-        associated_data: uint8[list], plaintext: uint8[list], segment_length: int) -> uint8[list][list] {
+        associated_data: uint8[list], plaintext: uint8[list], segment_length: int) -> uint8[list][list] =>
+            seal_all<K>(new StreamEncryptor<K>(aead, nonce_prefix, associated_data), plaintext, segment_length);
+
+    let seal_all = func<K>(encryptor: StreamEncryptor<K>, plaintext: uint8[list], segment_length: int)
+        -> uint8[list][list] {
         if (segment_length < 1) {
             trap_with_message("invalid argument: segment length must be positive");
         }
-        let encryptor = new StreamEncryptor<K>(aead, nonce_prefix, associated_data);
         let out: uint8[list][list] = new;
         let start = 0;
         while (true) {
@@ -161,10 +207,13 @@ export let OnlineCipher = module (
     /// @brief The plaintext of a whole stream, or the "crypto.authentication" error.
     .[NoDiscard, Since("0.3.0")]
     export let open_segments = func<K>(aead: AeadCipher<K, uint8[list], uint8[list]>, nonce_prefix: uint8[list],
-        associated_data: uint8[list], segments: uint8[list][list]) -> Result<uint8[list]> {
-        let decryptor = new StreamDecryptor<K>(aead, nonce_prefix, associated_data);
+        associated_data: uint8[list], segments: uint8[list][list]) -> Result<uint8[list]> =>
+            open_all<K>(new StreamDecryptor<K>(aead, nonce_prefix, associated_data), segments, 0);
+
+    let open_all = func<K>(decryptor: StreamDecryptor<K>, segments: uint8[list][list], first: int)
+        -> Result<uint8[list]> {
         let out: uint8[list] = new;
-        for (let i = 0; i < segments.length; i++) {
+        for (let i = first; i < segments.length; i++) {
             match (decryptor.open_segment(segments[i], i == segments.length - 1)) {
                 Result.Ok(bytes) => {
                     words.append_all(out, bytes);
@@ -178,5 +227,87 @@ export let OnlineCipher = module (
             Result.Ok(_) => Result<uint8[list]>.Ok(out),
             Result.Err(e) => Result<uint8[list]>.Err(e),
         };
+    };
+
+    /// @brief The stream key and the all-zero prefix of a keyed stream with this salt (see the module).
+    let keyed_cipher = func<K>(key: uint8[list], make: func(uint8[list]) -> AeadCipher<K, uint8[list], uint8[list]>,
+        salt: uint8[list]) -> (AeadCipher<K, uint8[list], uint8[list]>, uint8[list]) {
+        // An all-zero key of the same length names the algorithm without copying the caller's key.
+        let blank = words.zeros(key.length);
+        last probe = make(blank);
+        last info = words.utf8("Neura STREAM v1 " + probe.algorithm().to_string());
+        let stream_key = hkdf.derive<sha2.Sha256>(salt, key, info, key.length);
+        last cipher = make(stream_key);
+        words.wipe(stream_key);
+        return (cipher, words.zeros(cipher.nonce_length() - 5));
+    };
+
+    /// @brief A keyed stream under a key derived from `key` and a salt of 32 bytes from the operating system,
+    /// sealing with the AEAD that `make` builds from key bytes (such as
+    /// `func(k: uint8[list]) -> AeadCipher<...> => new AesGcm(k)`). Send `header()` before the segments. Fails as
+    /// Entropy.os_bytes does; a `make` that rejects the key's length traps as the AEAD does.
+    .[NoDiscard, Since("0.3.1")]
+    export let keyed_encryptor = func<K>(key: uint8[list], make: func(uint8[list]) -> AeadCipher<K, uint8[list],
+        uint8[list]>, associated_data: uint8[list]) -> Result<StreamEncryptor<K>> {
+        last salt = entropy.os_bytes(32)?;
+        return Result<StreamEncryptor<K>>.Ok(keyed_with_salt<K>(key, make, associated_data, salt));
+    };
+
+    /// @brief `keyed_encryptor` with the salt drawn from `random`: seeded, it repeats a stream for tests;
+    /// otherwise use `ChaCha20Drbg.fork_safe()`.
+    .[NoDiscard, Since("0.3.1")]
+    export let keyed_encryptor_with = func<K>(key: uint8[list], make: func(uint8[list]) -> AeadCipher<K, uint8[list],
+        uint8[list]>, associated_data: uint8[list], random: drbg.ChaCha20Drbg) -> StreamEncryptor<K> =>
+            keyed_with_salt<K>(key, make, associated_data, random.fill(32));
+
+    let keyed_with_salt = func<K>(key: uint8[list], make: func(uint8[list]) -> AeadCipher<K, uint8[list],
+        uint8[list]>, associated_data: uint8[list], salt: uint8[list]) -> StreamEncryptor<K> {
+        let header_bytes: uint8[list] = new([1]);
+        words.append_all(header_bytes, salt);
+        let (cipher, prefix) = keyed_cipher<K>(key, make, salt);
+        return new StreamEncryptor<K>(cipher, prefix, associated_data, header_bytes);
+    };
+
+    /// @brief The decryptor of a keyed stream with this header. A header that is not 33 bytes starting with
+    /// version 1 is a `Parse` error; a header changed in transit gives another key, so the segments fail.
+    .[NoDiscard, Since("0.3.1")]
+    export let keyed_decryptor = func<K>(key: uint8[list], make: func(uint8[list]) -> AeadCipher<K, uint8[list],
+        uint8[list]>, header_bytes: uint8[list], associated_data: uint8[list]) -> Result<StreamDecryptor<K>> {
+        if (header_bytes.length != HeaderLength) {
+            return Result<StreamDecryptor<K>>.Err(Error.Parse { kind: ParseErrorKind.Syntax,
+                offset: if (header_bytes.length < HeaderLength) header_bytes.length else HeaderLength,
+                message: "a keyed STREAM header is 33 bytes" });
+        }
+        if (header_bytes[0] != 1) {
+            return Result<StreamDecryptor<K>>.Err(Error.Parse { kind: ParseErrorKind.Syntax, offset: 0,
+                message: "unknown keyed STREAM header version " + header_bytes[0].to_string() });
+        }
+        let (cipher, prefix) = keyed_cipher<K>(key, make, words.slice(header_bytes, 1, HeaderLength));
+        return Result<StreamDecryptor<K>>.Ok(new StreamDecryptor<K>(cipher, prefix, associated_data));
+    };
+
+    /// @brief A keyed stream of the whole plaintext: the header, then the segments of `seal_segments`.
+    .[NoDiscard, Since("0.3.1")]
+    export let seal_segments_keyed = func<K>(key: uint8[list], make: func(uint8[list]) -> AeadCipher<K, uint8[list],
+        uint8[list]>, associated_data: uint8[list], plaintext: uint8[list], segment_length: int,
+        random: drbg.ChaCha20Drbg) -> uint8[list][list] {
+        last encryptor = keyed_encryptor_with<K>(key, make, associated_data, random);
+        let out: uint8[list][list] = new([encryptor.header()]);
+        for (let segment in seal_all<K>(encryptor, plaintext, segment_length)) {
+            out.append(segment);
+        }
+        return out;
+    };
+
+    /// @brief The plaintext of a keyed stream whose first item is the header, or the header's `Parse` error,
+    /// or "crypto.authentication".
+    .[NoDiscard, Since("0.3.1")]
+    export let open_segments_keyed = func<K>(key: uint8[list], make: func(uint8[list]) -> AeadCipher<K, uint8[list],
+        uint8[list]>, associated_data: uint8[list], items: uint8[list][list]) -> Result<uint8[list]> {
+        if (items.length < 2) {
+            return Result<uint8[list]>.Err(error.custom("crypto.authentication", "stream truncated or not authentic"));
+        }
+        last decryptor = keyed_decryptor<K>(key, make, items[0], associated_data)?;
+        return open_all<K>(decryptor, items, 1);
     };
 );

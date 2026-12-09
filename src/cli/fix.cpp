@@ -115,8 +115,12 @@ Choice choose(std::vector<Candidate> candidates) {
         }
         if (std::ranges::any_of(candidate.suggestion.edits, clashes)) continue;
         for (const auto& edit : candidate.suggestion.edits) {
+            // Edits taken at one offset are repeats of one edit (anything
+            // else clashes), so one is kept: an edit that many suggestions
+            // share, such as one import statement, is tested once.
             auto& file = taken[edit.span.file];
-            (edit.span.length == 0 ? file.inserted : file.replaced).emplace(edit.span.offset, edit);
+            auto& edits = edit.span.length == 0 ? file.inserted : file.replaced;
+            if (!edits.contains(edit.span.offset)) edits.emplace(edit.span.offset, edit);
         }
         choice.chosen.push_back(std::move(candidate));
     }

@@ -1842,15 +1842,16 @@ private:
     // conversion of the class body being parsed; it records where the
     // member starts and what it carries that an alternative cannot.
     bool took_retired_cast(const Declaration& member, std::size_t start) {
-        for (auto cast = retired_casts_.rbegin(); cast != retired_casts_.rend(); ++cast) {
-            if (cast->body != class_body_ || cast->start != static_cast<std::size_t>(-1)) continue;
-            if (cast->function == static_cast<std::size_t>(-1) || cast->function < start) return false;
-            cast->start = start;
-            cast->tagged = !member.tags.empty();
-            cast->documented = member.documentation != nullptr;
-            return true;
-        }
-        return false;
+        // The member's cast, if it has one, is the last recorded: the casts
+        // of the bodies inside it were dropped when they were reported.
+        if (retired_casts_.empty()) return false;
+        auto& cast = retired_casts_.back();
+        if (cast.body != class_body_ || cast.start != static_cast<std::size_t>(-1)) return false;
+        if (cast.function == static_cast<std::size_t>(-1) || cast.function < start) return false;
+        cast.start = start;
+        cast.tagged = !member.tags.empty();
+        cast.documented = member.documentation != nullptr;
+        return true;
     }
 
     // The import statement that makes `Convertible` visible in the file of
@@ -1946,9 +1947,18 @@ private:
     // and imports the interface. Each step keeps the text it does not
     // rewrite, so a body or a comment inside one moves with it.
     void report_retired_casts(const Declaration& owner, std::size_t open, std::size_t convert_members, bool failed) {
+        // The body's casts were recorded last, after those of the bodies
+        // around it: they are dropped once reported, so the list holds
+        // only the casts of the bodies still open.
+        const auto first = std::ranges::find(retired_casts_, class_body_, &RetiredCast::body);
+        struct Drop {
+            std::vector<RetiredCast>& casts;
+            std::size_t from;
+            ~Drop() { casts.erase(casts.begin() + static_cast<std::ptrdiff_t>(from), casts.end()); }
+        } drop{retired_casts_, static_cast<std::size_t>(first - retired_casts_.begin())};
         std::vector<const RetiredCast*> casts;
-        for (const auto& cast : retired_casts_)
-            if (cast.body == class_body_) casts.push_back(&cast);
+        for (auto it = first; it != retired_casts_.end(); ++it)
+            if (it->body == class_body_) casts.push_back(&*it);
         if (casts.empty()) return;
         auto error = retired_cast(casts.front()->site);
         for (const auto* cast : casts) {

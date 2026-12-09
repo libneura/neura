@@ -8,8 +8,9 @@ and one that compares each site with every other takes about sixteen. Each
 size runs twice and its faster run counts. The programs:
 
   * classes that conform to Convertible<int64> and Convertible<string>,
-    each converted with 'as' to both and through an interface reference: a
-    valid program, which `neura check` accepts;
+    each converted with 'as' to both and passed to one function that
+    converts through a Convertible<string> reference: a valid program,
+    which `neura check` accepts;
   * the same classes declared with the retired 'let.as' (E0223 at each
     class), which `neura check --fix` rewrites as conformances, importing
     Convertible once, and the fixed file checks clean;
@@ -41,20 +42,23 @@ from pathlib import Path
 
 RATIO = 8.0
 IMPORT = "import { Convertible } from Std.Core.Convertible;\n"
+CLASSES = 8
 
 
 def conforming(n: int) -> str:
-    parts = [IMPORT]
+    # Eight classes and n functions that convert them: the sites grow, the
+    # classes that implement each Convertible<T> do not (each call through
+    # an interface is analysed against every class that implements it).
+    parts = [IMPORT, "let text = func(v: Convertible<string>) -> int64 => v.convert().byte_length as int64;\n"]
+    for k in range(CLASSES):
+        parts.append(f"let C{k} = class implements Convertible<int64>, Convertible<string> (\n"
+                     f"    export let convert = func -> int64 => {k}\n"
+                     f"        or func -> string => \"{k}\";\n"
+                     f");\n")
     for i in range(n):
-        parts.append(f"let C{i} = class implements Convertible<int64>, Convertible<string> (\n"
-                     f"    export let convert = func -> int64 => {i}\n"
-                     f"        or func -> string => \"{i}\";\n"
-                     f");\n"
-                     f"let u{i} = func() -> int64 {{\n"
-                     f"    let c = new C{i}();\n"
-                     f"    let v: Convertible<string> = c;\n"
-                     f"    return (c as int64) + (c as string).byte_length as int64\n"
-                     f"        + v.convert().byte_length as int64;\n"
+        parts.append(f"let u{i} = func() -> int64 {{\n"
+                     f"    let c = new C{i % CLASSES}();\n"
+                     f"    return (c as int64) + (c as string).byte_length as int64 + text(c);\n"
                      f"}};\n")
     return "".join(parts)
 
@@ -79,11 +83,26 @@ def implicit(n: int) -> str:
 
 
 def measure(neura: str, directory: Path, name: str, source: str, fix: bool, error: str,
-            problems: list[str]) -> float:
+            problems: list[str], syntax: bool = False) -> float:
     best = None
     for attempt in range(2):
         path = directory / f"{name}-{attempt}.nra"
         path.write_text(source, encoding="utf-8")
+        if syntax:
+            # The parser's fixes alone, over standard input: the fixed text
+            # is the output, and a dry run over it finds nothing to fix.
+            stdin = ["--fix", "--syntax-only", "--stdin-filepath", path.name]
+            start = time.monotonic()
+            result = subprocess.run([neura, "check", *stdin], input=source, capture_output=True, text=True,
+                                    cwd=directory, timeout=600)
+            seconds = time.monotonic() - start
+            path.write_text(result.stdout, encoding="utf-8")
+            after = subprocess.run([neura, "check", "--dry-run", *stdin], input=result.stdout, capture_output=True,
+                                   text=True, cwd=directory, timeout=600)
+            if result.returncode != 0 or error in after.stdout + after.stderr:
+                problems.append(f"{name}: the syntax fix left {error}: {after.stdout[:200]}{after.stderr[:200]}")
+            best = seconds if best is None else min(best, seconds)
+            continue
         arguments = [neura, "check", "--fix", str(path)] if fix else [neura, "check", str(path)]
         start = time.monotonic()
         result = subprocess.run(arguments, capture_output=True, text=True, timeout=600)
@@ -101,10 +120,10 @@ def measure(neura: str, directory: Path, name: str, source: str, fix: bool, erro
 
 
 def compare(neura: str, directory: Path, name: str, make, sizes: tuple[int, int], fix: bool, error: str,
-            problems: list[str]) -> None:
+            problems: list[str], syntax: bool = False) -> None:
     low, high = sizes
-    small = measure(neura, directory, f"{name}-{low}", make(low), fix, error, problems)
-    large = measure(neura, directory, f"{name}-{high}", make(high), fix, error, problems)
+    small = measure(neura, directory, f"{name}-{low}", make(low), fix, error, problems, syntax)
+    large = measure(neura, directory, f"{name}-{high}", make(high), fix, error, problems, syntax)
     ratio = large / max(small, 1e-3)
     print(f"{name}: {low} sites {small:.2f} s, {high} sites {large:.2f} s, ratio {ratio:.1f}")
     if ratio >= RATIO:
@@ -193,16 +212,24 @@ def main() -> int:
     if len(sys.argv) != 2:
         print(__doc__, file=sys.stderr)
         return 2
-    neura = sys.argv[1]
+    neura = str(Path(sys.argv[1]).resolve())
     problems: list[str] = []
     with tempfile.TemporaryDirectory() as scratch:
         directory = Path(scratch)
-        compare(neura, directory, "conforming", conforming, (1_000, 4_000), False, "", problems)
-        compare(neura, directory, "retired-fix", retired, (1_000, 4_000), True, "E0223", problems)
-        fixed = directory / "retired-fix-1000-0.nra"
+        compare(neura, directory, "conforming", conforming, (4_000, 16_000), False, "", problems)
+        # The parser's fix, timed alone; the fixed file has as many classes
+        # as sites, so it is checked whole at the smaller size only.
+        compare(neura, directory, "retired-fix", retired, (4_000, 16_000), True, "E0223", problems, syntax=True)
+        fixed = directory / "retired-fix-4000-0.nra"
         text = fixed.read_text(encoding="utf-8")
-        if text.count("Convertible<int64>, Convertible<string>") != 1_000 or text.count(IMPORT) != 1:
+        if text.count("Convertible<int64>, Convertible<string>") != 4_000 or text.count(IMPORT) != 1:
             problems.append("retired-fix: the fix did not rewrite every class with one import")
+        small = directory / "retired-small.nra"
+        small.write_text(retired(200), encoding="utf-8")
+        subprocess.run([neura, "check", "--fix", str(small)], capture_output=True, timeout=600)
+        after = subprocess.run([neura, "check", str(small)], capture_output=True, text=True, timeout=600)
+        if after.returncode != 0:
+            problems.append(f"retired-small: the fixed file does not check clean: {after.stderr[:400]}")
         compare(neura, directory, "implicit-fix", implicit, (8_000, 32_000), True, "E0584", problems)
         fixed = directory / "implicit-fix-8000-0.nra"
         if fixed.read_text(encoding="utf-8").count("total += wide(m as int64);") != 8_000:

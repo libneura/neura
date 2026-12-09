@@ -1880,8 +1880,15 @@ if(BUILD_TESTING AND NEURA_SDK)
     set_tests_properties(stdlib-net-tcp-started PROPERTIES TIMEOUT 1800)
     # One time limit per DNS exchange over UDP and TCP against loopback peers that keep sending without answering:
     # six runs of a one-second exchange, the peers stopping after at most 16 s.
+    # DNS over TLS is part of the run only in a build that has TLS: without it the client refuses the
+    # transport before it connects.
+    set(dns_deadline_options)
+    if(NEURA_ENABLE_SERVER_TLS)
+        list(APPEND dns_deadline_options --tls)
+    endif()
     add_test(NAME stdlib-net-dns-deadline COMMAND "${Python3_EXECUTABLE}"
-        "${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib/net-dns/deadline/deadline.py" --neura "$<TARGET_FILE:neura>")
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib/net-dns/deadline/deadline.py" --neura "$<TARGET_FILE:neura>"
+        ${dns_deadline_options})
     set_tests_properties(stdlib-net-dns-deadline PROPERTIES TIMEOUT 300)
     # Whether a Std.Random.Random's output predicts its later output: it does
     # for from_entropy (xoshiro256**) and does not for SecureRandom.

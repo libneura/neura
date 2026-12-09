@@ -416,8 +416,11 @@ private:
     std::set<SymbolId> resolving_law_statements_;
     void lower_laws(std::size_t proof_fuel);
     const IrLawRecord& resolve_law_statement(SymbolId id, const Span& use);
-    LawTerm law_term(const Expr& syntax, LawEnvironment& env, const IrType* expected = nullptr);
+    LawTerm law_term(const Expr& syntax, LawEnvironment& env, const IrType* expected = nullptr,
+                     const IrType* nullable_class = nullptr);
     LawTerm law_term(const IrNode& value, LawEnvironment& env);
+    std::optional<LawTerm> law_nullable_binder(const IrNode& value, const LawEnvironment& env);
+    LawTerm law_nullable_value(const IrNode& value, LawEnvironment& env, const IrType& type);
     LawTerm law_proposition(const PropositionSyntax& syntax, LawEnvironment& env);
     std::uint32_t law_value_binding(LawEnvironment& env, std::string name, const Span& span, const IrType& type);
     LawEnvironment law_statement(IrLawRecord& law, const Declaration& decl);

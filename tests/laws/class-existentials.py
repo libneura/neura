@@ -87,4 +87,40 @@ with tempfile.TemporaryDirectory(prefix="neura-law-exists-") as scratch:
     restored = json.loads(run("prove", "--error-format=json", module).stdout)
     assert restored == original, (original, restored)
 
-print("2 possibly nil class witnesses rejected, 2 live instance witnesses round-tripped")
+    # A for? law takes nil as its argument, since its binder is a Flag?, and
+    # a name introduced for a for? goal is a Flag? the same way.
+    source.write_text(FLAG + """
+    .Pure
+    export let same = func(flag: Flag?) -> bool => true;
+
+    export let Either = law (
+        for? flag: Flag;
+        claim: { same(flag) == true : bool };
+    );
+        | proof: {==};
+
+    let UseNil = law (
+        claim: { same(nil) == true : bool };
+    );
+        | proof: Either(nil);
+
+    let UseLive = law (
+        claim: { same(new Flag()) == true : bool };
+    );
+        | proof: Either(new Flag());
+
+    let Introduced = law (
+        exists y: bool;
+        for? x: Flag;
+        claim: { y == (x == nil || x != nil) : bool };
+    );
+        | proof: { witness true; intro x; {==} };
+);
+""", encoding="utf-8")
+    original = json.loads(run("prove", "--error-format=json", source).stdout)
+    assert original["proven"] == 4, original
+    run("emit-ir", source, "-o", module)
+    restored = json.loads(run("prove", "--error-format=json", module).stdout)
+    assert restored == original, (original, restored)
+
+print("2 possibly nil class witnesses rejected, 2 live instance witnesses and 4 nullable binder laws round-tripped")

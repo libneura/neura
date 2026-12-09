@@ -28,6 +28,7 @@ The built-in types are listed below. [Numbers](Numbers) specifies the numeric ty
 | `float16`, `float32`, `float64` | IEEE 754 binary16, binary32, and binary64 floating point. |
 | `float` | Another name for `float32`. |
 | `bfloat16` | Brain floating point (BF16): binary32's 8-bit exponent with a 7-bit fraction. |
+| `char` | One Unicode scalar value: a code point from U+0000 through U+10FFFF that is not a surrogate. See [Characters](#characters). |
 | `string` | Immutable UTF-8 text with bytewise equality and byte-indexed primitives. |
 | `class` | An umbrella reference type for every class instance. |
 | `void` | No return value. |
@@ -40,9 +41,32 @@ Arrays and lists are built-in collection types, written `string[]` and `string[l
 
 String equality compares UTF-8 bytes. `text.byte_length` returns the byte count as `int` and `text.byte_at(index)` returns a checked `uint8`. `text.slice(start, end)` accepts a half-open range with endpoints on UTF-8 character boundaries. `string.from_utf8(bytes)` copies a `uint8[]` or `uint8[list]` and returns `(bool, string)`. Invalid input returns `(false, "")`. Valid empty input returns `(true, "")`.
 
+### Characters
+
+A `char` holds one Unicode scalar value, a code point from U+0000 through U+10FFFF outside the surrogates U+D800 through U+DFFF. It is a value: two characters are equal when their code points are, `<`, `<=`, `>` and `>=` compare code points, `hash_code()` is the code point, and `to_string()` is the one-character string in UTF-8. A `char` is neither an integer nor a string: it has no arithmetic, and it is not an operand of string `+`.
+
+A character literal is one character between single quotes, `'A'` or `'é'`, or one escape: `\n`, `\r`, `\t`, `\0`, `\\`, `\'`, `\"`, `\xHH` up to `\x7F`, and `\u{H}` with one to six hexadecimal digits naming a scalar value. A literal is a `char` wherever it stands. A byte is written as a [byte literal](CoreLanguage#byte-literals), `b'A'`.
+
+`as` converts a `char` to and from `uint32` only. `c as uint32` is the code point. `u as char` checks the value and traps with `invalid argument: not a Unicode scalar value` for a surrogate or a value above U+10FFFF, so no expression produces a `char` that is not a scalar value; `Character.try_of(u)` gives `None` instead.
+
+<!-- example: check -->
+```neura
+let letter = 'A';
+let accent: char = 'é';
+let smile = '\u{1F600}';
+let code = smile as uint32;
+let back = code as char;
+let ordered = letter < accent && back == smile;
+let text = accent.to_string() + smile.to_string();
+```
+
+A range with `char` bounds, `'a' .. 'z'` or `'a' ..= 'z'`, is a range of characters. It skips the surrogate block: `'\u{D7FF}' ..= '\u{E000}'` has two elements. Its step, after `:`, is an `int32` that counts scalar values, so `: 2` across the block takes every second scalar of the sequence without the block, and a negative step goes down.
+
+`Std.Core.Character` is the companion of `char` (below): `c.is_letter()`, `c.to_upper()` and `c.get_type()` call its functions on the character, and `Character.of(u)`, `try_of(u)` and `from_text(text)` give a `char`, an `Optional<char>` and an `Optional<char>`. A `char` takes part in generics, collections and map keys like any value type, and in a `match.is` arm `c: char`. The image holds a `char` as its code point, one `uint32` word; an `any` holding one carries the tag of `char`, so `a is char` and `a is uint32` stay distinct.
+
 ### Primitive companions
 
-Booleans, sized integers and floats, and strings have [standard library companions](Stdlib-Design#7-primitive-companion-modules). A primitive-qualified call such as `int32.parse("42")` looks up an exported function in that companion. A call on a value passes it as the first argument to a function whose first parameter has the same primitive type.
+Booleans, sized integers and floats, strings and characters have [standard library companions](Stdlib-Design#7-primitive-companion-modules). A primitive-qualified call such as `int32.parse("42")` looks up an exported function in that companion. A call on a value passes it as the first argument to a function whose first parameter has the same primitive type.
 
 <!-- example: check -->
 ```neura

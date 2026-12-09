@@ -829,9 +829,9 @@ A byte literal is one character between single quotes after a `b`, `b'A'`, and n
 | `b'\\'`, `b'\''`, `b'\"'` | 92, 39, 34 |
 | `b'\xHH'`, with exactly two hexadecimal digits | any byte, 0x00 to 0xFF |
 
-A character outside ASCII, such as `b'é'`, is `E0260`: use a string literal for text. A `\u{...}` escape, an empty literal, more than one character, a line or file end before the closing quote, a raw tab or control byte, and any other escape are `E0261`. A typographic quote `‘` or `’` is `E0101`.
+A character outside ASCII, such as `b'é'`, is `E0260`: use a character literal, `'é'`, for one Unicode character, or a string literal for text. A `\u{...}` escape, an empty literal, more than one character, a line or file end before the closing quote, a raw tab or control byte, and any other escape are `E0261`. A typographic quote `‘` or `’` is `E0101`.
 
-The character literal without the `b`, `'A'`, is retired in 0.3.1: every one is [E0290](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0290.md), and `neura check --fix` writes the byte literal with the type the literal had, `b'A'` for a `byte` and `b'A' as T` for another integer type `T`. Its `\u{H}` escapes become `\xHH`.
+The literal without the `b`, `'A'`, is a character literal: a [`char`](Types#characters), one Unicode scalar value, which is no integer. `b'A' as uint32` and `'A' as uint32` are both 65, but a `byte` and a `char` do not compare with each other.
 
 <!-- example: run -->
 ```neura

@@ -1,0 +1,25 @@
+// status: 134
+// stderr: reflection: argument 1 of Holder.take must be Box
+// A class-typed parameter is never absent: nil as a reflective call argument traps.
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Reflect.Dynamic.Variant as variants;
+
+let Box = class (export let size: int32 = 1;);
+let Holder = class (
+    export let take = func(value: Box) -> int32 => value.size;
+);
+
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let target = variants.of(new Holder());
+        last live: variants.Variant[list] = new;
+        live.append(variants.of(new Box()));
+        console.print_line(target.invoke_named("take", live).get<int32>().to_string());
+        last absent: variants.Variant[list] = new;
+        absent.append(variants.of<Box?>(nil));
+        target.invoke_named("take", absent);
+        console.print_line("after");
+        return program.ExitCode.Ok;
+    };
+);

@@ -57,7 +57,7 @@ let ordered = letter < accent && back == smile;
 let text = accent.to_string() + smile.to_string();
 ```
 
-A range with `char` bounds, `'a' .. 'z'` or `'a' ..= 'z'`, is a range of characters. It skips the surrogate block: `'\u{D7FF}' ..= '\u{E000}'` has two elements. Its step, after `:`, is an `int32` that counts scalar values, so `: 2` across the block takes every second scalar of the sequence without the block, and a negative step goes down.
+A range with `char` bounds, `'a' .. 'z'` or `'a' ..= 'z'`, is a range of characters. It skips the surrogate block: `'\u{D7FF}' ..= '\u{E000}'` has two elements. Its step, after `:`, is an `int32` that counts scalar values, so `: 2` across the block takes every second scalar of the sequence without the block, and a negative step goes down. The range is built as an array of `char`, so `.length` is its count, without the surrogates it skips.
 
 `Std.Core.Character` is the companion of `char` (below): `c.is_letter()`, `c.to_upper()` and `c.get_type()` call its functions on the character, and `Character.of(u)`, `try_of(u)` and `from_text(text)` give a `char`, an `Optional<char>` and an `Optional<char>`. A `char` takes part in generics, collections and map keys like any value type, and in a `match.is` arm `c: char`. The image holds a `char` as its code point, one `uint32` word; an `any` holding one carries the tag of `char`, so `a is char` and `a is uint32` stay distinct.
 

@@ -14,6 +14,15 @@ namespace {
 
 constexpr std::string_view optional_path = "std/core/optional.nra";
 
+// A node of the given operation, type and place, its other members empty.
+IrNode make_node(IrOp op, IrType type, const Span& span) {
+    IrNode node{};
+    node.op = op;
+    node.type = std::move(type);
+    node.span = span;
+    return node;
+}
+
 // An erased instance: the reference type that represents it and the
 // ordinals of its variants, for a tag read from a nil test.
 struct Erased {
@@ -111,7 +120,7 @@ private:
             if (!own_optional) break;
             if (item.operands.empty()) {
                 // None: the absent reference.
-                IrNode nil{IrOp::Nil, item.type, item.span};
+                IrNode nil = make_node(IrOp::Nil, item.type, item.span);
                 nil.inline_site = item.inline_site;
                 item = std::move(nil);
             } else {
@@ -132,16 +141,16 @@ private:
             {
                 // The tag of a one-word optional: None's ordinal for nil.
                 const auto tag_type = item.type;
-                IrNode absent{IrOp::Binary, IrType{TypeKind::Bool, "bool", no_symbol, {}}, item.span};
+                IrNode absent = make_node(IrOp::Binary, IrType{TypeKind::Bool, "bool", no_symbol, {}}, item.span);
                 absent.text = "==";
                 const auto reference = item.operands.front().type;
                 absent.operands.push_back(std::move(item.operands.front()));
-                absent.operands.push_back(IrNode{IrOp::Nil, reference, item.span});
-                IrNode none{IrOp::Integer, tag_type, item.span};
+                absent.operands.push_back(make_node(IrOp::Nil, reference, item.span));
+                IrNode none = make_node(IrOp::Integer, tag_type, item.span);
                 none.text = std::to_string(operand_optional->none_ordinal);
-                IrNode some{IrOp::Integer, tag_type, item.span};
+                IrNode some = make_node(IrOp::Integer, tag_type, item.span);
                 some.text = std::to_string(operand_optional->some_ordinal);
-                IrNode select{IrOp::SelectValue, tag_type, item.span};
+                IrNode select = make_node(IrOp::SelectValue, tag_type, item.span);
                 select.inline_site = item.inline_site;
                 select.operands.push_back(std::move(absent));
                 select.body.push_back(std::move(none));

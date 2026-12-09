@@ -43,8 +43,8 @@ The following public declarations are taken from the module source; each links t
   Both None, or both Some with equal values.
 - **Optional** · [`export let hash = func<T>(o: Optional<T>) -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/core/optional.nra#L107)
   0 for None, otherwise Hash.combine(1, the value's hash).
-- **Optional** · [`export let to_string = func<T>(o: Optional<T>) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/optional.nra#L113)
-  Formats None or the text of a present payload wrapped in Some.
+- **Optional** · [`export let to_string = func<T>(o: Optional<T>) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/optional.nra#L115)
+  Formats an optional as every optional prints: nil when absent, the payload's text when present, and Some(nil) when present with an absent optional payload.
 <!-- END SOURCE API -->
 
 ## Detailed contracts

@@ -291,6 +291,11 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 - `match ()` reports E0204 and says a tuple has at least one element.
 - A template can write `pathLength` on the SVG elements that list it (`path`, `rect`, `circle`, `ellipse`, `line`, `polygon`, `polyline`); the parser refused its capital with `E0245`. The capitals an SVG attribute may have are those of the SVG attribute table, and `E0245` for another capitalization on an SVG element, such as `PathLength`, names the spelling to write. [HTML templates](docs/design/Html030.md)
 
+### Security
+
+- An SQLite pool connection reaches no file but its pool's database: `ATTACH`, `DETACH`, `VACUUM` (both forms) and the pragmas that name a directory or file fail with `PermissionDenied`, and every connection runs in defensive mode with `trusted_schema` off. Plain `VACUUM` is no longer available through a pool. [SQL](docs/runtime/Sql.md#files-and-session-state-on-sqlite)
+- An SQLite pool connection that a lease left with session state (a pragma that writes, a temporary table, index, view, trigger or virtual table) is closed when the lease ends instead of being lent again; on `sqlite::memory:` this discards the database. [SQL](docs/runtime/Sql.md#files-and-session-state-on-sqlite)
+
 ### Known limitations
 
 - This version carries the first part of the language revision: tags without `#`, the modifier words, import statements, the constructor and override rules, the expression forms, byte literals, parenthesised tuples, comparisons written out, `&` marks and `+` for strings. The second part is not in it and will change valid programs again: class types that exclude `nil` with `T?` for the optional, value and anonymous records, the removal of hooks, one `match`, the concrete collection types, and the meanings of `const`, `let` and `last`. [Feature status](docs/lang/Status.md)

@@ -1630,6 +1630,193 @@ NEURA_TEST(host, sql_services_refuse_a_lease_they_did_not_hand_out) {
     refused(session.call(nvm::SqlOperation::Execute, statement(lease, "SELECT 1")), "execute on a released lease");
     refused(session.call(nvm::SqlOperation::Release, {number(lease)}), "a second release");
 }
+
+namespace {
+
+// One SQLite file pool in a fresh directory, with a directory beside it that
+// no statement may reach, and calls by lease.
+class SqliteFilePool {
+public:
+    explicit SqliteFilePool(std::string_view name)
+        : directory_(name), engine_({sql::parse_pool_option("main=sqlite:" + (directory_ / "inside.db"))}),
+          session_(engine_) {
+        fs::create_directories(directory_.path() / "outside");
+    }
+
+    std::string outside(std::string_view file) const { return (directory_.path() / "outside" / file).string(); }
+    std::size_t open_connections() { return engine_.find("main")->open_count(); }
+
+    std::int64_t acquire() {
+        const auto answer = session_.call(nvm::SqlOperation::Acquire, {text("main"), i64(0)});
+        check(answer.completion.success, "acquire: " + answer.detail);
+        return static_cast<std::int64_t>(answer.completion.value.bits);
+    }
+    void release(std::int64_t lease) {
+        check(session_.call(nvm::SqlOperation::Release, {i64(lease)}).completion.success, "release");
+    }
+    nvm::SqlAnswer execute(std::int64_t lease, std::string statement) {
+        return session_.call(nvm::SqlOperation::Execute, arguments(lease, std::move(statement)));
+    }
+    void run(std::int64_t lease, const std::string& statement) {
+        const auto answer = execute(lease, statement);
+        check(answer.completion.success, statement + ": " + answer.detail);
+    }
+    // The first column of the first row, as the int64 SQLite gives.
+    std::int64_t number(std::int64_t lease, std::string statement) {
+        auto query = arguments(lease, statement);
+        query.push_back(i32(1));
+        const auto answer = session_.call(nvm::SqlOperation::Query, query);
+        check(answer.completion.success && answer.completion.value.elements.size() > 2 &&
+                  !answer.completion.value.elements[2].elements.empty(),
+              statement + ": " + answer.detail);
+        if (!answer.completion.success || answer.completion.value.elements[2].elements.empty()) return -1;
+        return static_cast<std::int64_t>(answer.completion.value.elements[2].elements[0].bits);
+    }
+    // A statement the connection must refuse with PermissionDenied, whose
+    // detail names no path.
+    void refused(std::int64_t lease, const std::string& statement) {
+        const auto answer = execute(lease, statement);
+        expect_error(answer.completion, host_error::permission_denied, statement);
+        check(answer.detail.find(directory_.path().string()) == std::string::npos &&
+                  answer.detail.find("outside") == std::string::npos,
+              statement + ": the detail names no path: " + answer.detail);
+    }
+
+private:
+    std::vector<HostValue> arguments(std::int64_t lease, std::string statement) {
+        return {i64(lease), text(std::move(statement)), HostValue{}, HostValue{}, HostValue{}, HostValue{}};
+    }
+
+    TemporaryDirectory directory_;
+    sql::Engine engine_;
+    sql::Session session_;
+};
+
+} // namespace
+
+// A pooled SQLite connection reaches no file but its pool's database, so the
+// sql group grants nothing the fs capability withholds. Each refusal is
+// PermissionDenied without the path, and creates nothing.
+NEURA_TEST(host, sql_sqlite_refuses_attach) {
+    SqliteFilePool pool("sql-attach");
+    {
+        sql::Engine other({sql::parse_pool_option("other=sqlite:" + pool.outside("secret.db"))});
+        sql::Session writer(other);
+        const auto lease = writer.call(nvm::SqlOperation::Acquire, {text("other"), i64(0)});
+        check(writer.call(nvm::SqlOperation::Execute, {lease.completion.value, text("CREATE TABLE s(v)"), HostValue{},
+                                                      HostValue{}, HostValue{}, HostValue{}})
+                  .completion.success,
+              "make a database outside");
+    }
+    const auto lease = pool.acquire();
+    pool.refused(lease, "ATTACH DATABASE '" + pool.outside("secret.db") + "' AS s");
+    pool.refused(lease, "ATTACH '" + pool.outside("created.db") + "' AS w");
+    pool.refused(lease, "ATTACH ':memory:' AS m");
+    pool.refused(lease, "ATTACH 'file:" + pool.outside("uri.db") + "?mode=rwc' AS u");
+    check(!fs::exists(pool.outside("created.db")) && !fs::exists(pool.outside("uri.db")), "no file was created");
+    pool.release(lease);
+}
+
+NEURA_TEST(host, sql_sqlite_refuses_detach) {
+    SqliteFilePool pool("sql-detach");
+    const auto lease = pool.acquire();
+    pool.refused(lease, "DETACH DATABASE temp");
+    pool.refused(lease, "DETACH main");
+    pool.release(lease);
+}
+
+// SQLite runs VACUUM INTO, and VACUUM itself, as an ATTACH of the target.
+NEURA_TEST(host, sql_sqlite_refuses_vacuum_into) {
+    SqliteFilePool pool("sql-vacuum");
+    const auto lease = pool.acquire();
+    pool.run(lease, "CREATE TABLE t(a)");
+    pool.refused(lease, "VACUUM INTO '" + pool.outside("vacuumed.db") + "'");
+    pool.refused(lease, "VACUUM main INTO '" + pool.outside("vacuumed.db") + "'");
+    pool.refused(lease, "VACUUM");
+    check(!fs::exists(pool.outside("vacuumed.db")), "no file was written");
+    pool.release(lease);
+}
+
+NEURA_TEST(host, sql_sqlite_refuses_path_pragmas) {
+    SqliteFilePool pool("sql-pragma-path");
+    const auto lease = pool.acquire();
+    pool.refused(lease, "PRAGMA temp_store_directory = '" + pool.outside("") + "'");
+    pool.refused(lease, "PRAGMA temp_store_directory");
+    pool.refused(lease, "PRAGMA data_store_directory = '" + pool.outside("") + "'");
+    pool.refused(lease, "PRAGMA lock_proxy_file = '" + pool.outside("lock") + "'");
+    pool.release(lease);
+}
+
+// Defensive mode, no trusted schema and no extension loading.
+NEURA_TEST(host, sql_sqlite_connection_is_defensive) {
+    SqliteFilePool pool("sql-defensive");
+    const auto lease = pool.acquire();
+    check_equal(pool.number(lease, "PRAGMA trusted_schema"), std::int64_t{0}, "trusted_schema is off");
+    pool.run(lease, "CREATE TABLE t(a)");
+    pool.run(lease, "PRAGMA writable_schema = ON");
+    const auto edited = pool.execute(lease, "UPDATE sqlite_schema SET sql = 'CREATE TABLE t(b)' WHERE name = 't'");
+    check(!edited.completion.success, "defensive mode keeps the schema read-only");
+    const auto loaded = pool.execute(lease, "SELECT load_extension('" + pool.outside("x.so") + "')");
+    expect_error(loaded.completion, host_error::invalid_input, "load_extension does not exist");
+    pool.release(lease);
+}
+
+// Statements, reads, pragmas that read and transactions keep the connection
+// in the pool.
+NEURA_TEST(host, sql_sqlite_ordinary_use_keeps_the_connection) {
+    SqliteFilePool pool("sql-ordinary");
+    auto lease = pool.acquire();
+    pool.run(lease, "CREATE TABLE parent(id INTEGER PRIMARY KEY)");
+    pool.run(lease, "CREATE TABLE child(parent INTEGER REFERENCES parent(id))");
+    pool.run(lease, "CREATE INDEX child_parent ON child(parent)");
+    pool.run(lease, "CREATE VIEW parents AS SELECT id FROM parent");
+    pool.run(lease, "CREATE TRIGGER keep AFTER INSERT ON parent BEGIN SELECT 1; END");
+    pool.run(lease, "INSERT INTO parent VALUES (1)");
+    check(pool.number(lease, "SELECT count(*) FROM pragma_table_info('child')") == 1, "table_info reads");
+    check(pool.number(lease, "PRAGMA foreign_keys") == 1, "foreign keys are on");
+    pool.run(lease, "PRAGMA table_info(child)");
+    pool.run(lease, "PRAGMA index_list('child')");
+    pool.run(lease, "PRAGMA foreign_key_check(child)");
+    pool.run(lease, "PRAGMA integrity_check");
+    const auto orphan = pool.execute(lease, "INSERT INTO child VALUES (7)");
+    expect_error(orphan.completion, host_error::constraint_violation, "foreign keys are enforced");
+    pool.release(lease);
+    check_equal(pool.open_connections(), std::size_t{1}, "the connection went back to the pool");
+    lease = pool.acquire();
+    check_equal(pool.number(lease, "SELECT count(*) FROM parents"), std::int64_t{1}, "the data is there");
+    pool.release(lease);
+    check_equal(pool.open_connections(), std::size_t{1}, "and again");
+}
+
+// A lease that leaves session state on its connection does not hand it on:
+// the pool closes it, and the next lease gets a fresh one.
+NEURA_TEST(host, sql_sqlite_session_state_is_not_lent_again) {
+    SqliteFilePool pool("sql-session");
+    auto lease = pool.acquire();
+    pool.run(lease, "CREATE TABLE t(a)");
+    pool.run(lease, "CREATE TABLE log(a)");
+    pool.release(lease);
+    for (const std::string change : {"PRAGMA foreign_keys = OFF", "PRAGMA recursive_triggers = 1",
+                                     "PRAGMA main.cache_size = 10", "PRAGMA query_only(1)",
+                                     "CREATE TEMP TABLE scratch(a)", "CREATE TEMPORARY TABLE scratch(a)",
+                                     "CREATE TABLE temp.scratch(a)", "CREATE TEMP VIEW v AS SELECT 1",
+                                     "CREATE TEMP TRIGGER spy AFTER INSERT ON main.t BEGIN "
+                                     "INSERT INTO main.log VALUES (new.a); END"}) {
+        lease = pool.acquire();
+        pool.run(lease, change);
+        pool.release(lease);
+        check_equal(pool.open_connections(), std::size_t{0}, change + ": the connection was closed");
+        lease = pool.acquire();
+        check_equal(pool.number(lease, "PRAGMA foreign_keys"), std::int64_t{1}, change + ": foreign keys on");
+        check_equal(pool.number(lease, "PRAGMA recursive_triggers"), std::int64_t{0}, change + ": defaults");
+        check_equal(pool.number(lease, "SELECT count(*) FROM temp.sqlite_schema"), std::int64_t{0},
+                    change + ": no temporary object");
+        pool.run(lease, "INSERT INTO t VALUES ('secret')");
+        check_equal(pool.number(lease, "SELECT count(*) FROM log"), std::int64_t{0}, change + ": no trigger fired");
+        pool.release(lease);
+        check_equal(pool.open_connections(), std::size_t{1}, change + ": the fresh connection is kept");
+    }
+}
 #endif
 
 // The TCP services check the kind of the socket they are given: a stream

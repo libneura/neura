@@ -5,6 +5,7 @@
 #include <array>
 #include <atomic>
 #ifndef _WIN32
+#include <fcntl.h>
 #include <netdb.h>
 #include <netinet/in.h>
 #include <unistd.h>
@@ -21,6 +22,13 @@ class Socket {
 public:
     explicit Socket(platform::native_socket descriptor) : descriptor_(descriptor) {}
     Socket(Socket&& other) noexcept : descriptor_(other.release()) {}
+    Socket& operator=(Socket&& other) noexcept {
+        if (this != &other) {
+            close();
+            descriptor_ = other.release();
+        }
+        return *this;
+    }
     ~Socket() { close(); }
 
     platform::native_socket get() const { return descriptor_; }
@@ -58,6 +66,8 @@ void validate_limits(const ListenerLimits& limits) {
         limits.http.request.body_bytes > gibibyte || limits.http.response_bytes > gibibyte ||
         limits.http.head_timeout <= 0ms || limits.http.head_timeout > 10s ||
         limits.http.request_timeout <= 0ms || limits.http.request_timeout > 3600s || limits.handshake_timeout <= 0ms ||
+        limits.http.body_idle_timeout <= 0ms || limits.http.body_idle_timeout > 3600s ||
+        limits.http.min_body_rate > gibibyte ||
         limits.http.http2.max_concurrent_streams == 0 || limits.http.http2.max_concurrent_streams > 1000) {
         throw std::invalid_argument("HTTP listener limits exceed the host's supported range");
     }
@@ -128,9 +138,15 @@ Socket bind_socket(const ListenEndpoint& config) {
     if (::bind(socket.get(), address->ai_addr, static_cast<int>(address->ai_addrlen)) != 0) system_failure(description);
     return socket;
 #else
-#ifdef __linux__
+#if defined(SOCK_CLOEXEC) && defined(SOCK_NONBLOCK)
+    // Close-on-exec from creation (Linux and the BSDs), so a worker spawned
+    // meanwhile by another thread cannot inherit it. Apple lacks the flag;
+    // there POSIX_SPAWN_CLOEXEC_DEFAULT keeps it from workers.
     Socket socket(::socket(address->ai_family, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, IPPROTO_TCP));
     if (socket.get() < 0) system_failure("create HTTP listener socket");
+#ifndef __linux__
+    if (!socket_io::configure(socket.get())) system_failure("configure HTTP listener socket");
+#endif
 #else
     Socket socket(::socket(address->ai_family, SOCK_STREAM, IPPROTO_TCP));
     if (socket.get() < 0 || !socket_io::configure(socket.get())) system_failure("configure HTTP listener socket");
@@ -163,6 +179,8 @@ bool retry_accept(int error) {
     return error == WSAEWOULDBLOCK || error == WSAEINTR || error == WSAECONNRESET || error == WSAECONNABORTED;
 }
 
+bool out_of_descriptors(int error) { return error == WSAEMFILE || error == WSAENOBUFS; }
+
 platform::native_socket accept_socket(platform::native_socket listener, sockaddr_storage& address, socklen_t& size) {
     return ::accept(listener, reinterpret_cast<sockaddr*>(&address), &size);
 }
@@ -178,8 +196,22 @@ bool retry_accept(int error) {
 #endif
 }
 
+bool out_of_descriptors(int error) { return error == EMFILE || error == ENFILE || error == ENOBUFS || error == ENOMEM; }
+
+// A descriptor held in reserve: freed for a moment, it lets a set that is
+// out of descriptors accept a pending connection and close it at once.
+int open_reserve() {
+#ifdef O_CLOEXEC
+    return ::open("/dev/null", O_RDONLY | O_CLOEXEC);
+#else
+    const int descriptor = ::open("/dev/null", O_RDONLY);
+    if (descriptor >= 0) ::fcntl(descriptor, F_SETFD, FD_CLOEXEC);
+    return descriptor;
+#endif
+}
+
 int accept_socket(int listener, sockaddr_storage& address, socklen_t& size) {
-#ifdef __linux__
+#if defined(SOCK_CLOEXEC) && defined(SOCK_NONBLOCK)
     return ::accept4(listener, reinterpret_cast<sockaddr*>(&address), &size, SOCK_CLOEXEC | SOCK_NONBLOCK);
 #else
     return ::accept(listener, reinterpret_cast<sockaddr*>(&address), &size);
@@ -217,6 +249,9 @@ struct ListenerSet::State {
     std::vector<pollfd> poll_entries;
     std::shared_ptr<ConnectionSlots> slots = std::make_shared<ConnectionSlots>();
     std::size_t next = 0;
+#ifndef _WIN32
+    Socket reserve{-1};
+#endif
 };
 
 AcceptedConnection::AcceptedConnection(std::unique_ptr<State> state) : state_(std::move(state)) {}
@@ -267,6 +302,9 @@ ListenerSet::ListenerSet(std::span<const ListenEndpoint> endpoints, ListenerLimi
     for (const auto& socket : state.sockets) {
         if (::listen(socket.get(), SOMAXCONN) != 0) system_failure("start HTTP listener");
     }
+#ifndef _WIN32
+    state.reserve = Socket(open_reserve());
+#endif
 }
 
 ListenerSet::ListenerSet(ListenerSet&&) noexcept = default;
@@ -294,12 +332,29 @@ AcceptResult ListenerSet::accept_until(ConnectionClock::time_point deadline) {
             Socket accepted(accept_socket(entry.fd, address, length));
 #ifdef _WIN32
             if (!accepted.valid()) {
-                if (retry_accept(platform::last_socket_error().code)) continue;
+                const auto error = platform::last_socket_error().code;
+                if (retry_accept(error)) continue;
+                if (out_of_descriptors(error)) return {AcceptStatus::Exhausted, std::nullopt};
                 system_failure("accept HTTP connection");
             }
 #else
             if (accepted.get() < 0) {
-                if (retry_accept(errno)) continue;
+                const int error = errno;
+                if (retry_accept(error)) continue;
+                if (out_of_descriptors(error)) {
+                    // The reserve makes room to take the connection and
+                    // close it, then is opened again.
+                    if (state.reserve.valid()) {
+                        state.reserve.close();
+                        address = {};
+                        length = sizeof address;
+                        Socket refused(accept_socket(entry.fd, address, length));
+                        refused.close();
+                        state.reserve = Socket(open_reserve());
+                    }
+                    state.next = (index + 1) % count;
+                    return {AcceptStatus::Exhausted, std::nullopt};
+                }
                 system_failure("accept HTTP connection");
             }
 #endif

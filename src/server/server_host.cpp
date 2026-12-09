@@ -9,6 +9,7 @@
 #include "platform/text.hpp"
 #include "runner/runner.hpp"
 #include "server/http_listener.hpp"
+#include "server/process_confinement.hpp"
 #include "server/json_line.hpp"
 #include "server/request_worker.hpp"
 #include "server/sql_host.hpp"
@@ -29,6 +30,7 @@
 #include <fstream>
 #include <future>
 #include <iostream>
+#include <limits>
 #include <map>
 #include <mutex>
 #include <new>
@@ -41,6 +43,7 @@
 #include <thread>
 #include <vector>
 
+#include "platform/environment.hpp"
 #include "platform/host_memory.hpp"
 
 #ifdef _WIN32
@@ -58,6 +61,7 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <spawn.h>
+#include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -113,6 +117,10 @@ constexpr std::string_view usage =
     "  --max-body-bytes N             S-6 (default 1048576)\n"
     "  --max-response-bytes N         S-7 (default 8388608)\n"
     "  --request-timeout SECONDS      S-8 (default 30)\n"
+    "  --body-idle-timeout SECONDS    S-15, longest wait for a request body byte; past it, 408 (default 10)\n"
+    "  --min-body-rate BYTES          S-15, slowest request body, bytes a second of waiting after the\n"
+    "                                 first idle timeout; past it, 408 (default 1024; 0 turns it off)\n"
+    "  --max-client-workers N         S-16, S-1 slots one client address may hold (default: half of S-1)\n"
     "  --drain-timeout SECONDS        S-12 drain (default 30)\n"
     "  --max-steps N                  NVM steps one request's execution may take (default 100000000);\n"
     "                                 past it the execution traps and the request is answered 500\n"
@@ -150,6 +158,9 @@ struct HostOptions {
     std::size_t max_workers = 8;
     std::size_t ready_workers = 2;
     std::size_t max_queue = 64;
+    // S-16: S-1 slots one client address may hold; unset, half of S-1,
+    // rounded up.
+    std::optional<std::size_t> client_workers;
     http::ListenerLimits limits;
     std::chrono::seconds drain_timeout{30};
     std::chrono::seconds grace{5};
@@ -166,6 +177,13 @@ struct HostOptions {
     fs::path config_base = fs::current_path();
     bool migrate_only = false;
     bool zygote = zygote_supported();
+    // Environment variables that hold the host's secrets (the variables the
+    // pools' password_env settings name, and PG* with a PostgreSQL pool):
+    // never passed to a worker, and never read through Context.config.
+    std::set<std::string, std::less<>> secret_env;
+    bool postgres = false;
+    // TLS keys or SQL pools (with their passwords) are loaded: no core files.
+    bool holds_secrets = false;
 };
 
 std::uint64_t parse_count(std::string_view option, std::string_view text, std::uint64_t low, std::uint64_t high) {
@@ -273,6 +291,13 @@ HostOptions read_options(int argc, char** argv) {
         } else if (is(arg, "--request-timeout")) {
             options.limits.http.request_timeout =
                 std::chrono::seconds(parse_count(arg, value_of(i, arg, "--request-timeout"), 1, 3600));
+        } else if (is(arg, "--body-idle-timeout")) {
+            options.limits.http.body_idle_timeout =
+                std::chrono::seconds(parse_count(arg, value_of(i, arg, "--body-idle-timeout"), 1, 3600));
+        } else if (is(arg, "--min-body-rate")) {
+            options.limits.http.min_body_rate = parse_count(arg, value_of(i, arg, "--min-body-rate"), 0, 1024ull * 1024 * 1024);
+        } else if (is(arg, "--max-client-workers")) {
+            options.client_workers = parse_count(arg, value_of(i, arg, "--max-client-workers"), 1, 1024);
         } else if (is(arg, "--drain-timeout")) {
             options.drain_timeout = std::chrono::seconds(parse_count(arg, value_of(i, arg, "--drain-timeout"), 0, 3600));
         } else if (is(arg, "--worker-tier")) {
@@ -408,6 +433,42 @@ struct Worker {
 
 std::atomic<bool> draining{false};
 
+// A request body whose first piece has been read before the request took
+// an S-1 slot; read() returns that piece first, then the rest.
+class PrefetchedBody final : public http::RequestBody {
+public:
+    explicit PrefetchedBody(http::RequestBody& body) : body_(body) {
+        for (;;) {
+            first_ = body_.read();
+            if (first_.status != Status::Woken) break;
+        }
+        if (first_.status == Status::Data) {
+            saved_.assign(first_.data);
+            first_.data = saved_;
+        }
+    }
+
+    // False when the body ended in a failure before any byte: the request
+    // is not served.
+    bool ready() const { return first_.status == Status::Data || first_.status == Status::End; }
+
+    Piece read() override {
+        if (pending_) {
+            pending_ = false;
+            return first_;
+        }
+        return body_.read();
+    }
+
+    void wake_on(http::WakeDescriptor descriptor) override { body_.wake_on(descriptor); }
+
+private:
+    http::RequestBody& body_;
+    Piece first_{Status::Failed};
+    std::string saved_;
+    bool pending_ = true;
+};
+
 class Host {
 public:
     Host(HostOptions options, fs::path executable, SqlHost& sql)
@@ -423,6 +484,13 @@ public:
             refusals_left_ = std::strtol(text, nullptr, 10);
         }
         worker_arguments_ = worker_arguments();
+        worker_environment_ = worker_environment();
+#ifndef _WIN32
+        for (const auto& [name, value] : worker_environment_) worker_environ_text_.push_back(name + "=" + value);
+        for (auto& entry : worker_environ_text_) worker_environ_.push_back(entry.data());
+        worker_environ_.push_back(nullptr);
+#endif
+        client_workers_ = options_.client_workers.value_or((options_.max_workers + 1) / 2);
 #ifdef _WIN32
         job_ = create_worker_job();
         // WSAPoll waits on sockets only, so the reaper's wake-up is a socket
@@ -525,7 +593,18 @@ public:
         // this response has been written or has failed.
         ++in_flight_;
         const auto deadline = head_deadline - http::host_deadline_margin;
-        if (draining.load() || !admit(deadline)) {
+        // A request with a body takes no S-1 slot until its first body byte
+        // has arrived (S-15 bounds that wait): a client that sends heads and
+        // then nothing holds connections, not workers. A body that ends
+        // here is answered by the connection (408, 413, 504, or a close).
+        std::optional<PrefetchedBody> prefetched;
+        if (head.framing == http::BodyFraming::Chunked ||
+            (head.framing == http::BodyFraming::ContentLength && head.content_length > 0)) {
+            prefetched.emplace(body);
+            if (!prefetched->ready()) return;
+        }
+        http::RequestBody& request_body = prefetched ? static_cast<http::RequestBody&>(*prefetched) : body;
+        if (draining.load() || !admit(deadline, peer)) {
             count_response(503);
             ++metrics_.rejected;
             write_buffered(writer, unavailable());
@@ -537,10 +616,11 @@ public:
         struct Release {
             Host& host;
             bool& held;
+            const std::string& peer;
             ~Release() {
-                if (held) host.release();
+                if (held) host.release(peer);
             }
-        } release{*this, slot_held};
+        } release{*this, slot_held, peer};
 
         neura::nvm::ServerRequest request;
         request.request_id = next_id();
@@ -579,7 +659,7 @@ public:
                 ::kill(pid, SIGKILL);
             });
 #endif
-            outcome = exchange(*worker, request, &body, writer, deadline);
+            outcome = exchange(*worker, request, &request_body, writer, deadline);
             writer.on_cancel({});
             // A request the client cancelled is not given a new worker.
             if (!outcome.unassigned || cancelled.load()) break;
@@ -609,7 +689,7 @@ public:
 #endif
         }
         worker->channel.reset();
-        hand_to_reaper(pid, request.request_id, outcome.done, true);
+        hand_to_reaper(pid, request.request_id, outcome.done, peer);
         slot_held = false;
         if (cancelled.load()) {
             log(3, request.request_id, "the client cancelled the request; worker killed");
@@ -785,29 +865,44 @@ private:
         return response;
     }
 
-    // S-1 running and S-3 waiting.
-    bool admit(Clock::time_point deadline) {
+    // S-1 running and S-3 waiting, with at most S-16 of the S-1 slots held
+    // by one client address. A request from an address at S-16 waits in S-3
+    // as one that finds S-1 full does, so one client cannot take every slot:
+    // others are served while its requests wait or time out.
+    bool admit(Clock::time_point deadline, const std::string& peer) {
         std::unique_lock lock(admission_mutex_);
-        if (running_ < options_.max_workers) {
+        const auto fits = [&] {
+            if (running_ >= options_.max_workers) return false;
+            const auto found = held_by_client_.find(peer);
+            return found == held_by_client_.end() || found->second < client_workers_;
+        };
+        const auto take = [&] {
             ++running_;
+            ++held_by_client_[peer];
+        };
+        if (fits()) {
+            take();
             return true;
         }
         if (waiting_ >= options_.max_queue) return false;
         ++waiting_;
-        const bool got = slot_free_.wait_until(lock, deadline,
-                                               [&] { return running_ < options_.max_workers || draining.load(); });
+        const bool got = slot_free_.wait_until(lock, deadline, [&] { return fits() || draining.load(); });
         --waiting_;
-        if (!got || running_ >= options_.max_workers) return false;
-        ++running_;
+        if (!got || !fits()) return false;
+        take();
         return true;
     }
 
-    void release() {
+    void release(const std::string& peer) {
         {
             std::lock_guard lock(admission_mutex_);
             --running_;
+            if (const auto found = held_by_client_.find(peer); found != held_by_client_.end() && --found->second == 0) {
+                held_by_client_.erase(found);
+            }
         }
-        slot_free_.notify_one();
+        // Waiters differ in which slot they can take (S-16), so all are woken.
+        slot_free_.notify_all();
     }
 
     // The worker's options after --worker or --zygote, without the image.
@@ -833,8 +928,54 @@ private:
         if (options_.max_steps) arguments.push_back("--max-steps=" + std::to_string(*options_.max_steps));
         if (options_.worker_tier) arguments.push_back("--tier=" + std::to_string(*options_.worker_tier));
         if (options_.worker_jit) arguments.push_back("--jit=" + *options_.worker_jit);
+        if (options_.holds_secrets) arguments.emplace_back("--no-core");
         arguments.push_back(argument_path(options_.image));
         return arguments;
+    }
+
+    // A variable that holds one of the host's secrets.
+    bool secret_variable(std::string_view name) const {
+#ifdef _WIN32
+        // Windows names match without case.
+        std::string upper(name);
+        for (auto& c : upper) c = static_cast<char>(c >= 'a' && c <= 'z' ? c - 'a' + 'A' : c);
+        for (const auto& secret : options_.secret_env) {
+            std::string other(secret);
+            for (auto& c : other) c = static_cast<char>(c >= 'a' && c <= 'z' ? c - 'a' + 'A' : c);
+            if (other == upper) return true;
+        }
+        return options_.postgres && upper.starts_with("PG");
+#else
+        return options_.secret_env.contains(name) || (options_.postgres && name.starts_with("PG"));
+#endif
+    }
+
+    // The environment of the workers and of the zygote. With --allow-env,
+    // the host's, without the variables of its secrets. Without it, a
+    // program cannot read the environment, and a worker gets only what the
+    // runtime and its libraries read (listed below), again without secrets: nothing else is there to be read
+    // through /proc/self/environ either. Windows keeps the host's variables
+    // but the secrets, since a process there needs system variables
+    // (SystemRoot among them) that differ between versions.
+    std::vector<std::pair<std::string, std::string>> worker_environment() const {
+        std::vector<std::pair<std::string, std::string>> variables;
+        for (auto& [name, value] : neura::platform::environment()) {
+            if (secret_variable(name)) continue;
+#ifndef _WIN32
+            // What the runtime and its libraries read: the dynamic loader,
+            // OpenSSL's trust store (for --allow-http-client), and the
+            // sanitizer and coverage settings of instrumented builds.
+            static constexpr std::string_view kept[] = {
+                "PATH", "HOME", "TMPDIR", "TZ", "LANG", "LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH", "SSL_CERT_FILE",
+                "SSL_CERT_DIR", "ASAN_OPTIONS", "UBSAN_OPTIONS", "LSAN_OPTIONS", "TSAN_OPTIONS", "MSAN_OPTIONS",
+                "LLVM_PROFILE_FILE"};
+            const bool runtime = name.starts_with("NEURA_") || name.starts_with("LC_") ||
+                                 std::ranges::find(kept, std::string_view(name)) != std::end(kept);
+            if (!options_.capabilities.env && !runtime) continue;
+#endif
+            variables.emplace_back(std::move(name), std::move(value));
+        }
+        return variables;
     }
 
     // The test hook NEURA_SERVER_TEST_REFUSE_ASSIGN=N: the first N workers
@@ -887,6 +1028,7 @@ private:
         spawn.output = error_stream == nullptr || error_stream == INVALID_HANDLE_VALUE ? platform::Stdio::null()
                                                                                        : platform::Stdio::from(error_stream);
         spawn.inherit.push_back(reinterpret_cast<platform::native_file>(channel));
+        spawn.environment = worker_environment_;
         spawn.new_process_group = true;
         std::error_code error;
         auto process = platform::Process::start(spawn, error);
@@ -971,7 +1113,7 @@ private:
     // Called with zygote_mutex_ held, or before any other thread runs.
     void start_zygote() {
         std::string problem;
-        zygote_ = ZygoteClient::start(executable_, worker_arguments_, problem);
+        zygote_ = ZygoteClient::start(executable_, worker_arguments_, worker_environ_.data(), problem);
         if (!zygote_) log(4, {}, "the worker zygote did not start; starting workers with exec", {{"reason", problem}});
     }
 
@@ -1008,8 +1150,21 @@ private:
         posix_spawn_file_actions_adddup2(&actions, channel, worker_channel_descriptor);
         // The image's console output goes to the host's standard error.
         posix_spawn_file_actions_adddup2(&actions, 2, 1);
+        posix_spawnattr_t attributes;
+        posix_spawnattr_init(&attributes);
+#ifdef POSIX_SPAWN_CLOEXEC_DEFAULT
+        // Apple: every descriptor the actions do not name is closed, even one
+        // a library opened without close-on-exec. Elsewhere the host opens
+        // all of its descriptors close-on-exec (accept4, SOCK_CLOEXEC,
+        // O_CLOEXEC), so only 0-3 reach a worker.
+        posix_spawnattr_setflags(&attributes, POSIX_SPAWN_CLOEXEC_DEFAULT);
+        posix_spawn_file_actions_addinherit_np(&actions, 0);
+        posix_spawn_file_actions_addinherit_np(&actions, 2);
+#endif
         pid_t pid = -1;
-        const int error = ::posix_spawn(&pid, executable_.c_str(), &actions, nullptr, argv.data(), environ);
+        const int error =
+            ::posix_spawn(&pid, executable_.c_str(), &actions, &attributes, argv.data(), worker_environ_.data());
+        posix_spawnattr_destroy(&attributes);
         posix_spawn_file_actions_destroy(&actions);
         return error == 0 ? pid : -1;
     }
@@ -1303,7 +1458,14 @@ private:
                 return out;
             }
             entry.kind = kind;
-            entry.value = kind == 1 ? entry.value + value : value;
+            // A counter saturates at the largest int64: it only grows (its
+            // amounts are at least 0), and no sum may wrap.
+            if (kind == 1) {
+                entry.value = value > std::numeric_limits<std::int64_t>::max() - entry.value
+                    ? std::numeric_limits<std::int64_t>::max() : entry.value + value;
+            } else {
+                entry.value = value;
+            }
             put(0);
             return out;
         }
@@ -1331,6 +1493,8 @@ private:
 #else
             if (const char* text = std::getenv((*options_.env_prefix + key).c_str())) value = text;
 #endif
+            // A variable that holds a secret of the host stays there.
+            if (secret_variable(*options_.env_prefix + key)) value.reset();
         }
         if (!value) {
             if (const auto found = options_.config.find(key); found != options_.config.end()) value = found->second;
@@ -1417,7 +1581,7 @@ private:
         worker_pid pid;
         std::string id;
         bool answered;
-        bool slot; // Holds an S-1 slot until it is reaped.
+        std::string peer; // The client whose S-1 slot it holds until it is reaped.
         Clock::time_point kill_at;
         // The thread pool's wait for the worker's exit, which wakes the
         // reaper; null when it could not be registered (the reaper then
@@ -1426,10 +1590,10 @@ private:
         bool killed = false;
     };
 
-    void hand_to_reaper(worker_pid pid, std::string id, bool answered, bool slot) {
+    void hand_to_reaper(worker_pid pid, std::string id, bool answered, std::string peer) {
         {
             std::lock_guard lock(reap_mutex_);
-            exiting_.push_back({pid, std::move(id), answered, slot, Clock::now() + options_.grace});
+            exiting_.push_back({pid, std::move(id), answered, std::move(peer), Clock::now() + options_.grace});
         }
 
         wake_reaper();
@@ -1522,7 +1686,7 @@ private:
             }
             if (found != live_.end()) live_.erase(found);
         }
-        if (entry.slot) release();
+        release(entry.peer);
         const bool abnormal = status && !status->success();
         if (abnormal) ++metrics_.abnormal;
         if (abnormal && !entry.id.empty()) {
@@ -1535,16 +1699,16 @@ private:
         pid_t pid;
         std::string id;
         bool answered;
-        bool slot; // Holds an S-1 slot until it is reaped.
+        std::string peer; // The client whose S-1 slot it holds until it is reaped.
         Clock::time_point kill_at;
         int pidfd = -1;
         bool killed = false;
     };
 
-    void hand_to_reaper(pid_t pid, std::string id, bool answered, bool slot) {
+    void hand_to_reaper(pid_t pid, std::string id, bool answered, std::string peer) {
         {
             std::lock_guard lock(reap_mutex_);
-            exiting_.push_back({pid, std::move(id), answered, slot, Clock::now() + options_.grace});
+            exiting_.push_back({pid, std::move(id), answered, std::move(peer), Clock::now() + options_.grace});
         }
 
         wake_reaper();
@@ -1628,7 +1792,7 @@ private:
             if (done == 0) return false;
             live_.erase(entry.pid);
         }
-        if (entry.slot) release();
+        release(entry.peer);
         const bool abnormal = done > 0 && !(WIFEXITED(status) && WEXITSTATUS(status) == 0);
         if (abnormal) ++metrics_.abnormal;
         if (abnormal && !entry.id.empty()) {
@@ -1649,6 +1813,8 @@ private:
     std::condition_variable slot_free_;
     std::size_t running_ = 0;
     std::size_t waiting_ = 0;
+    std::size_t client_workers_ = 1;
+    std::map<std::string, std::size_t, std::less<>> held_by_client_;
     std::atomic<std::size_t> in_flight_{0};
 
     std::mutex ready_mutex_;
@@ -1670,6 +1836,7 @@ private:
     neura::platform::native_socket wake_[2] = {neura::platform::invalid_socket, neura::platform::invalid_socket};
 
     std::vector<std::string> worker_arguments_;
+    std::vector<std::pair<std::string, std::string>> worker_environment_;
 #else
     std::mutex pids_mutex_;
     std::set<pid_t> live_;
@@ -1679,6 +1846,9 @@ private:
     int wake_[2] = {-1, -1};
 
     std::vector<std::string> worker_arguments_;
+    std::vector<std::pair<std::string, std::string>> worker_environment_;
+    std::vector<std::string> worker_environ_text_;
+    std::vector<char*> worker_environ_;
     std::mutex zygote_mutex_;
     std::unique_ptr<ZygoteClient> zygote_;
     int zygote_restarts_ = 0;
@@ -1815,6 +1985,35 @@ struct Active {
     std::shared_ptr<std::atomic<bool>> finished;
 };
 
+// How long an accept loop waits after a failed accept before it tries again.
+constexpr auto accept_backoff = 100ms;
+
+// A failure that can repeat many times a second (an accept without
+// descriptors): logged at once, then at most once every ten seconds with the
+// number of repeats in between.
+class RepeatedProblem {
+public:
+    template <typename Logger>
+    void note(Logger& host, const std::string& message) {
+        const auto now = Clock::now();
+        if (logged_ && now - last_ < 10s) {
+            ++repeats_;
+            return;
+        }
+        neura::nvm::HeaderPairs fields;
+        if (repeats_ > 0) fields.emplace_back("repeated", std::to_string(repeats_));
+        host.log(4, {}, message, fields);
+        logged_ = true;
+        last_ = now;
+        repeats_ = 0;
+    }
+
+private:
+    bool logged_ = false;
+    Clock::time_point last_{};
+    std::uint64_t repeats_ = 0;
+};
+
 // Serves the admin listener on its own thread until the drain ends the
 // process: one short connection thread each, outside worker admission.
 class AdminListener {
@@ -1837,8 +2036,11 @@ private:
             try {
                 accepted = listeners_->accept_until(http::ConnectionClock::now() + 200ms);
             } catch (const std::exception&) {
+                // A listener that keeps failing would otherwise spin.
+                std::this_thread::sleep_for(accept_backoff);
                 continue;
             }
+            if (accepted.status == http::AcceptStatus::Exhausted) std::this_thread::sleep_for(accept_backoff);
             if (accepted.status != http::AcceptStatus::Accepted) continue;
             std::thread([this, connection = std::move(*accepted.connection)]() mutable {
                 const http::BufferedResponder respond = [this](const http::RequestHead& head, std::string_view) {
@@ -1857,6 +2059,33 @@ private:
     std::jthread thread_;
 };
 
+#ifndef _WIN32
+// The descriptors the limits can take at once, roughly: per connection its
+// socket and an HTTP/2 connection's wake pipe; per S-1 slot and ready worker
+// its channel (and a pidfd while it exits); and the host's own (listeners,
+// the zygote, pools, logs). Raises the soft RLIMIT_NOFILE toward that, up to
+// the hard limit, and says clearly when the limit stays below it: past it,
+// accepted connections are closed at once.
+void check_descriptor_limit(const HostOptions& options, Host& host) {
+    const std::uint64_t needed = std::uint64_t{options.limits.connections} * 3 +
+                                 (std::uint64_t{options.max_workers} + options.ready_workers) * 3 +
+                                 options.endpoints.size() + options.admin_endpoints.size() + 64;
+    rlimit limit{};
+    if (::getrlimit(RLIMIT_NOFILE, &limit) != 0 || limit.rlim_cur == RLIM_INFINITY || limit.rlim_cur >= needed) return;
+    rlimit raised = limit;
+    raised.rlim_cur = limit.rlim_max == RLIM_INFINITY || limit.rlim_max > needed ? static_cast<rlim_t>(needed) : limit.rlim_max;
+    if (raised.rlim_cur > limit.rlim_cur && ::setrlimit(RLIMIT_NOFILE, &raised) == 0) limit = raised;
+    if (limit.rlim_cur >= needed) return;
+    host.log(3, {},
+             "the descriptor limit (RLIMIT_NOFILE, " + std::to_string(limit.rlim_cur) + ") is below the about " +
+                 std::to_string(needed) + " that --max-connections " + std::to_string(options.limits.connections) +
+                 " and --max-workers " + std::to_string(options.max_workers) +
+                 " can use; past it, new connections are closed at once. Raise the limit (ulimit -n) or lower "
+                 "--max-connections",
+             {{"limit", std::to_string(limit.rlim_cur)}, {"needed", std::to_string(needed)}});
+}
+#endif
+
 void print_endpoint(std::string_view what, const http::BoundEndpoint& endpoint) {
     const bool v6 = endpoint.address.find(':') != std::string::npos;
     std::cout << "neura-server-host: " << what << ' ' << (endpoint.tls ? "https" : "http") << "://" << (v6 ? "[" : "")
@@ -1865,6 +2094,26 @@ void print_endpoint(std::string_view what, const http::BoundEndpoint& endpoint) 
 
 int serve(HostOptions options, const char* argv0) {
     install_signals();
+    confinement::protect_host();
+    // The variables that hold the pools' passwords, before SqlHost takes the
+    // sql.* keys out of the configuration.
+    // Every pool that is not SQLite is PostgreSQL (a URL or a libpq
+    // key=value string), whose libpq reads PG* variables.
+    for (const auto& [key, value] : options.config) {
+        if (!key.starts_with("sql.")) continue;
+        if (key.ends_with(".password_env")) options.secret_env.insert(value);
+        if (key.ends_with(".url") && !value.starts_with("sqlite:")) options.postgres = true;
+    }
+    for (const auto& pool : options.sql_pools) {
+        const auto equals = pool.find('=');
+        if (equals == std::string::npos || !std::string_view(pool).substr(equals + 1).starts_with("sqlite:")) {
+            options.postgres = true;
+        }
+    }
+    options.holds_secrets = options.certificate.has_value() || !options.sql_pools.empty() ||
+                            std::any_of(options.config.begin(), options.config.end(),
+                                        [](const auto& entry) { return entry.first.starts_with("sql."); });
+    if (options.holds_secrets) confinement::disable_core_files();
     // SQL pools and migrations, before any worker exists.
     SqlHost sql(options.sql_pools, options.config, options.config_base);
     {
@@ -1882,6 +2131,9 @@ int serve(HostOptions options, const char* argv0) {
     }
     if (sql.enabled()) options.capabilities.sql = true;
     auto host = std::make_unique<Host>(options, host_executable(argv0), sql);
+#ifndef _WIN32
+    check_descriptor_limit(options, *host);
+#endif
 #ifdef _WIN32
     std::string reload_problem;
     const HANDLE reload_event = create_reload_event(reload_problem);
@@ -1921,6 +2173,7 @@ int serve(HostOptions options, const char* argv0) {
     std::cout << "neura-server-host: ready" << std::endl;
 
     std::vector<Active> active;
+    RepeatedProblem accept_problems;
     while (!stop_requested) {
 #ifdef _WIN32
         if (reload_event != nullptr && ::WaitForSingleObject(reload_event, 0) == WAIT_OBJECT_0) reload_requested = true;
@@ -1939,7 +2192,16 @@ int serve(HostOptions options, const char* argv0) {
         try {
             accepted = listeners->accept_until(http::ConnectionClock::now() + 200ms);
         } catch (const std::exception& error) {
-            host->log(4, {}, std::string("accept failed: ") + error.what());
+            accept_problems.note(*host, std::string("accept failed: ") + error.what());
+            std::this_thread::sleep_for(accept_backoff);
+            continue;
+        }
+        if (accepted.status == http::AcceptStatus::Exhausted) {
+            // Out of descriptors: the connection was closed at once, and
+            // the loop waits before it accepts again, logging once a period.
+            accept_problems.note(*host, "accept failed: out of descriptors or socket memory; connections are "
+                                        "closed until descriptors are free (see the descriptor limit)");
+            std::this_thread::sleep_for(accept_backoff);
             continue;
         }
         if (accepted.status != http::AcceptStatus::Accepted) continue;
@@ -2032,6 +2294,8 @@ WorkerOptions read_worker_options(int argc, char** argv) {
             options.jit = std::string(arg.substr(6));
         } else if (arg == "--test-refuse-assign") {
             options.refuse_assign = true;
+        } else if (arg == "--no-core") {
+            options.no_core = true;
 #ifdef _WIN32
         } else if (arg.starts_with("--channel=")) {
             // The inherited socket of the worker's channel, by its value.
@@ -2116,8 +2380,17 @@ int main(int argc, char** argv) {
             return request_reload(argc == 2 ? std::string_view(argv[1]).substr(9) : "");
         }
 #endif
-        if (argc >= 2 && std::string_view(argv[1]) == "--worker") return run_request_worker(read_worker_options(argc, argv));
-        if (argc >= 2 && std::string_view(argv[1]) == "--zygote") return run_worker_zygote(read_worker_options(argc, argv));
+        if (argc >= 2 && std::string_view(argv[1]) == "--worker") {
+            const auto worker = read_worker_options(argc, argv);
+            confinement::confine_worker(worker.no_core);
+            return run_request_worker(worker);
+        }
+        if (argc >= 2 && std::string_view(argv[1]) == "--zygote") {
+            // The workers it forks keep what it sets here.
+            const auto worker = read_worker_options(argc, argv);
+            confinement::confine_worker(worker.no_core);
+            return run_worker_zygote(worker);
+        }
         // A core tool (docs/design/Products030.md): `--version` alone prints
         // the version line of `neura`, and a host started from an installed
         // generation holds that generation's lease while it serves.

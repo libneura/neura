@@ -12,6 +12,8 @@
 #include <algorithm>
 #include <iostream>
 #include <stdexcept>
+#include <thread>
+#include "platform/environment.hpp"
 #ifdef _WIN32
 #include "platform/text.hpp"
 #include "platform/windows.hpp"
@@ -227,6 +229,97 @@ Clock::time_point local_deadline(std::int64_t unix_nanos) {
     return Clock::now() + std::chrono::nanoseconds(left);
 }
 
+// The test hook NEURA_SERVER_TEST_HOSTILE_WORKER=1 (server_host_test.py's
+// hostile worker): for a request to /hostile?<mode>, the worker runs no
+// program and answers with frames that break the protocol in one way, as a
+// worker taken over by a runtime bug could. The host must answer 500 or 504,
+// or close the connection, and keep serving.
+bool hostile_worker(Channel& channel, const nvm::ServerRequest& request, Clock::time_point deadline) {
+    const auto hook = platform::get_env("NEURA_SERVER_TEST_HOSTILE_WORKER");
+    if (hook != "1" || !request.target.starts_with("/hostile?")) return false;
+    const auto mode = std::string_view(request.target).substr(9);
+    for (;;) {
+        const auto frame = channel.receive(deadline);
+        if (!frame) return true;
+        if (frame->kind == FrameKind::BodyEnd) break;
+    }
+    const auto head = [](std::int64_t length, nvm::HeaderPairs headers = {}) {
+        worker::ResponseHead value;
+        value.status = 200;
+        value.body_length = length;
+        value.headers = std::move(headers);
+        return worker::encode_head(value);
+    };
+    const auto bytes = [](std::string_view text) {
+        return std::vector<std::uint8_t>(text.begin(), text.end());
+    };
+    const auto send = [&](FrameKind kind, const std::vector<std::uint8_t>& body) {
+        (void)channel.send(kind, body, deadline);
+    };
+    const auto raw = [&](std::string_view data) {
+        while (!data.empty()) {
+#ifdef _WIN32
+            const int sent = ::send(channel.descriptor(), data.data(), static_cast<int>(data.size()), 0);
+#else
+#ifdef MSG_NOSIGNAL
+            const auto sent = ::send(channel.descriptor(), data.data(), data.size(), MSG_NOSIGNAL);
+#else
+            const auto sent = ::send(channel.descriptor(), data.data(), data.size(), 0);
+#endif
+#endif
+            if (sent <= 0) return;
+            data.remove_prefix(static_cast<std::size_t>(sent));
+        }
+    };
+    if (mode == "oversize") {
+        raw(std::string("\x7f\xff\xff\xff\x03", 5)); // A BodyChunk frame of 2 GiB, then nothing.
+    } else if (mode == "bad-length") {
+        raw(std::string("\x00\x00\x00\x00\x08", 5)); // A length that does not cover the kind.
+    } else if (mode == "unknown-kind") {
+        raw(std::string("\x00\x00\x00\x01\x7e", 5));
+    } else if (mode == "wrong-direction") {
+        send(FrameKind::Assign, bytes("x"));
+    } else if (mode == "head-garbage") {
+        send(FrameKind::Head, bytes("\x01\x02\x03"));
+    } else if (mode == "two-heads") {
+        send(FrameKind::Head, head(2));
+        send(FrameKind::Head, head(2));
+    } else if (mode == "chunk-first") {
+        send(FrameKind::BodyChunk, bytes("HTTP/1.1 200 OK\r\n\r\n"));
+        send(FrameKind::Done, {});
+    } else if (mode == "done-first") {
+        send(FrameKind::Done, {});
+    } else if (mode == "over-length") {
+        send(FrameKind::Head, head(2));
+        send(FrameKind::BodyChunk, bytes("okHTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n"));
+        send(FrameKind::Done, {});
+    } else if (mode == "short") {
+        send(FrameKind::Head, head(10));
+        send(FrameKind::BodyChunk, bytes("abc"));
+        send(FrameKind::Done, {});
+    } else if (mode == "split-header") {
+        send(FrameKind::Head, head(0, {{"X-A", "a\r\nSet-Cookie: s=1"}}));
+        send(FrameKind::Done, {});
+    } else if (mode == "framing-header") {
+        send(FrameKind::Head, head(2, {{"Content-Length", "100"}, {"Transfer-Encoding", "chunked"}}));
+        send(FrameKind::BodyChunk, bytes("ok"));
+        send(FrameKind::Done, {});
+    } else if (mode == "die") {
+        send(FrameKind::Head, head(100));
+        send(FrameKind::BodyChunk, bytes("partial"));
+    } else if (mode == "silent") {
+        std::this_thread::sleep_until(deadline + std::chrono::seconds(5));
+    } else if (mode == "calls") {
+        // Configuration lookups without end.
+        for (int i = 0; i < 100000 && Clock::now() < deadline; ++i) {
+            std::vector<std::uint8_t> call{1, 0, 0, 0, 1, 'k'};
+            send(FrameKind::Call, call);
+            if (!channel.receive(deadline)) break;
+        }
+    }
+    return true;
+}
+
 } // namespace
 
 PreparedImage prepare_image(const WorkerOptions& options) {
@@ -289,6 +382,7 @@ int serve_assignment(const WorkerOptions& options, const PreparedImage& prepared
     auto request = worker::decode_assign(assign->body);
     if (!request) return 70;
     const auto deadline = local_deadline(request->deadline);
+    if (hostile_worker(channel, *request, deadline)) return 0;
     // The image runs at once; the request body follows as it reads it.
     channel.read_while_sending(true);
     ChannelExchange exchange(channel, *request, deadline);

@@ -128,7 +128,7 @@ export let GcraLimiter = module (
     /// @brief A limiter of `rate` per `period` with bursts of `burst`, keeping its state in a new in-memory store.
     .NoDiscard
     export let in_memory = func(rate: int, period: durations.Duration, burst: int, clock: Clock) -> GcraLimiter =>
-        new GcraLimiter(rate, period, burst, memory_stores.create(), clock, 1);
+        new GcraLimiter(rate, period, burst, memory_stores.create(clock), clock, 1);
 
     /// @brief A limiter of `rate` per `period` with bursts of `burst` over a shared store, retrying a lost
     /// compare-and-set up to 8 times.

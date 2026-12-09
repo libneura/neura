@@ -1,0 +1,80 @@
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Encoding.Json as json;
+import Std.Core.Result as result;
+import Std.Core.Optional as optional;
+import Std.Net.Resilience.InMemoryRateStore as memory_stores;
+import Std.Net.Resilience.TokenBucketLimiter as bucket_limiters;
+import Std.Time.Duration as durations;
+import Std.Time.FixedClock as fixed_clock;
+import Std.Time.Instant as instant;
+
+// args: the structure ("json", "store" or "limiter"), "collide" or "plain", and a text whose length k gives 2^k
+// keys of 2k bytes. Colliding keys are built from "Aa" and "BB", which share a string hash code; plain keys
+// from "Ab" and "Cx", which do not collide by design.
+let CollidingKeys = module:program.Entry (
+    let key = func(i: int, bits: int, collide: bool) -> string {
+        let out = "";
+        for (let b in 0 .. bits) {
+            last one = ((i >> b) & 1) == 1;
+            if (collide) {
+                out += if (one) "Aa" else "BB";
+            } else {
+                out += if (one) "Ab" else "Cx";
+            }
+        }
+        return out;
+    };
+
+    export override let main = func(args: string[]) -> program.ExitCode {
+        last kind = args[0];
+        last collide = args[1] == "collide";
+        last bits = args[2].byte_length;
+        last n = 1 << bits;
+        last keys: string[list] = new;
+        for (let i in 0 .. n) {
+            keys.append(key(i, bits, collide));
+        }
+        last clock = fixed_clock.of(instant.of_epoch_seconds(1700000000, 0));
+        if (kind == "json") {
+            let text = "{";
+            for (let i in 0 .. n) {
+                if (i > 0) {
+                    text += ",";
+                }
+                text += "\"" + keys[i] + "\":1";
+            }
+            text += "}";
+            match (json.parse(text)) {
+                result.Result.Ok(_) => {
+                    console.print_line("parsed");
+                },
+                result.Result.Err(_) => {
+                    console.print_line("error");
+                },
+            }
+        } else if (kind == "store") {
+            last store = memory_stores.create(clock, n + 1);
+            let written = 0;
+            for (let i in 0 .. n) {
+                match (store.compare_and_set(keys[i], optional.Optional<int64>.None, 1, durations.of_seconds(60))) {
+                    result.Result.Ok(done) => {
+                        if (done) {
+                            written++;
+                        }
+                    },
+                    result.Result.Err(_) => {
+                    },
+                }
+            }
+            console.print_line("written " + written.to_string());
+        } else {
+            last limiter = new bucket_limiters.TokenBucketLimiter(2, 1, durations.of_seconds(1), clock, n + 1);
+            for (let i in 0 .. n) {
+                let _ = limiter.try_acquire(keys[i], 1);
+            }
+            console.print_line("keys " + limiter.size().to_string());
+        }
+        return program.ExitCode.Ok;
+    };
+);

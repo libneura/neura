@@ -1439,6 +1439,19 @@ if(BUILD_TESTING AND NEURA_SDK)
         neura_target_defaults(neura_worker_channel_tests)
         add_test(NAME server-worker-channel COMMAND neura_worker_channel_tests)
         set_tests_properties(server-worker-channel PROPERTIES TIMEOUT 60)
+
+        # Seeded mutation fuzzing of the server's decoders of untrusted bytes
+        # (tests/fuzz/README.md): worker frames, worker message bodies and the
+        # HTTP/1 request decoder, a fixed seed and iteration count each.
+        add_executable(neura_server_decoder_fuzz tests/fuzz/server_decoder_fuzz.cpp src/server/http_wire.cpp)
+        target_link_libraries(neura_server_decoder_fuzz PRIVATE neura_server_worker Threads::Threads)
+        target_include_directories(neura_server_decoder_fuzz PRIVATE src)
+        neura_target_defaults(neura_server_decoder_fuzz)
+        add_test(NAME server-decoder-fuzz-worker-wire COMMAND neura_server_decoder_fuzz run worker-wire --seed 1 --iterations 50000)
+        add_test(NAME server-decoder-fuzz-worker-messages COMMAND neura_server_decoder_fuzz run worker-messages --seed 1 --iterations 100000)
+        add_test(NAME server-decoder-fuzz-http1 COMMAND neura_server_decoder_fuzz run http1 --seed 1 --iterations 50000)
+        set_tests_properties(server-decoder-fuzz-worker-wire server-decoder-fuzz-worker-messages server-decoder-fuzz-http1
+            PROPERTIES TIMEOUT 120)
     endif()
 
     add_executable(neura_http_wire_tests
@@ -1456,7 +1469,7 @@ if(BUILD_TESTING AND NEURA_SDK)
         target_link_libraries(neura_http_connection_tests PRIVATE neura_server_http Threads::Threads)
         neura_target_defaults(neura_http_connection_tests)
         add_test(NAME server-http-connection COMMAND neura_http_connection_tests)
-        set_tests_properties(server-http-connection PROPERTIES TIMEOUT 15)
+        set_tests_properties(server-http-connection PROPERTIES TIMEOUT 60)
 
         if(NEURA_ENABLE_SERVER_TLS)
             add_executable(neura_http_tls_tests tests/server/http_tls_tests.cpp)
@@ -2054,6 +2067,19 @@ if(BUILD_TESTING AND NEURA_SDK)
     add_test(NAME records-codecs COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/records/codecs.py" "$<TARGET_FILE:neura>")
     set_tests_properties(records-codecs PROPERTIES TIMEOUT 300)
+    # The file prefix check and the use of a path are one resolution: a link
+    # swapped in after the check is refused (docs/runtime/NVM.md, "File
+    # services"). Windows keeps a residual race, so it does not run there.
+    if(NOT WIN32)
+        add_test(NAME fs-prefix-race COMMAND "${Python3_EXECUTABLE}" -I
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/fs-race/fs_prefix_race.py" "$<TARGET_FILE:neura>")
+        set_tests_properties(fs-prefix-race PROPERTIES TIMEOUT 600)
+    endif()
+    # Peer-chosen keys in maps ordered by key: steps do not depend on hash
+    # codes (docs/lang/Stdlib.md, Json, InMemoryRateStore, TokenBucketLimiter).
+    add_test(NAME stdlib-colliding-keys COMMAND "${Python3_EXECUTABLE}" -I
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib-scale/colliding_keys.py" "$<TARGET_FILE:neura>")
+    set_tests_properties(stdlib-colliding-keys PROPERTIES TIMEOUT 600)
     # Std.Reflect (docs/design/Reflect030.md) in every build, from .nir, without
     # names, deterministically, and across a .nir module.
     add_test(NAME reflect-boundary COMMAND "${Python3_EXECUTABLE}"
@@ -2796,8 +2822,7 @@ if(BUILD_TESTING AND NEURA_SDK)
         endif()
         neura_target_defaults(neura_tls_material_test)
         if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-            target_link_options(neura_tls_material_test PRIVATE "LINKER:--wrap=open" "LINKER:--wrap=readlink"
-                "LINKER:--wrap=syscall")
+            target_link_options(neura_tls_material_test PRIVATE "LINKER:--wrap=open" "LINKER:--wrap=openat")
         endif()
         add_test(NAME tls-material COMMAND neura_tls_material_test)
         set(h2_loopback_options)

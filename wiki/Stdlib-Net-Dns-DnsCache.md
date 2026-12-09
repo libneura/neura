@@ -18,49 +18,49 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **DnsCache** · [`export const DefaultCapacity: int = 1024`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/dns-cache.nra#L29)
+- **DnsCache** · [`export const DefaultCapacity: int = 1024`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/dns-cache.nra#L32)
   The default capacity.
-- **DnsCache** · [`export const DefaultMinTtl: int64 = 0`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/dns-cache.nra#L31)
+- **DnsCache** · [`export const DefaultMinTtl: int64 = 0`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/dns-cache.nra#L34)
   The default lower TTL clamp in seconds.
-- **DnsCache** · [`export const DefaultMaxTtl: int64 = 86400`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/dns-cache.nra#L33)
+- **DnsCache** · [`export const DefaultMaxTtl: int64 = 86400`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/dns-cache.nra#L36)
   The default upper TTL clamp in seconds (one day).
-- **DnsCache** · [`export const DefaultMaxNegativeTtl: int64 = 10800`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/dns-cache.nra#L35)
+- **DnsCache** · [`export const DefaultMaxNegativeTtl: int64 = 10800`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/dns-cache.nra#L38)
   The default cap on negative TTLs in seconds (three hours, the upper end RFC 2308 section 5 suggests).
-- **DnsCache** · [`export let CacheResult = enum ( Miss, Answer(messages.ResourceRecord[list]), NameError, NoData )`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/dns-cache.nra#L38)
+- **DnsCache** · [`export let CacheResult = enum ( Miss, Answer(messages.ResourceRecord[list]), NameError, NoData )`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/dns-cache.nra#L41)
   What a lookup found.
-- **DnsCache** · [`export let DnsCache = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/dns-cache.nra#L68)
+- **DnsCache** · [`export let DnsCache = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/dns-cache.nra#L88)
   The cache. Tagged `.Final`, `.NotThreadSafe`.
-- **DnsCache.DnsCache** · [`export last capacity: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/dns-cache.nra#L72)
+- **DnsCache.DnsCache** · [`export last capacity: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/dns-cache.nra#L92)
   The most entries kept.
-- **DnsCache.DnsCache** · [`export last min_ttl: int64`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/dns-cache.nra#L74)
+- **DnsCache.DnsCache** · [`export last min_ttl: int64`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/dns-cache.nra#L94)
   The lower TTL clamp in seconds.
-- **DnsCache.DnsCache** · [`export last max_ttl: int64`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/dns-cache.nra#L76)
+- **DnsCache.DnsCache** · [`export last max_ttl: int64`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/dns-cache.nra#L96)
   The upper TTL clamp in seconds.
-- **DnsCache.DnsCache** · [`export last max_negative_ttl: int64`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/dns-cache.nra#L78)
+- **DnsCache.DnsCache** · [`export last max_negative_ttl: int64`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/dns-cache.nra#L98)
   The cap on negative TTLs in seconds.
-- **DnsCache.DnsCache** · [`export let init = func(time: Clock)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/dns-cache.nra#L92)
+- **DnsCache.DnsCache** · [`export let init = func(time: Clock)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/dns-cache.nra#L116)
   A cache over `time` with the defaults; or with a capacity and TTL clamps (seconds). A capacity below 1, a negative clamp or `min` above `max` traps with "invalid argument: cache".
-- **DnsCache.DnsCache** · [`export let size = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/dns-cache.nra#L111)
+- **DnsCache.DnsCache** · [`export let size = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/dns-cache.nra#L135)
   The entries held, expired ones included until they are dropped. Tagged `.NoDiscard`.
-- **DnsCache.DnsCache** · [`export let hits = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/dns-cache.nra#L115)
+- **DnsCache.DnsCache** · [`export let hits = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/dns-cache.nra#L139)
   Lookups that found an entry. Tagged `.NoDiscard`.
-- **DnsCache.DnsCache** · [`export let misses = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/dns-cache.nra#L119)
+- **DnsCache.DnsCache** · [`export let misses = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/dns-cache.nra#L143)
   Lookups that found none. Tagged `.NoDiscard`.
-- **DnsCache.DnsCache** · [`export let evictions = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/dns-cache.nra#L123)
+- **DnsCache.DnsCache** · [`export let evictions = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/dns-cache.nra#L147)
   Entries dropped to make room. Tagged `.NoDiscard`.
-- **DnsCache.DnsCache** · [`export let get = func(question: messages.Question) -> CacheResult`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/dns-cache.nra#L128)
+- **DnsCache.DnsCache** · [`export let get = func(question: messages.Question) -> CacheResult`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/dns-cache.nra#L152)
   The cached result for a question: a name error for its name and class, otherwise the answer or no-data entry for its name, type and class; Miss when none is live. Tagged `.NoDiscard`.
-- **DnsCache.DnsCache** · [`export let put_answer = func(question: messages.Question, records: messages.ResourceRecord[list]) -> int64`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/dns-cache.nra#L163)
+- **DnsCache.DnsCache** · [`export let put_answer = func(question: messages.Question, records: messages.ResourceRecord[list]) -> int64`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/dns-cache.nra#L187)
   Caches `records` as the answer to `question` for their smallest TTL, clamped. An empty list stores nothing. Returns the TTL used in seconds, or -1 when nothing was stored.
-- **DnsCache.DnsCache** · [`export let put_negative = func(question: messages.Question, name_error: bool, authority: messages.ResourceRecord[list]) -> int64`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/dns-cache.nra#L180)
+- **DnsCache.DnsCache** · [`export let put_negative = func(question: messages.Question, name_error: bool, authority: messages.ResourceRecord[list]) -> int64`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/dns-cache.nra#L204)
   Caches a negative answer from the authority section of a response (RFC 2308 section 5): `name_error` true for NXDOMAIN, false for NODATA. Returns the TTL used, or -1 when the authority section has no SOA and nothing was stored.
-- **DnsCache.DnsCache** · [`export let remove = func(question: messages.Question)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/dns-cache.nra#L192)
+- **DnsCache.DnsCache** · [`export let remove = func(question: messages.Question)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/dns-cache.nra#L216)
   Drops every entry for the question's name, type and class, and its name error.
-- **DnsCache.DnsCache** · [`export let clear = func`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/dns-cache.nra#L198)
+- **DnsCache.DnsCache** · [`export let clear = func`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/dns-cache.nra#L222)
   Drops everything.
-- **DnsCache.DnsCache** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/dns-cache.nra#L204)
+- **DnsCache.DnsCache** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/dns-cache.nra#L229)
   Text such as "DnsCache(3 of 1024 entries)".
-- **DnsCache** · [`export let negative_ttl = func(name: names.DnsName, authority: messages.ResourceRecord[list]) -> int64`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/dns-cache.nra#L300)
+- **DnsCache** · [`export let negative_ttl = func(name: names.DnsName, authority: messages.ResourceRecord[list]) -> int64`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/dns-cache.nra#L316)
   The negative TTL of an authority section for `name`: the smaller of the TTL and the MINIMUM of the first SOA record whose owner is `name` or an ancestor of it (RFC 2308 sections 3 and 5), or -1 when there is no such SOA. An SOA for another zone does not count. A MINIMUM with the top bit set counts as 0, as such a TTL does (RFC 2181 section 8). Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 

@@ -18,23 +18,23 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **GcraLimiter** · [`export const ContentionCode = "resilience.rate_store_contention"`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/gcra-limiter.nra#L30)
+- **GcraLimiter** · [`export const ContentionCode = "resilience.rate_store_contention"`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/gcra-limiter.nra#L35)
   The error code after too many lost compare-and-set races.
-- **GcraLimiter** · [`export let GcraLimiter = class implements limiters.RateLimiter`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/gcra-limiter.nra#L34)
+- **GcraLimiter** · [`export let GcraLimiter = class implements limiters.RateLimiter`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/gcra-limiter.nra#L39)
   A GCRA limiter over a rate store. Tagged `.Final`, `.NotThreadSafe`.
-- **GcraLimiter.GcraLimiter** · [`export let init = func(rate: int, period: durations.Duration, burst_size: int, state: stores.RateStore, source: Clock, max_attempts: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/gcra-limiter.nra#L49)
+- **GcraLimiter.GcraLimiter** · [`export let init = func(rate: int, period: durations.Duration, burst_size: int, state: stores.RateStore, source: Clock, max_attempts: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/gcra-limiter.nra#L54)
   A limiter of `rate` requests per `period` with bursts of `burst`, over `state`. Traps with "invalid argument: <name>" unless `rate`, `burst`, and `max_attempts` are positive and `period / rate` is at least one nanosecond.
-- **GcraLimiter.GcraLimiter** · [`export let emission_interval = func -> durations.Duration`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/gcra-limiter.nra#L71)
+- **GcraLimiter.GcraLimiter** · [`export let emission_interval = func -> durations.Duration`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/gcra-limiter.nra#L76)
   The emission interval `T`.
-- **GcraLimiter.GcraLimiter** · [`export let burst_tolerance = func -> durations.Duration`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/gcra-limiter.nra#L74)
+- **GcraLimiter.GcraLimiter** · [`export let burst_tolerance = func -> durations.Duration`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/gcra-limiter.nra#L79)
   The tolerance `tau = T * (burst - 1)`.
-- **GcraLimiter.GcraLimiter** · [`export let try_acquire = func(key: string, permits: int) -> Result<limiters.RateDecision>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/gcra-limiter.nra#L79)
+- **GcraLimiter.GcraLimiter** · [`export let try_acquire = func(key: string, permits: int) -> Result<limiters.RateDecision>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/gcra-limiter.nra#L84)
   Takes `permits` for `key`. `permits` must be from 1 through the burst, else the call traps with "invalid argument: permits".
-- **GcraLimiter.GcraLimiter** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/gcra-limiter.nra#L110)
+- **GcraLimiter.GcraLimiter** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/gcra-limiter.nra#L117)
   Text such as "GcraLimiter(interval PT0.1S, burst 3)".
-- **GcraLimiter** · [`export let in_memory = func(rate: int, period: durations.Duration, burst: int, clock: Clock) -> GcraLimiter`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/gcra-limiter.nra#L116)
+- **GcraLimiter** · [`export let in_memory = func(rate: int, period: durations.Duration, burst: int, clock: Clock) -> GcraLimiter`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/gcra-limiter.nra#L130)
   A limiter of `rate` per `period` with bursts of `burst`, keeping its state in a new in-memory store. Tagged `.NoDiscard`.
-- **GcraLimiter** · [`export let distributed = func(rate: int, period: durations.Duration, burst: int, store: stores.RateStore, clock: Clock) -> GcraLimiter`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/gcra-limiter.nra#L122)
+- **GcraLimiter** · [`export let distributed = func(rate: int, period: durations.Duration, burst: int, store: stores.RateStore, clock: Clock) -> GcraLimiter`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/gcra-limiter.nra#L136)
   A limiter of `rate` per `period` with bursts of `burst` over a shared store, retrying a lost compare-and-set up to 8 times. Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 

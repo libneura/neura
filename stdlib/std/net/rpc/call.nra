@@ -294,8 +294,22 @@ export let Call = module (
     /// when malformed), `grpc-timeout` (INTERNAL when malformed), `grpc-encoding` (identity, `deflate` or `gzip`;
     /// UNIMPLEMENTED for any other, as doc/compression.md requires of a server), custom metadata (reserved `grpc-` entries and pseudo-headers removed), and the messages (framing
     /// errors as in `Framing.MessageDecoder`). Failures are `Std.Net.Rpc.Status` errors.
+    ///
+    /// Each message decompresses to at most `max_message_size` bytes, and all of them together to at most
+    /// `max_total` bytes (by default `max_message_size` + 5, the size of the largest body), since every message of
+    /// a whole body is held at once: past it the call fails with RESOURCE_EXHAUSTED. With `max_messages` above 0,
+    /// a body of more messages fails with UNIMPLEMENTED (statuscodes.md "Request cardinality violation") before
+    /// any is decompressed.
     .NoDiscard
-    export let decode_request = func(wire: WireRequest, max_message_size: int) -> Result<RpcRequest> {
+    export let decode_request = func(wire: WireRequest, max_message_size: int) -> Result<RpcRequest> =>
+        decode_request_within(wire, max_message_size, body_limit(max_message_size), 0)
+        or func(wire: WireRequest, max_message_size: int, max_total: int) -> Result<RpcRequest> =>
+            decode_request_within(wire, max_message_size, max_total, 0)
+        or func(wire: WireRequest, max_message_size: int, max_total: int, max_messages: int) -> Result<RpcRequest> =>
+            decode_request_within(wire, max_message_size, max_total, max_messages);
+
+    let decode_request_within = func(wire: WireRequest, max_message_size: int, max_total: int, max_messages: int)
+        -> Result<RpcRequest> {
         last path_text = optional.value_or<string>(wire.header(":path"), "");
         last parsed_path = parse_path(path_text);
         if (is_err<MethodPath>(parsed_path)) {
@@ -329,10 +343,11 @@ export let Call = module (
             },
         }
         last frames = framing.decode_all(wire.body, max_message_size, false)?;
-        last messages: uint8[list][list] = new;
-        for (let frame in frames) {
-            messages.append(framing.message_of(frame, compression, max_message_size)?);
+        if (max_messages > 0 && frames.length > max_messages) {
+            return Result<RpcRequest>.Err(statuses.error(statuses.Code.Unimplemented, "the call carries "
+                + frames.length.to_string() + " messages, more than " + max_messages.to_string()));
         }
+        last messages = messages_of(frames, compression, max_message_size, max_total)?;
         return Result<RpcRequest>.Ok(new RpcRequest(path, custom_metadata(wire.headers), messages, budget));
     };
 
@@ -382,8 +397,22 @@ export let Call = module (
     /// status from the header block. Messages are decompressed by the response's `grpc-encoding`. Fails on framing
     /// errors of the body (INTERNAL or RESOURCE_EXHAUSTED), on an unsupported `grpc-encoding` (INTERNAL, as
     /// doc/compression.md requires of a client), and on undecodable compressed messages.
+    ///
+    /// The limits are those of `decode_request`: each message decompresses to at most `max_message_size` bytes and
+    /// all of them to at most `max_total` (by default `max_message_size` + 5), past which the call fails with
+    /// RESOURCE_EXHAUSTED. With `max_messages` above 0, a body of more messages decompresses none of them: with an
+    /// OK status the call fails with UNIMPLEMENTED, and with another status the response carries that status and
+    /// no messages.
     .NoDiscard
-    export let decode_response = func(wire: WireResponse, max_message_size: int) -> Result<RpcResponse> {
+    export let decode_response = func(wire: WireResponse, max_message_size: int) -> Result<RpcResponse> =>
+        decode_response_within(wire, max_message_size, body_limit(max_message_size), 0)
+        or func(wire: WireResponse, max_message_size: int, max_total: int) -> Result<RpcResponse> =>
+            decode_response_within(wire, max_message_size, max_total, 0)
+        or func(wire: WireResponse, max_message_size: int, max_total: int, max_messages: int) -> Result<RpcResponse> =>
+            decode_response_within(wire, max_message_size, max_total, max_messages);
+
+    let decode_response_within = func(wire: WireResponse, max_message_size: int, max_total: int, max_messages: int)
+        -> Result<RpcResponse> {
         last content_type = optional.value_or<string>(wire.header("content-type"), "");
         if (wire.http_status != 200 || !is_grpc_content_type(content_type)) {
             last mapped = statuses.of(statuses.from_http(wire.http_status), "HTTP status " + wire.http_status.to_string()
@@ -414,13 +443,59 @@ export let Call = module (
                         + optional.value_or<string>(wire.header("grpc-encoding"), "") + " is not supported"));
                 },
             }
-            for (let frame in framing.decode_all(wire.body, max_message_size, false)?) {
-                messages.append(framing.message_of(frame, compression, max_message_size)?);
+            last frames = framing.decode_all(wire.body, max_message_size, false)?;
+            if (max_messages > 0 && frames.length > max_messages) {
+                if (final_status.is_ok()) {
+                    return Result<RpcResponse>.Err(statuses.error(statuses.Code.Unimplemented, "the call answered "
+                        + frames.length.to_string() + " messages, more than " + max_messages.to_string()));
+                }
+                return Result<RpcResponse>.Ok(new RpcResponse(custom_metadata(wire.headers), messages, final_status,
+                    custom_metadata(trailer_source)));
+            }
+            for (let message in messages_of(frames, compression, max_message_size, max_total)?) {
+                messages.append(message);
             }
         }
         return Result<RpcResponse>.Ok(new RpcResponse(if (trailers_only) meta.empty() else custom_metadata(wire.headers),
             messages, final_status, custom_metadata(trailer_source)));
     };
+
+    /// @brief The messages of `frames`, decompressed: each to at most `max_message_size` bytes, and all of them to
+    /// at most `max_total`, so that a body of many small compressed frames cannot inflate past it.
+    let messages_of = func(frames: framing.Frame[list], compression: framing.Compression, max_message_size: int,
+        max_total: int) -> Result<uint8[list][list]> {
+        last messages: uint8[list][list] = new;
+        let left = max_total;
+        for (let frame in frames) {
+            last allowed = if (left < max_message_size) left else max_message_size;
+            match (framing.message_of(frame, compression, allowed)) {
+                Result.Ok(message) => {
+                    if (message.length > left) {
+                        return Result<uint8[list][list]>.Err(total_exceeded(max_total));
+                    }
+                    left -= message.length;
+                    messages.append(message);
+                },
+                Result.Err(problem) => {
+                    if (allowed < max_message_size
+                        && statuses.of_error(problem).code == statuses.Code.ResourceExhausted) {
+                        return Result<uint8[list][list]>.Err(total_exceeded(max_total));
+                    }
+                    return Result<uint8[list][list]>.Err(problem);
+                },
+            }
+        }
+        return Result<uint8[list][list]>.Ok(messages);
+    };
+
+    /// @brief The RESOURCE_EXHAUSTED of messages past the whole-body limit.
+    let total_exceeded = func(max_total: int) -> errors.Error => statuses.error(statuses.Code.ResourceExhausted,
+        "decompressed messages exceed the whole-body limit of " + max_total.to_string() + " bytes");
+
+    /// @brief The largest body of one message of `max_message_size` bytes: the message and its 5-byte prefix, at
+    /// most the largest int.
+    let body_limit = func(max_message_size: int) -> int =>
+        if (max_message_size > 2147483642) 2147483647 else max_message_size + 5;
 
     /// @brief Custom metadata of header pairs: pseudo-headers, the call-definition headers and reserved `grpc-`
     /// names removed.

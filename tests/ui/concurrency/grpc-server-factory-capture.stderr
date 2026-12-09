@@ -4,9 +4,9 @@ error[E0602]: a value of type func() -> GrpcServer is not transferable, so it ca
   8 |     let _ = serving.serve(port, grpc.Protocol.Http2, new func() -> grpc.GrpcServer => server);
     |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ not transferable
     |                                                                                       ------ a function value of this type captures a value of type GrpcServer here
-   ::: $ROOT/stdlib/std/net/rpc/grpc-server.nra:109:25
+   ::: $ROOT/stdlib/std/net/rpc/grpc-server.nra:112:25
     |
-109 | ...          spawn serve_tcp_connection(connection, make_server, settings.connection, permi...
+112 | ...          spawn serve_tcp_connection(connection, make_server, settings.connection, permi...
     |              ------------------------------------------------------------------------------ the library starts the task here
 
 For more information about this error, try `neura explain E0602`.

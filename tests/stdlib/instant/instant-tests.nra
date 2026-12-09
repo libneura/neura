@@ -227,4 +227,63 @@ let InstantTests = module (
         let span: class = duration.of_seconds(5);
         test.assert(!instant.Epoch.equals(span));
     };
+
+    // The checked and saturating forms at the int64 second boundaries and at the edges of a Duration: None or the
+    // clamp where the operator traps, the operator's result everywhere else.
+    export let test_checked_and_saturating = func() -> void {
+        last max = instant.Max;
+        last min = instant.Min;
+        last nano = duration.of_nanos(1);
+        check_parts(9223372036854775807, 999999999, max);
+        check_parts(-9223372036854775807 - 1, 0, min);
+        test.assert_none<instant.Instant>(max.checked_plus(nano));
+        test.assert_none<instant.Instant>(min.checked_minus(nano));
+        test.assert_none<instant.Instant>(min.checked_plus(nano.negated()));
+        test.assert_none<instant.Instant>(max.checked_minus(nano.negated()));
+        check_parts(9223372036854775807, 999999998, test.assert_some<instant.Instant>(max.checked_minus(nano)));
+        check_parts(-9223372036854775807 - 1, 1, test.assert_some<instant.Instant>(min.checked_plus(nano)));
+        check_parts(9223372036854775807, 999999999,
+            test.assert_some<instant.Instant>(instant.of_epoch_seconds(9223372036854775806, 999999999).checked_plus(
+                duration.of_seconds(1))));
+        test.assert_none<instant.Instant>(instant.of_epoch_seconds(9223372036854775807, 1).checked_plus(
+            duration.of_nanos(999999999)));
+        check_parts(5, 1, test.assert_some<instant.Instant>(instant.of_epoch_seconds(6, 0).checked_minus(
+            duration.of_nanos(999999999))));
+        test.assert(max.saturating_plus(duration.Max).equals(max));
+        test.assert(max.saturating_plus(nano).equals(max));
+        test.assert(min.saturating_plus(duration.Min).equals(min));
+        test.assert(min.saturating_minus(nano).equals(min));
+        test.assert(min.saturating_minus(nano.negated()).equals(instant.of_epoch_seconds(-9223372036854775807 - 1, 1)));
+        test.assert(max.saturating_minus(duration.Min).equals(max));
+        test.assert(instant.Epoch.saturating_plus(duration.of_seconds(3)).equals(instant.of_epoch_seconds(3, 0)));
+
+        // Differences: the largest that fit, the first that do not, and instants at opposite ends of int64.
+        last top = instant.of_epoch_seconds(9223372036, 854775807);
+        test.assert_equal_int64(9223372036854775807,
+            test.assert_some<duration.Duration>(top.checked_duration_since(instant.Epoch)).to_nanos());
+        test.assert_none<duration.Duration>(top.plus(nano).checked_duration_since(instant.Epoch));
+        test.assert_equal_int64(-9223372036854775807 - 1, test.assert_some<duration.Duration>(
+            instant.Epoch.checked_duration_since(top.plus(nano))).to_nanos());
+        test.assert_none<duration.Duration>(instant.Epoch.checked_duration_since(top.plus(nano).plus(nano)));
+        test.assert_none<duration.Duration>(max.checked_duration_since(min));
+        test.assert_none<duration.Duration>(min.checked_duration_since(max));
+        test.assert_none<duration.Duration>(instant.Epoch.checked_duration_since(min));
+        test.assert_none<duration.Duration>(min.checked_duration_since(instant.Epoch));
+        test.assert_none<duration.Duration>(max.checked_duration_since(instant.Epoch));
+        test.assert_equal_int64(0, test.assert_some<duration.Duration>(max.checked_duration_since(max)).to_nanos());
+        test.assert_equal_int64(-1, test.assert_some<duration.Duration>(
+            min.checked_duration_since(min.plus(nano))).to_nanos());
+        test.assert_equal_int64(999999999, test.assert_some<duration.Duration>(
+            instant.of_epoch_seconds(1, 0).checked_duration_since(instant.of_epoch_seconds(0, 1))).to_nanos());
+        test.assert_equal_int64(-999999999, test.assert_some<duration.Duration>(
+            instant.of_epoch_seconds(0, 1).checked_duration_since(instant.of_epoch_seconds(1, 0))).to_nanos());
+        test.assert(max.saturating_duration_since(min).equals(duration.Max));
+        test.assert(min.saturating_duration_since(max).equals(duration.Min));
+        test.assert(instant.Epoch.saturating_duration_since(top.plus(nano).plus(nano)).equals(duration.Min));
+        test.assert(top.saturating_duration_since(instant.Epoch).equals(duration.Max));
+        // An HTTP-date of 9999-12-31 against now, and year 0000 against now.
+        last now = instant.of_epoch_seconds(1765000000, 0);
+        test.assert(instant.of_epoch_seconds(253402300799, 0).saturating_duration_since(now).equals(duration.Max));
+        test.assert(instant.of_epoch_seconds(-62167219200, 0).saturating_duration_since(now).equals(duration.Min));
+    };
 );

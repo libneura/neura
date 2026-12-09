@@ -2832,7 +2832,7 @@ if(BUILD_TESTING AND NEURA_SDK)
         add_test(NAME stdlib-net-http-h2-loopback COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib/net-http-proto/h2-loopback.py"
             --neura "$<TARGET_FILE:neura>" --openssl "${NEURA_SERVER_TEST_OPENSSL}" ${h2_loopback_options})
-        set_tests_properties(stdlib-net-http-h2-loopback PROPERTIES TIMEOUT 120)
+        set_tests_properties(stdlib-net-http-h2-loopback PROPERTIES TIMEOUT 180)
         add_test(NAME stdlib-net-tls-loopback COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib/net-tls/loopback.py"
             --neura "$<TARGET_FILE:neura>" --openssl "${NEURA_SERVER_TEST_OPENSSL}")
@@ -2923,6 +2923,10 @@ if(BUILD_TESTING AND NEURA_SDK)
         endif()
         if(area STREQUAL "net-http-proto")
             set(split_files hpack-tests)
+        endif()
+        # One entry per protocol family of the mutation fuzzing; stdlib-net-fuzz itself runs HTTP/1.
+        if(area STREQUAL "net-fuzz")
+            set(split_files h2-tests ws-tests sse-tests grpc-tests multipart-tests)
         endif()
         string(REPLACE ";" "," skipped "${split_files}")
         if(area STREQUAL "net-http-proto" AND NOT TARGET neura_nghttp2)

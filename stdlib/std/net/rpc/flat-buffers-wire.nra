@@ -21,11 +21,78 @@ import Std.Text.Strings as strings;
 /// buffer position that is not a finished object) traps with "invalid argument". Reading never traps on
 /// input: an offset outside the buffer, a vtable or field that does not fit, a string without its NUL or not
 /// UTF-8 is a Parse error naming the byte offset.
+///
+/// Since references may share their targets, a small buffer can describe a large tree. The reads of one buffer
+/// therefore share a `ReadBudget` of a nesting depth and of work units: each table, vector or string a read
+/// reaches costs one unit, a vector or string one more per element, and each byte a string or `to_bytes` copies
+/// one more. `root` sets it to `MaxDepth`
+/// (64) tables and `ReadFactor` (8) units per buffer byte, at least `MinReadBudget` (65,536); past either a read
+/// is a Parse error, as past Cap'n Proto's traversal limit, and `root_within` sets other limits. A program that
+/// reads a field many times should keep the table, vector or string it got rather than fetch it again, since
+/// every fetch is charged. The gRPC `FlatBuffersCodec` reads through `root`, so its decoding is bounded.
+///
+/// The budget bounds the work of reading, not the buffer's validity: it is not a verifier in the sense of
+/// FlatBuffers' `Verifier`, and a buffer that stays within it may still fail a later read with a Parse error.
+/// Every read that follows a reference is charged to the budget of the root it came from, and a table or vector
+/// cannot be made with a budget of its own, so a new budget for the same bytes takes an explicit `root`,
+/// `root_within` or `ReadBudget`.
 /// @see [Std.Net.Rpc.FlatBuffersWire](https://github.com/libneura/neura/wiki/Stdlib-Net-Rpc-FlatBuffersWire)
 .Since("0.3.1")
 export let FlatBuffersWire = module (
     /// @brief The largest buffer, in bytes: 2^31 - 1, as FlatBuffers allows.
     export const MaxBufferBytes: int64 = 2147483647;
+    /// @brief The deepest nesting of tables `root` lets a read follow.
+    .Since("0.3.1")
+    export const MaxDepth: int = 64;
+    /// @brief The fewest work units `root` gives the reads of a buffer.
+    .Since("0.3.1")
+    export const MinReadBudget: int64 = 65536;
+    /// @brief The work units per buffer byte `root` gives the reads of a buffer.
+    .Since("0.3.1")
+    export const ReadFactor: int64 = 8;
+
+    /// @brief What the reads of one buffer may still do: the deepest table nesting, and the work units left. A
+    /// table, vector or string a read reaches costs one unit, a vector or string one more per element, and each
+    /// byte copied out one more.
+    .[Final, NotThreadSafe, Since("0.3.1")]
+    export let ReadBudget = class (
+        /// @brief The deepest nesting of tables, the root at depth 0.
+        export last max_depth: int;
+        /// @brief The work units left.
+        let left: int64;
+
+        /// @brief A budget of `depth` and `units`; a negative one traps with "invalid argument: budget".
+        export let init = func(depth: int, units: int64) {
+            if (depth < 0 || units < 0) {
+                trap_with_message("invalid argument: budget");
+            }
+            max_depth = depth;
+            left = units;
+        };
+
+        /// @brief The work units left.
+        .NoDiscard
+        export let units_left = func -> int64 => left;
+
+        /// @brief Takes `units` for a read at byte `at`, at nesting `depth`; a Parse error past either limit. The
+        /// readers call it.
+        .NoDiscard
+        export let take = func(at: int, depth: int, units: int64) -> Result<int> {
+            if (depth > max_depth) {
+                return Result<int>.Err(failure(at, "tables nested deeper than " + max_depth.to_string()));
+            }
+            if (units > left) {
+                left = 0;
+                return Result<int>.Err(failure(at, "reading the buffer takes more work than its budget"));
+            }
+            left -= units;
+            return Result<int>.Ok(0);
+        };
+
+        /// @brief "ReadBudget(depth D, N units left)".
+        export override let to_string = func -> string => "ReadBudget(depth " + max_depth.to_string() + ", "
+            + left.to_string() + " units left)";
+    );
 
     /// @brief Builds one FlatBuffers buffer back to front.
     .[Final, NotThreadSafe]
@@ -307,16 +374,24 @@ export let FlatBuffersWire = module (
     );
 
     /// @brief The root table of a finished buffer, after checking that the root offset, the table and its
-    /// vtable lie inside it.
+    /// vtable lie inside it. Its reads share a `ReadBudget` of `MaxDepth` and `ReadFactor` units per buffer byte,
+    /// at least `MinReadBudget`.
     .NoDiscard
     export let root = func(buffer: uint8[list]) -> Result<FlatTable> {
+        last units = (buffer.length as int64) * ReadFactor;
+        return root_within(buffer, new ReadBudget(MaxDepth, if (units > MinReadBudget) units else MinReadBudget));
+    };
+
+    /// @brief As `root`, with the reads of the buffer bounded by `budget`.
+    .[NoDiscard, Since("0.3.1")]
+    export let root_within = func(buffer: uint8[list], budget: ReadBudget) -> Result<FlatTable> {
         if ((buffer.length as int64) > MaxBufferBytes) {
             return Result<FlatTable>.Err(failure(0, "buffer larger than 2^31 - 1 bytes"));
         }
         if (buffer.length < 4) {
             return Result<FlatTable>.Err(truncated(0, "buffer shorter than its root offset"));
         }
-        return table_at_position(buffer, uint_at(buffer, 0, 4) as int64);
+        return table_at_position(buffer, uint_at(buffer, 0, 4) as int64, budget, 0);
     };
 
     /// @brief One table of a buffer; every read checks the buffer's bounds.
@@ -332,14 +407,23 @@ export let FlatBuffersWire = module (
         last vtable_size: int;
         /// @brief The table's inline size in bytes.
         last table_size: int;
+        /// @brief The budget its buffer's reads share.
+        last budget: ReadBudget;
+        /// @brief Its nesting depth, the root at 0.
+        last depth: int;
 
-        /// @brief Use `root` or a reader; the positions come from a checked buffer.
-        export let init = func(bytes: uint8[list], at: int, table_vtable: int, vtable_bytes: int, inline_bytes: int) {
+        /// @brief Use `root` or a reader; the positions come from a checked buffer. The table's reads share
+        /// `shared` at nesting `nesting`: there is no form with a budget of its own, so a new budget for the same
+        /// bytes comes only from an explicit `root`, `root_within` or `ReadBudget`.
+        export let init = func(bytes: uint8[list], at: int, table_vtable: int, vtable_bytes: int, inline_bytes: int,
+            shared: ReadBudget, nesting: int) {
             buffer = bytes;
             position = at;
             vtable = table_vtable;
             vtable_size = vtable_bytes;
             table_size = inline_bytes;
+            budget = shared;
+            depth = nesting;
         };
 
         /// @brief Whether the field in `slot` is present.
@@ -449,7 +533,8 @@ export let FlatBuffersWire = module (
         .NoDiscard
         export let string_at = func(slot: int) -> Result<Optional<string>> {
             return match (reference_at(slot)?) {
-                Optional.Some(target) => Result<Optional<string>>.Ok(Optional<string>.Some(read_string(buffer, target)?)),
+                Optional.Some(target) => Result<Optional<string>>.Ok(Optional<string>.Some(read_string(buffer, target,
+                    budget)?)),
                 Optional.None => Result<Optional<string>>.Ok(Optional<string>.None),
             };
         };
@@ -468,7 +553,7 @@ export let FlatBuffersWire = module (
         export let table_at = func(slot: int) -> Result<Optional<FlatTable>> {
             return match (reference_at(slot)?) {
                 Optional.Some(target) => Result<Optional<FlatTable>>.Ok(
-                    Optional<FlatTable>.Some(table_at_position(buffer, target)?)),
+                    Optional<FlatTable>.Some(table_at_position(buffer, target, budget, depth + 1)?)),
                 Optional.None => Result<Optional<FlatTable>>.Ok(Optional<FlatTable>.None),
             };
         };
@@ -478,7 +563,7 @@ export let FlatBuffersWire = module (
         export let vector_at = func(slot: int) -> Result<Optional<FlatVector>> {
             return match (reference_at(slot)?) {
                 Optional.Some(target) => Result<Optional<FlatVector>>.Ok(
-                    Optional<FlatVector>.Some(vector_at_position(buffer, target)?)),
+                    Optional<FlatVector>.Some(vector_at_position(buffer, target, budget, depth)?)),
                 Optional.None => Result<Optional<FlatVector>>.Ok(Optional<FlatVector>.None),
             };
         };
@@ -538,12 +623,19 @@ export let FlatBuffersWire = module (
         last start: int;
         /// @brief The number of elements.
         export last length: int;
+        /// @brief The budget its buffer's reads share.
+        last budget: ReadBudget;
+        /// @brief The nesting depth of the table that holds it.
+        last depth: int;
 
-        /// @brief Use a reader; the positions come from a checked buffer.
-        export let init = func(bytes: uint8[list], first: int, count: int) {
+        /// @brief Use a reader; the positions come from a checked buffer. The vector's reads share `shared`, in a
+        /// table at nesting `nesting`; as for `FlatTable`, no form starts a budget of its own.
+        export let init = func(bytes: uint8[list], first: int, count: int, shared: ReadBudget, nesting: int) {
             buffer = bytes;
             start = first;
             length = count;
+            budget = shared;
+            depth = nesting;
         };
 
         /// @brief Element `index` as `uint8`.
@@ -573,16 +665,18 @@ export let FlatBuffersWire = module (
 
         /// @brief Element `index` as a string reference.
         .NoDiscard
-        export let string_at = func(index: int) -> Result<string> => read_string(buffer, reference(index)?);
+        export let string_at = func(index: int) -> Result<string> => read_string(buffer, reference(index)?, budget);
 
         /// @brief Element `index` as a table reference.
         .NoDiscard
-        export let table_at = func(index: int) -> Result<FlatTable> => table_at_position(buffer, reference(index)?);
+        export let table_at = func(index: int) -> Result<FlatTable> =>
+            table_at_position(buffer, reference(index)?, budget, depth + 1);
 
         /// @brief The elements as bytes, for a `[ubyte]` vector.
         .NoDiscard
         export let to_bytes = func -> Result<uint8[list]> {
             check_span(1)?;
+            budget.take(start, depth, length as int64)?;
             last out: uint8[list] = new;
             for (let i = 0; i < length; i++) {
                 out.append(buffer[start + i]);
@@ -639,8 +733,9 @@ export let FlatBuffersWire = module (
     };
 
     /// @brief The table at `at`, after checking it and its vtable.
-    let table_at_position = func(buffer: uint8[list], at: int64) -> Result<FlatTable> {
+    let table_at_position = func(buffer: uint8[list], at: int64, budget: ReadBudget, depth: int) -> Result<FlatTable> {
         last size = buffer.length as int64;
+        budget.take(clamp(at, size), depth, 1)?;
         if (at < 0 || at + 4 > size) {
             return Result<FlatTable>.Err(truncated(clamp(at, size), "table outside the buffer"));
         }
@@ -658,12 +753,14 @@ export let FlatBuffersWire = module (
         if (inline_bytes < 4 || at + inline_bytes > size) {
             return Result<FlatTable>.Err(failure(vtable as int, "table larger than the buffer"));
         }
-        return Result<FlatTable>.Ok(new FlatTable(buffer, place, vtable as int, vtable_bytes as int, inline_bytes as int));
+        return Result<FlatTable>.Ok(new FlatTable(buffer, place, vtable as int, vtable_bytes as int, inline_bytes as int,
+            budget, depth));
     };
 
     /// @brief The vector at `at`, after checking its length word.
-    let vector_at_position = func(buffer: uint8[list], at: int64) -> Result<FlatVector> {
+    let vector_at_position = func(buffer: uint8[list], at: int64, budget: ReadBudget, depth: int) -> Result<FlatVector> {
         last size = buffer.length as int64;
+        budget.take(clamp(at, size), depth, 1)?;
         if (at < 0 || at + 4 > size) {
             return Result<FlatVector>.Err(truncated(clamp(at, size), "vector outside the buffer"));
         }
@@ -671,12 +768,14 @@ export let FlatBuffersWire = module (
         if (at + 4 + count > size) {
             return Result<FlatVector>.Err(truncated(at as int, "vector past the end"));
         }
-        return Result<FlatVector>.Ok(new FlatVector(buffer, (at as int) + 4, count as int));
+        // Its elements are read without further charge, so the vector pays for them when it is reached.
+        budget.take(at as int, depth, count)?;
+        return Result<FlatVector>.Ok(new FlatVector(buffer, (at as int) + 4, count as int, budget, depth));
     };
 
     /// @brief The string at `at`: its length, UTF-8 bytes and NUL must lie inside the buffer.
-    let read_string = func(buffer: uint8[list], at: int64) -> Result<string> {
-        last vector = vector_at_position(buffer, at)?;
+    let read_string = func(buffer: uint8[list], at: int64, budget: ReadBudget) -> Result<string> {
+        last vector = vector_at_position(buffer, at, budget, 0)?;
         last start = (at as int) + 4;
         if ((start as int64) + (vector.length as int64) + 1 > (buffer.length as int64)) {
             return Result<string>.Err(truncated(at as int, "string without its NUL"));

@@ -456,7 +456,7 @@ export let StubResolver = module (
                 return Result<messages.Message>.Err(errors.custom("dns.no_servers", "no name servers configured"));
             }
             last start = if (config.rotate) rotation % upstreams.length else 0;
-            rotation++;
+            rotation = if (rotation == 2147483647) 0 else rotation + 1;
             let last_error = errors.custom("dns.no_response", "no server answered");
             last rounds = if (config.attempts < 1) 1 else config.attempts;
             for (let round = 0; round < rounds; round++) {

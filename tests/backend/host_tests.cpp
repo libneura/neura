@@ -10,7 +10,9 @@
 #include "nvm/driver.hpp"
 #include "nvm/dtls_internal.hpp"
 #include "nvm/tls_internal.hpp"
+#ifdef NEURA_NVM_TLS
 #include "nvm/tls_material.hpp"
+#endif
 #include "nvm/generation_internal.hpp"
 #include "nvm/secret_services.hpp"
 #include "nvm/sql_services.hpp"
@@ -712,6 +714,7 @@ NEURA_TEST(host, file_prefixes_refuse_a_link_swapped_in_after_the_check) {
                  "a link out of the prefix is refused");
 }
 
+#ifdef NEURA_NVM_TLS
 // Credential files for TLS are opened through the same check.
 NEURA_TEST(host, tls_credential_files_refuse_a_link_swapped_in_after_the_check) {
     for (const bool swap_last : {false, true}) {
@@ -733,6 +736,7 @@ NEURA_TEST(host, tls_credential_files_refuse_a_link_swapped_in_after_the_check) 
                 "a credential file inside is read");
     check_equal(inside, std::string("inside"), "its bytes");
 }
+#endif
 
 // Std.Fs.Fs.remove_tree never descends into a link, also when a directory it
 // is about to enter is replaced by one, with or without prefixes.
@@ -831,6 +835,20 @@ NEURA_TEST(host, socket_services_report_error_codes) {
     check(!neura::nvm::provider::numeric_shorthand("::ffff:127.0.0.1"), "mapped");
     check(!neura::nvm::provider::numeric_shorthand("fe80::1%lo"), "zoned");
     check(!neura::nvm::provider::numeric_shorthand("localhost"), "a name");
+    // A timeout near INT64_MAX is no practical limit: the deadline stops at
+    // the clock's last point instead of wrapping into the past.
+    {
+        using Clock = std::chrono::steady_clock;
+        const auto now = Clock::now();
+        check(neura::nvm::provider::steady_deadline(now, INT64_MAX) == Clock::time_point::max(), "far deadline");
+        check(neura::nvm::provider::steady_deadline(now, 0) == now, "zero deadline");
+        check(neura::nvm::provider::steady_deadline(now, 5) == now + std::chrono::nanoseconds(5), "near deadline");
+        for (int round = 0; round < 20; ++round) {
+            const auto far = host.call("neura.net.connect", {text("127.0.0.1"), listening_port.value, i64(INT64_MAX)});
+            expect_ok(far, "connect with the largest timeout");
+            expect_ok(host.call("neura.net.close", {far.value}), "close the far connection");
+        }
+    }
     expect_error(host.call("neura.net.listen", {text("127.0.0.1"), i32(-1)}), host_error::invalid_input, "port -1");
 
     // The peer closed: the stream ends, and writes soon fail with a reset.

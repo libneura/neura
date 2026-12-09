@@ -280,6 +280,39 @@ let RateLimitTests = module (
         test.assert_equal<int>(8, hopeless.attempts);
     };
 
+    // A shared store whose every key holds `value`, and that accepts every write.
+    .[Final, NotThreadSafe]
+    let Hostile = class implements stores.RateStore (
+        last value: int64;
+
+        export let init = func(held: int64) {
+            value = held;
+        };
+
+        export let get = func(key: string) -> result.Result<optional.Optional<int64>> =>
+            result.Result<optional.Optional<int64>>.Ok(optional.Optional<int64>.Some(value));
+
+        export let compare_and_set = func(key: string, expected: optional.Optional<int64>, value: int64,
+            ttl: durations.Duration) -> result.Result<bool> => result.Result<bool>.Ok(true);
+
+        export override let to_string = func -> string => "Hostile";
+    );
+
+    // A stored arrival time no granted request can leave, up to the largest int64, neither traps nor asks for a
+    // wait longer than the burst: it reads as now + burst intervals.
+    export let test_gcra_distrusts_its_store = func {
+        last clock = fixed_clock.of(instant.of_epoch_seconds(1700000000, 0));
+        last now: int64 = 1700000000000000000;
+        last held_values: int64[] = [9223372036854775807, now + 315360000000000000, now + 5000000000];
+        for (let held in held_values) {
+            last limiter = gcra.distributed(10, durations.of_seconds(1), 2, new Hostile(held), clock);
+            last decision = test.assert_ok<limiters.RateDecision>(limiter.try_acquire("k", 1));
+            test.assert(!decision.allowed);
+            test.assert_equal<int64>(100000000, decision.retry_after.to_nanos());
+            test.assert_equal<int64>(200000000, decision.reset_after.to_nanos());
+        }
+    };
+
     let echo = func(request: string) -> result.Result<string> => result.Result<string>.Ok("ok " + request);
 
     // The key of a request "<client>/<path>" is the client.

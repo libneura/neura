@@ -889,7 +889,10 @@ struct Loopback {
     std::uint64_t next_sequence = 0;
     std::map<std::uint64_t, HostCompletion> answers;
 
-    Loopback() { services.register_all(registry); }
+    explicit Loopback(nvm::Capabilities capabilities = net_group())
+        : services{output, error, input, std::move(capabilities)} {
+        services.register_all(registry);
+    }
 
     HostCompletion call(std::string_view name, std::vector<HostValue> arguments) {
         auto* service = registry.find(name, 1);
@@ -1096,7 +1099,11 @@ NEURA_TEST(concurrency, accept_version_3_overlaps_and_reports_the_peer) {
 // version 1, the first version of a new service: a cancelled receive answers
 // 15 and takes no record, which the next receive gets.
 NEURA_TEST(concurrency, seqpacket_receive_overlaps_and_is_cancellable) {
-    Loopback host;
+    // A Unix socket path is a file name, so it needs the file grant as well.
+    auto capabilities = Loopback::net_group();
+    capabilities.fs = true;
+    capabilities.fs_prefixes = {std::filesystem::temp_directory_path().string()};
+    Loopback host(std::move(capabilities));
     const auto path = (std::filesystem::temp_directory_path() /
                        ("neura-seqpacket-" + std::to_string(::getpid()) + ".sock")).string();
     std::filesystem::remove(path);

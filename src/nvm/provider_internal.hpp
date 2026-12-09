@@ -5,6 +5,7 @@
 
 #include "providers.hpp"
 
+#include <chrono>
 #include <cstdint>
 #include <climits>
 #include <functional>
@@ -238,6 +239,15 @@ using OverlapAdder = std::function<void(HostSignature, FunctionService::Handler,
 // The task clock reading `nanos` after `now`, without overflow.
 inline std::int64_t deadline_after(std::int64_t now, std::int64_t nanos) {
     return nanos > INT64_MAX - now ? INT64_MAX - 1 : now + nanos;
+}
+// The steady-clock point `nanos` (at least 0) after `now`, or the clock's
+// last point when the sum would pass it: a timeout near INT64_MAX means no
+// practical limit, not an overflow.
+inline std::chrono::steady_clock::time_point steady_deadline(std::chrono::steady_clock::time_point now,
+                                                             std::int64_t nanos) {
+    using Clock = std::chrono::steady_clock;
+    const auto span = std::chrono::duration_cast<Clock::duration>(std::chrono::nanoseconds(nanos));
+    return span > Clock::time_point::max() - now ? Clock::time_point::max() : now + span;
 }
 inline HostCompletion cancelled_answer() { return fail(host_error::cancelled); }
 

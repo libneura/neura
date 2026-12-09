@@ -100,6 +100,26 @@ let ChunkedTests = module (
         test.assert_equal<int>(400, decode_status("0\r\n folded\r\n\r\n", small));
     };
 
+    // Framing may total 64 KiB or eight times the data: one-byte chunks with 4,000 bytes of extensions each pass
+    // it after 16 chunks, while plain one-byte chunks (five framing bytes each) never do.
+    export let test_framing_budget = func {
+        let heavy = "";
+        last chunk_ext = ";a=" + strings.repeat("b", 4000);
+        for (let i = 0; i < 20; i++) {
+            heavy += "1" + chunk_ext + "\r\nx\r\n";
+        }
+        test.assert_equal<int>(400, status(heavy + "0\r\n\r\n"));
+        let light = "";
+        for (let i = 0; i < 20000; i++) {
+            light += "1\r\nx\r\n";
+        }
+        last data = test.assert_ok<uint8[list]>(chunked.decode(strings.to_bytes(light + "0\r\n\r\n"), new wire.Limits()));
+        test.assert_equal<int>(20000, data.length);
+        // Within the 64 KiB floor, extensions alone are fine.
+        test.assert_equal<int>(1, test.assert_ok<uint8[list]>(chunked.decode(strings.to_bytes("1" + chunk_ext
+            + "\r\nx\r\n0\r\n\r\n"), new wire.Limits())).length);
+    };
+
     export let test_error_is_sticky = func {
         last decoder = new chunked.ChunkedDecoder();
         test.assert_equal<int>(400, wire.rejection_status(test.assert_err<uint8[list]>(decoder.feed(strings.to_bytes("z\r\n")))));

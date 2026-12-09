@@ -34,18 +34,19 @@ The following public declarations are taken from the module source; each links t
 - **Rsa.RsaPrivateKey** · [`export let wipe = func`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/rsa.nra#L172)
   Disables private operations and zeros the serialized secret and the directly held CRT buffers. Already-created signers and decryptors share this state. The runtime does not guarantee memory erasure.
 - **Rsa.RsaPrivateKey** · [`export let is_wiped = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/rsa.nra#L177)
-- **Rsa.RsaPrivateKey** · [`export let lock = func`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/rsa.nra#L178)
-- **Rsa.RsaPrivateKey** · [`export let public_key_bytes = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/rsa.nra#L181)
+- **Rsa.RsaPrivateKey** · [`export let lock = func`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/rsa.nra#L182)
+  Moves the serialized key into locked memory and overwrites the CRT numbers the key held for its private operations; from then on each operation, through this key or a signer or decryptor made from it, reads them from the locked copy and overwrites its working copy afterwards. The runtime does not guarantee memory erasure, and the collector may keep copies.
+- **Rsa.RsaPrivateKey** · [`export let public_key_bytes = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/rsa.nra#L188)
   n || e as big-endian bytes, n padded to its byte length (the public numbers are not secret).
-- **Rsa.RsaPrivateKey** · [`export let bits = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/rsa.nra#L188)
+- **Rsa.RsaPrivateKey** · [`export let bits = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/rsa.nra#L195)
   The bit length of n.
-- **Rsa.RsaPrivateKey** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/rsa.nra#L191)
+- **Rsa.RsaPrivateKey** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/rsa.nra#L198)
   A fixed placeholder for the private key.
-- **Rsa** · [`export let parse_public_key = func(modulus: uint8[list], exponent: uint8[list]) -> Result<RsaPublicKey>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/rsa.nra#L281)
+- **Rsa** · [`export let parse_public_key = func(modulus: uint8[list], exponent: uint8[list]) -> Result<RsaPublicKey>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/rsa.nra#L332)
   A public key from outside the program. Unusable numbers are `Custom` code `crypto.invalid_key`; a modulus below 2048 bits under a policy that denies `Rsa1024` is `Custom` code `crypto.policy`. Tagged `.NoDiscard`. Since 0.3.0.
-- **Rsa** · [`export let parse_private_key = func(modulus: uint8[list], exponent: uint8[list], private_exponent: uint8[list], prime_p: uint8[list], prime_q: uint8[list], exponent_p: uint8[list], exponent_q: uint8[list], coefficient: uint8[list]) -> Result<RsaPrivateKey>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/rsa.nra#L299)
-  A private key from outside the program: n, e, d, p, q and the optional dP, dQ, qInv (pass empty lists to compute them). Numbers that are not a consistent key are `Custom` code `crypto.invalid_key`; a modulus below 2048 bits under a policy that denies `Rsa1024` is `Custom` code `crypto.policy`. Tagged `.NoDiscard`. Since 0.3.0.
-- **Rsa** · [`export let generate_key_pair = func(bits: int) -> Result<RsaPrivateKey>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/rsa.nra#L531)
+- **Rsa** · [`export let parse_private_key = func(modulus: uint8[list], exponent: uint8[list], private_exponent: uint8[list], prime_p: uint8[list], prime_q: uint8[list], exponent_p: uint8[list], exponent_q: uint8[list], coefficient: uint8[list]) -> Result<RsaPrivateKey>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/rsa.nra#L353)
+  A private key from outside the program: n, e, d, p, q and the optional dP, dQ, qInv (pass empty lists to compute them). Numbers that are not a consistent key are `Custom` code `crypto.invalid_key`, never a trap: p and q must be distinct odd factors of n above 1 that each fit in half of n's byte length (rounded up), as FIPS 186-5 key generation makes them, 0 < d < n, and given CRT values must be dP = d mod (p - 1), dQ = d mod (q - 1) and qInv < p. Leading zero bytes are ignored. A modulus below 2048 bits under a policy that denies `Rsa1024` is `Custom` code `crypto.policy`. Tagged `.NoDiscard`. Since 0.3.0.
+- **Rsa** · [`export let generate_key_pair = func(bits: int) -> Result<RsaPrivateKey>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/rsa.nra#L585)
   A new key of `bits` bits (2048, 3072 or 4096; another size traps) with e = 65537, from `Entropy.os_bytes` or from the given generator (deterministic for a seeded one). Fails when the entropy source fails, or with `Custom` code `crypto.key_generation` after FIPS 186-5's bound on attempts. Tagged `.NoDiscard`. Since 0.3.0.
 <!-- END SOURCE API -->
 

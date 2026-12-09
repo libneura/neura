@@ -6,6 +6,7 @@ import os
 import pathlib
 import queue
 import re
+import signal
 import subprocess
 import sys
 import tempfile
@@ -920,6 +921,51 @@ let App = module:program.Entry (
         outputs = ''.join(e['body']['output'] for e in self.client.events if e.get('event') == 'output')
         self.assertIn('Node(Leaf(1), Node(Leaf(2), Leaf(3))) true true\nPair(2, 3) true\n(4, x) true\n', outputs)
 
+    def test_a_break_or_continue_line_stops_where_it_is(self):
+        # The debugger's build keeps a block that holds only a `break` or a
+        # `continue`, so a breakpoint on one is verified on its line and stops
+        # each time the statement runs. The `do` of `do ... while (true)` runs
+        # nothing, and a breakpoint there is reported as moved.
+        source = """import Std.Io.Console as console;
+import Std.Program as program;
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let i = 0;
+        while (i < 3) {
+            i = i + 1;
+            if (i == 2) {
+                continue;
+            }
+            if (i == 3) {
+                break;
+            }
+        }
+        do {
+            i = i + 1;
+            if (i == 5) {
+                break;
+            }
+        } while (true);
+        console.print_line(i.to_string());
+        return program.ExitCode.Ok;
+    };
+);
+"""
+        path = self.source('jumps.nra', source)
+        self.launch(path)
+        placed = self.client.request('setBreakpoints', {'source': {'path': str(path)},
+                                     'breakpoints': [{'line': line} for line in (9, 12, 15, 18)]})['breakpoints']
+        self.assertEqual([(b['verified'], b['line']) for b in placed], [(True, 9), (True, 12), (True, 16), (True, 18)])
+        self.assertNotIn('message', placed[0])
+        self.assertNotIn('message', placed[1])
+        self.assertIn('moved to the next executable source location', placed[2]['message'])
+        self.assertNotIn('message', placed[3])
+        self.client.request('disconnect')
+        self.client.close()
+        self.client = Client()
+        self.client.request('initialize', {'adapterID': 'neura', 'linesStartAt1': True, 'columnsStartAt1': True})
+        self.assertEqual(self.stop_lines(path, [9, 12, 18]), [9, 12, 18])
+
     def test_stepping_enters_user_code_and_passes_value_members(self):
         path = self.source('members.nra', self.VALUE_MEMBERS)
         self.launch(path)
@@ -1317,6 +1363,64 @@ let App = module:program.Entry (
         self.client.request('initialize', {'adapterID': 'neura', 'linesStartAt1': True, 'columnsStartAt1': True})
         self.assertEqual(self.next_lines(path, spawn, 2), [lambda_, join])
 
+    def test_every_task_dump_shows_a_parked_select_on_its_line(self):
+        # The dump that --task-dump writes on a trap and the one SIGQUIT asks
+        # for show a task parked in a select at the select's line, as the
+        # report of a deadlock does, not at the line of the arm it binds.
+        source = """import Std.Program as program;
+import Std.Concurrent.Channel as channels;
+
+let wait_for = func(incoming: channels.Receiver<int>) -> int {
+    select {
+        let value = incoming.receive() => {
+            return 1;
+        },
+    }
+    return 0;
+};
+
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        scope {
+            let (out, incoming, closer) = channels.open<int>(1);
+            let waiter = spawn wait_for(incoming);
+            let count: int32 = 0;
+            while (true) {
+                count = count + 1;
+                if (args.length > 0 && count > 100000) {
+                    count = 2147483647 + args.length;
+                }
+            }
+        }
+        return program.ExitCode.Ok;
+    };
+);
+"""
+        path = self.source('parked-dump.nra', source)
+        image = self.root / 'parked-dump.nvr'
+        subprocess.run([str(NEURA), 'build', str(path), '-o', str(image)], check=True, capture_output=True)
+        parked = 'parked: select of receive on channel 1 (0 of 1 queued, 0 senders waiting)\n      wait_for at parked-dump.nra:5:5\n'
+        # An argument makes the root overflow once the waiter has parked.
+        trapped = subprocess.run([str(NEURA), 'run', '--task-dump', str(image), '--', 'x'], capture_output=True,
+                                 text=True)
+        self.assertEqual(trapped.returncode, 136, trapped.stderr)
+        self.assertIn(parked, trapped.stderr)
+        self.assertNotIn('parked-dump.nra:6:', trapped.stderr)
+        if not hasattr(signal, 'SIGQUIT'):
+            return
+        # Without one it spins until the step limit; SIGQUIT asks for a
+        # dump on the way, on the reference tier, whose speed the limit is
+        # chosen for.
+        spinning = subprocess.Popen([str(NEURA), 'run', '--tier=0', '--max-steps', '30000000', str(image)],
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+        time.sleep(1)
+        spinning.send_signal(signal.SIGQUIT)
+        _, stderr = spinning.communicate(timeout=120)
+        self.assertEqual(spinning.returncode, 152, stderr)
+        self.assertEqual(stderr.count('task 0  root  running\n'), 1, stderr)
+        self.assertIn(parked, stderr)
+        self.assertNotIn('parked-dump.nra:6:', stderr)
+
     def test_a_parked_select_and_its_trap_name_the_select(self):
         # A task parked in a select is shown on the select's line, and the
         # trap that ends a run with every task parked names that position.
@@ -1413,6 +1517,7 @@ let App = module:program.Entry (
         # condition on its own line: the `do` line stops once per run of the
         # statement, the `while` line once per test, also after `continue`
         # and in a generator; a loop on one line stops once per iteration.
+        # Stepping reaches the `continue` on its own line.
         path = self.source('dowhile.nra', self.DO_WHILE)
         self.assertEqual(self.stop_lines(path, [6, 7, 9, 13, 14, 18, 19, 20]),
                          [13, 14, 18, 19, 14, 19, 14, 18, 19, 20, 20, 6, 7, 9, 7, 9])
@@ -1421,7 +1526,7 @@ let App = module:program.Entry (
         self.client.close()
         self.client = Client()
         self.client.request('initialize', {'adapterID': 'neura', 'linesStartAt1': True, 'columnsStartAt1': True})
-        self.assertEqual(self.next_lines(path, 13, 9), [14, 15, 18, 19, 14, 15, 19, 14, 15])
+        self.assertEqual(self.next_lines(path, 13, 9), [14, 15, 18, 19, 14, 15, 16, 19, 14])
 
     SCOPE_LOOP = """import Std.Io.Console as console;
 import Std.Program as program;
@@ -1603,6 +1708,50 @@ let App = module:program.Entry (
             self.assertNotIn('called from', result.stderr)
             seen.update(line for line in range(6, 12) if f' at spin.nra:{line}:' in result.stderr)
         self.assertIn(6, seen)
+        # The position of every block of `main` in an ordinary image, in the
+        # image's block order, with a block, an `if`, a loop, a `select` and
+        # a `scope`: the ends of these statements keep the positions the
+        # converter gives them, and the debugger's stops add none.
+        path = self.source('positions.nra', """import Std.Concurrent.Channel as channels;
+import Std.Io.Console as console;
+import Std.Program as program;
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let total = 0;
+        {
+            let inner = 2;
+            total = total + inner;
+        }
+        if (total > 1) {
+            total = total * 3;
+        }
+        for (let i = 0; i < 3; i++) {
+            total = total + i;
+        }
+        let (out, inbox, closer) = channels.open<int>(1);
+        out.send(4);
+        select {
+            let value = inbox.receive() => {
+                total = total + 10;
+            },
+        }
+        scope {
+            last task = spawn console.print_line(total.to_string());
+        }
+        return program.ExitCode.Ok;
+    };
+);
+""")
+        image = self.root / 'positions.nvr'
+        subprocess.run([str(NEURA), 'build', str(path), '-o', str(image)], check=True, capture_output=True)
+        summary = json.loads(subprocess.run([str(NEURA), 'inspect-image', '--json', str(image)], check=True,
+                                            capture_output=True, text=True).stdout)
+        functions = [[(block['source']['line'], block['source']['column']) for block in function['blocks']
+                      if block.get('source', {}).get('path') == 'positions.nra'] for function in summary['functions']]
+        main = [blocks for blocks in functions if blocks and blocks[0] == (6, 9)]
+        self.assertEqual(main, [[(6, 9), (12, 21), (14, 9), (14, 9), (15, 21), (17, 36), (14, 32), (18, 9), (18, 9),
+                                 (20, 25), (20, 25), (19, 9), (20, 25), (20, 25), (21, 25), (25, 50), (25, 25),
+                                 (25, 25), (25, 25), (25, 25), (25, 25), (24, 9), (27, 9)]])
 
     def test_trap_inspection_and_no_reverse_debug_claim(self):
         path = self.source('trap.nra', '''import Std.Program as program;
@@ -1878,19 +2027,22 @@ let Box = class (
             return size * 2;
         };
 );
+let effect = func() -> int => 1;
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let name: string = "Ada";
         let box = new Box();
         let tricky = "ends with …";
         let long = "''' + 'x' * 600 + '''";
+        let ready = true;
+        let pair = (1, ("a", 2));
         return program.ExitCode.Ok;
     };
 );
 '''
         path = self.source('shown.nra', source)
         self.launch(path)
-        self.client.request('setBreakpoints', {'source': {'path': str(path)}, 'breakpoints': [{'line': 15}]})
+        self.client.request('setBreakpoints', {'source': {'path': str(path)}, 'breakpoints': [{'line': 18}]})
         self.client.request('configurationDone')
         self.assertEqual(self.client.event('stopped')['reason'], 'breakpoint')
         frame = self.frame()
@@ -1912,6 +2064,17 @@ let App = module:program.Entry (
         self.assertIn('interpolated string', refused('$"{name}"'))
         self.assertEqual(evaluate('box.size')['result'], '4')
         self.assertIn('getter', refused('box.doubled'))
+        # What an 'if' value cannot take is named, here the call.
+        self.assertIn("'(' after a value in an 'if' value", refused('if (!ready) effect() else 1'))
+        self.assertIn("unexpected 'then'", refused('if (ready) 1 then 2'))
+        # An index is an integer.
+        for expression in ('(1, 2)[ready]', '(1, 2)["0"]', '(1, 2)[(0,)]'):
+            self.assertIn('an index must be an integer', refused(expression))
+        self.assertIn('debug index 2 is out of bounds', refused('(1, 2)[2]'))
+        # A tuple local reads by its name and by index.
+        self.assertEqual(evaluate('pair')['result'], '(1, ("a", 2))')
+        self.assertEqual(evaluate('pair[1][0]')['result'], '"a"')
+        self.assertEqual(evaluate('pair[1][1]')['result'], '2')
 
     def test_a_prebuilt_image_records_the_fields_read_through_a_getter(self):
         # The program never reads `doubled` or `label`, so the image has no

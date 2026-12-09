@@ -80,6 +80,13 @@ let BiscuitLimitTests = module (
             + ".any($b -> $s.matches(\"a{0,40}b\")));", "allow if true;"));
         test.assert_equal_string(limited, run("check if name($s), " + items + ".any($a -> " + items + ".any($b -> "
             + items + ".any($c -> $s.matches(\"b\"))));", "allow if true;"));
+        // Capture groups make each step of a match dearer, and are charged too.
+        test.assert_equal_string(limited, run("check if name($s), " + items + ".any($a -> $s.matches(\""
+            + repeat("(a)", 30) + "b\"));", "allow if true;"));
+        // A pattern that does not compile is parsed once, however often it is evaluated.
+        test.assert_equal_string("biscuit.check: a Datalog check did not match", run("check if name($s), " + items
+            + ".any($a -> " + items + ".any($b -> $s.matches(\"" + repeat("a", 120) + "(((\").try_or(false)));",
+            "allow if true;"));
         // One match of the largest pattern against the longest text costs more than the whole budget.
         test.assert_equal_string(limited, run("check if name($s), $s.matches(\"a{0,200}b\");",
             "allow if true;"));

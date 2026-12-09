@@ -570,18 +570,20 @@ private:
             auto suffix = tokens_[open].span;
             // The fix also removes the whitespace between the token before
             // `[` and the `[`: `class [list]` becomes `List<class>`, and
-            // `int` with `[list]` on the next line `List<int>`. A gap holds
-            // only whitespace when it lies on one line, since a `//` comment
-            // runs to the end of its line (a template's `/* */` comment is
-            // at least four bytes), or when it is the line breaks after the
-            // token and the indentation before `[`, nothing else.
+            // `int` with `[list]` on the next line `List<int>`. A gap that
+            // holds a comment is kept. Without the source text, a gap of
+            // one or two bytes on one line is taken, since no comment is
+            // that short.
             const auto& before = tokens_[open - 1].span;
             const auto gap = suffix.offset - (before.offset + before.length);
-            const auto lines = suffix.line - before.line;
-            const auto indentation = suffix.column - 1;
-            const bool blank = lines == 0 ? gap <= 2 || !template_neura_
-                                          : gap == lines + indentation || gap == 2 * lines + indentation;
-            if (gap > 0 && blank) {
+            bool blank = false;
+            if (gap > 0) {
+                const auto between = source_span(suffix.file, before.offset + before.length, gap);
+                const auto text = between ? source_text(*between) : std::nullopt;
+                blank = text ? text->find_first_not_of(" \t\r\n") == std::string::npos
+                             : gap <= 2 && before.line == suffix.line;
+            }
+            if (blank) {
                 suffix.offset -= gap;
                 suffix.line = before.line;
                 suffix.column = before.column + before.length;

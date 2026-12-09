@@ -27,4 +27,17 @@ help: write 'List<T>'
 12 |     > = new;
    |     ~
 
+error[E0297]: the list suffix '[list]' is retired; write 'List<T>'
+  --> $DIR/retired-list-suffix-next-line.nra:16:1
+   |
+16 | [list] = new;
+   | ^^^^^^ a list type is written 'List<T>'
+   |
+help: write 'List<T>'
+   |
+14 | let short: List<int
+   |            +++++
+16 | > = new;
+   | ~
+
 For more information about this error, try `neura explain E0297`.

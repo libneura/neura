@@ -1,0 +1,9 @@
+// The fix takes the line break and the indentation before `[list]` with it,
+// so the type closes where it was written. A comment between them stays,
+// and so does the line break after it.
+let values: List<int> = new;
+
+let grid: List<List<int>> = new;
+
+let noted: List<int // the counts
+    > = new;

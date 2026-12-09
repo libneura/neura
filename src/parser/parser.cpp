@@ -568,14 +568,23 @@ private:
         std::vector<DiagnosticEdit> edits{{opening, prefix}};
         for (const auto& [open, close] : suffixes) {
             auto suffix = tokens_[open].span;
-            // A gap of one or two bytes after the token before `[` is
-            // whitespace, since no comment is that short: `class [list]`
-            // becomes `List<class>`, not `List<class >`.
+            // The fix also removes the whitespace between the token before
+            // `[` and the `[`: `class [list]` becomes `List<class>`, and
+            // `int` with `[list]` on the next line `List<int>`. A gap holds
+            // only whitespace when it lies on one line, since a `//` comment
+            // runs to the end of its line (a template's `/* */` comment is
+            // at least four bytes), or when it is the line breaks after the
+            // token and the indentation before `[`, nothing else.
             const auto& before = tokens_[open - 1].span;
             const auto gap = suffix.offset - (before.offset + before.length);
-            if (gap > 0 && gap <= 2 && before.line == suffix.line) {
+            const auto lines = suffix.line - before.line;
+            const auto indentation = suffix.column - 1;
+            const bool blank = lines == 0 ? gap <= 2 || !template_neura_
+                                          : gap == lines + indentation || gap == 2 * lines + indentation;
+            if (gap > 0 && blank) {
                 suffix.offset -= gap;
-                suffix.column -= gap;
+                suffix.line = before.line;
+                suffix.column = before.column + before.length;
             }
             suffix.length = tokens_[close].span.offset + tokens_[close].span.length - suffix.offset;
             std::string text = ">";

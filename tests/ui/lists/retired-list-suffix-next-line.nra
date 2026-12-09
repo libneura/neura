@@ -1,0 +1,12 @@
+// The fix takes the line break and the indentation before `[list]` with it,
+// so the type closes where it was written. A comment between them stays,
+// and so does the line break after it.
+let values: int
+    [list] = new;
+
+let grid: int
+    [list]
+    [list] = new;
+
+let noted: int // the counts
+    [list] = new;

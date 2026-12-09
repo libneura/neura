@@ -1,0 +1,12 @@
+// E0224's fix is declined where it would drop a comment, and where the
+// annotation's count differs from the names' (E0436 too).
+let f = func() -> int {
+    let ( // the names
+         c, d) = 3, 4;
+    return c + d;
+};
+
+let g = func() -> int {
+    let (c, d): (int, int, int) = 1, 2;
+    return c + d;
+};

@@ -1,0 +1,19 @@
+error[E0224]: a destructuring with one value per name is retired; write 'let a, b = x, y;'
+ --> $DIR/retired-listed-destructuring-declined.nra:4:9
+  |
+4 |     let ( // the names
+  |         ^^^^^^^^^^^^^^... names in parentheses take a single tuple
+  |
+  = note: a multiple declaration lists its names without parentheses and gives them one value each
+  = help: write the names without parentheses, as in 'let a, b = x, y;' (a comment stands where the fix would write)
+
+error[E0224]: a destructuring with one value per name is retired; write 'let a, b = x, y;'
+  --> $DIR/retired-listed-destructuring-declined.nra:10:9
+   |
+10 |     let (c, d): (int, int, int) = 1, 2;
+   |         ^^^^^^ names in parentheses take a single tuple
+   |
+   = note: a multiple declaration lists its names without parentheses and gives them one value each
+   = help: write the names without parentheses, as in 'let a, b = x, y;' (the annotation's count differs from the names')
+
+For more information about this error, try `neura explain E0224`.

@@ -1,4 +1,6 @@
-// `last` declares one name, so `last (a, b) = ...` is E0536, as `last [a, b]` is.
+// `last` does not take a tuple apart, so `last (a, b) = ...` is E0536, as
+// `last [a, b]` is. With one value per name, `const (a, b) = 1, 2;` would be
+// retired too (E0224), so no fix is offered: the help writes `last a, b`.
 let f = func() {
     last (low,
           high) = 1, 2;

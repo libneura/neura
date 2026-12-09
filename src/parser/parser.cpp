@@ -2334,14 +2334,44 @@ private:
         const auto& end = tokens_[close].span;
         Span names = word;
         names.length = end.offset + end.length - word.offset;
-        return Diagnostic(word, "a destructuring declaration cannot use 'last'").with_code("E0536")
-            .label("'last' declares a single name")
+        auto error = Diagnostic(word, "a destructuring declaration cannot use 'last'").with_code("E0536")
+            .label("'last' does not take a tuple apart")
             .label(names, "these names are destructured")
             .note(std::string(closing) == ")"
                       ? "'last' is a contextual word: followed by '(' it is a call of a binding named 'last'"
-                      : "'last' is a contextual word: followed by '[' it is a binding named 'last' being indexed")
-            .suggest("declare the names with 'const', which binds each of them once", word, "const",
-                     Applicability::MachineApplicable);
+                      : "'last' is a contextual word: followed by '[' it is a binding named 'last' being indexed");
+        // With one value per name, `const (a, b) = x, y;` would be the
+        // retired listed form (E0224): the names are written as a multiple
+        // declaration instead, which the fix does not rewrite.
+        if (listed_values(close + 1))
+            return error.help("declare the names without parentheses, as in 'last a, b = x, y;'");
+        return error.suggest("declare the names with 'const', which binds each of them once", word, "const",
+                             Applicability::MachineApplicable);
+    }
+
+    // Whether the declaration whose names end at the token `from` has more
+    // than one value: a ',' at depth 0 after its '=' and before its ';'.
+    bool listed_values(std::size_t from) const {
+        std::size_t depth = 0;
+        bool value = false;
+        for (auto i = from; i < tokens_.size() && tokens_[i].kind != TokenKind::End; ++i) {
+            const auto& token = tokens_[i];
+            if (token.kind != TokenKind::Symbol) continue;
+            const auto& text = token.text;
+            if (text == "(" || text == "[" || text == "{") {
+                ++depth;
+            } else if (text == ")" || text == "]" || text == "}") {
+                if (depth == 0) return false;
+                --depth;
+            } else if (depth == 0 && text == ";") {
+                return false;
+            } else if (depth == 0 && text == "=") {
+                value = true;
+            } else if (depth == 0 && value && text == ",") {
+                return true;
+            }
+        }
+        return false;
     }
 
     // `static scope { ... }` (Modules.md, Startup blocks). `scope` after
@@ -2867,7 +2897,7 @@ private:
                 retired_brackets(open, result.bindings.size(), "a destructuring",
                                  result.constant_bindings ? "'const (a, b)'" : "'let (a, b)'");
             destructure_tail(result);
-            if (result.expressions.size() > 1) listed_destructuring(result, open, names_end, brackets);
+            if (result.expressions.size() > 1) retired_listed_destructuring(result, open, names_end, brackets);
         } else if (at_last_destructuring()) {
             throw last_destructuring();
         } else if (at_declaration()) {
@@ -2958,7 +2988,7 @@ private:
     // After the names of a destructuring declaration (Types.md, Tuples):
     //   let (a, b) = tuple;
     //   let (a, b): (A, B) = tuple;
-    // and the listed form, one value per name:
+    // and the retired listed form, one value per name (E0224):
     //   let (a, b) = x, y;            let (a, b): (A, B) = x, y;
     void destructure_tail(Statement& result) {
         if (match(":")) {
@@ -2980,18 +3010,85 @@ private:
         expect(";");
     }
 
-    // The listed destructuring `let (a, b) = x, y;` is the multiple
-    // declaration `let a, b = x, y;`, with the annotation's elements as the
-    // names' types; an annotation whose count differs stays, for E0436.
-    void listed_destructuring(Statement& result, std::size_t, std::size_t, bool) {
+    // The retired listed destructuring `let (a, b) = x, y;` (E0224), whose
+    // names in parentheses run from the token `open` to the one before
+    // `names_end`. It recovers to the multiple declaration `let a, b = x,
+    // y;`, the node that form builds, with the annotation's elements as the
+    // names' types. The fix removes the parentheses and writes each element
+    // after its name, one type for a run of names whose elements are written
+    // alike (`let (a, b): (int, int)` is `let a, b: int`). It declines where
+    // that would drop a comment, where the annotation's count differs from
+    // the names' (E0436), and after square brackets, whose own fix (E0276)
+    // writes those same tokens.
+    void retired_listed_destructuring(Statement& result, std::size_t open, std::size_t names_end, bool brackets) {
+        const auto& names = result.bindings;
+        const auto& close = tokens_[names_end - 1].span;
+        const auto introducer = result.constant_bindings ? std::string("const") : std::string("let");
+        auto error = Diagnostic(span_between(tokens_[open].span, close),
+                                "a destructuring with one value per name is retired; write '" + introducer +
+                                    " a, b = x, y;'")
+            .with_code("E0224")
+            .label("names in parentheses take a single tuple")
+            .note("a multiple declaration lists its names without parentheses and gives them one value each");
         const auto* annotation = result.binding_type ? &*result.binding_type : nullptr;
-        const bool counted = !annotation || annotation->arguments.size() == result.bindings.size();
+        const bool counted = !annotation || annotation->arguments.size() == names.size();
+        const auto end = [](const Span& span) { return span.offset + span.length; };
+        const auto between = [&](const Span& from, std::size_t to) {
+            return Span{from.file, from.line, from.column + from.length, end(from), to - end(from)};
+        };
+        // Blanks and the tokens `allowed` only: no comment is lost.
+        const auto plain = [](const std::optional<std::string>& text, std::string_view allowed) {
+            return text && text->find("//") == std::string::npos &&
+                   text->find_first_not_of(" \t\r\n" + std::string(allowed)) == std::string::npos;
+        };
+        std::optional<std::string> declined;
+        if (brackets) declined = "the square brackets are E0276; apply its fix first";
+        else if (!counted) declined = "the annotation's count differs from the names'";
+        std::vector<DiagnosticEdit> edits;
+        if (!declined) {
+            const auto& first = names.front().span;
+            const Span opening{tokens_[open].span.file, tokens_[open].span.line, tokens_[open].span.column,
+                               tokens_[open].span.offset, first.offset - tokens_[open].span.offset};
+            const auto& last = names.back().span;
+            const auto tail_end = annotation ? end(annotation->span) : end(close);
+            const auto tail = between(last, tail_end);
+            std::vector<std::string> written;
+            if (annotation)
+                for (const auto& element : annotation->arguments) {
+                    auto text = source_text(element.span);
+                    if (!text || text->find("//") != std::string::npos) break;
+                    written.push_back(std::move(*text));
+                }
+            const auto tail_text = source_text(tail);
+            const bool tail_plain = annotation
+                ? tail_text && tail_text->find("//") == std::string::npos
+                : plain(tail_text, ",)");
+            if (!plain(source_text(opening), "(") || !tail_plain ||
+                (annotation && written.size() != names.size())) {
+                declined = "a comment stands where the fix would write";
+            } else {
+                edits.push_back({opening, ""});
+                for (std::size_t i = 0; i + 1 < names.size(); ++i)
+                    if (annotation && written[i] != written[i + 1])
+                        edits.push_back({Span{names[i].span.file, names[i].span.line,
+                                              names[i].span.column + names[i].span.length, end(names[i].span), 0},
+                                         ": " + written[i]});
+                edits.push_back({tail, annotation ? ": " + written.back() : ""});
+            }
+        }
+        if (declined) {
+            error.help("write the names without parentheses, as in '" + introducer + " a, b = x, y;' (" + *declined +
+                       ")");
+        } else {
+            error.suggest("write the names without parentheses", std::move(edits), Applicability::MachineApplicable);
+        }
+        record(error);
         result.listed_names = true;
         if (counted) {
             if (annotation)
                 for (const auto& element : annotation->arguments) result.binding_types.emplace_back(element);
             else
-                result.binding_types.resize(result.bindings.size());
+                result.binding_types.resize(names.size());
             result.binding_type.reset();
         }
     }

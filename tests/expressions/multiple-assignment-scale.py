@@ -212,6 +212,7 @@ def main() -> int:
     timed(problems, "elements", elements, accepts)
     timed(problems, "fields", fields, accepts)
     timed(problems, "repeated", repeated, rejects_e0598)
+    timed(problems, "retired", retired, fixes_e0224)
     runs(problems, "declaration-run", declaration(LARGE), f"0 {LARGE - 1}\n")
     runs(problems, "locals-run", locals_swap(LARGE), f"{LARGE - 1} 0\n")
     runs(problems, "elements-run", elements(LARGE), f"{LARGE - 1} 0\n")

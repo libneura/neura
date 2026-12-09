@@ -1,5 +1,0 @@
-// `last` declares one name, so `last (a, b) = ...` is E0536, as `last [a, b]` is.
-let f = func() {
-    const (low,
-          high) = 1, 2;
-};

@@ -1,0 +1,84 @@
+error[E0224]: a destructuring with one value per name is retired; write 'let a, b = x, y;'
+ --> $DIR/retired-listed-destructuring.nra:9:5
+  |
+9 | let (width, height) = 640, 480;
+  |     ^^^^^^^^^^^^^^^ names in parentheses take a single tuple
+  |
+  = note: a multiple declaration lists its names without parentheses and gives them one value each
+help: write the names without parentheses
+  |
+9 | let (width, height) = 640, 480;
+  |     -             -
+
+error[E0224]: a destructuring with one value per name is retired; write 'const a, b = x, y;'
+  --> $DIR/retired-listed-destructuring.nra:10:7
+   |
+10 | const (low, high): (int, int64) = 1, 9;
+   |       ^^^^^^^^^^^ names in parentheses take a single tuple
+   |
+   = note: a multiple declaration lists its names without parentheses and gives them one value each
+help: write the names without parentheses
+   |
+10 | const low: int, high: int64 = 1, 9;
+   |          +++++      ~~~~~~~
+
+error[E0224]: a destructuring with one value per name is retired; write 'let a, b = x, y;'
+  --> $DIR/retired-listed-destructuring.nra:13:9
+   |
+13 |     let (a, b,) = 1, 2;
+   |         ^^^^^^^ names in parentheses take a single tuple
+   |
+   = note: a multiple declaration lists its names without parentheses and gives them one value each
+help: write the names without parentheses
+   |
+13 |     let (a, b,) = 1, 2;
+   |         -    --
+
+error[E0224]: a destructuring with one value per name is retired; write 'const a, b = x, y;'
+  --> $DIR/retired-listed-destructuring.nra:14:11
+   |
+14 |     const (c, d, e): (Counter, Counter, int) = new, new, 3;
+   |           ^^^^^^^^^ names in parentheses take a single tuple
+   |
+   = note: a multiple declaration lists its names without parentheses and gives them one value each
+help: write the names without parentheses
+   |
+14 |     const c, d: Counter, e: int = new, new, 3;
+   |               +++++++++   ~~~~~
+
+error[E0224]: a destructuring with one value per name is retired; write 'let a, b = x, y;'
+  --> $DIR/retired-listed-destructuring.nra:15:9
+   |
+15 |     let (p, q): (int,
+   |         ^^^^^^ names in parentheses take a single tuple
+   |
+   = note: a multiple declaration lists its names without parentheses and gives them one value each
+help: write the names without parentheses
+
+error[E0224]: a destructuring with one value per name is retired; write 'let a, b = x, y;'
+  --> $DIR/retired-listed-destructuring.nra:17:9
+   |
+17 |     let (g, // the first
+   |         ^^^^^^^^^^^^^^^^... names in parentheses take a single tuple
+   |
+   = note: a multiple declaration lists its names without parentheses and gives them one value each
+help: write the names without parentheses
+   |
+17 |     let (g, // the first
+   |         -
+18 |          h) = 6, 7;
+   |           -
+
+error[E0224]: a destructuring with one value per name is retired; write 'let a, b = x, y;'
+  --> $DIR/retired-listed-destructuring.nra:19:13
+   |
+19 |     if (let (r, s) = 1, 2; r < s) {
+   |             ^^^^^^ names in parentheses take a single tuple
+   |
+   = note: a multiple declaration lists its names without parentheses and gives them one value each
+help: write the names without parentheses
+   |
+19 |     if (let (r, s) = 1, 2; r < s) {
+   |             -    -
+
+For more information about this error, try `neura explain E0224`.

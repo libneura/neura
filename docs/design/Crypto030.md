@@ -105,6 +105,7 @@ Verification runs in Neura and shares the asymmetric and post-quantum primitives
 | RSA PKCS #1 v1.5 and PSS, ECDSA, Ed25519, Ed448, pure ML-DSA and SLH-DSA signature dispatch (2.9) | KAT | Certificates produced and independently verified with OpenSSL 3.5.7 and Python cryptography 43. Covers key mismatches, altered signatures, RSA-PSS salt restrictions and a separate MGF1 digest. | implemented |
 | HashML-DSA SHA-512 and composite ML-DSA-65 with Ed25519 (2.9) | KAT | NIST ACVP and OpenSSL HashML-DSA, plus official composite -19 raw and X.509 vectors. | implemented |
 | Default verification for certificate paths, CSRs, OCSP and CT (2.9) | logic + KAT | Independent RSA-PSS, ECDSA, and Ed25519 fixtures through the public entry points. | implemented |
+| Bounded work on hostile PKI input (0.3.1) | logic | `gen-pki-hostile.py` builds certificates and OCSP responses with `cryptography` and hand-written DER: 8192- and 16384-bit issuer keys, 33-bit exponents, issuers that fail cheap checks, issuer loops, a policy-mapping chain that grows the policy tree to its cap, validity dates in the wrong time type, and OCSP responses with critical or malformed extensions or no nextUpdate. Tests count verifier calls and budget units and run under a fixed step limit; RSA exponents are at most 33 bits, CRLite layers use at most 32 hash functions, OIDs have at most 128 arcs of at most 20 bytes, and the policy tree stops at its node and work caps. | implemented |
 
 ### Token
 

@@ -490,12 +490,15 @@ def test_worker_environment(args, image):
                 workers = host.children(running=True)
                 time.sleep(0.1)
             check(workers, "no ready worker to inspect")
+            read = 0
             for pid in workers:
                 try:
                     text = Path(f"/proc/{pid}/environ").read_bytes()
-                except OSError:
+                except FileNotFoundError:
                     continue  # Exited meanwhile.
+                read += 1
                 check(b"hunter2" not in text and b"AUDIT_PLAIN" not in text, f"a worker's environment: {text[:200]!r}")
+            check(read > 0, "no worker's environment was read")
         finally:
             host.stop()
 
@@ -661,6 +664,51 @@ def test_hostile_worker(args, image):
             check(status == 200, f"after {mode}: {status}")
     finally:
         host.stop()
+
+
+def test_confinement(args, image):
+    # The host is not dumpable: its user's other processes cannot read its
+    # memory or environment. Workers and the zygote have no_new_privs; with
+    # an SQL pool (or a TLS key) loaded they are not dumpable either.
+    def no_new_privs(pid):
+        for line in Path(f"/proc/{pid}/status").read_text().splitlines():
+            if line.startswith("NoNewPrivs:"):
+                return line.split()[1] == "1"
+        return False
+
+    def readable(path):
+        try:
+            Path(path).read_bytes()
+            return True
+        except PermissionError:
+            return False
+
+    for secrets in ([], ["--config", "sql.main.url=sqlite::memory:"]):
+        host = Host(args, image, "--ready-workers", "1", *secrets, expect_ready=not secrets)
+        if not host.ready:  # A build without SQL.
+            host.stop()
+            continue
+        try:
+            check(not readable(f"/proc/{host.process.pid}/environ"), "the host's environment is readable")
+            processes = []
+            deadline = time.time() + 10
+            while time.time() < deadline and len(processes) < 2:
+                processes = host.children(running=True) + host.children(zygote=True, running=True)
+                time.sleep(0.1)
+            check(processes, "no worker or zygote to inspect")
+            inspected = 0
+            for pid in processes:
+                try:
+                    privileges = no_new_privs(pid)
+                    worker_environment = readable(f"/proc/{pid}/environ")
+                except FileNotFoundError:
+                    continue  # Exited meanwhile.
+                inspected += 1
+                check(privileges, f"process {pid} lacks no_new_privs")
+                check(worker_environment != bool(secrets), f"process {pid}: dumpable {worker_environment} with {secrets}")
+            check(inspected > 0, "every process exited before it was inspected")
+        finally:
+            host.stop()
 
 
 def read_until_close(sock):
@@ -1461,7 +1509,8 @@ def main():
              test_deadline_from_head, test_keep_alive_latency, test_admin, test_dead_ready_worker, test_refused_assignment, test_zygote_restart,
              test_process_bound, test_drain_completes_responses, test_startup_check, test_host_memory_failure, test_record_replay, test_without_host, test_tls,
              test_http2_curl, test_http2_streams, test_http2_reload, test_windows_commands, test_worker_environment,
-             test_slow_bodies, test_out_of_descriptors, test_hostile_worker]
+             test_slow_bodies, test_out_of_descriptors, test_hostile_worker,
+             test_confinement]
     # These read /proc or need the worker zygote, which exists on Linux only
     # (docs/runtime/ServerHost.md, "Worker start").
     # test_refused_assignment's hook refuses with shutdown(SHUT_RD), which
@@ -1469,7 +1518,7 @@ def main():
     # send succeeds and the request waits for its deadline (504). The retry
     # it checks is the host's own code, the same on every system.
     linux_only = {"test_dead_ready_worker", "test_zygote_restart", "test_process_bound", "test_refused_assignment",
-                  "test_slow_bodies", "test_out_of_descriptors"}
+                  "test_slow_bodies", "test_out_of_descriptors", "test_confinement"}
     # Windows finds the workers in a process snapshot instead of /proc.
     windows_too = {"test_dead_ready_worker", "test_process_bound"}
     for test in tests:

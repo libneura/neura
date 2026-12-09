@@ -534,32 +534,26 @@ def test_postgres(args):
             applied = server.psql("SELECT version || ':' || name FROM neura_migrations ORDER BY version", "parts")
             check(applied.stdout.split() == ["1:create_parts", "2:add_note"], f"{label} neura_migrations: {applied.stdout!r}")
 
-            if sys.platform.startswith("linux"):
-                # A pool's password variable, and libpq's PG* variables,
-                # stay in the host: no worker has them, with --allow-env or
-                # without, and Context.config does not read them.
-                planted = {**env, "PGPASSWORD": PG_PASSWORD}
-                for extra in (["--allow-env"], []):
-                    host = Host(args, probe, *extra, "--ready-workers", "2", "--sql-pool", f"main={server.url('probe')}",
-                                "--config", "sql.main.password_env=NEURA_SQL_TEST_PASSWORD", env=planted)
-                    try:
-                        workers = []
-                        deadline = time.time() + 10
-                        while time.time() < deadline and len(workers) < 2:
-                            workers = []
-                            for task in Path(f"/proc/{host.process.pid}/task").glob("*"):
-                                workers += (task / "children").read_text().split()
-                            time.sleep(0.1)
-                        check(workers, f"{label}: no worker to inspect")
-                        for pid in workers:
-                            try:
-                                text = Path(f"/proc/{pid}/environ").read_bytes()
-                            except OSError:
-                                continue  # Exited meanwhile.
-                            check(PG_PASSWORD.encode() not in text and b"NEURA_SQL_TEST_PASSWORD=" not in text
-                                  and b"PGPASSWORD=" not in text, f"{label}: a password variable reached a worker {extra}")
-                    finally:
-                        host.stop()
+            # A pool's password variable, and libpq's PG* variables, stay in
+            # the host: a program granted --allow-env cannot read them (an
+            # ordinary variable it can), and Context.config does not read them
+            # under the configuration prefix. The pool's settings come from a
+            # file here, as --config-file gives them.
+            settings = Path(args.work) / "pool-settings.conf"
+            settings.write_text("sql.main.password_env=NEURA_SQL_TEST_PASSWORD\n")
+            planted = {**env, "PGPASSWORD": PG_PASSWORD, "PROBE_PLAIN": "plain"}
+            host = Host(args, probe, "--allow-env", "--config-env-prefix", "NEURA_SQL_TEST_", "--sql-pool",
+                        f"main={server.url('probe')}", "--config-file", str(settings), env=planted)
+            try:
+                status, body = call(args, host.port, "GET", "/env?PROBE_PLAIN")
+                check(status == 200 and body == b"plain", f"{label}: an ordinary variable: {status} {body!r}")
+                for name in ("NEURA_SQL_TEST_PASSWORD", "PGPASSWORD"):
+                    status, body = call(args, host.port, "GET", f"/env?{name}")
+                    check(status == 404, f"{label}: {name} reached a worker: {status}")
+                status, body = call(args, host.port, "GET", "/config?PASSWORD")
+                check(body == b"none", f"{label}: a password variable read as configuration: {body!r}")
+            finally:
+                host.stop()
 
             host = Host(args, probe, "--request-timeout", str(PROBE_DEADLINE), "--sql-pool", f"main={server.url('probe')}",
                         "--config", "sql.main.password_env=NEURA_SQL_TEST_PASSWORD",

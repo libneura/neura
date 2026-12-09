@@ -10,10 +10,10 @@
 #include "util/sha256.hpp"
 
 #include <algorithm>
-#include <cstdlib>
 #include <iostream>
 #include <stdexcept>
 #include <thread>
+#include "platform/environment.hpp"
 #ifdef _WIN32
 #include "platform/text.hpp"
 #include "platform/windows.hpp"
@@ -235,8 +235,8 @@ Clock::time_point local_deadline(std::int64_t unix_nanos) {
 // worker taken over by a runtime bug could. The host must answer 500 or 504,
 // or close the connection, and keep serving.
 bool hostile_worker(Channel& channel, const nvm::ServerRequest& request, Clock::time_point deadline) {
-    const char* hook = std::getenv("NEURA_SERVER_TEST_HOSTILE_WORKER");
-    if (!hook || std::string_view(hook) != "1" || !request.target.starts_with("/hostile?")) return false;
+    const auto hook = platform::get_env("NEURA_SERVER_TEST_HOSTILE_WORKER");
+    if (hook != "1" || !request.target.starts_with("/hostile?")) return false;
     const auto mode = std::string_view(request.target).substr(9);
     for (;;) {
         const auto frame = channel.receive(deadline);
@@ -261,7 +261,11 @@ bool hostile_worker(Channel& channel, const nvm::ServerRequest& request, Clock::
 #ifdef _WIN32
             const int sent = ::send(channel.descriptor(), data.data(), static_cast<int>(data.size()), 0);
 #else
+#ifdef MSG_NOSIGNAL
             const auto sent = ::send(channel.descriptor(), data.data(), data.size(), MSG_NOSIGNAL);
+#else
+            const auto sent = ::send(channel.descriptor(), data.data(), data.size(), 0);
+#endif
 #endif
             if (sent <= 0) return;
             data.remove_prefix(static_cast<std::size_t>(sent));

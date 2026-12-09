@@ -181,7 +181,7 @@ At start the host raises its soft descriptor limit (`RLIMIT_NOFILE`) toward abou
 
 ### Worker environment
 
-A worker (and the zygote) gets an explicit environment. With `--allow-env` it is the host's; without it, only the variables the runtime reads: `NEURA_*`, `PATH`, `HOME`, `TMPDIR`, `TZ`, `LANG` and `LC_*`. Either way the variables named by a pool's `sql.<pool>.password_env` setting are left out, and so is every `PG*` variable when a PostgreSQL pool is configured, so a pool password stays in the host. `--config-env-prefix` does not read those variables. On Windows the host's variables are kept without `--allow-env` too, since a process there needs system variables; the secrets are still left out.
+A worker (and the zygote) gets an explicit environment. With `--allow-env` it is the host's; without it, only the variables the runtime and its libraries read: `NEURA_*`, `PATH`, `HOME`, `TMPDIR`, `TZ`, `LANG`, `LC_*`, `LD_LIBRARY_PATH`, `DYLD_LIBRARY_PATH`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, the sanitizers' `*SAN_OPTIONS` and `LLVM_PROFILE_FILE`. Either way the variables named by a pool's `sql.<pool>.password_env` setting are left out, and so is every `PG*` variable when a PostgreSQL pool is configured, so a pool password stays in the host. `--config-env-prefix` does not read those variables. On Windows the host's variables are kept without `--allow-env` too, since a process there needs system variables; the secrets are still left out.
 
 ### Process confinement
 

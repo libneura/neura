@@ -121,7 +121,7 @@ let AcmeTests = module (
         for (let bad in ["", "a.b", "a+b", "a/b", "abc="]) {
             assert_code("acme.token", acme.key_authorization(bad, RsaThumbprint));
         }
-        test.assert_err<string>(acme.http01_path("../etc"));
+        let _ = test.assert_err<string>(acme.http01_path("../etc"));
     };
 
     const Origin: string = "https://127.0.0.1:8443";
@@ -385,6 +385,18 @@ let AcmeTests = module (
         };
     );
 
+    // A CA whose every answer is one body, for a hostile directory.
+    let FixedAuthority = class implements http.Transport (
+        export last text: string;
+
+        export let init = func(body: string) {
+            text = body;
+        };
+
+        export let fetch = func(request: http.ClientRequest) -> result.Result<http.Response> =>
+            response(200, "", "bm9uY2U", text);
+    );
+
     let two_names = func -> string[list] => new(["example.test", "www.example.test"]);
 
     let two_authorizations = func -> string[list] => new(["/authz/1", "/authz/2"]);
@@ -578,6 +590,36 @@ let AcmeTests = module (
             strings.repeat("junk line\n", 104857)]) {
             ca.route("/cert/1", 200, "", chain);
             assert_code("acme.certificate", client.download_certificate(order));
+        }
+    };
+
+    // Hostile certificate and directory responses end in an error, with no trap and bounded work: DER nested
+    // to the end of the block, a length near 2^31, one block filling the 1 MiB response, and deep JSON.
+    export let test_hostile_certificate_and_directory_responses = func {
+        last ca = ordered_authority();
+        last client = finalized(ca);
+        last order = Origin + "/order/1";
+        last nested: uint8[list] = new;
+        for (let i in 0 .. 100000) {
+            nested.append(48);
+            nested.append(128);
+        }
+        last long_length: uint8[list] = new([48, 132, 127, 255, 255, 255, 2, 1, 0]);
+        last filler: uint8[list] = new;
+        for (let i in 0 .. 700000) {
+            filler.append(65);
+        }
+        for (let der in [nested, long_length, filler]) {
+            last block = "-----BEGIN CERTIFICATE-----\n" + base64.encode(der) + "\n-----END CERTIFICATE-----\n";
+            ca.route("/cert/1", 200, "", block);
+            let _ = test.assert_err<string>(client.download_certificate(order));
+            ca.route("/cert/1", 200, "", Leaf + block);
+            let _ = test.assert_err<string>(client.download_certificate(order));
+        }
+        for (let body in [strings.repeat("[", 1048576), strings.repeat("{\"newNonce\":", 100000), "{\"newNonce\":1}"]) {
+            last hostile = new acme.AcmeClient(Origin + "/directory", account_thumbprint(), new FixedAuthority(body),
+                fixed_signer("ES256", AccountJwk, 64), Origin + "/account/1");
+            let _ = test.assert_err<string>(hostile.new_order(two_names()));
         }
     };
 

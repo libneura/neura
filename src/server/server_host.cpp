@@ -953,8 +953,7 @@ private:
     // The environment of the workers and of the zygote. With --allow-env,
     // the host's, without the variables of its secrets. Without it, a
     // program cannot read the environment, and a worker gets only what the
-    // runtime itself reads (NEURA_* settings, PATH, HOME, TMPDIR, TZ, LANG
-    // and LC_*), again without secrets: nothing else is there to be read
+    // runtime and its libraries read (listed below), again without secrets: nothing else is there to be read
     // through /proc/self/environ either. Windows keeps the host's variables
     // but the secrets, since a process there needs system variables
     // (SystemRoot among them) that differ between versions.
@@ -963,8 +962,15 @@ private:
         for (auto& [name, value] : neura::platform::environment()) {
             if (secret_variable(name)) continue;
 #ifndef _WIN32
-            const bool runtime = name.starts_with("NEURA_") || name == "PATH" || name == "HOME" || name == "TMPDIR" ||
-                                 name == "TZ" || name == "LANG" || name.starts_with("LC_");
+            // What the runtime and its libraries read: the dynamic loader,
+            // OpenSSL's trust store (for --allow-http-client), and the
+            // sanitizer and coverage settings of instrumented builds.
+            static constexpr std::string_view kept[] = {
+                "PATH", "HOME", "TMPDIR", "TZ", "LANG", "LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH", "SSL_CERT_FILE",
+                "SSL_CERT_DIR", "ASAN_OPTIONS", "UBSAN_OPTIONS", "LSAN_OPTIONS", "TSAN_OPTIONS", "MSAN_OPTIONS",
+                "LLVM_PROFILE_FILE"};
+            const bool runtime = name.starts_with("NEURA_") || name.starts_with("LC_") ||
+                                 std::ranges::find(kept, std::string_view(name)) != std::end(kept);
             if (!options_.capabilities.env && !runtime) continue;
 #endif
             variables.emplace_back(std::move(name), std::move(value));
@@ -2091,14 +2097,16 @@ int serve(HostOptions options, const char* argv0) {
     confinement::protect_host();
     // The variables that hold the pools' passwords, before SqlHost takes the
     // sql.* keys out of the configuration.
+    // Every pool that is not SQLite is PostgreSQL (a URL or a libpq
+    // key=value string), whose libpq reads PG* variables.
     for (const auto& [key, value] : options.config) {
         if (!key.starts_with("sql.")) continue;
         if (key.ends_with(".password_env")) options.secret_env.insert(value);
-        if (key.ends_with(".url") && value.starts_with("postgres")) options.postgres = true;
+        if (key.ends_with(".url") && !value.starts_with("sqlite:")) options.postgres = true;
     }
     for (const auto& pool : options.sql_pools) {
         const auto equals = pool.find('=');
-        if (equals != std::string::npos && std::string_view(pool).substr(equals + 1).starts_with("postgres")) {
+        if (equals == std::string::npos || !std::string_view(pool).substr(equals + 1).starts_with("sqlite:")) {
             options.postgres = true;
         }
     }

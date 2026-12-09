@@ -406,6 +406,36 @@ private:
     TlsContextHandle context_;
 };
 
+#ifdef NEURA_SERVER_HTTP2_ENABLED
+// HTTP/2 over TLS: a header block left open ends the connection at the head
+// timeout, as on h2c.
+void http2_open_block(const KeyPair& pair) {
+    ConnectionLimits limits;
+    limits.head_timeout = 300ms;
+    Loopback server(load_tls_context(pair.certificate, pair.key, true), unexpected, limits);
+    Client client(server.client(), pair.certificate, TLS1_3_VERSION);
+    check(client.connect(), "HTTP/2 TLS handshake failed");
+    const unsigned char* protocol = nullptr;
+    unsigned size = 0;
+    SSL_get0_alpn_selected(client.ssl(), &protocol, &size);
+    check(string_view(reinterpret_cast<const char*>(protocol), size) == "h2", "the server did not select h2");
+    const auto frame = [](char type, char flags, char stream, string_view payload) {
+        string bytes{'\0', '\0', static_cast<char>(payload.size()), type, flags, '\0', '\0', '\0', stream};
+        return bytes + string(payload);
+    };
+    client.send(string("PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n") + frame(4, 0, 0, {}) +
+                frame(1, 1, 1, string_view("\x82\x86\x84", 3)));
+    std::array<char, 4096> buffer;
+    for (;;) {
+        std::size_t count = 0;
+        if (SSL_read_ex(client.ssl(), buffer.data(), buffer.size(), &count) != 1) break;
+    }
+    const auto end = server.end();
+    check(end.handshake == TlsHandshake::Complete && end.http == ConnectionEnd::HeadTimeout,
+          "an open HTTP/2 header block over TLS did not end at the head timeout");
+}
+#endif
+
 // TLS 1.2 offers only ECDHE with AEAD ciphers, and refuses renegotiation.
 void tls12_policy(TlsContextHandle context, const KeyPair& pair) {
     for (const char* ciphers : {"AES128-GCM-SHA256", "AES256-SHA", "ECDHE-ECDSA-AES128-SHA", "ECDHE-ECDSA-AES256-SHA384"}) {
@@ -469,6 +499,9 @@ int main() {
         expect_and_large_write(context, first);
         deadlines_and_truncation(context, first);
         tls12_policy(context, first);
+#ifdef NEURA_SERVER_HTTP2_ENABLED
+        http2_open_block(first);
+#endif
         context_snapshots(std::move(context), first, second);
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

@@ -556,7 +556,7 @@ let point: class (
 ```neura
 let Limits = class (
     export static const Max = 100;
-    export static let calls: int;                      // defaults to 0
+    export static let calls: int = 0;                  // starts at 0
 
     export static let record = func -> int => ++calls;
 
@@ -578,7 +578,7 @@ export let counter = singleton (                       // exactly one instance
 let ticket = counter.next();
 ```
 
-- Static fields belong to the declaring type and initialize on first active use (construction, static call, static field write, or reading a runtime-initialized static). Numeric and Boolean statics default to zero/false, class references to `nil`.
+- Static fields belong to the declaring type and initialize on first active use (construction, static call, static field write, or reading a runtime-initialized static). A static field needs an initializer unless its type is optional (`T?`), which starts absent (E0595).
 - Static functions cannot use instance members without an explicit instance, and a generic class's statics cannot use its type parameters.
 - A `singleton` is constructed before `main`, cannot be subclassed, built with `new`, or destroyed, and may implement interfaces. Use it as both a value and a type name.
 
@@ -681,15 +681,15 @@ let name: string = identity<string>("Neura");          // type arguments are req
 let Pair = class<A, B> (
     export let first: A;
     export let second: B;
+    export let init = func(first: A, second: B) => set;
 );
 
 let Box = class<T> (
     export let value: T;
+    export let init = func(value: T) => set;
 
     export let pair = func<U>(other: U) -> Pair<T, U> {  // generic method
-        let result: Pair<T, U> = new;                    // target-typed new
-        result.first = value;
-        result.second = other;
+        let result: Pair<T, U> = new(value, other);      // target-typed new
         return result;
     };
 );
@@ -708,7 +708,7 @@ let largest = func<T: Shape>(items: T[list]) -> float64 {   // bound
     return best;
 };
 
-let box: Box<int> = new;
+let box: Box<int> = new(7);
 ```
 
 - Type arguments are never inferred: `identity(7)` fails with `expected 1 type argument(s)`.

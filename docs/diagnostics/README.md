@@ -180,7 +180,7 @@ Errors about types, values, calls, and statements.
 | [E0443](E0443.md) | a closure captures a 'last' binding before it is assigned |
 | [E0444](E0444.md) | a deferred 'last' binding without a type |
 | [E0445](E0445.md) | a 'last' field assigned outside 'init' |
-| [E0446](E0446.md) | a constructor that does not assign a 'last' field |
+| [E0446](E0446.md) | a constructor that does not assign a field that needs a value |
 | [E0447](E0447.md) | a deferred 'last' binding that is not a local or an instance field |
 | [E0448](E0448.md) | a value type that contains itself |
 | [E0449](E0449.md) | a value type larger than its inline limit |
@@ -289,6 +289,7 @@ Errors about inheritance, interfaces, construction, destruction, field accessors
 | [E0590](E0590.md) | unsupported JSON codec shape |
 | [E0591](E0591.md) | override on a member that replaces nothing |
 | [E0592](E0592.md) | a member read or call through an optional |
+| [E0595](E0595.md) | static field without an initializer |
 | [E0580](E0580.md) | type is not deeply immutable |
 | [E0581](E0581.md) | frozen storage is exposed or changed |
 

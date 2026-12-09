@@ -196,8 +196,8 @@ Inside an instance method, constructor, or field initializer, `instance` names t
 <!-- example: check -->
 ```neura
 let LogEntry = class (
-    export let level: string;
-    export let message: string;
+    export let level: string = "";
+    export let message: string = "";
 
     export let format = func() -> string {
         return "[" + level + "] " + message;
@@ -215,12 +215,12 @@ Class inheritance parallels module inheritance: put a colon and the base class a
 <!-- example: check -->
 ```neura
 let LogEntry = class (
-    export let level: string;
-    export let message: string;
+    export let level: string = "";
+    export let message: string = "";
 );
 
 let NamedEntry = class:LogEntry (
-    export let name: string;
+    export let name: string = "";
 );
 ```
 
@@ -236,7 +236,7 @@ an enclosing instance.
 ```neura
 let Limits = class (
     export static const Max = 100;
-    export static let calls: int;
+    export static let calls: int = 0;
 
     export static let record = func -> int => ++calls;
 
@@ -262,10 +262,10 @@ fields are constants, and its static functions belong only to that interface.
 A static function needs a body. It may use the surrounding class's static
 members, and needs an explicit instance to access instance members. A
 generic class shares its static members across all type arguments, so they
-cannot use the enclosing class's type parameters. Mutable numeric and Boolean
-fields may omit an initializer and default to zero and false. Mutable class
-and interface references may omit an initializer and default to `nil`.
-Other static fields and all static constants require an initializer.
+cannot use the enclosing class's type parameters. A static field of an
+optional type may omit its initializer and then starts absent; every other
+static field ([E0595](../diagnostics/E0595.md)) and every static constant
+requires an initializer.
 
 #### Static initialization
 
@@ -297,11 +297,15 @@ Generic type applications share the initialization state of their
 declaration.
 
 On reentry, the active initializer continues without running a second time.
-Reads can observe an earlier store or a field's default while its initializer
-is pending. Numeric fields default to zero, Boolean fields to false, and
-class and interface references to `nil`. A pending field of another type
-faults on a read until it receives a value. A trap during initialization
-ends the execution.
+A read of a static field whose initializer is pending, of any type, faults
+as a read of an uninitialized file global does: the run ends with `read of
+an uninitialized global` (status 139). A store during reentry initializes
+the field, and the field's own initializer then stores over it. A direct
+forward read is [E0306](../diagnostics/E0306.md). A static field has an
+initializer unless its type is optional, `T?`, in which case it starts
+absent; any other static field without one is
+[E0595](../diagnostics/E0595.md). A trap during initialization ends the
+execution.
 
 Initialization runs on the root task, the task that runs `main`. A spawned
 call that could run a static initializer is therefore not
@@ -346,8 +350,8 @@ initialization rules.
 <!-- example: check -->
 ```neura
 let LogEntry = class (
-    export let level: string;
-    export let message: string;
+    export let level: string = "";
+    export let message: string = "";
 );
 
 let entry: class = new LogEntry();
@@ -359,7 +363,7 @@ if (entry is LogEntry) {
 }
 ```
 
-- A class or interface type is never absent; its optional `C?` may be, and `nil` is its absent value ([Optional types](#optional-types)). An instance field without an initializer starts uninitialized. Use `= nil` to initialize an optional field to absence.
+- A class or interface type is never absent; its optional `C?` may be, and `nil` is its absent value ([Optional types](#optional-types)). An instance field without an initializer whose type is not optional is assigned by every constructor ([definite initialization](ObjectLifecycle.md#definite-initialization)); an optional one starts absent, and `= nil` says so.
 - `==` and `!=` compare references by identity. Use `is` to test a reference against a class or interface. A checked reference cast with `as` traps for an incompatible instance; on an optional `C?`, `is` and `as` follow [Casts and optionals](#casts-and-optionals).
 - An absent `C?` has no heap allocation and tracing skips it. Its members are read through `?.`, a test or `as` ([E0592](../diagnostics/E0592.md)).
 - `class` supplies `equals(other: class) -> bool`, `hash_code() -> uint32`, and `to_string() -> string`. A class can override those signatures. The defaults use identity and a qualified class name with an identity number, such as `Acme.Shapes.Circle#3`. The runtime assigns that number at first use by default hashing or formatting. An equality override must agree with its hash. `other` is never absent: `a === b` with an optional operand calls `equals` only when both are present.
@@ -633,7 +637,7 @@ let Admin = class:Session (
 - Both clauses yield a reference of the class: an expression of the class's type, or a block that returns one on every path or traps (`E0542`). In a getter `instance` is the reference being read; in a setter `value` is the incoming reference and `instance` what the destination held. Both are immutable.
 - A class without a clause of a kind inherits the nearest base class's. Replacing an inherited clause is written `| override get:` or `| override set:` (`E0539`); `override` with nothing to replace is `E0540`.
 - Interfaces, modules, enums and anonymous classes cannot declare clauses (`E0216`), nor can a class with `synchronized` methods or whose base has one (`E0541`). A clause of a class that is not `#Final` cannot return a `new` object (`E0543`), and a hook cannot use the scheduler (`E0544`).
-- A field or static field of a class type that has a `set` clause needs an initializer (`E0545`); `= nil` is one, which the setter then admits.
+- A field or static field of an optional class type, `C?`, whose class has a `set` clause needs an initializer (`E0545`), since it would otherwise start absent without the setter seeing it; `= nil` is one, which the setter then admits. Storage of `C` itself has no default to admit: a constructor assigns it ([definite initialization](ObjectLifecycle.md#definite-initialization)) or a static field has an initializer (`E0595`).
 
 A live object's dynamic class selects its hook. A nil keeps the class policy of the admission or getter that produced it. If an incoming nil has no policy, a setter uses the previous stored value's policy, then the declared class. A getter of a plain nil also falls back to the declared class. An empty interface or umbrella `class` binding supplies no fallback class of its own. All nils compare equal and fail a type test. A checked cast of a typed nil uses its policy to decide whether that cast is valid.
 

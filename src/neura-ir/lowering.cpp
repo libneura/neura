@@ -2436,15 +2436,19 @@ void Lowering::resolve_binding(SymbolId id, const Declaration& decl) {
     if (decl.initializer) {
         expected_origin_ = ExpectedOrigin{decl.type->span, "expected because of this type", &*decl.type, true};
         entries_[id].initializer = value(*decl.initializer, ctx, &declared);
-    } else if (decl.static_member && !symbol(id).constant &&
-               (declared.kind == TypeKind::Integer || declared.kind == TypeKind::Float ||
-                declared.kind == TypeKind::Bool || declared.kind == TypeKind::Object)) {
-        const auto op = declared.kind == TypeKind::Integer ? IrOp::Integer
-                      : declared.kind == TypeKind::Float ? IrOp::Float
-                      : declared.kind == TypeKind::Bool ? IrOp::Boolean : IrOp::Nil;
-        auto initializer = node(op, decl.span, declared);
-        if (op != IrOp::Nil) initializer.text = op == IrOp::Boolean ? "false" : "0";
-        entries_[id].initializer = std::move(initializer);
+    } else if (decl.static_member && !symbol(id).constant) {
+        // A static of an optional type starts absent; any other type is never
+        // absent and has no value to start with (Types.md, Static
+        // initialization).
+        if (!optional_payload(declared))
+            throw Diagnostic(decl.name_span.value_or(decl.span), "static field '" + decl.name +
+                                                                 "' of type " + describe(declared) +
+                                                                 " needs an initializer")
+                .with_code("E0595")
+                .label(describe(declared) + " is never absent, so it has no value to start with")
+                .help("give it a value here, or declare it with an optional type, '" + describe(declared) +
+                      "?', to start absent");
+        entries_[id].initializer = absent_value(declared, decl.span);
     } else if (symbol(id).kind != SymbolKind::Field ||
                (decl.constant && !decl.last && !is_primitive_reference(declared))) {
         throw Diagnostic(decl.span, "binding requires an initializer").with_code("E0404");

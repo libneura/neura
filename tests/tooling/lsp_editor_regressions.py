@@ -384,7 +384,10 @@ class EditorRegressionTests(unittest.TestCase):
                 self.assertEqual(self.labels(source), set())
         self.assertIn('let', self.labels('let text = "//";\nl<cursor>'))
         self.assertIn('const', self.labels('let text = "closed"; con<cursor>'))
-        self.assertIn('const', self.labels('let text = "closed"<cursor>'))
+        # Right after a closed string the cursor is outside it: no word
+        # follows a value, and after the statement's end words are offered.
+        self.assertEqual(self.labels('let text = "closed"<cursor>'), set())
+        self.assertIn('const', self.labels('let text = "closed";<cursor>'))
         for newline in ['\n', '\r', '\r\n']:
             with self.subTest(newline=repr(newline)):
                 self.assertIn('const', self.labels('let text = "unfinished' + newline + 'con<cursor>'))

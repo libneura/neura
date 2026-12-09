@@ -5897,7 +5897,8 @@ DebugValue Execution::State::debug_value(std::uint32_t index, std::uint64_t bits
                 value.text += digits[c & 15];
             }
         }
-        if (limit < heap_.text(entry).size()) value.text += "…";
+        value.shortened = limit < heap_.text(entry).size();
+        if (value.shortened) value.text += "…";
         value.text += '"';
         break;
     }

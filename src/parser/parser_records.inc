@@ -2,7 +2,7 @@
 //
 // Included by parser.cpp inside the Parser class: these are members of
 // Parser. `record` is a contextual word. It begins a record only as the first
-// token of the initializer of an unannotated `let` or `const` declaration,
+// token of the initializer of an unannotated `let`, `const` or `last` declaration,
 // and only when the tokens after it are `implements`, or `(` followed by any
 // tags and then a name and ':', a declaration keyword, or `last` and a name.
 // None of those begins an argument list, except a named first argument, which

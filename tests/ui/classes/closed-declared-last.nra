@@ -1,7 +1,7 @@
 // 'last' assigns a value once and never introduces a definition (E0582):
 // a function at file level, a static function, a method, a class, an
-// enum, a singleton, an interface and a module are each reported, with no
-// fix, since 'const' and 'let' differ there. A local function value and a
+// enum, a singleton, an interface, a module and a record are each
+// reported, with no fix, since 'const' and 'let' differ there. A local function value and a
 // field that holds a function are values, and 'last' stays on them.
 last helper = func(x: int) -> int => x + 1;
 
@@ -14,6 +14,8 @@ last Shape = interface ();
 last Tools = module ();
 
 last Plain = class ();
+
+last R = record (x: int);
 
 let Counter = class (
     static last zero = func -> int => 0;

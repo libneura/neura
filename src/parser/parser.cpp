@@ -2248,7 +2248,7 @@ private:
             } else if (at_law_initializer()) {
                 definition_has_no_annotation(result);
                 law_initializer(result, override_word);
-            } else if (!result.type && !result.last && record_initializer(result)) {
+            } else if (!result.type && record_initializer(result)) {
                 // A record (parser_records.inc).
             } else {
                 result.initializer = marked_expression();

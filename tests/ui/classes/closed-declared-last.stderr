@@ -53,18 +53,27 @@ error[E0582]: 'last' does not introduce a definition
    = help: write 'const', or 'let' for a method that may be overridden or a type that may be extended
 
 error[E0582]: 'last' does not introduce a definition
-  --> $DIR/closed-declared-last.nra:19:12
+  --> $DIR/closed-declared-last.nra:18:1
    |
-19 |     static last zero = func -> int => 0;
+18 | last R = record (x: int);
+   | ^^^^ 'last' declares a value assigned once
+   |
+   = note: a function, method or type is declared 'const' (closed) or 'let' (open)
+   = help: write 'const', or 'let' for a method that may be overridden or a type that may be extended
+
+error[E0582]: 'last' does not introduce a definition
+  --> $DIR/closed-declared-last.nra:21:12
+   |
+21 |     static last zero = func -> int => 0;
    |            ^^^^ 'last' declares a value assigned once
    |
    = note: a function, method or type is declared 'const' (closed) or 'let' (open)
    = help: write 'const', or 'let' for a method that may be overridden or a type that may be extended
 
 error[E0582]: 'last' does not introduce a definition
-  --> $DIR/closed-declared-last.nra:20:12
+  --> $DIR/closed-declared-last.nra:22:12
    |
-20 |     export last read = func -> int => 0;
+22 |     export last read = func -> int => 0;
    |            ^^^^ 'last' declares a value assigned once
    |
    = note: a function, method or type is declared 'const' (closed) or 'let' (open)

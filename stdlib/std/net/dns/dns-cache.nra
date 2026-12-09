@@ -20,7 +20,7 @@ import * from Std.Core.Optional;
 ///   hash table's order.
 ///
 /// A clock failure makes `get` miss and `put_*` store nothing.
-/// @see [Std.Net.Dns.DnsCache](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Dns-DnsCache)
+/// @see [Std.Net.Dns.DnsCache](https://github.com/libneura/neura/wiki/Stdlib-Net-Dns-DnsCache)
 .Since("0.3.0")
 export let DnsCache = module (
     /// @brief The default capacity.

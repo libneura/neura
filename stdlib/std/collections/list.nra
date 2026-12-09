@@ -2,7 +2,7 @@ import * from Std.Collections.Collection;
 import Std.Core.Optional as optional;
 
 /// @brief A read-only sequence with positions (ArrayList, LinkedList, ImmutableList).
-/// @see [Std.Collections.List](https://github.com/Kayyo321/neura/wiki/Stdlib-Collections-List)
+/// @see [Std.Collections.List](https://github.com/libneura/neura/wiki/Stdlib-Collections-List)
 .Since("0.1.0")
 export let List = module (
     /// @brief Read-only access to elements by zero-based position.

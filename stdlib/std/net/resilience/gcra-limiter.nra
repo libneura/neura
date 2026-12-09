@@ -23,7 +23,7 @@ import * from Std.Core.Result;
 ///
 /// A compare-and-set that loses a race rereads and retries, up to `attempts` times; after that the request fails with
 /// the `Custom` error `resilience.rate_store_contention`. A store error is returned as is.
-/// @see [Std.Net.Resilience.GcraLimiter](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Resilience-GcraLimiter)
+/// @see [Std.Net.Resilience.GcraLimiter](https://github.com/libneura/neura/wiki/Stdlib-Net-Resilience-GcraLimiter)
 .Since("0.3.0")
 export let GcraLimiter = module (
     /// @brief The error code after too many lost compare-and-set races.

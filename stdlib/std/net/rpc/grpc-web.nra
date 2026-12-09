@@ -15,7 +15,7 @@ import Std.Text.Strings as strings;
 /// `name: value\r\n` per trailer, names lower-case. The text variant (`application/grpc-web-text`) base64-encodes
 /// the byte stream; a sender may flush with padding at any point, so the decoder works in 4-character groups and
 /// accepts padding inside the stream.
-/// @see [Std.Net.Rpc.GrpcWeb](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Rpc-GrpcWeb)
+/// @see [Std.Net.Rpc.GrpcWeb](https://github.com/libneura/neura/wiki/Stdlib-Net-Rpc-GrpcWeb)
 .Since("0.3.0")
 export let GrpcWeb = module (
     /// @brief The binary content type prefix (`+proto`, `+json` follow).

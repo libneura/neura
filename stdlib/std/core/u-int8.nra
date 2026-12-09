@@ -9,7 +9,7 @@ import * from Std.Core.Result;
 ///
 /// Every operation uses checked arithmetic; the wrapping forms follow the recipes of section 7.2, so no
 /// intermediate value leaves its type.
-/// @see [Std.Core.UInt8](https://github.com/Kayyo321/neura/wiki/Stdlib-Core-UInt8)
+/// @see [Std.Core.UInt8](https://github.com/libneura/neura/wiki/Stdlib-Core-UInt8)
 .Since("0.1.0")
 export let UInt8 = module implements Additive<uint8>, Multiplicative<uint8>, Ordered<uint8>, Parseable<uint8> (
     /// @brief The smallest value representable by this integer type.

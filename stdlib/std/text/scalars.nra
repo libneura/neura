@@ -3,7 +3,7 @@
 /// There is no char type: a code point is a uint32 holding a Unicode scalar value, that is, a value up to
 /// 0x10FFFF that is not a surrogate. Classification and case mapping cover ASCII only; each function is a range
 /// comparison.
-/// @see [Std.Text.Scalars](https://github.com/Kayyo321/neura/wiki/Stdlib-Text-Scalars)
+/// @see [Std.Text.Scalars](https://github.com/libneura/neura/wiki/Stdlib-Text-Scalars)
 .Since("0.1.0")
 export let Scalars = module (
     /// @brief U+FFFD REPLACEMENT CHARACTER.

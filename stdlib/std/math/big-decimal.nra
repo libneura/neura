@@ -15,7 +15,7 @@ import Std.Math.Internal.FloatRounding as rounding;
 /// add, subtract, and multiply are exact. Division takes an explicit result scale and RoundingMode. equals and
 /// compare_to are numeric, so 2.0 equals 2.00; hash_code is computed on the form with trailing zeros stripped.
 /// A scale that leaves the int range traps (reason 1), from checked int arithmetic or conversion.
-/// @see [Std.Math.BigDecimal](https://github.com/Kayyo321/neura/wiki/Stdlib-Math-BigDecimal)
+/// @see [Std.Math.BigDecimal](https://github.com/libneura/neura/wiki/Stdlib-Math-BigDecimal)
 .Since("0.1.0")
 export let BigDecimal = module (
     /// @brief Java's rounding modes: Up and Down round away from and toward zero, Ceiling and Floor toward

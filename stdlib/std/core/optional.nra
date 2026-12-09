@@ -4,7 +4,7 @@ import * from Std.Core.Result;
 
 /// @brief A generic value that may be absent (Stdlib.md section 6.1). Read it with match; None and Some(nil)
 /// are different values.
-/// @see [Std.Core.Optional](https://github.com/Kayyo321/neura/wiki/Stdlib-Core-Optional)
+/// @see [Std.Core.Optional](https://github.com/libneura/neura/wiki/Stdlib-Core-Optional)
 .Since("0.1.0")
 export let Optional = module (
     /// @brief Represents an absent value (None) or a present payload (Some).

@@ -10,7 +10,7 @@ import Std.Crypto.Internal.Words as words;
 ///
 /// The runtime's native entropy services require the entropy capability. A recording run stores the provider
 /// responses in its trace. Fork and VM-generation observations depend on the host and guest driver.
-/// @see [Std.Crypto.Random.Entropy](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Random-Entropy)
+/// @see [Std.Crypto.Random.Entropy](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Random-Entropy)
 .Since("0.3.0")
 export let Entropy = module (
     /// @brief Carries the provider's entropy bytes or error code.
@@ -60,7 +60,7 @@ export let Entropy = module (
     /// A negative count traps. The provider checks the entropy capability even for zero bytes.
     /// A count above 1 MiB gives `Io(InvalidInput)`. Missing hardware gives `Io(Unsupported)`. Retry
     /// exhaustion gives `Io(Other)`. The Modern policy admits this source.
-    /// @see [Std.Crypto.Random.Entropy](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Random-Entropy)
+    /// @see [Std.Crypto.Random.Entropy](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Random-Entropy)
     .[NoDiscard, Since("0.3.0")]
     export let hardware_bytes = func(count: int) -> Result<uint8[list]> {
         if (count < 0) {
@@ -72,7 +72,7 @@ export let Entropy = module (
 
     /// @brief SHA-512("Neura entropy fusion" || os_bytes(64) || hardware_bytes(64)).
     /// Both sources must be allowed by policy. Returns either provider's error without a fallback.
-    /// @see [Std.Crypto.Random.Entropy](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Random-Entropy)
+    /// @see [Std.Crypto.Random.Entropy](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Random-Entropy)
     .[NoDiscard, Since("0.3.0")]
     export let fused_seed = func -> Result<uint8[list]> {
         last system = os_bytes(64)?;

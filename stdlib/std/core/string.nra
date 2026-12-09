@@ -10,7 +10,7 @@ import Std.Internal.Kernels.Text as text_kernels;
 import Std.Core.Variadic as variadic;
 
 /// @brief The primitive companion for immutable UTF-8 text.
-/// @see [Std.Core.String](https://github.com/Kayyo321/neura/wiki/Stdlib-Core-String)
+/// @see [Std.Core.String](https://github.com/libneura/neura/wiki/Stdlib-Core-String)
 .Since("0.1.0")
 export let String = module:strings (
     /// @brief Aliases the supported character encodings from Std.Text.Charsets.

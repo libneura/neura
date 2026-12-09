@@ -88,6 +88,8 @@ struct StandardServices::Tables {
             // Whether the provider opened the target and closes it.
             bool owned = true;
             bool link = false;
+            // The map's ID when the target is a map (SkMsg), or 0.
+            std::int64_t map = 0;
         };
         int descriptor = -1;
         bool program = false;

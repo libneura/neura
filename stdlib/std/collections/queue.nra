@@ -3,7 +3,7 @@ import Std.Core.Optional as optional;
 
 /// @brief First-in, first-out access (ArrayDeque, LinkedList), or least-first for
 /// PriorityQueue.
-/// @see [Std.Collections.Queue](https://github.com/Kayyo321/neura/wiki/Stdlib-Collections-Queue)
+/// @see [Std.Collections.Queue](https://github.com/libneura/neura/wiki/Stdlib-Collections-Queue)
 .Since("0.1.0")
 export let Queue = module (
     /// @brief A collection with a defined insertion and removal order.

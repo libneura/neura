@@ -16,7 +16,7 @@ import Std.Crypto.Internal.Words as words;
 /// plaintext with the same items gives the same output: a database column encrypted this way can still be
 /// matched by equality, and nothing else about the plaintext leaks. The output is the 16-byte IV followed by
 /// the ciphertext.
-/// @see [Std.Crypto.Symmetric.AesSiv](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Symmetric-AesSiv)
+/// @see [Std.Crypto.Symmetric.AesSiv](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Symmetric-AesSiv)
 .Since("0.3.0")
 export let AesSiv = module (
     /// @brief AES-SIV with a 32-, 48- or 64-byte key: the first half keys CMAC, the second half CTR. As an

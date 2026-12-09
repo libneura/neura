@@ -36,7 +36,7 @@ import * from Std.Io.Closeable;
 /// Every failure is an `Error.Custom` holding a `SqlError`; `kind_of` reads its `ErrorKind`. Calls do not
 /// overlap other tasks of the execution: a statement holds the execution until it ends or its request's
 /// deadline interrupts it.
-/// @see [Std.Data.Sql](https://github.com/Kayyo321/neura/wiki/Stdlib-Data-Sql)
+/// @see [Std.Data.Sql](https://github.com/libneura/neura/wiki/Stdlib-Data-Sql)
 .Since("0.3.0")
 export let Sql = module (
     // ---------------------------------------------------------------------------------------------------
@@ -1048,6 +1048,7 @@ export let Sql = module (
     /// @brief A leased connection. `close` returns it to the pool, rolling back any transaction left open;
     /// after close every operation fails with InvalidInput. Statements run one at a time; while a cursor is open
     /// on the connection, other statements fail with InvalidInput.
+    /// Made by `Pool.acquire`; its constructor is internal.
     .[Final, NoDiscard(reason: "a connection must be closed"), NotThreadSafe, Since("0.3.0")]
     export let Connection = class implements Closeable (
         /// @brief The pool's name.
@@ -1057,7 +1058,8 @@ export let Sql = module (
         /// @brief Whether the lease is still held.
         let open_now: bool = true;
 
-        /// @brief Wraps a lease; use `Pool.acquire`. The host refuses a number that it did not hand out.
+        /// @brief Wraps a lease that `Pool.acquire` took.
+        .Internal
         export let init = func(pool_value: string, handle_value: int64) {
             pool_name = pool_value;
             lease = handle_value;

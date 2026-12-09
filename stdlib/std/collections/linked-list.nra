@@ -12,7 +12,7 @@ import Std.Collections.Sorting as sorting;
 /// 9.5) following both the list and the deque contracts. Missing neighbors
 /// are nil. A removed node's links are cleared, so an iterator holding it
 /// does not keep the rest of the chain reachable.
-/// @see [Std.Collections.LinkedList](https://github.com/Kayyo321/neura/wiki/Stdlib-Collections-LinkedList)
+/// @see [Std.Collections.LinkedList](https://github.com/libneura/neura/wiki/Stdlib-Collections-LinkedList)
 .Since("0.1.0")
 export let LinkedList = module (
     /// @brief An element and its links to its immediate neighbors.

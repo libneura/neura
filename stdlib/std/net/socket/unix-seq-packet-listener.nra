@@ -16,7 +16,7 @@ import * from Std.Core.Unit;
 /// Accepting uses the host's shared accept service (`neura.net.accept` version 3), so it overlaps and is
 /// cancellable as `TcpListener.accept` is. Closing does not remove the socket file. After close, `accept` fails
 /// with Closed.
-/// @see [Std.Net.Socket.UnixSeqPacketListener](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Socket-UnixSeqPacketListener)
+/// @see [Std.Net.Socket.UnixSeqPacketListener](https://github.com/libneura/neura/wiki/Stdlib-Net-Socket-UnixSeqPacketListener)
 .Since("0.3.1")
 export let UnixSeqPacketListener = module (
     /// @brief A listening Unix-domain sequenced-packet socket.

@@ -20,10 +20,11 @@ import * from Std.Core.Unit;
 /// dialed and an accepted socket's local address is its listener's; the other address needs a host service and
 /// traps (a client's local address is usually unnamed). On Windows, whose `AF_UNIX` serves streams, a Unix-domain
 /// stream is named by a path; an abstract name fails with Unsupported there, as on every system but Linux.
-/// @see [Std.Net.Socket.UnixStream](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Socket-UnixStream)
+/// @see [Std.Net.Socket.UnixStream](https://github.com/libneura/neura/wiki/Stdlib-Net-Socket-UnixStream)
 .Since("0.3.0")
 export let UnixStream = module (
     /// @brief One connected Unix-domain stream.
+    /// Made by `connect` of this module and `UnixListener.accept`; its constructor is internal.
     .[Final, NoDiscard(reason: "a socket must be closed"), NotThreadSafe]
     export let UnixStream = class implements StreamSocket<UnixAddr> (
         /// @brief The host's socket ID.
@@ -40,6 +41,7 @@ export let UnixStream = module (
         let open_now: bool = true;
 
         /// @brief Use `connect` or `UnixListener.accept`; the handle comes from the library.
+        .Internal
         export let init = func(opened: socket.Handle, dialed: Optional<UnixAddr>, local: Optional<UnixAddr>) {
             id = opened.id;
             label = opened.address;

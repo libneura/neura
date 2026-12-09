@@ -41,7 +41,7 @@ import Std.Net.Dns.DnsTransport as transports;
 /// closes the connection with DOQ_PROTOCOL_ERROR, and otherwise with DOQ_NO_ERROR (RFC 9250 section 4.3). The
 /// transport does not pad the query (section 5.4 recommends EDNS(0) padding); a caller that wants it adds the
 /// padding option to the query's EDNS record.
-/// @see [Std.Net.Dns.DoqTransport](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Dns-DoqTransport)
+/// @see [Std.Net.Dns.DoqTransport](https://github.com/libneura/neura/wiki/Stdlib-Net-Dns-DoqTransport)
 .Since("0.3.0")
 export let DoqTransport = module (
     /// @brief The DoQ port (RFC 9250 section 4.1.1, "Port Selection").

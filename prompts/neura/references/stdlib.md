@@ -1,6 +1,6 @@
 # The standard library in practice
 
-The standard library is Neura source installed with the tool and compiled with each program; an image contains only what the program reaches. This page shows how to use it. For exact signatures, grep [stdlib-api.md](stdlib-api.md). The specification is [Standard library](https://github.com/Kayyo321/neura/blob/main/docs/lang/StandardLibrary.md) and [Stdlib](https://github.com/Kayyo321/neura/blob/main/docs/lang/Stdlib.md).
+The standard library is Neura source installed with the tool and compiled with each program; an image contains only what the program reaches. This page shows how to use it. For exact signatures, grep [stdlib-api.md](stdlib-api.md). The specification is [Standard library](https://github.com/libneura/neura/blob/main/docs/lang/StandardLibrary.md) and [Stdlib](https://github.com/libneura/neura/blob/main/docs/lang/Stdlib.md).
 
 ## Contents
 

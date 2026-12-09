@@ -15,7 +15,7 @@ import Std.Crypto.Pki.DerWriter as writer;
 /// Every typed value keeps the DER of the extension's value (`der_bytes`), which `equals` and `hash_code`
 /// compare. Each `parse_<name>` reads the extnValue contents and fails with a `Parse` error on a value that
 /// breaks the extension's ASN.1, or a constraint of RFC 5280 that a certificate user must check.
-/// @see [Std.Crypto.Pki.Extensions](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pki-Extensions)
+/// @see [Std.Crypto.Pki.Extensions](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Pki-Extensions)
 .Since("0.3.0")
 export let Extensions = module (
     // KeyUsage bits (RFC 5280, section 4.2.1.3).

@@ -17,7 +17,7 @@ import * from Std.Core.Result;
 /// with those last two digits that is not more than 50 years after the reference (RFC 9110 section 5.6.7).
 /// Every malformed or impossible text is an `Err`, never a trap; a cache treats an invalid Expires value as a
 /// time in the past ("already expired", RFC 9111 section 5.3), see `Std.Net.Http.Cache`.
-/// @see [Std.Net.Http.Date](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Http-Date)
+/// @see [Std.Net.Http.Date](https://github.com/libneura/neura/wiki/Stdlib-Net-Http-Date)
 .Since("0.3.0")
 export let Date = module (
     /// @brief The first second that IMF-fixdate can write: 0000-01-01T00:00:00Z.

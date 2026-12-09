@@ -2,6 +2,19 @@ bool svg_cased_name(std::string_view name) {
     return one_of(name, {"linearGradient", "radialGradient", "clipPath", "viewBox"});
 }
 
+// The attribute names with a capital in the SVG attribute tables (html_bindings.inc); tests/apps/ui-ops/host-rules.py
+// fails when this list and those tables differ.
+// The cased spelling of an SVG attribute name that matches `name` in ASCII case, or nothing.
+std::string_view svg_cased_spelling(std::string_view name) {
+    const auto lower = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; };
+    for (const std::string_view cased : {"viewBox", "pathLength"}) {
+        if (cased.size() == name.size() && std::ranges::equal(cased, name, {}, lower, lower)) return cased;
+    }
+    return {};
+}
+
+bool svg_cased_attribute(std::string_view name) { return svg_cased_spelling(name) == name; }
+
 bool closes_paragraph(std::string_view name) {
     return one_of(name, {"address", "article", "aside", "blockquote", "details", "dialog", "div",
                          "dl", "fieldset", "figcaption", "figure", "footer", "form", "h1", "h2",

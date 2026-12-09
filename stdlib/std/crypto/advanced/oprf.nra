@@ -15,17 +15,17 @@ import Std.Crypto.Internal.Words as words;
 /// @brief Oblivious PRFs in RFC 9497 with five prime-order ciphersuites and batched evaluation.
 /// Context and wire data are bound to the selected mode. Bind a verifiable client to an authenticated
 /// server public key. The runtime does not guarantee constant-time interpretation of these operations.
-/// @see [Std.Crypto.Advanced.Oprf](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
+/// @see [Std.Crypto.Advanced.Oprf](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
 .Since("0.3.0")
 export let Oprf = module (
     /// @brief The base, verifiable and partially oblivious modes, in RFC 9497 order.
-    /// @see [Std.Crypto.Advanced.Oprf](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
+    /// @see [Std.Crypto.Advanced.Oprf](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
     .Since("0.3.0")
     export let Mode = enum (Base, Verifiable, Partial);
 
     /// @brief The RFC 9497 ciphersuites implemented by this module.
     /// The overloads without a suite use Ristretto255Sha512.
-    /// @see [Std.Crypto.Advanced.Oprf](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
+    /// @see [Std.Crypto.Advanced.Oprf](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
     .Since("0.3.0")
     export let Suite = groups.Suite;
 
@@ -225,7 +225,7 @@ export let Oprf = module (
     };
 
     /// @brief The ordered evaluated elements and their encoded DLEQ proof. The proof is empty in base mode.
-    /// @see [Std.Crypto.Advanced.Oprf](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
+    /// @see [Std.Crypto.Advanced.Oprf](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
     .[Final, Since("0.3.0")]
     export let Evaluation = class (
         last elements: uint8[list][list];
@@ -238,7 +238,7 @@ export let Oprf = module (
         };
 
         /// @brief The canonical evaluated element of a single-element response. A batch with multiple elements traps.
-        /// @see [Std.Crypto.Advanced.Oprf](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
+        /// @see [Std.Crypto.Advanced.Oprf](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
         .[NoDiscard, Since("0.3.0")]
         export let evaluated_element = func -> uint8[list] {
             if (elements.length != 1) {
@@ -248,17 +248,17 @@ export let Oprf = module (
         };
 
         /// @brief The canonical evaluated elements in request order.
-        /// @see [Std.Crypto.Advanced.Oprf](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
+        /// @see [Std.Crypto.Advanced.Oprf](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
         .[NoDiscard, Since("0.3.0")]
         export let evaluated_elements = func -> uint8[list][list] => copy_elements(elements);
 
         /// @brief Two canonical scalars in the selected ciphersuite, or an empty list in base mode.
-        /// @see [Std.Crypto.Advanced.Oprf](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
+        /// @see [Std.Crypto.Advanced.Oprf](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
         .[NoDiscard, Since("0.3.0")]
         export let encoded_proof = func -> uint8[list] => words.copy(proof);
 
         /// @brief Compares the ordered evaluated elements and proof by value.
-        /// @see [Std.Crypto.Advanced.Oprf](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
+        /// @see [Std.Crypto.Advanced.Oprf](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
         .Since("0.3.0")
         export override let equals = func(other: class) -> bool {
             if (other !is that: Evaluation) {
@@ -276,7 +276,7 @@ export let Oprf = module (
         };
 
         /// @brief Hashes the ordered evaluated elements and proof.
-        /// @see [Std.Crypto.Advanced.Oprf](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
+        /// @see [Std.Crypto.Advanced.Oprf](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
         .Since("0.3.0")
         export override let hash_code = func -> uint32 {
             let hash: uint32 = 49;
@@ -292,13 +292,13 @@ export let Oprf = module (
         };
 
         /// @brief The response type without the wire data.
-        /// @see [Std.Crypto.Advanced.Oprf](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
+        /// @see [Std.Crypto.Advanced.Oprf](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
         .Since("0.3.0")
         export override let to_string = func -> string => "Oprf.Evaluation";
     );
 
     /// @brief One client exchange. The state owns each input and blind until finalization or discard.
-    /// @see [Std.Crypto.Advanced.Oprf](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
+    /// @see [Std.Crypto.Advanced.Oprf](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
     .[Final, NotThreadSafe, Since("0.3.0")]
     export let BlindState = class (
         last group: groups.Group;
@@ -326,7 +326,7 @@ export let Oprf = module (
         };
 
         /// @brief The canonical single-element request. A batch with multiple elements traps.
-        /// @see [Std.Crypto.Advanced.Oprf](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
+        /// @see [Std.Crypto.Advanced.Oprf](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
         .[NoDiscard, Since("0.3.0")]
         export let blinded_element = func -> uint8[list] {
             if (elements.length != 1) {
@@ -336,7 +336,7 @@ export let Oprf = module (
         };
 
         /// @brief The canonical blinded elements in input order.
-        /// @see [Std.Crypto.Advanced.Oprf](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
+        /// @see [Std.Crypto.Advanced.Oprf](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
         .[NoDiscard, Since("0.3.0")]
         export let blinded_elements = func -> uint8[list][list] {
             let encoded: uint8[list][list] = new;
@@ -347,7 +347,7 @@ export let Oprf = module (
         };
 
         /// @brief Overwrites the retained inputs and blinds. A discarded exchange cannot be finalized.
-        /// @see [Std.Crypto.Advanced.Oprf](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
+        /// @see [Std.Crypto.Advanced.Oprf](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
         .Since("0.3.0")
         export let discard = func {
             for (let i = 0; i < inputs.length; i++) {
@@ -357,13 +357,13 @@ export let Oprf = module (
         };
 
         /// @brief Whether finalization consumed the exchange or the caller discarded it.
-        /// @see [Std.Crypto.Advanced.Oprf](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
+        /// @see [Std.Crypto.Advanced.Oprf](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
         .[NoDiscard, Since("0.3.0")]
         export let is_spent = func -> bool => blinds[0].is_wiped();
 
         /// @brief Checks the single response and returns the PRF output. Each attempt consumes this state.
         /// A spent state traps. Output size is the ciphersuite hash size.
-        /// @see [Std.Crypto.Advanced.Oprf](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
+        /// @see [Std.Crypto.Advanced.Oprf](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
         .[NoDiscard, Since("0.3.0")]
         export let finalize = func(evaluated_element, proof: uint8[list]) -> Result<uint8[list]> {
             last outputs = finalize_batch(new([evaluated_element]), proof)?;
@@ -373,7 +373,7 @@ export let Oprf = module (
         /// @brief Checks the entire response before returning the outputs in original input order.
         /// Each attempt consumes every blind, including attempts with malformed or unauthenticated responses.
         /// A spent state traps.
-        /// @see [Std.Crypto.Advanced.Oprf](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
+        /// @see [Std.Crypto.Advanced.Oprf](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
         .[NoDiscard, Since("0.3.0")]
         export let finalize_batch = func(evaluated_elements: uint8[list][list], proof: uint8[list]) -> Result<uint8[list][list]> {
             if (is_spent()) {
@@ -408,7 +408,7 @@ export let Oprf = module (
         };
 
         /// @brief A fixed placeholder for the private exchange.
-        /// @see [Std.Crypto.Advanced.Oprf](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
+        /// @see [Std.Crypto.Advanced.Oprf](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
         .Since("0.3.0")
         export override let to_string = func -> string => "Oprf.BlindState(<redacted>)";
     );
@@ -424,7 +424,7 @@ export let Oprf = module (
     };
 
     /// @brief Configures the mode and an authenticated server public key for verifiable modes.
-    /// @see [Std.Crypto.Advanced.Oprf](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
+    /// @see [Std.Crypto.Advanced.Oprf](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
     .[Final, Since("0.3.0")]
     export let Client = class (
         last suite: Suite;
@@ -433,7 +433,7 @@ export let Oprf = module (
 
         /// @brief In base mode, pass an empty public key. In other modes, pass the server's canonical
         /// non-identity key. An invalid configured key traps.
-        /// @see [Std.Crypto.Advanced.Oprf](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
+        /// @see [Std.Crypto.Advanced.Oprf](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
         .Since("0.3.0")
         export let init = func(selected: Mode, server_key: uint8[list]) {
             suite = Suite.Ristretto255Sha512;
@@ -447,7 +447,7 @@ export let Oprf = module (
 
         /// @brief Blinds a private input using a supplied canonical nonzero scalar for a deterministic run.
         /// Use empty info outside partially oblivious mode.
-        /// @see [Std.Crypto.Advanced.Oprf](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
+        /// @see [Std.Crypto.Advanced.Oprf](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
         .[NoDiscard, Since("0.3.0")]
         export let blind_with = func(input, info, nonce: uint8[list]) -> Result<BlindState> => blind_batch_with(new([input]), info, new([nonce]));
 
@@ -488,7 +488,7 @@ export let Oprf = module (
 
         /// @brief Blinds 1 to 65536 inputs in order, using one caller-supplied canonical nonzero blind per item.
         /// Use independently generated fresh blinds. Provide empty info outside partially oblivious mode.
-        /// @see [Std.Crypto.Advanced.Oprf](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
+        /// @see [Std.Crypto.Advanced.Oprf](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
         .[NoDiscard, Since("0.3.0")]
         export let blind_batch_with = func(inputs: uint8[list][list], info: uint8[list], nonces: uint8[list][list]) -> Result<BlindState> {
             if (!valid_inputs(inputs, info) || inputs.length != nonces.length) {
@@ -511,18 +511,18 @@ export let Oprf = module (
         };
 
         /// @brief Blinds a private input using OS entropy or a caller's DRBG.
-        /// @see [Std.Crypto.Advanced.Oprf](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
+        /// @see [Std.Crypto.Advanced.Oprf](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
         .[NoDiscard, Since("0.3.0")]
         export let blind = func(input, info: uint8[list]) -> Result<BlindState> => blind_batch(new([input]), info) or func(input, info: uint8[list], random: drbg.ChaCha20Drbg) -> Result<BlindState> => blind_batch(new([input]), info, random);
 
         /// @brief Blinds the inputs with independent scalars from OS entropy or a caller's DRBG.
-        /// @see [Std.Crypto.Advanced.Oprf](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
+        /// @see [Std.Crypto.Advanced.Oprf](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
         .[NoDiscard, Since("0.3.0")]
         export let blind_batch = func(inputs: uint8[list][list], info: uint8[list]) -> Result<BlindState> => randomized_blind(inputs, info, func(length: int) -> Result<uint8[list]> => entropy.os_bytes(length)) or func(inputs: uint8[list][list], info: uint8[list], random: drbg.ChaCha20Drbg) -> Result<BlindState> => randomized_blind(inputs, info, new func(length: int) -> Result<uint8[list]> =>
             Result<uint8[list]>.Ok(random.fill(length)));
 
         /// @brief The client type without a printed key or transcript.
-        /// @see [Std.Crypto.Advanced.Oprf](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
+        /// @see [Std.Crypto.Advanced.Oprf](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
         .Since("0.3.0")
         export override let to_string = func -> string => "Oprf.Client";
     );
@@ -546,7 +546,7 @@ export let Oprf = module (
     };
 
     /// @brief A private server key for one RFC 9497 mode.
-    /// @see [Std.Crypto.Advanced.Oprf](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
+    /// @see [Std.Crypto.Advanced.Oprf](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
     .[Final, Since("0.3.0")]
     export let Server = class implements PrivateKey<Server> (
         last suite: Suite;
@@ -555,7 +555,7 @@ export let Oprf = module (
         last public_point: class;
 
         /// @brief Imports a canonical nonzero server scalar for the selected mode and ciphersuite.
-        /// @see [Std.Crypto.Advanced.Oprf](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
+        /// @see [Std.Crypto.Advanced.Oprf](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
         .Since("0.3.0")
         export let init = func(selected: Mode, scalar: uint8[list]) {
             suite = Suite.Ristretto255Sha512;
@@ -576,27 +576,27 @@ export let Oprf = module (
         };
 
         /// @brief A copy of the secret server scalar.
-        /// @see [Std.Crypto.Advanced.Oprf](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
+        /// @see [Std.Crypto.Advanced.Oprf](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
         .Since("0.3.0")
         export let expose = func -> uint8[list] => words.copy(material.expose());
 
         /// @brief Overwrites the retained server scalar.
-        /// @see [Std.Crypto.Advanced.Oprf](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
+        /// @see [Std.Crypto.Advanced.Oprf](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
         .Since("0.3.0")
         export let wipe = func => material.wipe();
 
         /// @brief Whether wipe was called.
-        /// @see [Std.Crypto.Advanced.Oprf](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
+        /// @see [Std.Crypto.Advanced.Oprf](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
         .Since("0.3.0")
         export let is_wiped = func -> bool => material.is_wiped();
 
         /// @brief Requests page locking through SecretBytes.
-        /// @see [Std.Crypto.Advanced.Oprf](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
+        /// @see [Std.Crypto.Advanced.Oprf](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
         .Since("0.3.0")
         export let lock = func => material.lock();
 
         /// @brief The canonical public key for configuring a verifiable client.
-        /// @see [Std.Crypto.Advanced.Oprf](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
+        /// @see [Std.Crypto.Advanced.Oprf](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
         .Since("0.3.0")
         export let public_key_bytes = func -> uint8[list] => make_group(suite).encode(public_point);
 
@@ -652,13 +652,13 @@ export let Oprf = module (
 
         /// @brief Evaluates one blinded element with an explicit fresh proof nonce. In base mode pass
         /// an empty nonce and info. Reusing a proof nonce can disclose the server key.
-        /// @see [Std.Crypto.Advanced.Oprf](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
+        /// @see [Std.Crypto.Advanced.Oprf](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
         .[NoDiscard, Since("0.3.0")]
         export let evaluate_with = func(encoded, info, proof_nonce: uint8[list]) -> Result<Evaluation> => evaluate_batch_with(new([encoded]), info, proof_nonce);
 
         /// @brief Evaluates 1 to 65536 ordered blinded elements with a single fresh proof nonce.
         /// In base mode pass an empty proof nonce and info. Reusing a proof nonce can disclose the server key.
-        /// @see [Std.Crypto.Advanced.Oprf](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
+        /// @see [Std.Crypto.Advanced.Oprf](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
         .[NoDiscard, Since("0.3.0")]
         export let evaluate_batch_with = func(encoded: uint8[list][list], info, proof_nonce: uint8[list]) -> Result<Evaluation> {
             last group = make_group(suite);
@@ -678,20 +678,20 @@ export let Oprf = module (
         };
 
         /// @brief Evaluates under the server key, using OS entropy or a caller's DRBG when a proof is needed.
-        /// @see [Std.Crypto.Advanced.Oprf](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
+        /// @see [Std.Crypto.Advanced.Oprf](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
         .[NoDiscard, Since("0.3.0")]
         export let evaluate = func(encoded, info: uint8[list]) -> Result<Evaluation> => evaluate_batch(new([encoded]), info) or func(encoded, info: uint8[list], random: drbg.ChaCha20Drbg) -> Result<Evaluation> => evaluate_batch(new([encoded]), info, random);
 
         /// @brief Evaluates the ordered batch and produces one proof outside base mode.
         /// The proof nonce comes from OS entropy or a caller's DRBG.
-        /// @see [Std.Crypto.Advanced.Oprf](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
+        /// @see [Std.Crypto.Advanced.Oprf](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
         .[NoDiscard, Since("0.3.0")]
         export let evaluate_batch = func(encoded: uint8[list][list], info: uint8[list]) -> Result<Evaluation> => randomized_evaluate(encoded, info, func(length: int) -> Result<uint8[list]> => entropy.os_bytes(length)) or func(encoded: uint8[list][list], info: uint8[list], random: drbg.ChaCha20Drbg) -> Result<Evaluation> => randomized_evaluate(encoded, info, new func(length: int) -> Result<uint8[list]> =>
             Result<uint8[list]>.Ok(random.fill(length)));
 
         /// @brief Computes the PRF result for a known input without running the blinded protocol.
         /// Output size is the ciphersuite hash size.
-        /// @see [Std.Crypto.Advanced.Oprf](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
+        /// @see [Std.Crypto.Advanced.Oprf](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
         .[NoDiscard, Since("0.3.0")]
         export let full_evaluate = func(input, info: uint8[list]) -> Result<uint8[list]> {
             if (!valid_input(input) || !valid_info(mode, info)) {
@@ -713,14 +713,14 @@ export let Oprf = module (
         };
 
         /// @brief A fixed placeholder for the private server key.
-        /// @see [Std.Crypto.Advanced.Oprf](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
+        /// @see [Std.Crypto.Advanced.Oprf](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
         .Since("0.3.0")
         export override let to_string = func -> string => "Oprf.Server(<redacted>)";
     );
 
     /// @brief RFC 9497 DeriveKeyPair with a 32-byte seed and separate key-derivation info.
     /// The info is bound to the derived key and is independent of POPRF evaluation info.
-    /// @see [Std.Crypto.Advanced.Oprf](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
+    /// @see [Std.Crypto.Advanced.Oprf](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
     .[NoDiscard, Since("0.3.0")]
     export let derive_key_pair = func(mode: Mode, seed, info: uint8[list]) -> Result<Server> => derive_key_pair(mode, seed, info, Suite.Ristretto255Sha512) or func(mode: Mode, seed, info: uint8[list], suite: Suite) -> Result<Server> {
         last group = make_group(suite);
@@ -752,7 +752,7 @@ export let Oprf = module (
 
     /// @brief Derives a server key from a 32-byte seed from OS entropy or a caller's DRBG.
     /// Entropy failures propagate.
-    /// @see [Std.Crypto.Advanced.Oprf](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
+    /// @see [Std.Crypto.Advanced.Oprf](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
     .[NoDiscard, Since("0.3.0")]
     export let generate_key_pair = func(mode: Mode) -> Result<Server> => generate_key_pair(mode, Suite.Ristretto255Sha512) or func(mode: Mode, random: drbg.ChaCha20Drbg) -> Result<Server> => generate_key_pair(mode, random, Suite.Ristretto255Sha512) or func(mode: Mode, suite: Suite) -> Result<Server> {
         crypto_policy.require(Algorithm.Oprf);

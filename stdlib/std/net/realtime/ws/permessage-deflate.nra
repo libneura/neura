@@ -27,7 +27,7 @@ import * from Std.Core.Result;
 /// `*_no_context_takeover` parameter was agreed. A message that ends with a final block (BFINAL, section
 /// 7.2.1 allows one) is accepted; the next message starts a new DEFLATE stream that may still refer to the kept
 /// window, and bytes after the final block are ignored.
-/// @see [Std.Net.Realtime.Ws.PermessageDeflate](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Realtime-Ws-PermessageDeflate)
+/// @see [Std.Net.Realtime.Ws.PermessageDeflate](https://github.com/libneura/neura/wiki/Stdlib-Net-Realtime-Ws-PermessageDeflate)
 .Since("0.3.0")
 export let PermessageDeflate = module (
     /// @brief The registered extension name.

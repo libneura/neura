@@ -12,7 +12,7 @@ import Std.Net.Http.Status as statuses;
 /// (`Std.Net.Http.Alpn`) to it. `Std.Net.Http` converts between these messages and its server-side `Request`
 /// and `Response` (`to_message`, `from_message`, `response_to_message`, `response_from_message`); a server
 /// `Response` has no trailers, so `response_from_message` drops them.
-/// @see [Std.Net.Http.Message](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Http-Message)
+/// @see [Std.Net.Http.Message](https://github.com/libneura/neura/wiki/Stdlib-Net-Http-Message)
 .Since("0.3.0")
 export let Message = module (
     /// @brief The protocol a message travels on.

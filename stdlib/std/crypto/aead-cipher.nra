@@ -3,7 +3,7 @@ import * from Std.Core.Result;
 import * from Std.Crypto.CryptographicPrimitive;
 
 /// @brief The contract of authenticated encryption with associated data (Stdlib.md section 21.1).
-/// @see [Std.Crypto.AeadCipher](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-AeadCipher)
+/// @see [Std.Crypto.AeadCipher](https://github.com/libneura/neura/wiki/Stdlib-Crypto-AeadCipher)
 .Since("0.3.0")
 export let AeadCipher = module (
     /// @brief An AEAD bound to one key at construction. `Key` is the key type its constructor takes, `Nonce`

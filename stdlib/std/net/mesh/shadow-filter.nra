@@ -36,7 +36,7 @@ import * from Std.Net.Service;
 ///
 /// In both forms a trap in the shadow function ends the whole run, like any trap in any task (Concurrency.md
 /// section 4.2); a shadow that can fail should return `Err`, which is counted in `shadow_failures`.
-/// @see [Std.Net.Mesh.ShadowFilter](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Mesh-ShadowFilter)
+/// @see [Std.Net.Mesh.ShadowFilter](https://github.com/libneura/neura/wiki/Stdlib-Net-Mesh-ShadowFilter)
 .Since("0.3.0")
 export let ShadowFilter = module (
     /// @brief The rate that mirrors every request, in basis points.

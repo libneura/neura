@@ -2,7 +2,7 @@
 
 [Standard library index](Stdlib) · [Standard library specification](Stdlib-Design) · [Language status](Status)
 
-Import this module as `Std.Io.Closeable`. Its [source](https://github.com/Kayyo321/neura/blob/main/stdlib/std/io/closeable.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
+Import this module as `Std.Io.Closeable`. Its [source](https://github.com/libneura/neura/blob/main/stdlib/std/io/closeable.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
 
 ## API and shared contracts
 
@@ -17,9 +17,9 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Closeable** · [`export let Closeable = interface`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/io/closeable.nra#L13)
+- **Closeable** · [`export let Closeable = interface`](https://github.com/libneura/neura/blob/main/stdlib/std/io/closeable.nra#L13)
   The contract for a resource that callers release explicitly.
-- **Closeable** · [`export let release = func<T>(resource: Closeable, outcome: Result<T>) -> Result<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/io/closeable.nra#L25)
+- **Closeable** · [`export let release = func<T>(resource: Closeable, outcome: Result<T>) -> Result<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/io/closeable.nra#L25)
   Closes the resource and combines that with the outcome of the work that used it. This is the closing rule of the scoped helpers such as File.with_open (Concurrency.md section 7): when the close succeeds the outcome is returned unchanged; when it fails after an Ok, the close error is returned; when it fails after an Err, the result is a Context error whose cause is the outcome's error and whose message carries the close error's message. Call it exactly once, after the work, on every ordinary completion. Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 
@@ -39,6 +39,6 @@ The following sections are taken from the [standard library specification](Stdli
   - A file is closed even when the body closed it already, which reports no error. `with_connection` connects without a time limit.
   - A trap in the body ends the run without cleanup; the runner then closes what the run left open.
 - **`Closeable.release<T>(resource: Closeable, outcome: Result<T>) → Result<T>`** is the closing rule on its own: it closes the resource and combines the result with the outcome of the work, as `with_open` does. A program that owns another kind of closeable resource calls it exactly once, after the work, on every ordinary completion.
-- A [`using`](CoreLanguage#using) block applies the same rule to the value a `return` carries out of it, for a close that has already run ([design](https://github.com/Kayyo321/neura/blob/main/docs/design/Lifetime030.md), implemented, proposed). The rule is held by `close_outcome` in an internal module, `std/io/internal/close-outcome.nra`, which only a program that writes `using` loads, so that the programs that do not keep their images.
+- A [`using`](CoreLanguage#using) block applies the same rule to the value a `return` carries out of it, for a close that has already run ([design](https://github.com/libneura/neura/blob/main/docs/design/Lifetime030.md), implemented, proposed). The rule is held by `close_outcome` in an internal module, `std/io/internal/close-outcome.nra`, which only a program that writes `using` loads, so that the programs that do not keep their images.
 - Where a wrapper owns a closeable resource, it can use the `Closeable` interface. A wrapper over a bare function value does not own or close the function's receiver.
 - **Frame slots keep storage alive.** A reference in a local stays reachable until the local is overwritten or the function returns ([NVM](NVM#garbage-collection)). The rule for library code: an operation that replaces a large structure (a hash rebuild, a sort buffer, a deque rebalance) does the work in a helper function and returns the new structure, so the old one's last frame reference dies when the helper returns and not when the caller's loop ends.

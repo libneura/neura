@@ -1,5 +1,5 @@
 /// @brief Defines the argument representation shared by variadic formatting APIs.
-/// @see [Std.Core.Variadic](https://github.com/Kayyo321/neura/wiki/Stdlib-Core-Variadic)
+/// @see [Std.Core.Variadic](https://github.com/libneura/neura/wiki/Stdlib-Core-Variadic)
 .Since("0.1.0")
 export let Variadic = module (
     /// @brief Carries a packed argument with its primitive format or object-reference category preserved.

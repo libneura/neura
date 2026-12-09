@@ -12,7 +12,7 @@ import * from Std.Core.Unit;
 /// With `n` endpoints the first is `a = next_int_below(n)` and the second `b = next_int_below(n - 1)`, plus one when
 /// `b >= a`, so the two are distinct and uniform; both draws come from the injected generator. A tie goes to `a`.
 /// One endpoint is picked without drawing.
-/// @see [Std.Net.Resilience.PowerOfTwoChoices](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Resilience-PowerOfTwoChoices)
+/// @see [Std.Net.Resilience.PowerOfTwoChoices](https://github.com/libneura/neura/wiki/Stdlib-Net-Resilience-PowerOfTwoChoices)
 .Since("0.3.0")
 export let PowerOfTwoChoices = module (
     /// @brief Least pending of two random endpoints.

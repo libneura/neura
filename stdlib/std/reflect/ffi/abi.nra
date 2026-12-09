@@ -6,7 +6,7 @@ import * from Std.Core.Optional;
 /// runs it, so a program can describe the layout of another platform. Supported families: System V x86-64
 /// (Linux, BSD, macOS on x86-64), AAPCS64 (Linux and macOS on AArch64), Windows x64, and wasm32.
 /// `long double`, bit fields and packed structs are not described.
-/// @see [Std.Reflect.Ffi.Abi](https://github.com/Kayyo321/neura/wiki/Stdlib-Reflect-Ffi-Abi)
+/// @see [Std.Reflect.Ffi.Abi](https://github.com/libneura/neura/wiki/Stdlib-Reflect-Ffi-Abi)
 .Since("0.3.0")
 export let Abi = module (
     /// @brief The calling-convention family of a target.

@@ -9,7 +9,7 @@ import Std.DynamicForeign.Internal.Scope as scopes;
 /// closed; later access through its segments traps. Neura has one thread, so a confined arena is also a shared
 /// one. The global arena is never closed; its memory lives until the end of the run. Allocated memory is zeroed.
 /// Needs the native capability.
-/// @see [Std.DynamicForeign.Arena](https://github.com/Kayyo321/neura/wiki/Stdlib-DynamicForeign-Arena)
+/// @see [Std.DynamicForeign.Arena](https://github.com/libneura/neura/wiki/Stdlib-DynamicForeign-Arena)
 .Since("0.1.0")
 export let Arena = module (
     /// @brief A lifetime for native memory.

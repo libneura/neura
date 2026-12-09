@@ -2,7 +2,7 @@
 
 [Standard library index](Stdlib) · [Standard library specification](Stdlib-Design) · [Language status](Status)
 
-Import this module as `Std.Random.Random`. Its [source](https://github.com/Kayyo321/neura/blob/main/stdlib/std/random/random.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
+Import this module as `Std.Random.Random`. Its [source](https://github.com/libneura/neura/blob/main/stdlib/std/random/random.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
 
 ## API and shared contracts
 
@@ -17,35 +17,35 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Random** · [`export let Random = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/random/random.nra#L20)
+- **Random** · [`export let Random = class`](https://github.com/libneura/neura/blob/main/stdlib/std/random/random.nra#L20)
   A deterministic xoshiro256** generator with an optional cached normal sample. Tagged `.Final`, `.NotThreadSafe`.
-- **Random.Random** · [`export let init = func(seal: Seal, a: uint64, b: uint64, c: uint64, d: uint64)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/random/random.nra#L35)
+- **Random.Random** · [`export let init = func(seal: Seal, a: uint64, b: uint64, c: uint64, d: uint64)`](https://github.com/libneura/neura/blob/main/stdlib/std/random/random.nra#L35)
   Initializes the four state words supplied by the seeding factory.
-- **Random.Random** · [`export let next_uint64 = func -> uint64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/random/random.nra#L43)
+- **Random.Random** · [`export let next_uint64 = func -> uint64`](https://github.com/libneura/neura/blob/main/stdlib/std/random/random.nra#L43)
   One step: rotate_left(s1 * 5, 7) * 9, then the state transition.
-- **Random.Random** · [`export let next_uint32 = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/random/random.nra#L56)
+- **Random.Random** · [`export let next_uint32 = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/random/random.nra#L56)
   The high 32 bits of one step.
-- **Random.Random** · [`export let next_bool = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/random/random.nra#L59)
+- **Random.Random** · [`export let next_bool = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/random/random.nra#L59)
   The top bit of one step.
-- **Random.Random** · [`export let next_int_below = func(bound: int) -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/random/random.nra#L65)
+- **Random.Random** · [`export let next_int_below = func(bound: int) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/random/random.nra#L65)
   Uniform in 0 up to but excluding `bound`: next_uint32 masked to the smallest all-ones mask covering bound - 1, drawn until below bound. A bound below 1 traps with "invalid argument: bound must be positive".
-- **Random.Random** · [`export let next_int_between = func(low: int, high: int) -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/random/random.nra#L74)
+- **Random.Random** · [`export let next_int_between = func(low: int, high: int) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/random/random.nra#L74)
   Uniform from `low` up to but excluding `high`, with the span in int64. Traps with "invalid argument: low must be below high" unless low < high.
-- **Random.Random** · [`export let next_float64 = func -> float64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/random/random.nra#L83)
+- **Random.Random** · [`export let next_float64 = func -> float64`](https://github.com/libneura/neura/blob/main/stdlib/std/random/random.nra#L83)
   The top 53 bits of one step times 2^-53: uniform in 0 up to but excluding 1.
-- **Random.Random** · [`export let next_gaussian = func -> float64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/random/random.nra#L89)
+- **Random.Random** · [`export let next_gaussian = func -> float64`](https://github.com/libneura/neura/blob/main/stdlib/std/random/random.nra#L89)
   A standard normal value by Marsaglia's polar method: u and v are next_float64() * 2 - 1, drawn in pairs until s = u^2 + v^2 is below 1 and not 0; then m = sqrt(-2 log(s) / s) with Std.Math, u * m is returned and v * m is kept for the next call.
-- **Random.Random** · [`export let fill_bytes = func(count: int) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/random/random.nra#L112)
+- **Random.Random** · [`export let fill_bytes = func(count: int) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/random/random.nra#L112)
   A new list of `count` bytes. Each step supplies 8 bytes, least significant first; a final partial group uses the low bytes. A negative count traps with "invalid argument: negative count".
-- **Random.Random** · [`export let shuffle = func<T>(items: T[list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/random/random.nra#L130)
+- **Random.Random** · [`export let shuffle = func<T>(items: T[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/random/random.nra#L130)
   Fisher-Yates: for i from the last index down to 1, swaps i with next_int_below(i + 1).
-- **Random.Random** · [`export let choose = func<T>(items: T[list]) -> T`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/random/random.nra#L142)
+- **Random.Random** · [`export let choose = func<T>(items: T[list]) -> T`](https://github.com/libneura/neura/blob/main/stdlib/std/random/random.nra#L142)
   An element chosen with next_int_below. An empty list traps with "no such element".
-- **Random.Random** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/random/random.nra#L166)
+- **Random.Random** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/random/random.nra#L166)
   Names the generator; the state is never shown.
-- **Random** · [`export let seeded = func(seed: uint64) -> Random`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/random/random.nra#L171)
+- **Random** · [`export let seeded = func(seed: uint64) -> Random`](https://github.com/libneura/neura/blob/main/stdlib/std/random/random.nra#L171)
   The four words are successive outputs of SplitMix64 started at the seed. Tagged `.Pure`, `.ThreadSafe`.
-- **Random** · [`export let from_entropy = func -> Result<Random>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/random/random.nra#L192)
+- **Random** · [`export let from_entropy = func -> Result<Random>`](https://github.com/libneura/neura/blob/main/stdlib/std/random/random.nra#L192)
   Seeds with 8 bytes from neura.entropy.fill, read as a little-endian uint64. Needs the entropy capability; a denied or failed request is an Io error (CapabilityDenied when denied). Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 

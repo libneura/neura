@@ -2,13 +2,13 @@
 
 [Standard library index](Stdlib) · [Standard library specification](Stdlib-Design) · [Language status](Status)
 
-Import this module as `Std.Concurrent.Semaphore`. Its [source](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/semaphore.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
+Import this module as `Std.Concurrent.Semaphore`. Its [source](https://github.com/libneura/neura/blob/main/stdlib/std/concurrent/semaphore.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
 
 ## API and shared contracts
 
 - [Exported declarations for `Std.Concurrent.Semaphore`](#exported-declarations)
 - [The `Std.Concurrent` modules and their contracts](Stdlib-Design#19-stdconcurrent)
-- [Concurrency specification](https://github.com/Kayyo321/neura/blob/main/docs/lang/Concurrency.md): tasks, isolation, the memory model, the scheduler, and limits
+- [Concurrency specification](https://github.com/libneura/neura/blob/main/docs/lang/Concurrency.md): tasks, isolation, the memory model, the scheduler, and limits
 - [Failure, equality, ordering, iteration, and resource contracts](Stdlib-Design#5-core-contracts)
 - [Behavior details and verification limits](Stdlib-Design#18-behavior-details)
 
@@ -19,31 +19,31 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Semaphore** · [`export let AcquireOutcome = enum (Acquired, Cancelled)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/semaphore.nra#L9)
+- **Semaphore** · [`export let AcquireOutcome = enum (Acquired, Cancelled)`](https://github.com/libneura/neura/blob/main/stdlib/std/concurrent/semaphore.nra#L9)
   What an acquire reports.
-- **Semaphore** · [`export let Semaphore = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/semaphore.nra#L14)
+- **Semaphore** · [`export let Semaphore = class`](https://github.com/libneura/neura/blob/main/stdlib/std/concurrent/semaphore.nra#L14)
   A fixed number of permits. A permit is a place in a channel: taking one is a receive, so tasks that wait are served first come, first served, and a wait can be cancelled. Tagged `.Final`, `.ThreadSafe`.
-- **Semaphore.Semaphore** · [`export let init = func(taking: channels.Receiver<bool>, giving: channels.Sender<bool>)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/semaphore.nra#L19)
+- **Semaphore.Semaphore** · [`export let init = func(taking: channels.Receiver<bool>, giving: channels.Sender<bool>)`](https://github.com/libneura/neura/blob/main/stdlib/std/concurrent/semaphore.nra#L19)
   A semaphore that owns the two ends of its permit channel. Use create.
-- **Semaphore.Semaphore** · [`export let acquire = func -> AcquireOutcome`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/semaphore.nra#L26)
+- **Semaphore.Semaphore** · [`export let acquire = func -> AcquireOutcome`](https://github.com/libneura/neura/blob/main/stdlib/std/concurrent/semaphore.nra#L26)
   Waits until a permit is free and takes it. Tagged `.NoDiscard(reason: "a cancelled acquire holds no permit")`.
-- **Semaphore.Semaphore** · [`export let try_acquire = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/semaphore.nra#L33)
+- **Semaphore.Semaphore** · [`export let try_acquire = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/concurrent/semaphore.nra#L33)
   Takes a permit if one is free; never waits. Tagged `.NoDiscard(reason: "the result says whether a permit was taken")`.
-- **Semaphore.Semaphore** · [`export let release = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/semaphore.nra#L40)
+- **Semaphore.Semaphore** · [`export let release = func`](https://github.com/libneura/neura/blob/main/stdlib/std/concurrent/semaphore.nra#L40)
   Returns a permit and wakes the task that has waited longest. Releasing more permits than the semaphore was created with traps.
-- **Semaphore.Semaphore** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/semaphore.nra#L50)
+- **Semaphore.Semaphore** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/concurrent/semaphore.nra#L50)
   Names the semaphore.
-- **Semaphore** · [`export let create = func(permits: int) -> Semaphore`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/semaphore.nra#L54)
+- **Semaphore** · [`export let create = func(permits: int) -> Semaphore`](https://github.com/libneura/neura/blob/main/stdlib/std/concurrent/semaphore.nra#L54)
   A semaphore with `permits` permits, all free. A negative count traps.
 <!-- END SOURCE API -->
 
 ## Detailed contracts
 
-The following sections give this module's contract from the [standard-library design](Stdlib-Design#19-stdconcurrent) and the [concurrency specification](https://github.com/Kayyo321/neura/blob/main/docs/lang/Concurrency.md). The source and current [language status](Status) identify shipped behavior.
+The following sections give this module's contract from the [standard-library design](Stdlib-Design#19-stdconcurrent) and the [concurrency specification](https://github.com/libneura/neura/blob/main/docs/lang/Concurrency.md). The source and current [language status](Status) identify shipped behavior.
 
 ### Contract
 
-`Semaphore` is a counting semaphore that tasks may share ([Concurrency, section 8](https://github.com/Kayyo321/neura/blob/main/docs/lang/Concurrency.md#8-shared-state)). It bounds how many tasks do something at once.
+`Semaphore` is a counting semaphore that tasks may share ([Concurrency, section 8](https://github.com/libneura/neura/blob/main/docs/lang/Concurrency.md#8-shared-state)). It bounds how many tasks do something at once.
 
 ```neura
 let limited = func(permits: semaphores.Semaphore, job: int) -> int {
@@ -69,4 +69,4 @@ let limited = func(permits: semaphores.Semaphore, job: int) -> int {
 
 ### Transfer and task safety
 
-A `Semaphore` is a transferable handle. Every member is task-safe. They use channel operations, so the worker of a parallel map cannot use a semaphore. A program that uses this module cannot use `Std.DynamicForeign` or a C import ([Concurrency, section 16](https://github.com/Kayyo321/neura/blob/main/docs/lang/Concurrency.md#16-limits)).
+A `Semaphore` is a transferable handle. Every member is task-safe. They use channel operations, so the worker of a parallel map cannot use a semaphore. A program that uses this module cannot use `Std.DynamicForeign` or a C import ([Concurrency, section 16](https://github.com/libneura/neura/blob/main/docs/lang/Concurrency.md#16-limits)).

@@ -1,7 +1,7 @@
 import * from Std.Crypto.CryptographicPrimitive;
 
 /// @brief The contract of a signing key (Stdlib.md section 21.1).
-/// @see [Std.Crypto.Signer](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Signer)
+/// @see [Std.Crypto.Signer](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Signer)
 .Since("0.3.0")
 export let Signer = module (
     /// @brief Signs with a private key of type `PrivKey`, producing a `Sig`. The primitive is named by `Sig`, so

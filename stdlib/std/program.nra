@@ -3,7 +3,7 @@ import Std.Core.Internal.HostError as host_error;
 
 /// @brief The program entry contract (Stdlib.md section 11.3). A program's entry module inherits Entry and
 /// overrides main; arguments arrive only through its parameter.
-/// @see [Std.Program](https://github.com/Kayyo321/neura/wiki/Stdlib-Program)
+/// @see [Std.Program](https://github.com/libneura/neura/wiki/Stdlib-Program)
 .Since("0.1.0")
 export let Program = module (
     /// @brief A process exit status. Ok is 0, Failure is 1, and Status gives 0 through 255; any other Status

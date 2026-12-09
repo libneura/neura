@@ -8,7 +8,7 @@ import Std.Text.Strings as strings;
 /// Fields are separated by commas and records by LF or CRLF. A field that starts with a quote is quoted: it
 /// ends at the next single quote, and inside it commas, CR, LF, and doubled quotes ("" for one quote) are data.
 /// Any other byte, including a CR that does not start a CRLF, is data in either kind of field.
-/// @see [Std.Encoding.Csv](https://github.com/Kayyo321/neura/wiki/Stdlib-Encoding-Csv)
+/// @see [Std.Encoding.Csv](https://github.com/libneura/neura/wiki/Stdlib-Encoding-Csv)
 .Since("0.1.0")
 export let Csv = module (
     /// @brief The records of the text, each a list of its fields.

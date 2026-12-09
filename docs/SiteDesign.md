@@ -1,6 +1,6 @@
 # The design of the website
 
-This page records the visual decisions behind the [Neura website](https://kayyo321.github.io/neura/), so that a change to the site continues the design instead of replacing it by accident. [Website maintenance](Site.md) covers how the site is changed, checked, and published. Read both before editing a file in [`site/`](../site/).
+This page records the visual decisions behind the [Neura website](https://libneura.github.io/neura/), so that a change to the site continues the design instead of replacing it by accident. [Website maintenance](Site.md) covers how the site is changed, checked, and published. Read both before editing a file in [`site/`](../site/).
 
 ## The idea
 

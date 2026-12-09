@@ -6,7 +6,7 @@ import * from Std.Core.Unit;
 
 /// @brief A Clock for tests (Stdlib.md section 12.1): it reads an instant that only set, advance, and sleep
 /// change, and it never fails.
-/// @see [Std.Time.FixedClock](https://github.com/Kayyo321/neura/wiki/Stdlib-Time-FixedClock)
+/// @see [Std.Time.FixedClock](https://github.com/libneura/neura/wiki/Stdlib-Time-FixedClock)
 .Since("0.1.0")
 export let FixedClock = module (
     /// @brief A manually controlled clock with independent wall and monotonic readings.

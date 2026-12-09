@@ -3,7 +3,7 @@ import * from Std.Core.Optional;
 
 /// @brief The C signature of a native function (ForeignInterop.md), the counterpart of Java's
 /// FunctionDescriptor: an optional result layout and the argument layouts.
-/// @see [Std.DynamicForeign.FunctionDescriptor](https://github.com/Kayyo321/neura/wiki/Stdlib-DynamicForeign-FunctionDescriptor)
+/// @see [Std.DynamicForeign.FunctionDescriptor](https://github.com/libneura/neura/wiki/Stdlib-DynamicForeign-FunctionDescriptor)
 .Since("0.1.0")
 export let FunctionDescriptor = module (
     /// @brief A result layout, or none for void, and the argument layouts in order.

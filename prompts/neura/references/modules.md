@@ -1,6 +1,6 @@
 # Modules, imports, and program structure
 
-A module groups values, functions, classes, enums, interfaces, and nested modules under a name. Members marked `export` form its public interface; the rest are private to the module. Specification: [Modules](https://github.com/Kayyo321/neura/blob/main/docs/lang/Modules.md) and [Project structure](https://github.com/Kayyo321/neura/blob/main/docs/lang/ProjectStructure.md).
+A module groups values, functions, classes, enums, interfaces, and nested modules under a name. Members marked `export` form its public interface; the rest are private to the module. Specification: [Modules](https://github.com/libneura/neura/blob/main/docs/lang/Modules.md) and [Project structure](https://github.com/libneura/neura/blob/main/docs/lang/ProjectStructure.md).
 
 ## Contents
 

@@ -30,7 +30,7 @@ import * from Std.Core.Unit;
 /// that operation with `Closed` at the next scheduling point, and on POSIX hosts releases the socket at the close,
 /// so a later connect to a closed listener's port is refused. A program that imports this module is a task
 /// image; one that imports only `TcpStream` or `TcpListener` is not.
-/// @see [Std.Net.TcpPending](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-TcpPending)
+/// @see [Std.Net.TcpPending](https://github.com/libneura/neura/wiki/Stdlib-Net-TcpPending)
 .Since("0.3.1")
 export let TcpPending = module (
     /// @brief Starts `stream.read(max)`. A maximum below 1 traps.

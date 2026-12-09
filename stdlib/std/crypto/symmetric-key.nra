@@ -1,7 +1,7 @@
 import * from Std.Crypto.SecretMemory;
 
 /// @brief The contract of a symmetric key typed by its algorithm (Stdlib.md section 21.1).
-/// @see [Std.Crypto.SymmetricKey](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-SymmetricKey)
+/// @see [Std.Crypto.SymmetricKey](https://github.com/libneura/neura/wiki/Stdlib-Crypto-SymmetricKey)
 .Since("0.3.0")
 export let SymmetricKey = module (
     /// @brief Key bytes in secret memory. `Alg` is the class of the primitive that takes the key, such as

@@ -56,7 +56,7 @@ int_header = '''/// @brief Insertion-ordered hash maps with int keys.
 /// `max(size(), 7)` removed entries can remain reachable pending compaction.
 /// Iterators and member callbacks detect structural changes and trap with
 /// `collection modified during iteration`.
-/// @see [Std.Collections.IntMap](https://github.com/Kayyo321/neura/wiki/Stdlib-Collections-IntMap)
+/// @see [Std.Collections.IntMap](https://github.com/libneura/neura/wiki/Stdlib-Collections-IntMap)
 .Since("0.1.0")
 '''
 int_factories = '''    /// @brief Creates an empty map with the default table size.
@@ -77,7 +77,7 @@ string_header = '''/// @brief Insertion-ordered hash maps with string keys.
 /// `max(size(), 7)` removed entries can remain reachable pending compaction.
 /// Iterators and member callbacks detect structural changes and trap with
 /// `collection modified during iteration`.
-/// @see [Std.Collections.StringMap](https://github.com/Kayyo321/neura/wiki/Stdlib-Collections-StringMap)
+/// @see [Std.Collections.StringMap](https://github.com/libneura/neura/wiki/Stdlib-Collections-StringMap)
 .Since("0.1.0")
 '''
 string_factories = int_factories.replace('IntMap', 'StringMap')

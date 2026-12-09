@@ -6,7 +6,7 @@ import Std.Core.StringBuilder as builders;
 ///
 /// An `Oid` holds the DER content octets of an OBJECT IDENTIFIER and its dotted-decimal text. Arcs of any size
 /// are kept exactly, including the 128-bit arcs under 2.25. Two OIDs are equal when their encodings are.
-/// @see [Std.Crypto.Pki.Oid](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pki-Oid)
+/// @see [Std.Crypto.Pki.Oid](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Pki-Oid)
 .Since("0.3.0")
 export let Oid = module (
     /// @brief The longest OID content this library accepts, in bytes.

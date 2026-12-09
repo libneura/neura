@@ -1,7 +1,7 @@
 import * from Std.Crypto.CryptographicPrimitive;
 
 /// @brief The contract of a signature verifier (Stdlib.md section 21.1).
-/// @see [Std.Crypto.Verifier](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Verifier)
+/// @see [Std.Crypto.Verifier](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Verifier)
 .Since("0.3.0")
 export let Verifier = module (
     /// @brief Verifies `Sig` signatures against a public key of type `PubKey`. The primitive is named by `Sig`.

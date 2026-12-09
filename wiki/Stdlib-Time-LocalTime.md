@@ -2,7 +2,7 @@
 
 [Standard library index](Stdlib) · [Standard library specification](Stdlib-Design) · [Language status](Status)
 
-Import this module as `Std.Time.LocalTime`. Its [source](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/local-time.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
+Import this module as `Std.Time.LocalTime`. Its [source](https://github.com/libneura/neura/blob/main/stdlib/std/time/local-time.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
 
 ## API and shared contracts
 
@@ -17,37 +17,37 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **LocalTime** · [`export let LocalTime = class implements Comparable<LocalTime>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/local-time.nra#L15)
+- **LocalTime** · [`export let LocalTime = class implements Comparable<LocalTime>`](https://github.com/libneura/neura/blob/main/stdlib/std/time/local-time.nra#L15)
   An immutable wall-clock time within a 24-hour day. Tagged `.Final`, `.NoDiscard`, `.Immutable`, `.ThreadSafe`.
-- **LocalTime.LocalTime** · [`export let init = func(nanos: int64)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/local-time.nra#L20)
+- **LocalTime.LocalTime** · [`export let init = func(nanos: int64)`](https://github.com/libneura/neura/blob/main/stdlib/std/time/local-time.nra#L20)
   Stores the supplied nanosecond offset from midnight.
-- **LocalTime.LocalTime** · [`export let hour = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/local-time.nra#L26)
+- **LocalTime.LocalTime** · [`export let hour = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/time/local-time.nra#L26)
   Returns the hour of the day from 0 through 23. Tagged `.Pure`.
-- **LocalTime.LocalTime** · [`export let minute = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/local-time.nra#L30)
+- **LocalTime.LocalTime** · [`export let minute = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/time/local-time.nra#L30)
   Returns the minute of the hour from 0 through 59. Tagged `.Pure`.
-- **LocalTime.LocalTime** · [`export let second = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/local-time.nra#L34)
+- **LocalTime.LocalTime** · [`export let second = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/time/local-time.nra#L34)
   Returns the second of the minute from 0 through 59. Tagged `.Pure`.
-- **LocalTime.LocalTime** · [`export let nano = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/local-time.nra#L38)
+- **LocalTime.LocalTime** · [`export let nano = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/time/local-time.nra#L38)
   0 through 999,999,999. Tagged `.Pure`.
-- **LocalTime.LocalTime** · [`export let to_nano_of_day = func -> int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/local-time.nra#L42)
+- **LocalTime.LocalTime** · [`export let to_nano_of_day = func -> int64`](https://github.com/libneura/neura/blob/main/stdlib/std/time/local-time.nra#L42)
   0 through 86,399,999,999,999. Tagged `.Pure`.
-- **LocalTime.LocalTime** · [`export let plus = func(span: duration.Duration) -> LocalTime`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/local-time.nra#L46)
+- **LocalTime.LocalTime** · [`export let plus = func(span: duration.Duration) -> LocalTime`](https://github.com/libneura/neura/blob/main/stdlib/std/time/local-time.nra#L46)
   Wraps around midnight in either direction. Tagged `.Pure`.
-- **LocalTime.LocalTime** · [`export let compare_to = func(other: LocalTime) -> Ordering`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/local-time.nra#L53)
+- **LocalTime.LocalTime** · [`export let compare_to = func(other: LocalTime) -> Ordering`](https://github.com/libneura/neura/blob/main/stdlib/std/time/local-time.nra#L53)
   Orders times by their nanosecond offsets from midnight. Tagged `.Pure`.
-- **LocalTime.LocalTime** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/local-time.nra#L62)
+- **LocalTime.LocalTime** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/time/local-time.nra#L62)
   Tests equality of nanosecond offsets from midnight. Reading the argument can run its class hook.
-- **LocalTime.LocalTime** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/local-time.nra#L71)
+- **LocalTime.LocalTime** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/time/local-time.nra#L71)
   Hashes the nanosecond offset from midnight. Tagged `.Pure`.
-- **LocalTime.LocalTime** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/local-time.nra#L76)
+- **LocalTime.LocalTime** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/time/local-time.nra#L76)
   HH:MM:SS, then a fraction of 3, 6, or 9 digits (the shortest that is exact) when the nanoseconds are not zero. Tagged `.Pure`.
-- **LocalTime** · [`export const Midnight: LocalTime = new LocalTime(0)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/local-time.nra#L80)
+- **LocalTime** · [`export const Midnight: LocalTime = new LocalTime(0)`](https://github.com/libneura/neura/blob/main/stdlib/std/time/local-time.nra#L80)
   The time at the start of the day.
-- **LocalTime** · [`export let of = func(hour: int, minute: int, second: int, nano: int) -> LocalTime`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/local-time.nra#L85)
+- **LocalTime** · [`export let of = func(hour: int, minute: int, second: int, nano: int) -> LocalTime`](https://github.com/libneura/neura/blob/main/stdlib/std/time/local-time.nra#L85)
   Traps with "invalid argument: invalid time" unless hour is 0 through 23, minute and second 0 through 59, and nano 0 through 999,999,999. Tagged `.Pure`, `.ThreadSafe`.
-- **LocalTime** · [`export let of_nano_of_day = func(nanos: int64) -> LocalTime`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/local-time.nra#L96)
+- **LocalTime** · [`export let of_nano_of_day = func(nanos: int64) -> LocalTime`](https://github.com/libneura/neura/blob/main/stdlib/std/time/local-time.nra#L96)
   Traps with "invalid argument: invalid time" outside 0 through 86,399,999,999,999. Tagged `.Pure`, `.ThreadSafe`.
-- **LocalTime** · [`export let parse = func(text: string) -> result.Result<LocalTime>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/local-time.nra#L108)
+- **LocalTime** · [`export let parse = func(text: string) -> result.Result<LocalTime>`](https://github.com/libneura/neura/blob/main/stdlib/std/time/local-time.nra#L108)
   HH:MM:SS with an optional fraction of one through nine digits. Errors: Empty; InvalidCharacter or UnexpectedEnd at the first byte that does not fit; OutOfRange at an hour above 23 or a minute or second above 59. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
 <!-- END SOURCE API -->
 
@@ -89,4 +89,4 @@ There is no time zone database, no named zones, and no daylight-saving rules. Co
 
 ### Task safety
 
-A function that a spawned task calls must be task-safe ([Concurrency, section 5.2](https://github.com/Kayyo321/neura/blob/main/docs/lang/Concurrency.md#52-task-safe-calls)). Every function of this module is. The constant `Midnight` is an object, and a constant that is an object is module state a spawned task may not read; a task writes `of(0, 0, 0, 0)`. [Task safety of the library](StandardLibrary#task-safety) lists every exception, and `neura check --task-safety` reports the answer for any function.
+A function that a spawned task calls must be task-safe ([Concurrency, section 5.2](https://github.com/libneura/neura/blob/main/docs/lang/Concurrency.md#52-task-safe-calls)). Every function of this module is. The constant `Midnight` is an object, and a constant that is an object is module state a spawned task may not read; a task writes `of(0, 0, 0, 0)`. [Task safety of the library](StandardLibrary#task-safety) lists every exception, and `neura check --task-safety` reports the answer for any function.

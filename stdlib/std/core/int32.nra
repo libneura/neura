@@ -10,7 +10,7 @@ import Std.Core.UInt32 as unsigned;
 ///
 /// Every operation uses checked arithmetic; the wrapping forms follow the recipes of section 7.2, so no
 /// intermediate value leaves its type.
-/// @see [Std.Core.Int32](https://github.com/Kayyo321/neura/wiki/Stdlib-Core-Int32)
+/// @see [Std.Core.Int32](https://github.com/libneura/neura/wiki/Stdlib-Core-Int32)
 .Since("0.1.0")
 export let Int32 = module implements Additive<int32>, Multiplicative<int32>, Ordered<int32>, Parseable<int32> (
     /// @brief The smallest value representable by this integer type.

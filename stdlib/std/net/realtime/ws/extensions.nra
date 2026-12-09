@@ -12,7 +12,7 @@ import Std.Text.Strings as strings;
 /// once unquoted. `parse` keeps the elements and parameters in order (order is the client's preference);
 /// `format` writes the canonical form `name; a; b=10, other`. Failures are Parse errors of kind Syntax at the
 /// offending byte offset.
-/// @see [Std.Net.Realtime.Ws.Extensions](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Realtime-Ws-Extensions)
+/// @see [Std.Net.Realtime.Ws.Extensions](https://github.com/libneura/neura/wiki/Stdlib-Net-Realtime-Ws-Extensions)
 .Since("0.3.0")
 export let Extensions = module (
     /// @brief One extension parameter: a name and an optional value.

@@ -12,7 +12,7 @@ import * from Std.Core.Result;
 /// this runtime does not provide zero-allocation value types. `parse` accepts only the strict dotted-decimal
 /// form: four decimal parts 0 to 255, no leading zeros except a lone `0`, no sign, no space; the shorthand
 /// forms `inet_aton` accepts (`127.1`, `0x7f.0.0.1`, `0177.0.0.1`) are rejected.
-/// @see [Std.Net.Core.Ipv4Addr](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Core-Ipv4Addr)
+/// @see [Std.Net.Core.Ipv4Addr](https://github.com/libneura/neura/wiki/Stdlib-Net-Core-Ipv4Addr)
 .Since("0.3.0")
 export let Ipv4Addr = module (
     /// @brief An IPv4 address, ordered by its unsigned 32-bit value (the same as its octets in order).

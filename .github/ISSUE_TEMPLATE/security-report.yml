@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Security reports are public, and [SECURITY.md](https://github.com/Kayyo321/neura/blob/main/SECURITY.md) lists what is in scope. Leave out credentials, personal data, and anything else that is not yours to publish.
+        Security reports are public, and [SECURITY.md](https://github.com/libneura/neura/blob/main/SECURITY.md) lists what is in scope. Leave out credentials, personal data, and anything else that is not yours to publish.
   - type: dropdown
     id: boundary
     attributes:

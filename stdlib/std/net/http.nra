@@ -38,7 +38,7 @@ import * from Std.Core.Unit;
 ///
 /// Host-backed bodies use the request worker's `neura.http.server.body.*` services. Reading or writing one
 /// outside an assigned server request produces a typed error. In-memory bodies need no host services.
-/// @see [Std.Net.Http](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Http)
+/// @see [Std.Net.Http](https://github.com/libneura/neura/wiki/Stdlib-Net-Http)
 .Since("0.3.0")
 export let Http = module (
     /// @brief The header map type (`Std.Net.Http.Headers.Headers`).

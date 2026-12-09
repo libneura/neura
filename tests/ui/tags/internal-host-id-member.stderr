@@ -1,0 +1,13 @@
+error[E0911]: method 'accept_answered' is internal to its library
+   --> $DIR/internal-host-id-member.nra:8:5
+    |
+  8 |     listener.accept_answered((1, "127.0.0.1", 1));
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^ used outside the library that declares it
+   ::: $ROOT/stdlib/std/net/tcp-listener.nra:139:19
+    |
+139 |         .[Hidden, Internal]
+    |                   -------- 'accept_answered' is marked internal here
+    |
+    = note: an .Internal declaration of the standard library is usable only inside the standard library
+
+For more information about this error, try `neura explain E0911`.

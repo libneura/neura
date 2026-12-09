@@ -16,7 +16,7 @@ import * from Std.Net.Service;
 ///
 /// In-flight requests are those that entered the filter and have not returned, which includes nested calls in one
 /// task; tasks cannot share the filter (it is `#NotThreadSafe`).
-/// @see [Std.Net.Resilience.ConcurrencyLimitFilter](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Resilience-ConcurrencyLimitFilter)
+/// @see [Std.Net.Resilience.ConcurrencyLimitFilter](https://github.com/libneura/neura/wiki/Stdlib-Net-Resilience-ConcurrencyLimitFilter)
 .Since("0.3.0")
 export let ConcurrencyLimitFilter = module (
     /// @brief The error code of a request shed by the limit.

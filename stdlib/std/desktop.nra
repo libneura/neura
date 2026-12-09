@@ -310,7 +310,7 @@ export let Desktop = module (
                 file_dialog("neura.desktop.dialog.save_file", window, suggested_name, filters);
 
         /// @brief Runs a file dialog service. Used by the two dialogs.
-        .Hidden
+        .[Hidden, Internal]
         export let file_dialog = func(service: string, window: Window, suggested_name: string, filters: FileFilter[list])
             -> Result<DialogOutcome<GrantedFile>> {
             last args: uint8[list] = new;
@@ -367,7 +367,7 @@ export let Desktop = module (
         };
 
         /// @brief Runs a window request that answers nothing. Used by `Window`.
-        .Hidden
+        .[Hidden, Internal]
         export let window_request = func(service: string, handle: uint32, title: string, with_title: bool)
             -> Result<Unit> {
             last args: uint8[list] = new;
@@ -384,7 +384,7 @@ export let Desktop = module (
         /// @brief Sends a HostCall frame for `service` and waits for its answer: the result bytes, or the
         /// service's error code as an Io error. UnexpectedEnd once the channel has ended; Cancelled when this
         /// task is cancelled while it waits, and the answer is then dropped.
-        .Hidden
+        .[Hidden, Internal]
         export let request = func(service: string, args: uint8[list]) -> Result<uint8[list]> {
             last id = (ids.add(1) % 4294967295 + 1) as uint32;
             const (reply, answers, closer) = channels.open<Answer>(1);
@@ -418,7 +418,7 @@ export let Desktop = module (
         };
 
         /// @brief The count of open windows the reader task lowers at each Closed. Used by `run_application`.
-        .Hidden
+        .[Hidden, Internal]
         export let window_counter = func -> atomics.AtomicInt64 => window_count;
 
         /// @brief The status given to `quit`, or 0.
@@ -431,6 +431,8 @@ export let Desktop = module (
     );
 
     /// @brief A window of this application, identified by the host's handle. Usable from any task.
+    /// Made by `open_window`, `open_window_at` and `window` of `Context` and of `Host`, and by `Call.window`; its
+    /// constructor is internal.
     .[Final]
     export synchronized let Window = class (
         /// @brief The host's handle; never reused while the application runs.
@@ -441,6 +443,7 @@ export let Desktop = module (
         last services: Host;
 
         /// @brief The window with `window_handle`. Use `Context.open_window` or `Host.window`.
+        .Internal
         export let init = func(window_handle: uint32, through: Host) {
             handle = window_handle;
             services = through;
@@ -642,9 +645,11 @@ export let Desktop = module (
     /// A read grant only reads and a write grant only writes (PermissionDenied otherwise); the file is replaced
     /// at the first write. `close` revokes the grant, after which every use is InvalidInput and another `close`
     /// does nothing.
+    /// Made by `open_file_dialog` and `save_file_dialog` of `Context` and of `Host`; its constructor is internal.
     .[Final]
     export synchronized let GrantedFile = class implements closeable.Closeable (
         /// @brief The host's handle of the grant.
+        .Internal
         export last handle: uint32;
             | get: handle;
 
@@ -662,6 +667,7 @@ export let Desktop = module (
         let closed: bool = false;
 
         /// @brief The grant `grant_handle` of the file `file_name`. Built by the dialogs.
+        .Internal
         export let init = func(grant_handle: uint32, file_name: string, write_grant: bool, through: Host) {
             handle = grant_handle;
             name = file_name;
@@ -832,13 +838,13 @@ export let Desktop = module (
         };
 
         /// @brief Passes `event` to the handler given to `on_event`. Used by `Context.run`.
-        .Hidden
+        .[Hidden, Internal]
         export let notice = func(event: Event) {
             observer(event);
         };
 
         /// @brief The implementation of `operation`, if one was added. Used by `Context.run`.
-        .Hidden
+        .[Hidden, Internal]
         export let handler = func(operation: string) -> Optional<func(Call) -> Result<uint8[list]>> {
             last index = find(operation);
             if (index < 0) {
@@ -1090,7 +1096,7 @@ export let Desktop = module (
         export let exit_status = func -> int => services.exit_status();
 
         /// @brief Starts the reader task's handshake and waits for its outcome. Used once by `run_application`.
-        .Hidden
+        .[Hidden, Internal]
         export let connect = func -> Result<Unit> {
             writer.send(wire.Hello, wire.hello(registry.digest()));
             while (true) {
@@ -1132,7 +1138,7 @@ export let Desktop = module (
 
         /// @brief The count of open windows the reader task lowers at each Closed. Used once by
         /// `run_application`.
-        .Hidden
+        .[Hidden, Internal]
         export let window_counter = func -> atomics.AtomicInt64 => services.window_counter();
 
         /// @brief The next message from the reader, applying events: Closed forgets its window.

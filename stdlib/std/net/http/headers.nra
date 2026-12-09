@@ -10,7 +10,7 @@ import Std.Text.Strings as strings;
 /// contain CR, LF or NUL; `add` and `set` trap otherwise ("invalid argument: header name" or "invalid argument:
 /// header value"), so a map never holds a field that cannot be written to the wire. Leading and trailing spaces
 /// and tabs of a value are removed (RFC 9110 section 5.5).
-/// @see [Std.Net.Http.Headers](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Http-Headers)
+/// @see [Std.Net.Http.Headers](https://github.com/libneura/neura/wiki/Stdlib-Net-Http-Headers)
 .Since("0.3.0")
 export let Headers = module (
     /// @brief Header fields in insertion order, looked up without regard to ASCII case.

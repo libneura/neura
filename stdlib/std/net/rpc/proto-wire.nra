@@ -12,7 +12,7 @@ import * from Std.Core.Unit;
 /// little-endian. `int32` and `int64` negatives are sign-extended to 10-byte varints; `sint32` and `sint64` use
 /// zigzag. Decoding never traps on input: a truncated value, a varint longer than 10 bytes or above 64 bits, a
 /// field number 0 or above 536870911, a group or unknown wire type, and a length past the end are Parse errors.
-/// @see [Std.Net.Rpc.ProtoWire](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Rpc-ProtoWire)
+/// @see [Std.Net.Rpc.ProtoWire](https://github.com/libneura/neura/wiki/Stdlib-Net-Rpc-ProtoWire)
 .Since("0.3.0")
 export let ProtoWire = module (
     /// @brief Wire type 0: a base-128 varint.

@@ -17,7 +17,7 @@ import * from Std.Core.Unit;
 ///
 /// Opening a raw socket is subject to host privilege and protocol checks. On IPv4 a received payload starts
 /// with the IP header where the kernel includes it.
-/// @see [Std.Net.Socket.RawSocket](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Socket-RawSocket)
+/// @see [Std.Net.Socket.RawSocket](https://github.com/libneura/neura/wiki/Stdlib-Net-Socket-RawSocket)
 .Since("0.3.0")
 export let RawSocket = module (
     /// @brief One raw socket of an address family and IP protocol.

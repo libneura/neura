@@ -1,7 +1,7 @@
 import * from Std.Crypto.CryptographicPrimitive;
 
 /// @brief The contract of an incremental hash (Stdlib.md section 21.1).
-/// @see [Std.Crypto.StreamingDigest](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-StreamingDigest)
+/// @see [Std.Crypto.StreamingDigest](https://github.com/libneura/neura/wiki/Stdlib-Crypto-StreamingDigest)
 .Since("0.3.0")
 export let StreamingDigest = module (
     /// @brief A running digest whose type argument `D` is the implementing class itself, as in

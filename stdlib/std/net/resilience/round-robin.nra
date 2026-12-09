@@ -5,7 +5,7 @@ import * from Std.Core.Result;
 import * from Std.Core.Unit;
 
 /// @brief A load balancer that picks the endpoints in list order, cycling, regardless of load.
-/// @see [Std.Net.Resilience.RoundRobin](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Resilience-RoundRobin)
+/// @see [Std.Net.Resilience.RoundRobin](https://github.com/libneura/neura/wiki/Stdlib-Net-Resilience-RoundRobin)
 .Since("0.3.0")
 export let RoundRobin = module (
     /// @brief Round-robin over a fixed endpoint list.

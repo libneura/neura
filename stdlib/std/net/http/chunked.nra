@@ -14,7 +14,7 @@ import Std.Net.Http.Wire as wire;
 /// overflows. A chunk-size line longer than `Limits.max_chunk_line_bytes` is 400, a trailer section longer than
 /// `Limits.max_trailer_bytes` is 431, and trailer fields are checked as header fields are
 /// (`Wire.parse_field_section`). Errors use the "http.status.NNN" codes of `Wire.rejection`.
-/// @see [Std.Net.Http.Chunked](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Http-Chunked)
+/// @see [Std.Net.Http.Chunked](https://github.com/libneura/neura/wiki/Stdlib-Net-Http-Chunked)
 .Since("0.3.0")
 export let Chunked = module (
     /// @brief An incremental decoder of one chunked body.

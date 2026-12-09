@@ -5,7 +5,7 @@ import Std.Core.Optional as optional;
 
 /// @brief Double-ended queues backed by two built-in lists used as stacks.
 /// Removal drops the vacated slot, and equality and hashing use identity.
-/// @see [Std.Collections.ArrayDeque](https://github.com/Kayyo321/neura/wiki/Stdlib-Collections-ArrayDeque)
+/// @see [Std.Collections.ArrayDeque](https://github.com/libneura/neura/wiki/Stdlib-Collections-ArrayDeque)
 .Since("0.1.0")
 export let ArrayDeque = module (
     /// @brief A double-ended queue with constant-time indexing and amortized constant-time end operations.

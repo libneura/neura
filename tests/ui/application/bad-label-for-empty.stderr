@@ -1,0 +1,7 @@
+error[E1014]: invalid static document structure
+ --> $DIR/bad-label-for-empty.nra:1:37
+  |
+1 | let view = html() { <div><label for="">Name</label><input id="name"></div> };
+  |                                     ^^ an empty 'for' names no element
+
+For more information about this error, try `neura explain E1014`.

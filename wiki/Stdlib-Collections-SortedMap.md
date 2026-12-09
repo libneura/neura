@@ -2,7 +2,7 @@
 
 [Standard library index](Stdlib) · [Standard library specification](Stdlib-Design) · [Language status](Status)
 
-Import this module as `Std.Collections.SortedMap`. Its [source](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/sorted-map.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
+Import this module as `Std.Collections.SortedMap`. Its [source](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sorted-map.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
 
 ## API and shared contracts
 
@@ -17,7 +17,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **SortedMap** · [`export let SortedMap = interface<K, V>:Map<K, V>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/sorted-map.nra#L10)
+- **SortedMap** · [`export let SortedMap = interface<K, V>:Map<K, V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sorted-map.nra#L10)
   Read-only key navigation and range queries in comparator order.
 <!-- END SOURCE API -->
 

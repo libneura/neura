@@ -22,7 +22,7 @@ import Std.Text.Strings as strings;
 /// its 68 rows whose only error is A4_2 for a final root dot differ because the root label is kept.
 ///
 /// Call map_uts46 to map and normalize a name before to_ascii.
-/// @see [Std.Net.Core.Idna](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Core-Idna)
+/// @see [Std.Net.Core.Idna](https://github.com/libneura/neura/wiki/Stdlib-Net-Core-Idna)
 .Since("0.3.0")
 export let Idna = module (
     /// @brief The longest label in bytes of its ASCII form (RFC 1035 section 2.3.4).

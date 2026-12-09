@@ -10,7 +10,7 @@ import * from Std.Core.Result;
 ///
 /// An IPv4-mapped IPv6 address (`::ffff:a.b.c.d`) stays a `V6` value and is not equal to the `V4` value it
 /// maps; convert with `Ipv6Addr.to_ipv4_mapped` when that is wanted.
-/// @see [Std.Net.Core.IpAddr](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Core-IpAddr)
+/// @see [Std.Net.Core.IpAddr](https://github.com/libneura/neura/wiki/Stdlib-Net-Core-IpAddr)
 .Since("0.3.0")
 export let IpAddr = module (
     /// @brief An IPv4 or an IPv6 address.

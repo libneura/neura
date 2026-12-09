@@ -1,7 +1,7 @@
 <!-- Generated from docs/style/CodingStyle.md by scripts/generate-wiki.py. Edit that file, not this one. -->
 # Neura Coding Style Guide
 
-[Wiki home](https://github.com/Kayyo321/neura/wiki) · [Language overview](https://github.com/Kayyo321/neura/wiki/Overview) · [Feature status and open decisions](https://github.com/Kayyo321/neura/wiki/Status)
+[Wiki home](https://github.com/libneura/neura/wiki) · [Language overview](https://github.com/libneura/neura/wiki/Overview) · [Feature status and open decisions](https://github.com/libneura/neura/wiki/Status)
 
 This document defines the coding style and naming conventions for Neura (`.nra`) code: examples, fixtures, the standard library, and programs. The standard library follows it, so where the guide is silent, write what the library does. Following one style keeps the code consistent, readable, and maintainable across the repository.
 

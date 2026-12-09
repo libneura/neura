@@ -9,7 +9,7 @@ import Std.Net.Quic.VarInt as varint;
 /// with the `max_datagram_frame_size` transport parameter (0x20, section 3), the largest whole frame it accepts;
 /// `fits` checks a frame against it. The encodings are real. Sending and receiving them needs a QUIC
 /// transport, which Neura 0.3.0 does not have (see `QuicConnection`).
-/// @see [Std.Net.Quic.DatagramFrame](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Quic-DatagramFrame)
+/// @see [Std.Net.Quic.DatagramFrame](https://github.com/libneura/neura/wiki/Stdlib-Net-Quic-DatagramFrame)
 .Since("0.3.0")
 export let DatagramFrame = module (
     /// @brief The frame type without a Length field.

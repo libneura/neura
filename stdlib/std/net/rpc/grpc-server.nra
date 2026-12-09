@@ -22,7 +22,7 @@ import * from Std.Core.Unit;
 /// or any other value that cannot cross a spawn, is rejected with E0602. Each connection is served by
 /// `Grpc.GrpcServer.serve_connection`. These functions spawn tasks, so a program that imports this module cannot
 /// also use native bindings (E0604); `Std.Net.Rpc.Grpc`, which makes calls and has no scheduler operation, can.
-/// @see [Std.Net.Rpc.GrpcServer](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Rpc-GrpcServer)
+/// @see [Std.Net.Rpc.GrpcServer](https://github.com/libneura/neura/wiki/Stdlib-Net-Rpc-GrpcServer)
 .Since("0.3.1")
 export let GrpcServer = module (
     /// @brief Serves gRPC on every interface at `port` over h2c, each connection in a task of its own with a server

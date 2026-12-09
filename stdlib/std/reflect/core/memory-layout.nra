@@ -1,7 +1,7 @@
 /// @brief How a value is represented by the Neura runtime (docs/design/Reflect030.md, The descriptor model).
 /// Neura values are NVR words, not bytes at addresses, so the layout counts value words; `Std.Reflect.Ffi` gives C
 /// layouts for a declared target.
-/// @see [Std.Reflect.Core.MemoryLayout](https://github.com/Kayyo321/neura/wiki/Stdlib-Reflect-Core-MemoryLayout)
+/// @see [Std.Reflect.Core.MemoryLayout](https://github.com/libneura/neura/wiki/Stdlib-Reflect-Core-MemoryLayout)
 .Since("0.3.0")
 export let MemoryLayout = module (
     /// @brief The shape of a value: one word, an inline tuple, an inline payload enum, a class reference, or an

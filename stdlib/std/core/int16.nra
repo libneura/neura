@@ -10,7 +10,7 @@ import Std.Core.UInt16 as unsigned;
 ///
 /// Every operation uses checked arithmetic; the wrapping forms follow the recipes of section 7.2, so no
 /// intermediate value leaves its type.
-/// @see [Std.Core.Int16](https://github.com/Kayyo321/neura/wiki/Stdlib-Core-Int16)
+/// @see [Std.Core.Int16](https://github.com/libneura/neura/wiki/Stdlib-Core-Int16)
 .Since("0.1.0")
 export let Int16 = module implements Additive<int16>, Multiplicative<int16>, Ordered<int16>, Parseable<int16> (
     /// @brief The smallest value representable by this integer type.

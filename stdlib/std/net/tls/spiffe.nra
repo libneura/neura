@@ -33,7 +33,7 @@ import Std.Text.Strings as strings;
 ///
 /// Supply the trust bundle for the required `trust_domain`. The verified workload must belong to that domain.
 /// Verification uses the supplied clock or the host wall clock.
-/// @see [Std.Net.Tls.Spiffe](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Tls-Spiffe)
+/// @see [Std.Net.Tls.Spiffe](https://github.com/libneura/neura/wiki/Stdlib-Net-Tls-Spiffe)
 .Since("0.3.0")
 export let Spiffe = module (
     /// @brief The longest SPIFFE ID implementations must support, in bytes (section 2.3).

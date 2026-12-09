@@ -23,7 +23,7 @@ import Std.Crypto.Internal.Words as words;
 /// Pure SLH-DSA takes a context string of at most 255 bytes, and HashSLH-DSA signs a digest under the object
 /// identifier of the hash. The "s" sets give small signatures and sign slowly; the "f" sets sign fast. Every
 /// set is security category 1, 3 or 5 by its n of 16, 24 or 32 bytes.
-/// @see [Std.Crypto.Pqc.SlhDsa](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pqc-SlhDsa)
+/// @see [Std.Crypto.Pqc.SlhDsa](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Pqc-SlhDsa)
 .Since("0.3.0")
 export let SlhDsa = module (
     /// @brief The parameter sets of FIPS 205, section 11.

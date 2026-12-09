@@ -13,7 +13,7 @@ import Std.Text.Strings as strings;
 /// q-component is one or more pchar, `/` or `?` and does not start with `/` or `?`; the r-component ends at
 /// `?=`; any other `?` outside those components is an error. The registration rules on new NIDs (sections 5.1
 /// and 5.2, such as the reserved `urn-` and two-letter prefixes) are not parse rules and are not applied.
-/// @see [Std.Net.Core.Urn](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Core-Urn)
+/// @see [Std.Net.Core.Urn](https://github.com/libneura/neura/wiki/Stdlib-Net-Core-Urn)
 .Since("0.3.0")
 export let Urn = module (
     /// @brief Restricts construction to parse.

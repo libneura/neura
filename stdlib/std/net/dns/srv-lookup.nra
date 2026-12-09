@@ -17,7 +17,7 @@ import Std.Net.Dns.StubResolver as resolvers;
 /// means the service is decidedly not available, and `lookup` answers an empty list. `socket_addresses` resolves
 /// every target in that order into `SocketAddr` values, the endpoint list a `Std.Net.Resilience` load balancer
 /// such as `RoundRobin<SocketAddr>` takes (its RFC 2782 order is lost once a balancer picks).
-/// @see [Std.Net.Dns.SrvLookup](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Dns-SrvLookup)
+/// @see [Std.Net.Dns.SrvLookup](https://github.com/libneura/neura/wiki/Stdlib-Net-Dns-SrvLookup)
 .Since("0.3.0")
 export let SrvLookup = module (
     /// @brief One SRV target.

@@ -24,7 +24,7 @@ import Std.Text.Strings as strings;
 /// reading: a qualified `no-cache` or `private` is treated like the unqualified directive. `Vary: *` responses
 /// are not stored; other `Vary` responses are stored with the nominated request fields, and a lookup whose
 /// fields differ is a miss (section 4.1).
-/// @see [Std.Net.Http.Cache](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Http-Cache)
+/// @see [Std.Net.Http.Cache](https://github.com/libneura/neura/wiki/Stdlib-Net-Http-Cache)
 .Since("0.3.0")
 export let Cache = module (
     /// @brief The saturation bound of age and lifetime arithmetic, in seconds (RFC 9111 section 1.2.2).

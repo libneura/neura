@@ -25,7 +25,7 @@ import * from Std.Net.Quic.CongestionController;
 /// cwnd = max(cwnd * 0.7, minimum window) (section 4.6, using the window rather than the flight size, so the
 /// window does not grow while the sender is application-limited) and ends the epoch. Persistent congestion sets
 /// the minimum window. Recovery periods follow RFC 9002 as in `NewReno`.
-/// @see [Std.Net.Quic.Cubic](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Quic-Cubic)
+/// @see [Std.Net.Quic.Cubic](https://github.com/libneura/neura/wiki/Stdlib-Net-Quic-Cubic)
 .Since("0.3.0")
 export let Cubic = module (
     /// @brief The largest |t - K| in milliseconds used in W_cubic.

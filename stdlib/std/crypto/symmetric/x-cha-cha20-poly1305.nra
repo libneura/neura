@@ -15,7 +15,7 @@ import Std.Crypto.Internal.Words as words;
 ///
 /// The first 16 bytes of the nonce derive a subkey with HChaCha20; the last 8 form the ChaCha20 nonce. A nonce
 /// of 24 random bytes does not repeat in practice, so random nonces are safe.
-/// @see [Std.Crypto.Symmetric.XChaCha20Poly1305](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Symmetric-XChaCha20Poly1305)
+/// @see [Std.Crypto.Symmetric.XChaCha20Poly1305](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Symmetric-XChaCha20Poly1305)
 .Since("0.3.0")
 export let XChaCha20Poly1305 = module (
     /// @brief The AEAD under a 32-byte key.

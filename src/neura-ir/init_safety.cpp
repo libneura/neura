@@ -64,7 +64,9 @@ private:
     std::string name(SymbolId id) const {
         if (id >= program_.symbols.size()) return "a function";
         const auto& item = symbol(id);
-        const auto owner = item.owner;
+        auto owner = item.owner;
+        // A static member is named by its class, not by the class's static scope.
+        if (owner < program_.symbols.size() && is_static_scope(symbol(owner))) owner = symbol(owner).owner;
         for (const auto* prefix : {"$get_", "$set_"})
             if (item.name.starts_with(prefix) && owner < program_.symbols.size())
                 return std::string(prefix[1] == 'g' ? "the getter" : "the setter") + " of '" + symbol(owner).name +
@@ -77,12 +79,14 @@ private:
     }
 
     // A member that a subclass, an implementation or a derived module can
-    // replace: one that is not #Final in a type that is not #Final.
+    // replace: one that is not #Final in a type that is not #Final. A static
+    // member is final: a call to it names its class, so no subclass replaces it.
     bool overridable(SymbolId id) const {
         if (id >= program_.symbols.size()) return true;
         const auto& item = symbol(id);
         const auto owner = item.owner;
         if (owner >= program_.symbols.size()) return false;
+        if (is_static_scope(symbol(owner))) return false;
         const auto kind = symbol(owner).kind;
         if (kind != SymbolKind::Class && kind != SymbolKind::Interface && kind != SymbolKind::Module) return false;
         if (kind == SymbolKind::Interface) return true;

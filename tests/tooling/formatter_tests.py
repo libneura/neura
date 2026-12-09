@@ -643,6 +643,80 @@ const Q = record (
 const total = record(first);
 ''')
 
+    def test_class_headers(self):
+        # docs/lang/Types.md, Class headers: a header is laid out as a
+        # record's components are, one component per line with a trailing
+        # comma when written over several lines, and on one line, without a
+        # trailing comma, when written on one line.
+        source = '''let G=class(
+x:int,
+y:int
+);
+let C=class(a:int,b:int,);
+let D=class(
+  /// doc on a
+  .SerialName("a")   export a:int, // after a
+  // comment before b
+  let b:string="x; y"
+)(
+export let f=func->int=>a;
+);
+let S=class(a:int,
+    b:int);
+'''
+        self.assertEqual(self.formatted(source), '''let G = class (
+    x: int,
+    y: int,
+);
+let C = class (a: int, b: int);
+let D = class (
+    /// doc on a
+    .SerialName("a") export a: int, // after a
+    // comment before b
+    let b: string = "x; y",
+) (
+    export let f = func -> int => a;
+);
+let S = class (
+    a: int,
+    b: int,
+);
+''')
+
+    def test_class_header_fix_output_is_formatted(self):
+        # The header that `neura check --fix` writes for E0296 is laid out as
+        # `neura fmt` lays it out.
+        if arguments.standalone:
+            return
+        source = '''/// Documented class.
+export let Documented = class<T> (
+    /// The value.
+    .SerialName("v")
+    export last value: T;
+    let count: int;
+
+    export let init = func(value: T, count: int) => set;
+
+    export let show = func -> string => $"{count}";
+);
+
+let Plain = class (
+    export last x: int;
+    export let y: int;
+    export let init = func(x: int, y: int = 4) => set;
+);
+'''
+        with tempfile.TemporaryDirectory() as temporary:
+            path = pathlib.Path(temporary) / "fix.nra"
+            path.write_text(source, encoding="utf-8")
+            result = subprocess.run([str(arguments.binary.resolve()), "check", "--fix", str(path)],
+                                    capture_output=True, text=True, timeout=60)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            fixed = path.read_text(encoding="utf-8")
+        self.assertIn("export let Documented = class<T> (\n    /// The value.\n", fixed)
+        self.assertIn("let Plain = class (export x: int, export let y: int = 4);", fixed)
+        self.assertEqual(self.formatted(fixed), fixed)
+
     def test_copies(self):
         # docs/design/Records030.md, Formatter: a copy written on one line stays
         # on one line; written over several, it has one replacement per line

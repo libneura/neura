@@ -102,6 +102,9 @@ struct Hints {
     // and the ')' of a multiline record that needs a trailing ',' before it.
     std::set<std::size_t> record_bodies;
     std::set<std::size_t> trailing_commas;
+    // The ',' before the ')' of a class header written on one line, which
+    // the formatter drops: the only token it removes.
+    std::set<std::size_t> dropped_commas;
     // The opening delimiters whose items are separated by ',' one per line
     // when the delimiter is laid out over several lines: an enum's or a
     // record's components, the arms of a match or a select, and the
@@ -470,7 +473,10 @@ private:
                 // A class header is spaced as a record's components are.
                 if (token.span.offset == value.header_open->offset) {
                     hints_.record_bodies.insert(token.span.offset);
-                    if (!header_single_line) hints_.comma_lists.insert(token.span.offset);
+                    if (!header_single_line) {
+                        hints_.comma_lists.insert(token.span.offset);
+                        hints_.bodies.insert(token.span.offset);
+                    }
                 }
             } else if (head && !found_body) {
                 if (token.text == "<" || token.text == ">") hints_.angles.insert(token.span.offset);
@@ -512,15 +518,19 @@ private:
         }
 
         // A class header written over several lines has one component per
-        // line and a trailing comma, as a record has.
-        if (value.header_open && !header_single_line) {
+        // line and a trailing comma, as a record has; one written on one line
+        // has no trailing comma.
+        if (value.header_open) {
             const auto close = value.header_close->offset;
             const Token* last = nullptr;
             for (const auto& token : tokens_) {
                 if (token.span.offset >= close) break;
                 last = &token;
             }
-            if (last && last->text != "," && last->text != "(") hints_.trailing_commas.insert(close);
+            if (!header_single_line && last && last->text != "," && last->text != "(")
+                hints_.trailing_commas.insert(close);
+            if (header_single_line && last && last->text == "," && last->kind == TokenKind::Symbol)
+                hints_.dropped_commas.insert(last->span.offset);
         }
 
         // Class hook clauses: each on its own line at the members' depth,
@@ -1493,14 +1503,20 @@ std::string format_source(std::string_view source, const std::string& file, Form
     std::vector<std::size_t> tag_sigils;
     const auto syntax = parse(tokens, &tag_sigils);
     const auto hints = SyntaxHints(tokens, source, tag_sigils).collect(syntax);
-    auto formatted = render(source, tokens, hints, options);
+    // The trailing ',' of a class header on one line is dropped.
+    std::vector<Token> kept;
+    kept.reserve(tokens.size());
+    for (const auto& token : tokens)
+        if (!hints.dropped_commas.contains(token.span.offset)) kept.push_back(token);
+    auto formatted = render(source, kept, hints, options);
     const auto result = lex(formatted, file);
     // The only token the formatter adds is the trailing ',' of a multiline
-    // record, directly before its ')'.
-    if (tokens.size() + hints.trailing_commas.size() != result.size())
+    // record or class header, directly before its ')', and the only one it
+    // removes is that of a class header on one line.
+    if (kept.size() + hints.trailing_commas.size() != result.size())
         throw std::runtime_error("formatter refused a change to source tokenization");
-    for (std::size_t i = 0, j = 0; i < tokens.size(); ++i, ++j) {
-        const auto& before = tokens[i];
+    for (std::size_t i = 0, j = 0; i < kept.size(); ++i, ++j) {
+        const auto& before = kept[i];
         if (hints.trailing_commas.contains(before.span.offset) && j + 1 < result.size() && result[j].text == "," &&
             result[j].kind == TokenKind::Symbol)
             ++j;

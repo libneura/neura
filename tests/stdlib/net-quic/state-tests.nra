@@ -134,18 +134,17 @@ let StateTests = module (
 
     export let test_quic_config = func {
         last good = tls_client(tls.TlsVersion.Tls13, new(["h3"]));
-        last settings = test.assert_ok<config.QuicConfig>(config.create(good, 100, 3, 65535, duration.of_seconds(30),
-            1200, config.CongestionAlgorithm.Cubic, true));
-        test.assert_equal_string("QuicConfig(Cubic, alpn h3, 100/3 streams, datagrams 65535)", settings.to_string());
-        test.assert_equal_string("Cubic",
+        last settings = test.assert_ok<config.QuicConfig>(config.create(good, 100, 100, 0, duration.of_seconds(30),
+            1200, config.CongestionAlgorithm.NewReno, false));
+        test.assert_equal_string("QuicConfig(NewReno, alpn h3, 100/100 streams, datagrams 0)", settings.to_string());
+        test.assert_equal_string("NewReno",
             test.assert_ok<controllers.CongestionController>(settings.new_controller()).name());
         test.assert_equal_int64(12000,
             test.assert_ok<controllers.CongestionController>(settings.new_controller()).window());
-        for (let algorithm in [config.CongestionAlgorithm.NewReno, config.CongestionAlgorithm.Ledbat]) {
-            last other = test.assert_ok<config.QuicConfig>(config.create(good, 1, 1, 0, duration.of_seconds(0), 1350,
+        // The stack runs only NewReno, so create refuses the other controllers.
+        for (let algorithm in [config.CongestionAlgorithm.Cubic, config.CongestionAlgorithm.Ledbat]) {
+            let _ = test.assert_err<config.QuicConfig>(config.create(good, 100, 100, 0, duration.of_seconds(0), 1350,
                 algorithm, false));
-            test.assert_equal_string(algorithm.to_string(),
-                test.assert_ok<controllers.CongestionController>(other.new_controller()).name());
         }
         last messages: string[list] = new;
         messages.append(error.message(test.assert_err<config.QuicConfig>(config.create(

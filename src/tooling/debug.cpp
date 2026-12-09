@@ -281,7 +281,7 @@ struct InspectedValue {
 using DebugWords = std::span<const nvm::DebugValue>;
 using WordNames = std::span<const std::string>;
 constexpr std::string_view any_marker = ".$any.tag";
-constexpr std::string_view char_marker = ".$char";
+constexpr std::string_view char_marker = nvr::char_name_marker;
 
 // The character a code point names, as an InspectedValue of type char.
 InspectedValue character_value(nvm::DebugValue raw) {
@@ -608,8 +608,9 @@ void Adapter::bindings(WordNames names, std::size_t size, TypeAt type_at, Visit 
 
 InspectedValue Adapter::inspect(DebugWords words, WordNames names, std::size_t width) const {
     if (width == 0) {
+        // Before NVR 1.15 the marker is not one, and the word is a uint32.
         if (!words.empty() && !names.empty() && names[0].ends_with(char_marker) && words[0].initialized &&
-            image_ && words[0].type < image_->types.size() &&
+            image_ && image_->minor_version >= nvr::char_names_minor_version && words[0].type < image_->types.size() &&
             image_->types[words[0].type].kind == nvr::TypeKind::Unsigned && image_->types[words[0].type].width == 32)
             return character_value(words[0]);
         if (words.size() >= 2 && names.size() >= 2) {

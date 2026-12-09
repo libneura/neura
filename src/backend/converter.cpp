@@ -1131,7 +1131,7 @@ std::vector<std::string> Converter::word_names(const std::string& name, const Ir
         names.push_back(name + layout.suffixes[i]);
         // A `char` word is a uint32 in the image; the marker lets the
         // debugger show it as a character (docs/runtime/NVR.md, Names).
-        if (i < layout.words.size() && layout.words[i].kind == TypeKind::Char) names.back() += ".$char";
+        if (i < layout.words.size() && layout.words[i].kind == TypeKind::Char) names.back() += nvr::char_name_marker;
     }
     return names;
 }
@@ -1964,6 +1964,13 @@ void Converter::names() {
     for (auto& [function, slots] : slot_names_) {
         names.slots[function] = std::move(slots);
     }
+    // A NAME section that marks a char word declares NVR 1.15, so a tool
+    // from before the marker does not read it as part of the name.
+    const auto marked = [](const std::vector<std::string>& list) {
+        return std::ranges::any_of(list, [](const std::string& name) { return name.ends_with(nvr::char_name_marker); });
+    };
+    if (marked(names.globals) || std::ranges::any_of(names.fields, marked) || std::ranges::any_of(names.slots, marked))
+        image_.minor_version = std::max(image_.minor_version, nvr::char_names_minor_version);
     image_.other_sections.push_back(nvr::encode_names(names));
     std::ranges::sort(getter_reads);
     const auto [repeated, end] = std::ranges::unique(getter_reads);

@@ -19,7 +19,7 @@ inline constexpr std::uint16_t major_version = 1;
 // The highest minor version of major version 1 that this code reads and
 // writes. The writer emits the lowest minor version whose features the image
 // uses, so images that need nothing newer stay byte-identical to 1.0.
-inline constexpr std::uint16_t minor_version = 14;
+inline constexpr std::uint16_t minor_version = 15;
 // The minor version that adds the class hook operations HookEnter and
 // HookLeave (docs/design/Hooks030.md). The lead may renumber it at merge.
 inline constexpr std::uint16_t hooks_minor_version = 8;
@@ -38,6 +38,12 @@ inline constexpr std::uint16_t soft_minor_version = 13;
 // operations request-start, request-wait, request-take and request-cancel
 // (26 to 29) and the select arm kind Request (4).
 inline constexpr std::uint16_t started_request_minor_version = 14;
+// The minor version from which the NAME section marks a word that holds a
+// `char` (names.hpp, char_name_marker). A tool shows such a word as a
+// character only in an image of this version or later; the loader does not
+// read NAME, so the version is all that changes for execution. Renumbered
+// when stacked on the non-null step, which takes 1.15.
+inline constexpr std::uint16_t char_names_minor_version = 15;
 inline constexpr std::uint32_t graph_profile = 1;
 
 enum class TypeKind : std::uint8_t {

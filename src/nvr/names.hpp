@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace neura::nvr {
@@ -25,6 +26,9 @@ struct Names {
 };
 
 inline constexpr std::array<char, 4> names_tag{'N', 'A', 'M', 'E'};
+// The suffix of the name of a word that holds a `char`, a code point
+// (NVR 1.15, char_names_minor_version).
+inline constexpr std::string_view char_name_marker = ".$char";
 
 RawSection encode_names(const Names& names);
 // The names of an image that has a well-formed NAME section.

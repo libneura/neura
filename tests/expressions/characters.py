@@ -35,6 +35,10 @@ NEURA = pathlib.Path(sys.argv[1]).resolve()
 # and the reader use, so that renumbering it changes no test.
 CHAR_MINOR = int(re.search(r"nir_char_minor = (\d+);", (pathlib.Path(__file__).resolve().parents[2] / "src" /
                            "neura-ir" / "nir_format.hpp").read_text(encoding="utf-8")).group(1))
+# The NVR minor version from which NAME marks a char word.
+CHAR_NVR_MINOR = int(re.search(r"char_names_minor_version = (\d+);",
+                               (pathlib.Path(__file__).resolve().parents[2] / "src" /
+                                "nvr" / "image.hpp").read_text(encoding="utf-8")).group(1))
 
 # NEURA_TEST_TIMEOUT_SCALE comes from CMake (docs/ContinuousIntegration.md).
 TIMEOUT = 120 * int(os.environ.get('NEURA_TEST_TIMEOUT_SCALE', '1'))
@@ -221,6 +225,31 @@ class CharacterTests(unittest.TestCase):
             return int.from_bytes(data[6:8], 'little')
         self.assertEqual(minor('with-char', "let c: char = 'A';\n"), CHAR_MINOR)
         self.assertLess(minor('without-char', 'let n: uint32 = 65;\n'), CHAR_MINOR)
+
+    def test_image_version(self):
+        # An image whose NAME section marks a char word declares NVR 1.15;
+        # one without the section, or without a char, keeps its lower
+        # version. A reader runs the marked image declared at 1.14 too:
+        # NAME is not read by execution.
+        def minor(path):
+            data = (self.root / path).read_bytes()
+            self.assertEqual(data[:4], b'NEUR')
+            return int.from_bytes(data[6:8], 'little')
+        body = '        let c: char = (65 + (args.length as uint32)) as char;\n        console.print_line(c.to_string());\n'
+        source = self.root / 'version.nra'
+        source.write_text(HEADER + body + FOOTER, encoding='utf-8')
+        self.neura('build', source, '-o', 'marked.nvr')
+        self.neura('build', '--no-source-map', source, '-o', 'unmarked.nvr')
+        self.assertEqual(minor('marked.nvr'), CHAR_NVR_MINOR)
+        self.assertLess(minor('unmarked.nvr'), CHAR_NVR_MINOR)
+        plain = self.root / 'plain.nra'
+        plain.write_text(HEADER + '        console.print_line("A");\n' + FOOTER, encoding='utf-8')
+        self.neura('build', plain, '-o', 'plain.nvr')
+        self.assertLess(minor('plain.nvr'), CHAR_NVR_MINOR)
+        data = (self.root / 'marked.nvr').read_bytes()
+        (self.root / 'older.nvr').write_bytes(data[:6] + (CHAR_NVR_MINOR - 1).to_bytes(2, 'little') + data[8:])
+        for image in ('marked.nvr', 'unmarked.nvr', 'older.nvr'):
+            self.assertEqual(self.neura('run', image).stdout.replace('\r\n', '\n'), 'A\n', image)
 
 
 if __name__ == '__main__':

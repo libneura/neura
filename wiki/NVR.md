@@ -17,7 +17,7 @@ A reference into a table is its zero-based `u32` index. `0xffffffff` marks absen
 | --- | --- | --- |
 | Magic | 4 bytes | ASCII `NEUR` |
 | Major | u16 | 1 |
-| Minor | u16 | 0 through 14 |
+| Minor | u16 | 0 through 15 |
 | Graph profile | u32 | 1 for checked integer identity and ReLU graphs |
 | Section count | u32 | Number of directory records |
 | File size | u64 | Total size in bytes, including the header and directory |
@@ -48,8 +48,12 @@ Minor version 13 adds the soft-pointer cell registration, operation 39. [Soft po
 
 Minor version 14 adds started host requests: the scheduler operations 26 through 30 and the select arm kind 4. [Started host requests](#started-host-requests-114)
 
+### Version 1.15
+
+Minor version 15 marks the words that hold a `char` in the optional `NAME` section: their names end in `.$char` ([Names](#names)). Nothing that execution reads changes, and the loader accepts a 1.14 image with such names, which a tool reads as plain `uint32` words. `neura build` declares 1.15 only for an image whose `NAME` section has the marker, so an image built with `--no-source-map`, or for a program without a `char` binding, keeps its lower version.
+
 - A writer emits the lowest minor version whose features the image uses. A writer that re-encodes a loaded image keeps at least the minor version the image declared.
-- The loader accepts major version 1 with minor versions 0 through 14. A feature newer than the version declared by the image makes the image malformed.
+- The loader accepts major version 1 with minor versions 0 through 15. A feature newer than the version declared by the image makes the image malformed.
 - An unknown required section or graph profile produces an unsupported-image error. A recognized version can carry unknown optional sections. The loader keeps their bytes so that re-encoding the image reproduces them; execution ignores them. A known section must carry the required flag given in the table below. Executable sections never reference optional sections.
 
 | Tag | Contents | Required |
@@ -474,7 +478,7 @@ The optional `NAME` section gives tools the source names of image entities. It i
 | 3 | Global | Global | Zero |
 | 4 | Frame slot | Function | Slot |
 
-Names are qualified source names, such as `Objects.Counter.bump`, or descriptions of generated functions, such as `Counter.init` and `string +`. The name of a field, global or slot word follows its binding's name with the word's place: `.0` for a tuple element, `.$any.tag`, `.bits`, `.text` and `.reference` for the words of an `any`, and `.$char` after a word that holds a `char`, so that the debugger shows the `uint32` as the character.
+Names are qualified source names, such as `Objects.Counter.bump`, or descriptions of generated functions, such as `Counter.init` and `string +`. The name of a field, global or slot word follows its binding's name with the word's place: `.0` for a tuple element, `.$any.tag`, `.bits`, `.text` and `.reference` for the words of an `any`, and, from 1.15, `.$char` after a word that holds a `char`, so that the debugger and the decompiler show the `uint32` as the character. In an image that declares an earlier version, a name ending in `.$char` is an ordinary name.
 
 Every record must name an entity of the image: `index` is below the image's count of functions, layouts or globals, a field's `sub` is below its layout's field count, a slot's `sub` is below its function's frame size, and `sub` is zero for the other kinds. A section with a record that does not, or that is truncated, has trailing bytes or an unknown kind, is unreadable as a whole, and tools show no names. The loader does not check the section, so the image loads and runs the same either way.
 

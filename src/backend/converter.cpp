@@ -229,13 +229,13 @@ private:
     // takes back to after falling off the block's end.
     std::size_t enter_scope(bool allocate_region, const IrNode* task_scope, const Span& span);
     void end_scope(std::size_t depth, const Span& span);
-    void lexical_region(const std::vector<IrNode>& statements, const Span& span);
+    void lexical_region(const std::vector<IrNode>& statements, const Span& span, std::size_t from = 0);
     Operand region_token();
     bool has_array_word(const std::vector<std::uint32_t>& types) const;
     bool owns_result(const FunctionOrigin& origin, const std::vector<std::uint32_t>& types) const;
 
     // Statements and expressions.
-    void region(const std::vector<IrNode>& statements);
+    void region(const std::vector<IrNode>& statements, std::size_t from = 0);
     void statement(const IrNode& node);
     void store(const IrNode& node);
     void store_hook(const IrNode& destination, const IrNode& admission);
@@ -243,6 +243,8 @@ private:
                           const IrType& type, const Span& span);
     void branch_statement(const IrNode& node);
     void loop(const IrNode& node);
+    const IrNode* do_while_condition(const IrNode& node) const;
+    void debug_do_while(const IrNode& node, const IrNode& condition);
     void batch_list_run(const IrNode& node, std::uint32_t head, std::uint32_t body, std::uint32_t latch);
     void destroy(const IrNode& node);
     Operand expression(const IrNode& node);
@@ -1977,6 +1979,15 @@ void Converter::source_map() {
         // would make a debugger see a new visit of that line each time the
         // member runs, so its blocks get no entry.
         if (f < origins_.size() && value_member(origins_[f].role)) continue;
+        // In the debugger's build the constructor of a generated function
+        // value class (`$closure…`, `$signature…`) has no entry either: its
+        // blocks carry the line that makes the value, which the frame
+        // making it is already visiting, so each would be a second visit
+        // of that line (a `spawn` line stopped three times).
+        if (debug_statements() && f < origins_.size() && origins_[f].role == Role::Constructor &&
+            (symbol(origins_[f].symbol).name.starts_with("$closure") ||
+             symbol(origins_[f].symbol).name.starts_with("$signature")))
+            continue;
         for (std::uint32_t b = 0; b < spans_[f].size(); ++b) {
             const auto& span = spans_[f][b];
             if (!span || span->file.empty()) {
@@ -2135,7 +2146,11 @@ void FunctionCompiler::assign(std::uint32_t slot, Operand operand) {
 }
 
 void FunctionCompiler::operation_at(const Span& span) {
-    current().operation_span = span;
+    // In the debugger's build an operation without a position (a
+    // fall-through region release) leaves the block's position to its other
+    // operations. An ordinary image keeps the rule it had: the block's last
+    // operation decides, and one without a position defers to the statement.
+    if (!span.file.empty() || !c_.debug_statements()) current().operation_span = span;
 }
 
 lift::ExpressionPtr FunctionCompiler::form_of(const Operand& original) {
@@ -2517,19 +2532,21 @@ bool FunctionCompiler::needs_region(const IrNode& node) {
     return std::ranges::any_of(node.body, needs) || std::ranges::any_of(node.alternative, needs);
 }
 
-void FunctionCompiler::lexical_region(const std::vector<IrNode>& statements, const Span& span) {
+void FunctionCompiler::lexical_region(const std::vector<IrNode>& statements, const Span& span, std::size_t from) {
+    const auto rest = std::ranges::subrange(statements.begin() + static_cast<std::ptrdiff_t>(from), statements.end());
     const auto depth =
-        enter_scope(std::ranges::any_of(statements, [&](const auto& item) { return needs_region(item); }), nullptr, span);
-    region(statements);
+        enter_scope(std::ranges::any_of(rest, [&](const auto& item) { return needs_region(item); }), nullptr, span);
+    region(statements, from);
     end_scope(depth, span);
 }
 
 // ---------------------------------------------------------------------------
 // Statements
 
-void FunctionCompiler::region(const std::vector<IrNode>& statements) {
+void FunctionCompiler::region(const std::vector<IrNode>& statements, std::size_t from) {
     const auto depth = exit_stack_.size();
-    for (const auto& item : statements) {
+    for (std::size_t index = from; index < statements.size(); ++index) {
+        const auto& item = statements[index];
         if (!open()) {
             // Control cannot reach the rest of the region.
             break;
@@ -2538,10 +2555,15 @@ void FunctionCompiler::region(const std::vector<IrNode>& statements) {
         if (c_.debug_statements() && open()) {
             // Commit this statement's assignments before exposing the next
             // source stop. A state operation can leave an open resume block
-            // whose graph still holds the assignment of its result.
+            // whose graph still holds the assignment of its result. The new
+            // block takes its position from what it runs: the next
+            // statement, or none when the region ends, since after a block
+            // statement (a select, an if, a scope) the header's position
+            // would be a second visit of the header's line. Only the
+            // debugger's build has this block.
             const auto next = new_block();
             jump(next);
-            begin(next, item.span);
+            begin(next, Span{});
         }
     }
     // The Cleanup statements of the block run when it falls off its end.
@@ -2807,10 +2829,82 @@ void FunctionCompiler::branch_statement(const IrNode& node) {
             jump(join);
         }
     }
-    begin(join, node.span);
+    // In the debugger's build the join runs nothing of the statement's own:
+    // a following statement gives it a position, and at the end of a
+    // region it has none, so that the header's line is not visited again
+    // after the body. An ordinary image keeps the header's position.
+    begin(join, c_.debug_statements() ? Span{} : node.span);
+}
+
+// The condition C of a do-while loop as NeuraIR lowers it: a loop whose
+// head tests `$do_first || C` and whose body begins by storing false in
+// `$do_first`, a flag initialized to true before the loop. In a generator
+// the flag has moved into the generator's state, as a field `$temp<N>`.
+// Source cannot spell the `$`, and the flag's loads and the store that
+// clears it carry the loop statement's own span, which no statement inside
+// the loop has.
+const IrNode* FunctionCompiler::do_while_condition(const IrNode& node) const {
+    if (node.operands.size() != 1 || node.body.empty() || !node.alternative.empty()) return nullptr;
+    const auto at_loop = [&](const Span& span) {
+        return span.file == node.span.file && span.line == node.span.line && span.column == node.span.column &&
+               span.offset == node.span.offset && span.length == node.span.length;
+    };
+    const auto flag = [&](const IrNode& value) {
+        if (!at_loop(value.span) || value.symbol == no_symbol) return false;
+        const auto& name = c_.symbol(value.symbol).name;
+        if (value.op == IrOp::Load) return value.operands.empty() && name == "$do_first";
+        return value.op == IrOp::Field && value.operands.size() == 1 && value.operands.front().op == IrOp::Receiver &&
+               name.starts_with("$temp");
+    };
+    const auto& test = node.operands.front();
+    if (test.op != IrOp::ShortCircuit || test.text != "||" || test.operands.size() != 1 || test.body.size() != 1 ||
+        !flag(test.operands.front()))
+        return nullptr;
+    const auto& clear = node.body.front();
+    if (clear.op != IrOp::Store || !at_loop(clear.span) || clear.operands.size() != 2 ||
+        !flag(clear.operands.front()) || clear.operands.front().symbol != test.operands.front().symbol ||
+        clear.operands.back().op != IrOp::Boolean || clear.operands.back().text != "false")
+        return nullptr;
+    return &test.body.front();
+}
+
+// A do-while loop in the debugger's build. The ordinary form tests the flag
+// and the condition at the head, on the `do` line, and clears the flag at
+// the start of the body, also on the `do` line, so the `do` line was
+// visited once more than the body and the `while` line never. Here the
+// first pass enters the body directly, and the body's end and `continue`
+// go to a block on the condition's own position that tests it: the `do`
+// line is visited once, where the flag is initialized before the loop, and
+// the `while` line once per test. The flag is neither cleared nor read.
+void FunctionCompiler::debug_do_while(const IrNode& node, const IrNode& condition) {
+    const auto test = new_block();
+    const auto body = new_block();
+    const auto exit = new_block();
+    jump(body);
+    loops_.push_back({test, exit, node.poll, exit_stack_.size()});
+    begin(body, node.body.size() > 1 ? node.body[1].span : Span{});
+    lexical_region(node.body, node.span, 1);
+    if (open()) {
+        jump(test, node.poll);
+    }
+    loops_.pop_back();
+    begin(test, condition.span);
+    const auto depth = enter_scope(needs_region(condition), nullptr, condition.span);
+    auto value = expression(condition);
+    if (exit_stack_.back().token) spill(value);
+    end_scope(depth, condition.span);
+    value = resolve(value);
+    branch(value, body, exit);
+    begin(exit, node.span);
 }
 
 void FunctionCompiler::loop(const IrNode& node) {
+    if (c_.debug_statements()) {
+        if (const auto* condition = do_while_condition(node)) {
+            debug_do_while(node, *condition);
+            return;
+        }
+    }
     const auto head = new_block();
     jump(head);
     begin(head, node.span);
@@ -4800,7 +4894,14 @@ void FunctionCompiler::compile_function() {
     function_.parameter_count = static_cast<std::uint32_t>(function_.frame_types.size());
     function_.result_type = results.front();
     function_.more_results.assign(results.begin() + 1, results.end());
-    begin(new_block(), function.span);
+    // The locked copy of a synchronized method runs the method's body for
+    // the method, which has taken the guard on the declaration's line in
+    // its caller's frame below. In the debugger's build its entry, such as
+    // entering the body's storage region, has no position, so the line is
+    // not visited twice in one call: the copy's first position is its
+    // body's. Source cannot spell the `$` of the copy's name.
+    const auto entry = c_.debug_statements() && function.name.starts_with("$locked.") ? Span{} : function.span;
+    begin(new_block(), entry);
     if (hook_owner(function) != no_symbol) {
         const auto kind = function.parameters.size() == 3 ? HookKind::Set : HookKind::Get;
         const auto text = c_.scalar(nvr::TypeKind::Text);
@@ -4811,7 +4912,7 @@ void FunctionCompiler::compile_function() {
     }
     static_initializer_ = is_static_initializer(function);
     resume_chain();
-    lexical_region(c_.body(origin_.symbol), function.span);
+    lexical_region(c_.body(origin_.symbol), entry);
     finish();
 }
 

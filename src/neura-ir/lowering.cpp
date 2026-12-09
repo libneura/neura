@@ -330,6 +330,10 @@ private:
         // `import { A, B as C } from M;` (Modules.md, Imports): each name it
         // binds, with the module and the export the name reaches.
         std::vector<PromotedName> promoted_names{};
+        // The places in promoted_names of each name it binds, and of each
+        // listed item, in written order, so that a lookup reads only them.
+        std::map<std::string, std::vector<std::size_t>, std::less<>> promoted_by_name{};
+        std::map<const Declaration::ImportItem*, std::vector<std::size_t>> promoted_by_item{};
         // `import extensions from M;`: the modules whose extension sets the
         // file or module enables, each with the statement's span.
         std::vector<std::pair<SymbolId, Span>> extension_modules{};
@@ -1507,8 +1511,12 @@ void Lowering::prepare_promotions(const Declaration& decl, SymbolId owner) {
                 continue;
             }
             if (decl.promote_import) entries_[owner].promoted_modules.push_back(target);
-            for (const auto& item : decl.import_items)
-                entries_[owner].promoted_names.push_back({item.alias, target, item.name, &item});
+            for (const auto& item : decl.import_items) {
+                auto& entry = entries_[owner];
+                entry.promoted_by_name[item.alias].push_back(entry.promoted_names.size());
+                entry.promoted_by_item[&item].push_back(entry.promoted_names.size());
+                entry.promoted_names.push_back({item.alias, target, item.name, &item});
+            }
             if (decl.name == "_") {
                 const auto dependency = add(SymbolKind::Import, "$import", decl.span, owner);
                 symbol(dependency).type = symbol(target).type;
@@ -1527,21 +1535,24 @@ void Lowering::prepare_promotions(const Declaration& decl, SymbolId owner) {
 void Lowering::check_import_items(const Declaration& decl, SymbolId owner) {
     for (const auto& item : decl.import_items) {
         std::vector<SymbolId> modules;
-        for (const auto& selected : entries_[owner].promoted_names)
-            if (selected.item == &item) modules.push_back(selected.module);
+        if (const auto found = entries_[owner].promoted_by_item.find(&item);
+            found != entries_[owner].promoted_by_item.end())
+            for (const auto index : found->second) modules.push_back(entries_[owner].promoted_names[index].module);
         bool exported = false;
         bool hidden = false;
-        std::vector<std::string> names;
         for (const auto module : modules) {
             if (entries_[module].resolution == Resolution::Pending && entries_[module].declaration &&
                 entries_[module].declaration->base)
                 resolve(module);
             exported = exported || member(module, item.name, true) != no_symbol;
             hidden = hidden || own_member(module, item.name) != no_symbol;
-            for (const auto& [name, id] : entries_[module].names)
-                if (symbol(id).exported && name.find('$') == std::string::npos) names.push_back(name);
         }
         if (exported) continue;
+        // The exports a suggestion may name, read only for the error.
+        std::vector<std::string> names;
+        for (const auto module : modules)
+            for (const auto& [name, id] : entries_[module].names)
+                if (symbol(id).exported && name.find('$') == std::string::npos) names.push_back(name);
         const auto& expr = *decl.initializer;
         const auto from = expr.import_path ? "\"" + *expr.import_path + "\"" + (expr.text.empty() ? "" : "." + expr.text)
                                            : expr.text;
@@ -1624,8 +1635,12 @@ SymbolId Lowering::find_unrecorded(std::string_view name, const Context& context
         // modules `import * from M;` promotes; a name two modules give is
         // ambiguous either way.
         std::vector<std::pair<SymbolId, std::string>> sources;
-        for (const auto& selected : entries_[scope].promoted_names)
-            if (selected.name == name) sources.emplace_back(selected.module, selected.member);
+        if (const auto found = entries_[scope].promoted_by_name.find(name);
+            found != entries_[scope].promoted_by_name.end())
+            for (const auto index : found->second) {
+                const auto& selected = entries_[scope].promoted_names[index];
+                sources.emplace_back(selected.module, selected.member);
+            }
         for (auto module : promoted) sources.emplace_back(module, std::string(name));
         for (const auto& [module, exported] : sources) {
             if (entries_[module].resolution == Resolution::Pending && entries_[module].declaration->base)

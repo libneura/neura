@@ -30,7 +30,9 @@ counts. The programs:
     literals, after which the file checks clean. A diagnostic shows the line
     that holds its literal, so on one line of n literals a renderer that
     walks the line for each takes time n squared; those two shapes compare
-    8,000 sites with 32,000, where that would take minutes rather than hours.
+    8,000 sites with 32,000, where that would take minutes rather than hours;
+  * `import { ... } from M;` listing 4,000 and 16,000 exports of a module,
+    with and without `as`, and a use of each listed name: a valid program.
 
 It also checks a literal and a pattern nested 500 and 2,000 deep: an
 array, a one-tuple, and a one-tuple pattern that a match takes apart. Each
@@ -115,6 +117,20 @@ def character_list(n: int) -> str:
 
 def character_holes(n: int) -> str:
     return 'let s = $"' + "{'A'}" * n + '";\n'
+
+
+def listed_imports(directory: Path, n: int, alias: bool) -> str:
+    """`import { f0, ... } from M;` (or `f0 as g0, ...`) listing n exports of
+    a module written beside the program, and a use of each name: a valid
+    program, whose names lowering finds without a scan of the list."""
+    module = f"Listed{n}"
+    (directory / f"listed{n}.nra").write_text(
+        f"let {module} = module (\n" + "".join(f"    export let f{i} = func() -> int32 => {i};\n" for i in range(n)) +
+        ");\n", encoding="utf-8")
+    bound = "g" if alias else "f"
+    return ("import { " + ", ".join(f"f{i} as g{i}" if alias else f"f{i}" for i in range(n)) + f" }} from {module};\n" +
+            "let run = func() -> int32 {\n" + "".join(f"    let v{i} = {bound}{i}();\n" for i in range(n)) +
+            "    return 0;\n};\n")
 
 
 def timed(arguments: list[str]) -> tuple[int, float]:
@@ -242,6 +258,10 @@ def main() -> int:
         compare(neura, directory, "character-list-fix", character_list, True, problems, lines)
         compare(neura, directory, "character-holes-fix", character_holes, True, problems, lines)
         abandoned_sibling(neura, directory, problems)
+        compare(neura, directory, "listed-imports", lambda n: listed_imports(directory, n, False), False, problems,
+                (4_000, 16_000))
+        compare(neura, directory, "listed-import-aliases", lambda n: listed_imports(directory, n, True), False,
+                problems, (4_000, 16_000))
     for problem in problems:
         print(f"FAIL: {problem}")
     return 1 if problems else 0

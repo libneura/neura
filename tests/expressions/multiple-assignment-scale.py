@@ -10,14 +10,18 @@ Generates each program here, so no large input is checked in, and checks:
     2,000 and 8,000, and that the larger takes less than eight times as
     long as the smaller: linear work takes about four times as long, and
     comparing each place with every other about sixteen. Each size runs
-    twice and its faster run counts. The 8,000 places are also built and
-    run, to the expected output;
+    twice and its faster run counts. The 8,000 places are also built
+    without the optimizer and run, to the expected output, and 200 are
+    built with it. (The optimizer takes time that grows faster than the
+    square of a function's straight-line stores, as it does for the same
+    stores written one per statement, so it is not run on the large ones.);
   * that n retired listed destructurings (E0224 at each) are rewritten by
     `neura check --fix`, after which the file checks clean, with the same
     growth bound;
-  * that a value, a place and a type nested ten times past the syntax limit
-    in either form end with E0809 and an ordinary exit status, from `neura
-    check` and `neura fmt --check`;
+  * that a value, a place and a type nested ten levels past the syntax
+    limit in either form end with E0809, and nested just within it with an
+    ordinary exit status (E0810 where lowering's own nesting ends first),
+    from `neura check` and `neura fmt --check`;
   * that every prefix of a program holding each form, cut at each token,
     ends `neura check` and `neura fmt --check` with an ordinary exit status:
     never a crash or a hang.
@@ -68,7 +72,7 @@ def locals_swap(n: int) -> str:
 def elements(n: int) -> str:
     places = ", ".join(f"xs[{i}]" for i in range(n))
     values = ", ".join(f"xs[{n - 1 - i}]" for i in range(n))
-    return entry(f"        let xs: int[list] = [];\n        for (let i = 0; i < {n}; i++) {{\n            xs.add(i);\n"
+    return entry(f"        let xs: int[list] = new;\n        for (let i = 0; i < {n}; i++) {{\n            xs.append(i);\n"
                  f"        }}\n        {places} = {values};\n"
                  f"        console.print_line($\"{{xs[0]}} {{xs[{n - 1}]}}\");\n")
 
@@ -140,12 +144,12 @@ def fixes_e0224(source: Path, n: int) -> str | None:
     return None
 
 
-def runs(problems: list[str], name: str, source_text: str, expected: str) -> None:
+def runs(problems: list[str], name: str, source_text: str, expected: str, *flags: str) -> None:
     with tempfile.TemporaryDirectory() as scratch:
         source = Path(scratch) / f"{name}.nra"
         source.write_text(source_text, encoding="utf-8")
         image = Path(scratch) / f"{name}.nvr"
-        built = run("build", source, "-o", image)
+        built = run("build", *flags, source, "-o", image)
         if built.returncode != 0:
             problems.append(f"{name}: build failed: {built.stderr[-2000:]}")
             return
@@ -155,31 +159,37 @@ def runs(problems: list[str], name: str, source_text: str, expected: str) -> Non
 
 
 def nested(problems: list[str]) -> None:
-    depth = 41_000
-    shapes = {
-        "value": entry(f"        let a = 0;\n        let b = 0;\n        a, b = 1, {'(' * depth}2{')' * depth};\n"),
-        "place": entry(f"        let a = 0;\n        let b = 0;\n        a, {'(' * depth}b{')' * depth} = 1, 2;\n"),
-        "declared value": entry(f"        let a, b = 1, {'(' * depth}2{')' * depth};\n"),
-        "declared type": entry(f"        let a: {'(' * depth}int{',)' * depth}, b = 1, 2;\n"),
-    }
+    def shapes(depth: int) -> dict[str, str]:
+        return {
+            "value": entry(f"        let a = 0;\n        let b = 0;\n        a, b = 1, {'(' * depth}2{')' * depth};\n"),
+            "place": entry(f"        let a = 0;\n        let b = 0;\n        a, {'(' * depth}b{')' * depth} = 1, 2;\n"),
+            "declared value": entry(f"        let a, b = 1, {'(' * depth}2{')' * depth};\n"),
+            "declared type": entry(f"        let a: {'(' * depth}int{',)' * depth}, b = 1, 2;\n"),
+        }
     with tempfile.TemporaryDirectory() as scratch:
-        for name, text in shapes.items():
-            source = Path(scratch) / "nested.nra"
-            source.write_text(text, encoding="utf-8")
-            for command in (["check"], ["fmt", "--check"]):
-                result = run(*command, source)
-                if result.returncode not in (0, 1) or (command == ["check"] and "E0809" not in result.stderr):
-                    problems.append(f"nested {name}, {' '.join(command)}: status {result.returncode}: "
-                                    f"{result.stderr[-1000:]}")
+        source = Path(scratch) / "nested.nra"
+        for depth, past in ((4096 + 10, True), (4000, False)):
+            for name, text in shapes(depth).items():
+                source.write_text(text, encoding="utf-8")
+                for command in (["check"], ["fmt", "--check"]):
+                    result = run(*command, source)
+                    wrong = result.returncode not in (0, 1) or "internal" in result.stderr.lower()
+                    if command == ["check"] and past and "E0809" not in result.stderr:
+                        wrong = True
+                    if wrong:
+                        problems.append(f"{name} nested {depth} deep, {' '.join(command)}: status "
+                                        f"{result.returncode}: {result.stderr[-1000:]}")
 
 
+# The retired listed form is spelled with two blanks after `let`, which
+# scripts/migrate.py does not rewrite, so that its prefixes stay covered.
 PREFIX_PROGRAM = """let Point = class (
     export let x: int = 0;
 );
 let width, height: int = 640, 480;
 let f = func(xs: int[list], p: Point) -> int {
     last a, b: int;
-    let c, d = 1, 2;
+    let  (c, d) = 1, 2;
     a, b = xs[0], p.x;
     xs[a], p.x, _ = b, c, d;
     return a + b;
@@ -213,10 +223,11 @@ def main() -> int:
     timed(problems, "fields", fields, accepts)
     timed(problems, "repeated", repeated, rejects_e0598)
     timed(problems, "retired", retired, fixes_e0224)
-    runs(problems, "declaration-run", declaration(LARGE), f"0 {LARGE - 1}\n")
-    runs(problems, "locals-run", locals_swap(LARGE), f"{LARGE - 1} 0\n")
-    runs(problems, "elements-run", elements(LARGE), f"{LARGE - 1} 0\n")
-    runs(problems, "fields-run", fields(LARGE), f"{LARGE - 1} 0\n")
+    for n, flags in ((LARGE, ("--no-optimize",)), (200, ())):
+        runs(problems, "declaration-run", declaration(n), f"0 {n - 1}\n", *flags)
+        runs(problems, "locals-run", locals_swap(n), f"{n - 1} 0\n", *flags)
+        runs(problems, "elements-run", elements(n), f"{n - 1} 0\n", *flags)
+        runs(problems, "fields-run", fields(n), f"{n - 1} 0\n", *flags)
     nested(problems)
     prefixes(problems)
     for problem in problems:

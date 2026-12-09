@@ -18,29 +18,33 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Chunked** · [`export let ChunkedDecoder = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/chunked.nra#L26)
+- **Chunked** · [`export const FramingFloor: int64 = 65536`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/chunked.nra#L24)
+  The framing a chunked body may always use, in bytes: 64 KiB. Since 0.3.1.
+- **Chunked** · [`export const FramingFactor: int64 = 8`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/chunked.nra#L27)
+  How many framing bytes a body may use per data byte, past `FramingFloor`. Since 0.3.1.
+- **Chunked** · [`export let ChunkedDecoder = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/chunked.nra#L35)
   An incremental decoder of one chunked body. After the last chunk and the trailer section, the decoder is done and further bytes, including those of the feed that finished it, are kept as the remainder (the next message on the connection). After an error every `feed` returns the same error. Tagged `.Final`, `.NotThreadSafe`.
-- **Chunked.ChunkedDecoder** · [`export let init = func`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/chunked.nra#L53)
+- **Chunked.ChunkedDecoder** · [`export let init = func`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/chunked.nra#L64)
   A decoder with the default limits.
-- **Chunked.ChunkedDecoder** · [`export let feed = func(bytes: uint8[list]) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/chunked.nra#L63)
+- **Chunked.ChunkedDecoder** · [`export let feed = func(bytes: uint8[list]) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/chunked.nra#L74)
   Decodes the next bytes of the body; Ok holds the data they completed, possibly empty. Tagged `.NoDiscard`.
-- **Chunked.ChunkedDecoder** · [`export let is_done = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/chunked.nra#L152)
+- **Chunked.ChunkedDecoder** · [`export let is_done = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/chunked.nra#L171)
   Whether the last chunk and the trailer section have been read.
-- **Chunked.ChunkedDecoder** · [`export let trailers = func -> http_headers.Headers`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/chunked.nra#L155)
+- **Chunked.ChunkedDecoder** · [`export let trailers = func -> http_headers.Headers`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/chunked.nra#L174)
   The trailer fields; empty until done.
-- **Chunked.ChunkedDecoder** · [`export let data_length = func -> int64`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/chunked.nra#L158)
+- **Chunked.ChunkedDecoder** · [`export let data_length = func -> int64`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/chunked.nra#L177)
   The data bytes decoded so far.
-- **Chunked.ChunkedDecoder** · [`export let remainder = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/chunked.nra#L162)
+- **Chunked.ChunkedDecoder** · [`export let remainder = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/chunked.nra#L181)
   The bytes received after the body, as a new list. Tagged `.NoDiscard`.
-- **Chunked.ChunkedDecoder** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/chunked.nra#L171)
+- **Chunked.ChunkedDecoder** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/chunked.nra#L190)
   The decoder's progress as text.
-- **Chunked** · [`export let encode_chunk = func(data: uint8[list]) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/chunked.nra#L248)
+- **Chunked** · [`export let encode_chunk = func(data: uint8[list]) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/chunked.nra#L267)
   One chunk holding `data`: its size in lowercase hex, CRLF, the data, CRLF. Empty data gives an empty list, since a zero-size chunk would end the body. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **Chunked** · [`export let last_chunk = func(trailer_fields: http_headers.Headers) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/chunked.nra#L266)
+- **Chunked** · [`export let last_chunk = func(trailer_fields: http_headers.Headers) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/chunked.nra#L285)
   The last chunk "0" CRLF, the trailer fields as "Name: value" CRLF lines, and the final CRLF. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **Chunked** · [`export let encode = func(data: uint8[list], chunk_size: int) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/chunked.nra#L279)
+- **Chunked** · [`export let encode = func(data: uint8[list], chunk_size: int) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/chunked.nra#L298)
   The whole chunked body of `data` in chunks of `chunk_size` bytes (the last may be shorter), then the last chunk with no trailer. Traps with "invalid argument: chunk_size" unless it is positive. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **Chunked** · [`export let decode = func(body: uint8[list], limits: wire.Limits) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/chunked.nra#L305)
+- **Chunked** · [`export let decode = func(body: uint8[list], limits: wire.Limits) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/chunked.nra#L324)
   The data of a complete chunked body. 400 when the body ends early or bytes follow it; other errors as `ChunkedDecoder.feed`. Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 

@@ -323,6 +323,7 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 - `WebSocket.close_with` waits for the peer's close frame at most 5 seconds (`CloseWait`) or 64 discarded messages (`CloseDrainLimit`), then closes the transport and fails with TimedOut; a peer that kept sending data kept it looping.
 - `Sse.Client.EventSourceClient` backs off from at least `MinBackoffBaseMillis` (100 ms) when backoff is on, and counts a stream that ends or fails before its first event as a failed attempt, so `max_attempts` and backoff stop a server that sends `retry: 0` and then answers 200 with nothing; `next` made thousands of fetches with no wait. `attempts` and `failures` stop at the largest int.
 - `Rpc.Metadata.add` and `add_binary` refuse with a Parse error the names a call sends itself (`grpc-*`, `content-type`, `te`, `user-agent`, the connection-specific fields and pseudo-headers; the new `is_reserved_name`), so custom metadata can no longer set `grpc-timeout` or add a second `grpc-status`. `Metadata.decode_binary` accepts at most two `=` and only padding that completes a group of four.
+- `Http.Chunked.ChunkedDecoder` answers 400 once a body's framing (chunk-size lines with their extensions, and each chunk's CRLF) passes 64 KiB or eight times its data, whichever is more (`FramingFloor`, `FramingFactor`), as the native fetch provider does; one-byte chunks with 4 KiB of extensions each made every data byte cost a long line of parsing.
 
 ### Known limitations
 

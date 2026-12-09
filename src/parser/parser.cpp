@@ -2049,15 +2049,29 @@ private:
                 while (!alternative.empty() && (alternative.back() == ' ' || alternative.back() == '\t' ||
                                                 alternative.back() == '\n' || alternative.back() == '\r'))
                     alternative.pop_back();
-                moved += "\n" + indentation + "    or " + alternative;
                 // The declaration's own lines, where nothing else stands on them.
                 auto remove_from = start;
                 while (remove_from > 0 && (text[remove_from - 1] == ' ' || text[remove_from - 1] == '\t')) --remove_from;
                 auto remove_to = to + 1;
                 while (remove_to < text.size() && (text[remove_to] == ' ' || text[remove_to] == '\t')) ++remove_to;
+                std::string comments;
                 if ((remove_from == 0 || text[remove_from - 1] == '\n') && remove_to < text.size() &&
                     text[remove_to] == '\n') {
                     ++remove_to;
+                    // The plain '//' lines directly above it move with it.
+                    while (remove_from > 0) {
+                        auto line = remove_from - 1;
+                        while (line > 0 && text[line - 1] != '\n') --line;
+                        auto content = std::string_view(text).substr(line, remove_from - 1 - line);
+                        while (!content.empty() && (content.front() == ' ' || content.front() == '\t'))
+                            content.remove_prefix(1);
+                        while (!content.empty() && (content.back() == ' ' || content.back() == '\t' ||
+                                                    content.back() == '\r'))
+                            content.remove_suffix(1);
+                        if (!content.starts_with("//") || content.starts_with("///")) break;
+                        comments.insert(0, "\n" + indentation + "    " + std::string(content));
+                        remove_from = line;
+                    }
                     // A blank line above and below, or above the body's
                     // ')': one of them goes too.
                     if (remove_from >= 2 && text[remove_from - 2] == '\n') {
@@ -2071,6 +2085,7 @@ private:
                     remove_to = to + 1;
                 }
                 edits.push_back({place(remove_from, remove_to - remove_from), ""});
+                moved += comments + "\n" + indentation + "    or " + alternative;
             }
             if (!moved.empty() && reason.empty()) {
                 edits.push_back({place(tokens_[head.semicolon].span.offset, 0), moved});

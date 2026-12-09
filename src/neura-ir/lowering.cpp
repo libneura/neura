@@ -646,7 +646,7 @@ private:
     // An argument that converts to its parameter's type only through a
     // conformance (E0584): a note with the fix that writes `as T`.
     IrNode implicit_conversion(SymbolId method, IrNode argument, const Expr& input, const IrType& target,
-                               const Context& context);
+                               const Context& context, const TypeSyntax* declared = nullptr);
     std::optional<std::string> written_type(const IrType& type, const Context& context, const Span& span);
     SymbolId select_overload(SymbolId group, const Expr& expr, std::size_t first,
                              const Substitution& replacements, Context& context, IrNode& call,
@@ -3556,8 +3556,35 @@ std::optional<std::string> Lowering::written_type(const IrType& type, const Cont
     case TypeKind::Float:
         return type.name;
     case TypeKind::Array:
-        if (auto element = written_type(type.arguments.front(), context, span)) return *element + "[]";
+    case TypeKind::List:
+        if (auto element = written_type(type.arguments.front(), context, span))
+            return *element + (type.kind == TypeKind::Array ? "[]" : "[list]");
         return std::nullopt;
+    case TypeKind::Tuple: {
+        if (type.arguments.empty()) return std::nullopt;
+        std::string text = "(";
+        for (std::size_t i = 0; i < type.arguments.size(); ++i) {
+            auto element = written_type(type.arguments[i], context, span);
+            if (!element) return std::nullopt;
+            text += (i ? ", " : "") + *element;
+        }
+        return text + (type.arguments.size() == 1 ? ",)" : ")");
+    }
+    case TypeKind::Callable: {
+        // A function value's type: `func(A, B) -> R`.
+        if (!is_function_value(type)) return std::nullopt;
+        std::string text = "func(";
+        for (std::size_t i = 0; i + 1 < type.arguments.size(); ++i) {
+            auto parameter = written_type(type.arguments[i], context, span);
+            if (!parameter) return std::nullopt;
+            text += (i ? ", " : "") + *parameter;
+        }
+        text += ")";
+        if (type.arguments.back().kind == TypeKind::Void) return text;
+        auto result = written_type(type.arguments.back(), context, span);
+        if (!result) return std::nullopt;
+        return text + " -> " + *result;
+    }
     case TypeKind::Object:
     case TypeKind::Enum:
         break;
@@ -3618,18 +3645,30 @@ std::optional<std::string> Lowering::written_type(const IrType& type, const Cont
 }
 
 IrNode Lowering::implicit_conversion(SymbolId method, IrNode argument, const Expr& input, const IrType& target,
-                                     const Context& context) {
-    auto typing = Diagnostic(input.span, "an argument is not converted implicitly; write 'as " + describe(target) + "'")
+                                     const Context& context, const TypeSyntax* declared) {
+    // The type as the parameter declares it, where that spelling names it
+    // at the argument too, or else as written_type spells it.
+    std::optional<std::string> written;
+    if (declared && declared->span.file == input.span.file) {
+        SpeculativeDiagnostics speculative(SpeculativeDiagnostics::Discard::All);
+        try {
+            if (type(*declared, context) == target) written = source_text(declared->span);
+        } catch (const Diagnostic&) {
+        }
+    }
+    if (!written) written = written_type(target, context, input.span);
+    const auto shown = written ? *written : describe(target);
+    auto typing = Diagnostic(input.span, "an argument is not converted implicitly; write 'as " + shown + "'")
                       .with_code("E0584");
-    typing.arg("target", describe(target));
-    if (const auto written = written_type(target, context, input.span)) {
+    typing.arg("target", shown);
+    if (written) {
         typing.arg("written", *written);
         if (!casts_without_parentheses(input)) typing.arg("parentheses", "yes");
     } else {
         typing.arg("declined", "the type " + describe(target) + " has no name that reaches it here");
     }
     auto* sink = DiagnosticSink::current();
-    if (!sink) throw typing.label("converts to " + describe(target) + " only through its Convertible conformance");
+    if (!sink) throw typing.label("converts to " + shown + " only through its Convertible conformance");
     report_typing(*sink, std::move(typing));
     return cast_call(method, std::move(argument), target, input.span);
 }
@@ -4476,9 +4515,15 @@ SymbolId Lowering::select_overload(SymbolId group, const Expr& expr, std::size_t
         reject_erasure(argument.type, selected->types[i], input.span);
         if (is_primitive_reference(selected->types[i]))
             argument = bind_written_reference(input, std::move(argument), selected->types[i]);
-        else if (selected->casts[i] != no_symbol)
-            argument = implicit_conversion(selected->casts[i], std::move(argument), input, selected->types[i], context);
-        else if (selected->types[i].kind == TypeKind::Any)
+        else if (selected->casts[i] != no_symbol) {
+            // The parameter as its declaration writes it.
+            const auto* declaration = entries_[selected->branch].declaration;
+            const auto index = maps.at(selected->branch).parameter[i];
+            const auto* declared = declaration && !leading && index < declaration->parameters.size()
+                ? &declaration->parameters[index].type : nullptr;
+            argument = implicit_conversion(selected->casts[i], std::move(argument), input, selected->types[i], context,
+                                           declared);
+        } else if (selected->types[i].kind == TypeKind::Any)
             argument = pack_any(std::move(argument), input.span);
         admitted.push_back(std::move(argument));
     }
@@ -5611,7 +5656,8 @@ IrNode Lowering::value(const Expr& expr, Context& context, const IrType* expecte
     if (expected) reject_erasure(result.type, *expected, expr.span);
     if (expected && call_argument && !assignable(result.type, *expected)) {
         if (const auto method = cast_method(result.type, *expected); method != no_symbol)
-            return implicit_conversion(method, std::move(result), expr, *expected, context);
+            return implicit_conversion(method, std::move(result), expr, *expected, context,
+                                       origin ? origin->syntax : nullptr);
     }
     if (expected && expr.byte_literal && expected->kind == TypeKind::Integer && !assignable(result.type, *expected)) {
         // A byte literal is a `byte` whatever the context; another integer

@@ -846,7 +846,8 @@ IrNode Lowering::argument_value(const Expr& expr, std::size_t index, const IrTyp
         reject_erasure(lowered.type, expected, expr.operands[index].span);
         if (!assignable(lowered.type, expected)) {
             if (const auto method = cast_method(lowered.type, expected); method != no_symbol)
-                return implicit_conversion(method, std::move(lowered), expr.operands[index], expected, context);
+                return implicit_conversion(method, std::move(lowered), expr.operands[index], expected, context,
+                                           origin ? origin->syntax : nullptr);
         }
         if (expected.kind == TypeKind::Any) return pack_any(std::move(lowered), expr.operands[index].span);
         require_type(lowered.type, expected, expr.operands[index].span);

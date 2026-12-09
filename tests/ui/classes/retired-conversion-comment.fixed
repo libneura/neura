@@ -1,0 +1,11 @@
+// The fix that merges later conversions into the first one's 'convert'
+// moves a plain comment above one of them with it.
+import { Convertible } from Std.Core.Convertible;
+
+let Reading = class implements Convertible<int64>, Convertible<string> (
+    let value: int64 = 0;
+
+    export let convert = func -> int64 => value
+        // The reading as text.
+        or func -> string => "reading " + value.to_string();
+);

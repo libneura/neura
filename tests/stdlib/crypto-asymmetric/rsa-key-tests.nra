@@ -2,6 +2,7 @@
 import Std.Crypto.Asymmetric.Rsa as rsa;
 import Std.Crypto.Asymmetric.RsaPkcs1v15 as rsa_pkcs1v15;
 import Std.Crypto.Asymmetric.RsaPss as rsa_pss;
+import Std.Crypto.Random.ChaCha20Drbg as drbg;
 import * from Std.Crypto.Algorithm;
 import Std.Encoding.Hex as hex;
 import Std.Test as test;
@@ -68,14 +69,23 @@ let RsaKeyTests = module (
         for (let i = 0; i < 32; i++) {
             salt.append(i as uint8);
         }
-        last early = new rsa_pss.RsaPssSigner(key, Algorithm.Sha256, 32);
+        last early = new rsa_pss.RsaPssSigner(key, Algorithm.Sha256, 32, new drbg.ChaCha20Drbg(salt_seed(1)));
         last before = test.assert_ok(early.sign_with_salt(message, salt));
         key.lock();
         test.assert_equal_string(hex.encode(before), hex.encode(test.assert_ok(early.sign_with_salt(message, salt))));
-        last late = new rsa_pss.RsaPssSigner(key, Algorithm.Sha256, 32);
+        last late = new rsa_pss.RsaPssSigner(key, Algorithm.Sha256, 32, new drbg.ChaCha20Drbg(salt_seed(2)));
         test.assert_equal_string(hex.encode(before), hex.encode(test.assert_ok(late.sign_with_salt(message, salt))));
         test.assert(new rsa_pss.RsaPssVerifier(key.public_key, Algorithm.Sha256, 32).verify(message, before));
         key.wipe();
         test.assert(key.is_wiped());
+    };
+
+    /// @brief A fixed generator seed, so the blinding factors (and the step counts) repeat run to run.
+    let salt_seed = func(value: uint8) -> uint8[list] {
+        let out: uint8[list] = new;
+        for (let i = 0; i < 32; i++) {
+            out.append(value);
+        }
+        return out;
     };
 );

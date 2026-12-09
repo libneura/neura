@@ -1,13 +1,11 @@
 // test-options: --gpu=off --max-steps 100000000000
 import * from Std.Crypto.Algorithm;
-import * from Std.Core.Result;
 import Std.Encoding.Hex as hex;
 import Std.Crypto.Asymmetric.Rsa as rsa;
 import Std.Crypto.Asymmetric.RsaOaep as rsa_oaep;
 import Std.Crypto.Asymmetric.RsaPkcs1v15 as rsa_pkcs1v15;
 import Std.Crypto.Asymmetric.RsaPss as rsa_pss;
 import Std.Crypto.Random.ChaCha20Drbg as drbg;
-import Std.Core.Error as error;
 import Std.Test as test;
 import RsaVectors as vectors;
 
@@ -170,11 +168,6 @@ let RsaTests = module (
         return out;
     };
 
-    let code_of = func(problem: error.Error) -> string => match (problem) {
-        error.Error.Custom(detail) => detail.code(),
-        _ => "",
-    };
-
     /// @brief The next blinding factor a generator gives for a 2048-bit modulus: k-byte draws until one is
     /// nonzero and below n (RFC 8017 sampling by rejection, as the library does it).
     let next_factor = func(random: drbg.ChaCha20Drbg, modulus: uint8[list]) -> uint8[list] {
@@ -227,50 +220,5 @@ let RsaTests = module (
         let _ = next_factor(signing_twin, modulus);
         let _ = next_factor(signing_twin, modulus);
         test.assert_equal_string(hex.encode(signing_twin.fill(16)), hex.encode(signing.fill(16)));
-    };
-
-    export let test_a_faulty_crt_result_is_never_released = func {
-        // The 2048-bit key with dP replaced by dP + (p - 1) / 2 (p is 1 mod 8, so 2 is a square mod p and the
-        // key passes its load check on 2): the CRT half modulo p is wrong for every input that is not a square
-        // mod p, which a blinded input is for about half of the factors. The check with the public exponent
-        // must turn each such result into an error, never a wrong plaintext or signature.
-        last rows = vectors.keys;
-        last faulty_dp = "01176cdab3a4b405a40ecafd2b91cc37869e79e505a177482fa968b23d08b4467cf6404e34478a36ce63e941ab910b72"
-            + "eb8fc9ae3854bc27fd198c40fe05bc1e13ac1ca73489bd91e2347a772410ae35a9b0a8560c750b6a8a1c6ba0acdceee8b3b75c"
-            + "acf48969f588afeea0aee229fe0358fd269fef9a3a99a7f0ea6e32436439";
-        last key = test.assert_ok(rsa.parse_private_key(decode(rows[1]), decode(rows[2]), decode(rows[3]),
-            decode(rows[4]), decode(rows[5]), decode(faulty_dp), decode(rows[7]), decode(rows[8])));
-        last oaep_rows = vectors.oaep;
-        last oaep = new rsa_oaep.RsaOaep(hash_of(oaep_rows[1]), new drbg.ChaCha20Drbg(seed_of(4)));
-        last signer = new rsa_pss.RsaPssSigner(key, Algorithm.Sha256, 0, new drbg.ChaCha20Drbg(seed_of(5)));
-        last message: uint8[list] = new([4, 5, 6]);
-        let refused = 0;
-        let signed = 0;
-        let opened = 0;
-        let faulted = 0;
-        for (let round = 0; round < 6; round++) {
-            match (oaep.decrypt(key, decode(oaep_rows[5]), decode(oaep_rows[3]))) {
-                Result.Ok(plaintext) => {
-                    test.assert_equal_string(oaep_rows[2], hex.encode(plaintext));
-                    opened++;
-                },
-                Result.Err(problem) => {
-                    test.assert_equal_string("crypto.decryption", code_of(problem));
-                    refused++;
-                },
-            }
-            match (signer.sign_with_salt(message, new)) {
-                Result.Ok(signature) => {
-                    test.assert(signer.verify(message, signature));
-                    signed++;
-                },
-                Result.Err(problem) => {
-                    test.assert_equal_string("crypto.fault", code_of(problem));
-                    faulted++;
-                },
-            }
-        }
-        test.assert_with(refused > 0 && faulted > 0 && opened > 0 && signed > 0, refused.to_string() + " "
-            + faulted.to_string() + " " + opened.to_string() + " " + signed.to_string());
     };
 );

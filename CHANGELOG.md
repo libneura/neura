@@ -204,6 +204,7 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 - `WebSocket.close` and `close_with` fail with TimedOut and close the transport when the peer's close frame does not come within 5 seconds or 64 data messages.
 - `EventSourceClient.failures` is cleared by a stream's first event rather than by its 200 response, and a stream that ends before any event counts as a failed attempt toward `max_attempts`.
 - `Metadata.add` with a reserved name such as `grpc-timeout` now fails; set the call's deadline or status through their own APIs.
+- `FlatBuffersWire` charges every `table_at`, `vector_at` and `string_at` against the buffer's budget, even for a field read before: a program that fetches the same field many times can now get a Parse error, and should keep the table, vector or string it got.
 
 ### Removed
 
@@ -324,6 +325,7 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 - `Sse.Client.EventSourceClient` backs off from at least `MinBackoffBaseMillis` (100 ms) when backoff is on, and counts a stream that ends or fails before its first event as a failed attempt, so `max_attempts` and backoff stop a server that sends `retry: 0` and then answers 200 with nothing; `next` made thousands of fetches with no wait. `attempts` and `failures` stop at the largest int.
 - `Rpc.Metadata.add` and `add_binary` refuse with a Parse error the names a call sends itself (`grpc-*`, `content-type`, `te`, `user-agent`, the connection-specific fields and pseudo-headers; the new `is_reserved_name`), so custom metadata can no longer set `grpc-timeout` or add a second `grpc-status`. `Metadata.decode_binary` accepts at most two `=` and only padding that completes a group of four.
 - `Http.Chunked.ChunkedDecoder` answers 400 once a body's framing (chunk-size lines with their extensions, and each chunk's CRLF) passes 64 KiB or eight times its data, whichever is more (`FramingFloor`, `FramingFactor`), as the native fetch provider does; one-byte chunks with 4 KiB of extensions each made every data byte cost a long line of parsing.
+- `Rpc.FlatBuffersWire` bounds the reads of a buffer: `root` gives them a shared `ReadBudget` of 64 nested tables and eight work units per buffer byte (at least 65,536), where each table, vector or string reached costs one unit and each byte a string or `to_bytes` copies one more, and past either a read is a Parse error. A buffer of a few hundred bytes whose tables share children made a reader, the gRPC `FlatBuffersCodec` included, visit millions of tables. `root_within` and `ReadBudget` set other limits.
 
 ### Known limitations
 

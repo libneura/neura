@@ -203,6 +203,7 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 - An HTTP/2 connection no longer sends HEADERS on a stream it has reset; `H2ServerStream.send_headers` then fails with the stream's error.
 - `WebSocket.close` and `close_with` fail with TimedOut and close the transport when the peer's close frame does not come within 5 seconds or 64 data messages.
 - `EventSourceClient.failures` is cleared by a stream's first event rather than by its 200 response, and a stream that ends before any event counts as a failed attempt toward `max_attempts`.
+- `Metadata.add` with a reserved name such as `grpc-timeout` now fails; set the call's deadline or status through their own APIs.
 
 ### Removed
 
@@ -321,6 +322,7 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 - A WebSocket server can refuse a cross-site request: the new `WebSocket.accept` form with a decision function gives the program the client's Origin, path, Host and headers before it accepts, and the documentation of `accept` says first that a server browsers reach must check Origin.
 - `WebSocket.close_with` waits for the peer's close frame at most 5 seconds (`CloseWait`) or 64 discarded messages (`CloseDrainLimit`), then closes the transport and fails with TimedOut; a peer that kept sending data kept it looping.
 - `Sse.Client.EventSourceClient` backs off from at least `MinBackoffBaseMillis` (100 ms) when backoff is on, and counts a stream that ends or fails before its first event as a failed attempt, so `max_attempts` and backoff stop a server that sends `retry: 0` and then answers 200 with nothing; `next` made thousands of fetches with no wait. `attempts` and `failures` stop at the largest int.
+- `Rpc.Metadata.add` and `add_binary` refuse with a Parse error the names a call sends itself (`grpc-*`, `content-type`, `te`, `user-agent`, the connection-specific fields and pseudo-headers; the new `is_reserved_name`), so custom metadata can no longer set `grpc-timeout` or add a second `grpc-status`. `Metadata.decode_binary` accepts at most two `=` and only padding that completes a group of four.
 
 ### Known limitations
 

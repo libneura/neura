@@ -9,10 +9,10 @@ Import `Std.Crypto.Pki.Transparency` to use this module. The [package specificat
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Transparency** · [`export let EntryType = enum (X509Entry, PrecertEntry)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/transparency.nra#L41)
+- **Transparency** · [`export const EntryType = enum (X509Entry, PrecertEntry)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/transparency.nra#L41)
   LogEntryType of RFC 6962, section 3.1. Since 0.3.0.
-- **Transparency** · [`export let SignedCertificateTimestamp = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/transparency.nra#L45)
-  One SignedCertificateTimestamp (version v1). Tagged `.Final`. Since 0.3.0.
+- **Transparency** · [`export const SignedCertificateTimestamp = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/transparency.nra#L45)
+  One SignedCertificateTimestamp (version v1). Since 0.3.0.
 - **Transparency.SignedCertificateTimestamp** · [`export last version: int`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/transparency.nra#L46)
 - **Transparency.SignedCertificateTimestamp** · [`export last log_id: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/transparency.nra#L48)
   The log's ID: SHA-256 of its public key's SubjectPublicKeyInfo.
@@ -26,26 +26,26 @@ The following public declarations are taken from the module source; each links t
 - **Transparency.SignedCertificateTimestamp** · [`export last signature: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/transparency.nra#L56)
 - **Transparency.SignedCertificateTimestamp** · [`export last encoded: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/transparency.nra#L58)
   The serialized SCT.
-- **Transparency.SignedCertificateTimestamp** · [`export let init = func(sct_version: int, id: uint8[list], time: uint64, ext: uint8[list], hash: int, sig_alg: int, sig: uint8[list], bytes: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/transparency.nra#L60)
-- **Transparency.SignedCertificateTimestamp** · [`export let algorithm = func -> Optional<AlgorithmIdentifier>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/transparency.nra#L73)
+- **Transparency.SignedCertificateTimestamp** · [`export const init = func(sct_version: int, id: uint8[list], time: uint64, ext: uint8[list], hash: int, sig_alg: int, sig: uint8[list], bytes: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/transparency.nra#L60)
+- **Transparency.SignedCertificateTimestamp** · [`export const algorithm = func -> Optional<AlgorithmIdentifier>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/transparency.nra#L73)
   The AlgorithmIdentifier of the signature, when RFC 6962 allows the pair.
-- **Transparency.SignedCertificateTimestamp** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/transparency.nra#L75)
-- **Transparency.SignedCertificateTimestamp** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/transparency.nra#L78)
-- **Transparency.SignedCertificateTimestamp** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/transparency.nra#L80)
-- **Transparency** · [`export let SignedTreeHead = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/transparency.nra#L86)
-  A signed tree head (the get-sth response of RFC 6962, section 4.3). Tagged `.Final`. Since 0.3.0.
+- **Transparency.SignedCertificateTimestamp** · [`export override const equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/transparency.nra#L75)
+- **Transparency.SignedCertificateTimestamp** · [`export override const hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/transparency.nra#L78)
+- **Transparency.SignedCertificateTimestamp** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/transparency.nra#L80)
+- **Transparency** · [`export const SignedTreeHead = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/transparency.nra#L86)
+  A signed tree head (the get-sth response of RFC 6962, section 4.3). Since 0.3.0.
 - **Transparency.SignedTreeHead** · [`export last tree_size: int64`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/transparency.nra#L87)
 - **Transparency.SignedTreeHead** · [`export last timestamp: uint64`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/transparency.nra#L88)
 - **Transparency.SignedTreeHead** · [`export last root_hash: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/transparency.nra#L89)
 - **Transparency.SignedTreeHead** · [`export last hash_algorithm: int`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/transparency.nra#L90)
 - **Transparency.SignedTreeHead** · [`export last signature_algorithm: int`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/transparency.nra#L91)
 - **Transparency.SignedTreeHead** · [`export last signature: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/transparency.nra#L92)
-- **Transparency.SignedTreeHead** · [`export let init = func(size: int64, time: uint64, root: uint8[list], hash: int, sig_alg: int, sig: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/transparency.nra#L94)
-- **Transparency.SignedTreeHead** · [`export let signed_data = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/transparency.nra#L104)
+- **Transparency.SignedTreeHead** · [`export const init = func(size: int64, time: uint64, root: uint8[list], hash: int, sig_alg: int, sig: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/transparency.nra#L94)
+- **Transparency.SignedTreeHead** · [`export const signed_data = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/transparency.nra#L104)
   The TreeHeadSignature input: version v1, tree_hash, timestamp, tree_size and the root.
-- **Transparency.SignedTreeHead** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/transparency.nra#L112)
-- **Transparency.SignedTreeHead** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/transparency.nra#L120)
-- **Transparency.SignedTreeHead** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/transparency.nra#L122)
+- **Transparency.SignedTreeHead** · [`export override const equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/transparency.nra#L112)
+- **Transparency.SignedTreeHead** · [`export override const hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/transparency.nra#L120)
+- **Transparency.SignedTreeHead** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/transparency.nra#L122)
 - **Transparency** · [`export let parse_list = func(bytes: uint8[list]) -> Result<SignedCertificateTimestamp[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/transparency.nra#L167)
   Reads a TLS SignedCertificateTimestampList: a 2-byte length, then SCTs each with a 2-byte length. The list and each SCT must be non-empty, and every length must fit. Tagged `.NoDiscard`. Since 0.3.0.
 - **Transparency** · [`export let parse_sct = func(bytes: uint8[list], offset: int) -> Result<SignedCertificateTimestamp>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/transparency.nra#L193)

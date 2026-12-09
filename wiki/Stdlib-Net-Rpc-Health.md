@@ -20,7 +20,7 @@ The following public declarations are taken from the module source; each links t
 
 - **Health** · [`export const ServiceName: string = "grpc.health.v1.Health"`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/health.nra#L28)
   The service name of the protocol.
-- **Health** · [`export let ServingStatus = enum (Unknown, Serving, NotServing, ServiceUnknown)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/health.nra#L31)
+- **Health** · [`export const ServingStatus = enum (Unknown, Serving, NotServing, ServiceUnknown)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/health.nra#L31)
   `HealthCheckResponse.ServingStatus`, numbered 0 to 3 in declaration order.
 - **Health** · [`export let number = func(value: ServingStatus) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/health.nra#L35)
   The proto number of a status. Tagged `.NoDiscard`.
@@ -38,43 +38,43 @@ The following public declarations are taken from the module source; each links t
   A `HealthCheckResponse` (field 1 omitted for UNKNOWN). Tagged `.NoDiscard`.
 - **Health** · [`export let decode_response = func(bytes: uint8[list]) -> Result<ServingStatus>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/health.nra#L101)
   The status of a `HealthCheckResponse`; unknown fields are skipped. Tagged `.NoDiscard`.
-- **Health** · [`export let Watcher = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/health.nra#L117)
-  A registered watcher of one service name. Tagged `.Final`.
-- **Health.Watcher** · [`export last id: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/health.nra#L119)
+- **Health** · [`export const Watcher = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/health.nra#L116)
+  A registered watcher of one service name.
+- **Health.Watcher** · [`export last id: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/health.nra#L118)
   The id `watch` returned.
-- **Health.Watcher** · [`export last service: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/health.nra#L121)
+- **Health.Watcher** · [`export last service: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/health.nra#L120)
   The watched name.
-- **Health.Watcher** · [`export let init = func(watcher_id: int, name: string, notify: func(ServingStatus) -> void)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/health.nra#L126)
+- **Health.Watcher** · [`export const init = func(watcher_id: int, name: string, notify: func(ServingStatus) -> void)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/health.nra#L125)
   A watcher with every part given.
-- **Health.Watcher** · [`export let report = func(value: ServingStatus)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/health.nra#L133)
+- **Health.Watcher** · [`export const report = func(value: ServingStatus)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/health.nra#L132)
   Reports `value`.
-- **Health.Watcher** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/health.nra#L136)
+- **Health.Watcher** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/health.nra#L135)
   The id and name.
-- **Health** · [`export let HealthService = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/health.nra#L141)
-  Serving statuses by service name, with watchers. Tagged `.Final`, `.NotThreadSafe`.
-- **Health.HealthService** · [`export let init = func`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/health.nra#L152)
+- **Health** · [`export const HealthService = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/health.nra#L140)
+  Serving statuses by service name, with watchers. Tagged `.NotThreadSafe`.
+- **Health.HealthService** · [`export const init = func`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/health.nra#L151)
   A registry with only the server entry `""` set to SERVING.
-- **Health.HealthService** · [`export let set_status = func(service: string, value: ServingStatus)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/health.nra#L158)
+- **Health.HealthService** · [`export const set_status = func(service: string, value: ServingStatus)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/health.nra#L157)
   Sets the status of `service` (registering it) and reports a change to its watchers.
-- **Health.HealthService** · [`export let clear_status = func(service: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/health.nra#L174)
+- **Health.HealthService** · [`export const clear_status = func(service: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/health.nra#L173)
   Unregisters `service`; its watchers see SERVICE_UNKNOWN.
-- **Health.HealthService** · [`export let shutdown = func`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/health.nra#L191)
+- **Health.HealthService** · [`export const shutdown = func`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/health.nra#L190)
   Marks every registered service NOT_SERVING, as a server does when it shuts down.
-- **Health.HealthService** · [`export let check = func(service: string) -> Result<ServingStatus>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/health.nra#L202)
+- **Health.HealthService** · [`export const check = func(service: string) -> Result<ServingStatus>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/health.nra#L201)
   The status of a registered `service`, or a NOT_FOUND status error. Tagged `.NoDiscard`.
-- **Health.HealthService** · [`export let watch = func(service: string, callback: func(ServingStatus) -> void) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/health.nra#L213)
+- **Health.HealthService** · [`export const watch = func(service: string, callback: func(ServingStatus) -> void) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/health.nra#L212)
   Reports the current status of `service` to `callback` at once (SERVICE_UNKNOWN when not registered), then every change; returns the watcher id.
-- **Health.HealthService** · [`export let cancel_watch = func(id: int) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/health.nra#L225)
+- **Health.HealthService** · [`export const cancel_watch = func(id: int) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/health.nra#L224)
   Removes a watcher; returns whether it existed.
-- **Health.HealthService** · [`export let check_handler = func -> Service<calls.RpcRequest, calls.RpcResponse>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/health.nra#L239)
+- **Health.HealthService** · [`export const check_handler = func -> Service<calls.RpcRequest, calls.RpcResponse>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/health.nra#L238)
   The `Check` handler: decodes the request, answers the status or NOT_FOUND. Tagged `.NoDiscard`.
-- **Health.HealthService** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/health.nra#L243)
+- **Health.HealthService** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/health.nra#L242)
   The number of registered names.
-- **Health** · [`export const WatchUnavailable: string = "Health.Watch is not implemented by this server, since a watch would " + "hold the connection's other calls while it runs: poll Check"`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/health.nra#L269)
+- **Health** · [`export const WatchUnavailable: string = "Health.Watch is not implemented by this server, since a watch would " + "hold the connection's other calls while it runs: poll Check"`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/health.nra#L268)
   Why this module's `Watch` answers UNIMPLEMENTED; the status message a client receives. Since 0.3.1.
-- **Health** · [`export let register = func(health: HealthService, server: grpc.GrpcServer)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/health.nra#L274)
+- **Health** · [`export let register = func(health: HealthService, server: grpc.GrpcServer)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/health.nra#L273)
   Installs the `Check` method of `health` on `server`, and `Watch`, which answers UNIMPLEMENTED with `WatchUnavailable` in this release.
-- **Health** · [`export let check_remote = func(channel: grpc.GrpcChannel, service: string, budget: optional.Optional<Duration>) -> Result<ServingStatus>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/health.nra#L285)
+- **Health** · [`export let check_remote = func(channel: grpc.GrpcChannel, service: string, budget: optional.Optional<Duration>) -> Result<ServingStatus>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/health.nra#L284)
   Calls `Check` for `service` over `channel`. Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 

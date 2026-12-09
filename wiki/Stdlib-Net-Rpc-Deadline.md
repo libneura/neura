@@ -18,35 +18,35 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Deadline** · [`export let Deadline = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/deadline.nra#L23)
-  A deadline as a monotonic reading of a clock. Tagged `.Final`.
-- **Deadline.Deadline** · [`export last at: Duration`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/deadline.nra#L25)
+- **Deadline** · [`export const Deadline = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/deadline.nra#L22)
+  A deadline as a monotonic reading of a clock.
+- **Deadline.Deadline** · [`export last at: Duration`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/deadline.nra#L24)
   The monotonic reading at which the deadline passes.
-- **Deadline.Deadline** · [`export let init = func(when: Duration)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/deadline.nra#L28)
+- **Deadline.Deadline** · [`export const init = func(when: Duration)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/deadline.nra#L27)
   A deadline at monotonic reading `when`.
-- **Deadline.Deadline** · [`export let remaining = func(clock: Clock) -> Result<Duration>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/deadline.nra#L34)
+- **Deadline.Deadline** · [`export const remaining = func(clock: Clock) -> Result<Duration>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/deadline.nra#L33)
   The time left on `clock`: zero or negative once passed. Tagged `.NoDiscard`.
-- **Deadline.Deadline** · [`export let is_expired = func(clock: Clock) -> Result<bool>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/deadline.nra#L38)
+- **Deadline.Deadline** · [`export const is_expired = func(clock: Clock) -> Result<bool>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/deadline.nra#L37)
   Whether the deadline has passed on `clock`. Tagged `.NoDiscard`.
-- **Deadline.Deadline** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/deadline.nra#L44)
+- **Deadline.Deadline** · [`export override const equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/deadline.nra#L43)
   Equal when the readings are.
-- **Deadline.Deadline** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/deadline.nra#L52)
+- **Deadline.Deadline** · [`export override const hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/deadline.nra#L51)
   The reading's hash.
-- **Deadline.Deadline** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/deadline.nra#L55)
+- **Deadline.Deadline** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/deadline.nra#L54)
   `Deadline(at ...)`.
-- **Deadline** · [`export let after = func(clock: Clock, budget: Duration) -> Result<Deadline>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/deadline.nra#L60)
+- **Deadline** · [`export let after = func(clock: Clock, budget: Duration) -> Result<Deadline>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/deadline.nra#L59)
   The deadline `budget` after now on `clock`. Tagged `.NoDiscard`.
-- **Deadline** · [`export let of_request = func(clock: Clock, request: calls.RpcRequest) -> Result<optional.Optional<Deadline>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/deadline.nra#L65)
+- **Deadline** · [`export let of_request = func(clock: Clock, request: calls.RpcRequest) -> Result<optional.Optional<Deadline>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/deadline.nra#L64)
   The deadline of an incoming request: its timeout after now, or `None` without a timeout. Tagged `.NoDiscard`.
-- **Deadline** · [`export let DeadlineFilter = class implements SimpleFilter<calls.RpcRequest, calls.RpcResponse>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/deadline.nra#L78)
-  Propagates a deadline to the calls it filters. Before a call: when the deadline has passed it fails with DEADLINE_EXCEEDED without calling the next service; otherwise the request goes on with timeout `min(request timeout, remaining)`. After a call that returns once the deadline has passed, the result is replaced by DEADLINE_EXCEEDED. Tagged `.Final`.
-- **Deadline.DeadlineFilter** · [`export last deadline: Deadline`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/deadline.nra#L82)
+- **Deadline** · [`export const DeadlineFilter = class implements SimpleFilter<calls.RpcRequest, calls.RpcResponse>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/deadline.nra#L76)
+  Propagates a deadline to the calls it filters. Before a call: when the deadline has passed it fails with DEADLINE_EXCEEDED without calling the next service; otherwise the request goes on with timeout `min(request timeout, remaining)`. After a call that returns once the deadline has passed, the result is replaced by DEADLINE_EXCEEDED.
+- **Deadline.DeadlineFilter** · [`export last deadline: Deadline`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/deadline.nra#L80)
   The deadline of the enclosing work.
-- **Deadline.DeadlineFilter** · [`export let init = func(time: Clock, limit: Deadline)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/deadline.nra#L85)
+- **Deadline.DeadlineFilter** · [`export const init = func(time: Clock, limit: Deadline)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/deadline.nra#L83)
   A filter for `limit` on `time`.
-- **Deadline.DeadlineFilter** · [`export let apply = func(request: calls.RpcRequest, next: Service<calls.RpcRequest, calls.RpcResponse>) -> Result<calls.RpcResponse>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/deadline.nra#L91)
+- **Deadline.DeadlineFilter** · [`export const apply = func(request: calls.RpcRequest, next: Service<calls.RpcRequest, calls.RpcResponse>) -> Result<calls.RpcResponse>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/deadline.nra#L89)
   Checks the budget, forwards with the remaining timeout, and checks again after the call.
-- **Deadline.DeadlineFilter** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/deadline.nra#L111)
+- **Deadline.DeadlineFilter** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/deadline.nra#L109)
   The deadline.
 <!-- END SOURCE API -->
 

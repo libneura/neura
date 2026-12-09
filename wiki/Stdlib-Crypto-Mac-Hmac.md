@@ -17,18 +17,18 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Hmac** · [`export let Hmac = class<H: StreamingDigest<H>> implements Authenticator`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/mac/hmac.nra#L15)
-  HMAC with the digest H, such as `Hmac<Sha256>`. A key longer than H's block is hashed first; a shorter one is padded with zeros. The policy is checked for HMAC and for H. Tagged `.Final`. Since 0.3.0.
-- **Hmac.Hmac** · [`export let init = func(key: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/mac/hmac.nra#L23)
+- **Hmac** · [`export const Hmac = class<H: StreamingDigest<H>> implements Authenticator`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/mac/hmac.nra#L15)
+  HMAC with the digest H, such as `Hmac<Sha256>`. A key longer than H's block is hashed first; a shorter one is padded with zeros. The policy is checked for HMAC and for H. Since 0.3.0.
+- **Hmac.Hmac** · [`export const init = func(key: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/mac/hmac.nra#L23)
   Keys the MAC. The caller may wipe its key afterwards.
-- **Hmac.Hmac** · [`export let algorithm = func -> Algorithm`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/mac/hmac.nra#L44)
+- **Hmac.Hmac** · [`export const algorithm = func -> Algorithm`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/mac/hmac.nra#L44)
   `Algorithm.Hmac`.
-- **Hmac.Hmac** · [`export let tag_length = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/mac/hmac.nra#L47)
+- **Hmac.Hmac** · [`export const tag_length = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/mac/hmac.nra#L47)
   H's output length.
-- **Hmac.Hmac** · [`export let update = func(bytes: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/mac/hmac.nra#L49)
-- **Hmac.Hmac** · [`export let finish = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/mac/hmac.nra#L56)
-- **Hmac.Hmac** · [`export let verify = func(tag: uint8[list]) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/mac/hmac.nra#L68)
-- **Hmac.Hmac** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/mac/hmac.nra#L70)
+- **Hmac.Hmac** · [`export const update = func(bytes: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/mac/hmac.nra#L49)
+- **Hmac.Hmac** · [`export const finish = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/mac/hmac.nra#L56)
+- **Hmac.Hmac** · [`export const verify = func(tag: uint8[list]) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/mac/hmac.nra#L68)
+- **Hmac.Hmac** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/mac/hmac.nra#L70)
 - **Hmac** · [`export let mac = func<H: StreamingDigest<H>>(key: uint8[list], message: uint8[list]) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/mac/hmac.nra#L75)
   The HMAC tag of the message under the key. Tagged `.NoDiscard`. Since 0.3.0.
 - **Hmac** · [`export let verify = func<H: StreamingDigest<H>>(key: uint8[list], message: uint8[list], tag: uint8[list]) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/mac/hmac.nra#L83)

@@ -17,18 +17,18 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **AesCmac** · [`export let AesCmac = class implements Authenticator`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/mac/aes-cmac.nra#L26)
-  AES-CMAC under a 16-, 24- or 32-byte key, with a 16-byte tag. Tagged `.Final`. Since 0.3.0.
-- **AesCmac.AesCmac** · [`export let init = func(key: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/mac/aes-cmac.nra#L35)
+- **AesCmac** · [`export const AesCmac = class implements Authenticator`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/mac/aes-cmac.nra#L26)
+  AES-CMAC under a 16-, 24- or 32-byte key, with a 16-byte tag. Since 0.3.0.
+- **AesCmac.AesCmac** · [`export const init = func(key: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/mac/aes-cmac.nra#L35)
   Keys the MAC; a key of another length traps.
-- **AesCmac.AesCmac** · [`export let algorithm = func -> Algorithm`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/mac/aes-cmac.nra#L44)
+- **AesCmac.AesCmac** · [`export const algorithm = func -> Algorithm`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/mac/aes-cmac.nra#L44)
   `Algorithm.AesCmac`.
-- **AesCmac.AesCmac** · [`export let tag_length = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/mac/aes-cmac.nra#L46)
+- **AesCmac.AesCmac** · [`export const tag_length = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/mac/aes-cmac.nra#L46)
   16.
-- **AesCmac.AesCmac** · [`export let update = func(bytes: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/mac/aes-cmac.nra#L48)
-- **AesCmac.AesCmac** · [`export let finish = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/mac/aes-cmac.nra#L62)
-- **AesCmac.AesCmac** · [`export let verify = func(tag: uint8[list]) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/mac/aes-cmac.nra#L81)
-- **AesCmac.AesCmac** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/mac/aes-cmac.nra#L83)
+- **AesCmac.AesCmac** · [`export const update = func(bytes: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/mac/aes-cmac.nra#L48)
+- **AesCmac.AesCmac** · [`export const finish = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/mac/aes-cmac.nra#L62)
+- **AesCmac.AesCmac** · [`export const verify = func(tag: uint8[list]) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/mac/aes-cmac.nra#L81)
+- **AesCmac.AesCmac** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/mac/aes-cmac.nra#L83)
 - **AesCmac** · [`export let mac = func(key: uint8[list], message: uint8[list]) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/mac/aes-cmac.nra#L88)
   The 16-byte AES-CMAC tag of the message under the key. Tagged `.NoDiscard`. Since 0.3.0.
 <!-- END SOURCE API -->

@@ -9,47 +9,47 @@ Import `Std.Crypto.Enclave.Nitro` to use this module. The [package specification
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Nitro** · [`export let Measurement = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/nitro.nra#L53)
-  A numbered SHA-384 PCR measurement. Tagged `.Final`. Since 0.3.0.
+- **Nitro** · [`export const Measurement = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/nitro.nra#L53)
+  A numbered SHA-384 PCR measurement. Since 0.3.0.
 - **Nitro.Measurement** · [`export last index: int`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/nitro.nra#L57)
   The PCR number from 0 to 31. Since 0.3.0.
-- **Nitro.Measurement** · [`export let init = func(register: int, bytes: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/nitro.nra#L63)
+- **Nitro.Measurement** · [`export const init = func(register: int, bytes: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/nitro.nra#L63)
   Copies a 48-byte measurement. A wrong index or length traps. Since 0.3.0.
-- **Nitro.Measurement** · [`export let to_bytes = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/nitro.nra#L74)
+- **Nitro.Measurement** · [`export const to_bytes = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/nitro.nra#L74)
   A copy of the SHA-384 value. Tagged `.NoDiscard`. Since 0.3.0.
-- **Nitro.Measurement** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/nitro.nra#L79)
+- **Nitro.Measurement** · [`export override const equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/nitro.nra#L79)
   Whether the PCR numbers and measurements match. Since 0.3.0.
-- **Nitro.Measurement** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/nitro.nra#L89)
+- **Nitro.Measurement** · [`export override const hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/nitro.nra#L89)
   A hash of the index and contents. Since 0.3.0.
-- **Nitro.Measurement** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/nitro.nra#L94)
+- **Nitro.Measurement** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/nitro.nra#L94)
   The PCR index. Since 0.3.0.
-- **Nitro** · [`export let Document = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/nitro.nra#L100)
-  The decoded, signed claims. Use verify to authenticate and check the caller's policy. Tagged `.Final`. Since 0.3.0.
+- **Nitro** · [`export const Document = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/nitro.nra#L100)
+  The decoded, signed claims. Use verify to authenticate and check the caller's policy. Since 0.3.0.
 - **Nitro.Document** · [`export last module_id: string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/nitro.nra#L104)
   The issuing Nitro hypervisor module. Since 0.3.0.
 - **Nitro.Document** · [`export last timestamp_millis: uint64`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/nitro.nra#L108)
   Signed issuance time in milliseconds after the Unix epoch. Since 0.3.0.
-- **Nitro.Document** · [`export let init = func(module_name: string, timestamp: uint64, pcrs: Measurement[list], nonce_bytes, user_bytes, key_bytes: Optional<uint8[list]>, cert, report: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/nitro.nra#L119)
+- **Nitro.Document** · [`export const init = func(module_name: string, timestamp: uint64, pcrs: Measurement[list], nonce_bytes, user_bytes, key_bytes: Optional<uint8[list]>, cert, report: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/nitro.nra#L119)
   Records parsed evidence. Construction alone establishes no trust in the claims. Since 0.3.0.
-- **Nitro.Document** · [`export let pcr = func(index: int) -> Optional<Measurement>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/nitro.nra#L138)
+- **Nitro.Document** · [`export const pcr = func(index: int) -> Optional<Measurement>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/nitro.nra#L138)
   A PCR by index when the report includes it. Tagged `.NoDiscard`. Since 0.3.0.
-- **Nitro.Document** · [`export let pcrs = func -> Measurement[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/nitro.nra#L150)
+- **Nitro.Document** · [`export const pcrs = func -> Measurement[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/nitro.nra#L150)
   A copy of the register list. Tagged `.NoDiscard`. Since 0.3.0.
-- **Nitro.Document** · [`export let nonce = func -> Optional<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/nitro.nra#L161)
+- **Nitro.Document** · [`export const nonce = func -> Optional<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/nitro.nra#L161)
   A copy of the optional challenge nonce. Tagged `.NoDiscard`. Since 0.3.0.
-- **Nitro.Document** · [`export let user_data = func -> Optional<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/nitro.nra#L166)
+- **Nitro.Document** · [`export const user_data = func -> Optional<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/nitro.nra#L166)
   A copy of optional signed application data. Tagged `.NoDiscard`. Since 0.3.0.
-- **Nitro.Document** · [`export let public_key = func -> Optional<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/nitro.nra#L171)
+- **Nitro.Document** · [`export const public_key = func -> Optional<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/nitro.nra#L171)
   A copy of the optional application public key. Tagged `.NoDiscard`. Since 0.3.0.
-- **Nitro.Document** · [`export let certificate_der = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/nitro.nra#L176)
+- **Nitro.Document** · [`export const certificate_der = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/nitro.nra#L176)
   A copy of the infrastructure signing certificate in DER. Tagged `.NoDiscard`. Since 0.3.0.
-- **Nitro.Document** · [`export let to_bytes = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/nitro.nra#L181)
+- **Nitro.Document** · [`export const to_bytes = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/nitro.nra#L181)
   A copy of the original encoded report. Tagged `.NoDiscard`. Since 0.3.0.
-- **Nitro.Document** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/nitro.nra#L186)
+- **Nitro.Document** · [`export override const equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/nitro.nra#L186)
   Whether the encodings match. Since 0.3.0.
-- **Nitro.Document** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/nitro.nra#L196)
+- **Nitro.Document** · [`export override const hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/nitro.nra#L196)
   A hash of the original encoding. Since 0.3.0.
-- **Nitro.Document** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/nitro.nra#L201)
+- **Nitro.Document** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/nitro.nra#L201)
   A fixed name for the decoded evidence. Since 0.3.0.
 - **Nitro** · [`export let parse = func(report: uint8[list]) -> Result<Document>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/nitro.nra#L450)
   Parses a Nitro report without authenticating its claims. Accepts the optional COSE tag 18, accepts a bounded break-terminated claim map, and caps the report at 32 KiB, CA bundle at eight certificates, and individual DER and optional binary fields at 1024 bytes. Unrecognized or repeated claims fail. Tagged `.NoDiscard`. Since 0.3.0.

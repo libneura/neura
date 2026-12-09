@@ -17,7 +17,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Result** · [`export let Result = enum<T> (Ok(T), Err(Error))`](https://github.com/libneura/neura/blob/main/stdlib/std/core/result.nra#L13)
+- **Result** · [`export const Result = enum<T> (Ok(T), Err(Error))`](https://github.com/libneura/neura/blob/main/stdlib/std/core/result.nra#L13)
   Represents a successful payload (Ok) or an expected failure (Err). Since 0.1.0.
 - **Result** · [`export let is_ok = func<T>(r: Result<T>) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/result.nra#L16)
   Reports whether the result holds a success payload.
@@ -489,7 +489,7 @@ The value types are `#Immutable` classes with `compare_to`, `equals`, `hash_code
 - `LocalDateTime`: a `LocalDate` and a `LocalTime`, the read-only fields `date` and `time`. `plus(Duration)` carries into the date. `at_offset(offset) → Instant`. Text form: the date, `T`, the time.
 - `ZoneOffset`: total seconds from -64,800 through 64,800, the read-only field `total_seconds`. The constant `Utc`, `of_hours_minutes`, text form `Z` or `±HH:MM`.
 
-A read-only field is an exported `last` field (an `is_running` with a get-only [accessor](Types#accessors)): code outside the class reads it as `date.year` and cannot assign it. The value classes are `#Final`, and `#NoDiscard`, so a call whose result is dropped, such as `instant.plus(span);`, warns ([Tags](Tags)).
+A read-only field is an exported `last` field (an `is_running` with a get-only [accessor](Types#accessors)): code outside the class reads it as `date.year` and cannot assign it. The value classes are `const`, and `#NoDiscard`, so a call whose result is dropped, such as `instant.plus(span);`, warns ([Tags](Tags)).
 
 There is no time zone database, no named zones, and no daylight-saving rules. Conversions between instants and local times take an explicit `ZoneOffset`. The ISO forms above are the only text forms.
 

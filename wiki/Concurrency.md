@@ -223,7 +223,7 @@ A payload enum that holds itself, directly or through tuples and other enums, is
 import Std.Core.Error as error;
 import Std.Concurrent.Channel as channels;
 
-let report = func(failure: error.Error, failures: channels.Sender<error.PortableError>) {
+const report = func(failure: error.Error, failures: channels.Sender<error.PortableError>) {
     failures.send(error.to_portable(failure));
 };
 ```
@@ -533,7 +533,7 @@ synchronized let Tally = class (
     let note = func {};
 );
 
-let contribute = func(tally: Tally) -> int64 => tally.add_twice(25);
+const contribute = func(tally: Tally) -> int64 => tally.add_twice(25);
 
 let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
@@ -600,7 +600,7 @@ This shares no program state. Every operation on a handle is a host request, whi
 - **One pending operation per direction.** A resource takes at most one waiting operation of each kind at a time: for QUIC, one `accept` per endpoint, one `accept` of a stream per connection, and on each stream one read and one write. Another one fails at once with the Custom error `quic.busy` and is never queued, so the order of completions never depends on a hidden queue. Different streams, and a read and a write on one stream, run concurrently. A started operation (`Std.Net.Quic.QuicPending`, section 6.1) holds its direction from its start until the provider has answered it, not until the program waits for it: a read, started or not, beside a started read still in flight fails with `quic.busy`, and a cancelled or abandoned one frees it when the provider settles the cancellation. The cancel reaches the provider at the next scheduling point (it is a `Cancel` event of the driver), and the provider settles it at once, so once `wait()` has returned `Cancelled` the direction is free; an operation started after `cancel()` or `abandon()` but before a scheduling point can still fail with `quic.busy`, depending on where the quantum ends. A TCP stream's started write (`Std.Net.TcpPending`) holds the writing direction longer, until the program has waited for it: the count it sent is part of that answer, and a write, or the end that `shutdown_write` sends, after an unknown count would leave the peer a byte stream with a gap. Abandoning it ends the writing direction for good.
 - **Closing.** Any task may close a resource. Afterwards every operation on it, by any task and through any copy of the handle, fails with `IoErrorKind.Closed`, including operations already waiting, whose tasks wake with that error. The host never gives a closed resource's identifier to a later resource, so a stale handle cannot reach one.
 - **When a connection is serviced.** A live QUIC connection sends what its writes left in OpenSSL's buffers, sends acknowledgments and keeps its timers running while the program computes, in an image with tasks or without: while the provider holds an endpoint or a connection, the driver runs the program in slices of steps and processes the connections' events between them ([NVM](NVM#host-services)). A slice changes no scheduling decision, tick or trace (section 10.2), so the same program records the same trace whether or not its connections were serviced. Not serviced: the inside of a kernel or of a joined parallel item, a blocking synchronous host call, a run under the shadow oracle (`NEURA_TIER_CHECK=2`), which services only at driver checks, and a debugger launch. `close` waits until the connection has sent its data and terminated or its timeout passed, and the end of the run closes every connection still open the same way, within two seconds.
-- **The QUIC handles.** `QuicEndpoint`, `QuicConnection` and `QuicStream` are `#Final` and `#Immutable`, with fields of transferable types. Their default timeout is fixed when they are created, from `QuicConfig.read_timeout`, and each waiting operation has a form that takes its own timeout: an overload, or for `QuicEndpoint`, whose `accept` implements `Listener`, `accept_within`. Only the library can create them: their constructors are `.Internal` (`E0911` outside the library) and take a seal that no program can import.
+- **The QUIC handles.** `QuicEndpoint`, `QuicConnection` and `QuicStream` are `const` and `#Immutable`, with fields of transferable types. Their default timeout is fixed when they are created, from `QuicConfig.read_timeout`, and each waiting operation has a form that takes its own timeout: an overload, or for `QuicEndpoint`, whose `accept` implements `Listener`, `accept_within`. Only the library can create them: their constructors are `.Internal` (`E0911` outside the library) and take a seal that no program can import.
 
 ### 8.4 Accepted connections: a single-owner hand-off
 

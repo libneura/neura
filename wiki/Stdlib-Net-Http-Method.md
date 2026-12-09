@@ -18,7 +18,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Method** · [`export let HttpMethod = enum (Get, Head, Post, Put, Delete, Connect, Options, Trace, Patch, Extension(string))`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/method.nra#L12)
+- **Method** · [`export const HttpMethod = enum (Get, Head, Post, Put, Delete, Connect, Options, Trace, Patch, Extension(string))`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/method.nra#L12)
   A request method.
 - **Method** · [`export let parse = func(text: string) -> Optional<HttpMethod>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/method.nra#L16)
   The method named by `text` (exact case), or None when `text` is not a token. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.

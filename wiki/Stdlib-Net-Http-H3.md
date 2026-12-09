@@ -78,53 +78,53 @@ The following public declarations are taken from the module source; each links t
   H3_CONNECT_ERROR, 0x010f.
 - **H3** · [`export const ErrorVersionFallback: uint64 = 272`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L83)
   H3_VERSION_FALLBACK, 0x0110.
-- **H3** · [`export let Decoded = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L87)
-  A decoded value and the offset just after it. Tagged `.Final`, `.Immutable`, `.ThreadSafe`.
+- **H3** · [`export const Decoded = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L87)
+  A decoded value and the offset just after it. Tagged `.Immutable`, `.ThreadSafe`.
 - **H3.Decoded** · [`export last value: uint64`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L89)
   The value.
 - **H3.Decoded** · [`export last next: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L91)
   The offset of the first byte after the value.
-- **H3.Decoded** · [`export let init = func(decoded: uint64, after: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L94)
+- **H3.Decoded** · [`export const init = func(decoded: uint64, after: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L94)
   Stores the value and the offset.
-- **H3.Decoded** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L100)
+- **H3.Decoded** · [`export override const equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L100)
   Equal values and offsets.
-- **H3.Decoded** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L108)
+- **H3.Decoded** · [`export override const hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L108)
   Combines the value and the offset.
-- **H3.Decoded** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L113)
+- **H3.Decoded** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L113)
   "value@next".
-- **H3** · [`export let FrameHeader = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L118)
-  A frame header: the type and the payload length, and the offset of the payload. Tagged `.Final`, `.Immutable`, `.ThreadSafe`.
+- **H3** · [`export const FrameHeader = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L118)
+  A frame header: the type and the payload length, and the offset of the payload. Tagged `.Immutable`, `.ThreadSafe`.
 - **H3.FrameHeader** · [`export last frame_type: uint64`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L120)
   The frame type.
 - **H3.FrameHeader** · [`export last length: uint64`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L122)
   The payload length in bytes.
 - **H3.FrameHeader** · [`export last payload_offset: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L124)
   The offset of the first payload byte.
-- **H3.FrameHeader** · [`export let init = func(kind: uint64, size: uint64, offset: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L127)
+- **H3.FrameHeader** · [`export const init = func(kind: uint64, size: uint64, offset: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L127)
   Stores the fields.
-- **H3.FrameHeader** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L134)
+- **H3.FrameHeader** · [`export override const equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L134)
   Equal fields.
-- **H3.FrameHeader** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L142)
+- **H3.FrameHeader** · [`export override const hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L142)
   Combines the fields.
-- **H3.FrameHeader** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L145)
+- **H3.FrameHeader** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L145)
   The fields by name.
-- **H3** · [`export let Settings = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L152)
-  The identifiers and values of a SETTINGS frame, in order. Tagged `.Final`, `.NotThreadSafe`.
+- **H3** · [`export const Settings = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L152)
+  The identifiers and values of a SETTINGS frame, in order. Tagged `.NotThreadSafe`.
 - **H3.Settings** · [`export last ids: uint64[list] = new`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L154)
   The identifiers.
 - **H3.Settings** · [`export last values: uint64[list] = new`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L156)
   The values, parallel to `ids`.
-- **H3.Settings** · [`export let init = func`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L159)
+- **H3.Settings** · [`export const init = func`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L159)
   An empty list.
-- **H3.Settings** · [`export let add = func(id: uint64, value: uint64)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L163)
+- **H3.Settings** · [`export const add = func(id: uint64, value: uint64)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L163)
   Appends a setting.
-- **H3.Settings** · [`export let get_or = func(id: uint64, fallback: uint64) -> uint64`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L169)
+- **H3.Settings** · [`export const get_or = func(id: uint64, fallback: uint64) -> uint64`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L169)
   The value of `id`, or `fallback` when absent.
-- **H3.Settings** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L179)
+- **H3.Settings** · [`export override const equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L179)
   Equal settings in the same order.
-- **H3.Settings** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L187)
+- **H3.Settings** · [`export override const hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L187)
   The hash of the text form.
-- **H3.Settings** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L190)
+- **H3.Settings** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L190)
   "Settings{id=value, ...}".
 - **H3** · [`export let encode_varint = func(value: uint64) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L205)
   The shortest encoding of `value` (RFC 9000 section 16): 1, 2, 4 or 8 bytes with the length in the two high bits. Traps with "invalid argument: varint out of range" above 2^62 - 1. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
@@ -144,17 +144,17 @@ The following public declarations are taken from the module source; each links t
   Whether `id` is an HTTP/2 setting identifier reserved in HTTP/3 (section 11.2.2). Tagged `.Pure`, `.ThreadSafe`.
 - **H3** · [`export let is_grease = func(value: uint64) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L314)
   Whether `value` has the form 0x1f * N + 0x21 used for reserved ("grease") types, settings and error codes (sections 6.2.3, 7.2.8, 7.2.4.1, 8.1). Tagged `.Pure`, `.ThreadSafe`.
-- **H3** · [`export let H3Connection = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L318)
-  An HTTP/3 connection descriptor whose transport operations currently return `Io(Unsupported)`. Tagged `.Final`, `.NotThreadSafe`.
+- **H3** · [`export const H3Connection = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L318)
+  An HTTP/3 connection descriptor whose transport operations currently return `Io(Unsupported)`. Tagged `.NotThreadSafe`.
 - **H3.H3Connection** · [`export last authority: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L320)
   The authority recorded by the descriptor.
-- **H3.H3Connection** · [`export let init = func(target: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L323)
+- **H3.H3Connection** · [`export const init = func(target: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L323)
   Records an authority only; this value owns no native connection.
-- **H3.H3Connection** · [`export let send_frame = func(stream_id: uint64, frame_type: uint64, payload: uint8[list]) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L330)
+- **H3.H3Connection** · [`export const send_frame = func(stream_id: uint64, frame_type: uint64, payload: uint8[list]) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L330)
   Returns `Io(Unsupported)` because general HTTP/3 QUIC stream I/O is unavailable. Tagged `.NoDiscard`. Since 0.3.1.
-- **H3.H3Connection** · [`export let close = func(error_code: uint64) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L336)
+- **H3.H3Connection** · [`export const close = func(error_code: uint64) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L336)
   Returns `Io(Unsupported)` because this value owns no native QUIC connection to close. Tagged `.NoDiscard`. Since 0.3.1.
-- **H3.H3Connection** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L340)
+- **H3.H3Connection** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L340)
   The authority.
 - **H3** · [`export let connect = func(authority: string, settings: Settings) -> Result<H3Connection>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L348)
   Returns `Io(Unsupported)` because HTTP/3 connection establishment, control streams and QPACK state are unavailable. The DNS-over-QUIC provider is not a general HTTP/3 transport. No connection is opened and no request leaves the process. Tagged `.NoDiscard`. Since 0.3.1.

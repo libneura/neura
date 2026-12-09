@@ -17,8 +17,8 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Phc** · [`export let PhcString = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/kdf/phc.nra#L22)
-  One parsed or built PHC string. A version of -1 means none; an empty salt or hash means the field is absent (a hash needs a salt). `to_string` gives the canonical encoding, which is also what `equals` and `hash_code` compare: a PHC string is a stored verifier, not a secret. The constructor copies the lists it is given; do not change `salt` or `hash` afterwards. Tagged `.Final`. Since 0.3.0.
+- **Phc** · [`export const PhcString = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/kdf/phc.nra#L22)
+  One parsed or built PHC string. A version of -1 means none; an empty salt or hash means the field is absent (a hash needs a salt). `to_string` gives the canonical encoding, which is also what `equals` and `hash_code` compare: a PHC string is a stored verifier, not a secret. The constructor copies the lists it is given; do not change `salt` or `hash` afterwards. Since 0.3.0.
 - **Phc.PhcString** · [`export last algorithm: string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/kdf/phc.nra#L24)
   The function identifier, such as "argon2id".
 - **Phc.PhcString** · [`export last version: int`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/kdf/phc.nra#L26)
@@ -27,15 +27,15 @@ The following public declarations are taken from the module source; each links t
   The salt bytes (empty when absent).
 - **Phc.PhcString** · [`export last hash: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/kdf/phc.nra#L32)
   The hash bytes (empty when absent).
-- **Phc.PhcString** · [`export let init = func(id: string, version_number: int, parameter_names: string[list], parameter_values: string[list], salt_bytes: uint8[list], hash_bytes: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/kdf/phc.nra#L37)
+- **Phc.PhcString** · [`export const init = func(id: string, version_number: int, parameter_names: string[list], parameter_values: string[list], salt_bytes: uint8[list], hash_bytes: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/kdf/phc.nra#L37)
   Builds a PHC string; parameter names and values are given in order. An invalid identifier, name or value, lists of different lengths, or a hash without a salt traps with "invalid argument: PHC ...".
-- **Phc.PhcString** · [`export let parameter = func(name: string) -> Optional<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/kdf/phc.nra#L62)
+- **Phc.PhcString** · [`export const parameter = func(name: string) -> Optional<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/kdf/phc.nra#L62)
   The value of the named parameter.
-- **Phc.PhcString** · [`export let parameter_names = func -> string[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/kdf/phc.nra#L72)
+- **Phc.PhcString** · [`export const parameter_names = func -> string[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/kdf/phc.nra#L72)
   The parameter names, in order.
-- **Phc.PhcString** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/kdf/phc.nra#L80)
-- **Phc.PhcString** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/kdf/phc.nra#L104)
-- **Phc.PhcString** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/kdf/phc.nra#L111)
+- **Phc.PhcString** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/kdf/phc.nra#L80)
+- **Phc.PhcString** · [`export override const equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/kdf/phc.nra#L104)
+- **Phc.PhcString** · [`export override const hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/kdf/phc.nra#L111)
 - **Phc** · [`export let parse = func(text: string) -> Result<PhcString>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/kdf/phc.nra#L162)
   Parses a PHC string. A malformed string fails with a `Parse` error at the offending field. Tagged `.NoDiscard`. Since 0.3.0.
 <!-- END SOURCE API -->

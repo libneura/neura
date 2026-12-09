@@ -20,8 +20,8 @@ The following public declarations are taken from the module source; each links t
 
 - **SseEvent** · [`export const DefaultType: string = "message"`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/sse-event.nra#L15)
   The type an event has when its stream names none.
-- **SseEvent** · [`export let SseEvent = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/sse-event.nra#L19)
-  An immutable event: type, data, last event ID and an optional reconnection time. Tagged `.Final`, `.Immutable`.
+- **SseEvent** · [`export const SseEvent = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/sse-event.nra#L19)
+  An immutable event: type, data, last event ID and an optional reconnection time. Tagged `.Immutable`.
 - **SseEvent.SseEvent** · [`export last event_type: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/sse-event.nra#L21)
   The event type; `message` by default.
 - **SseEvent.SseEvent** · [`export last data: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/sse-event.nra#L23)
@@ -30,13 +30,13 @@ The following public declarations are taken from the module source; each links t
   The last event ID at dispatch; empty when none.
 - **SseEvent.SseEvent** · [`export last retry: Optional<int64>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/sse-event.nra#L27)
   The reconnection time in milliseconds set by this event's block, if any.
-- **SseEvent.SseEvent** · [`export let init = func(kind: string, payload: string, identifier: string, retry_millis: Optional<int64>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/sse-event.nra#L30)
+- **SseEvent.SseEvent** · [`export const init = func(kind: string, payload: string, identifier: string, retry_millis: Optional<int64>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/sse-event.nra#L30)
   Stores the fields.
-- **SseEvent.SseEvent** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/sse-event.nra#L38)
+- **SseEvent.SseEvent** · [`export override const equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/sse-event.nra#L38)
   Equal when the type, data, identifier and reconnection time are equal.
-- **SseEvent.SseEvent** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/sse-event.nra#L47)
+- **SseEvent.SseEvent** · [`export override const hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/sse-event.nra#L47)
   Combines the hashes of the four fields in order.
-- **SseEvent.SseEvent** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/sse-event.nra#L58)
+- **SseEvent.SseEvent** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/sse-event.nra#L58)
   `SseEvent(type, id "...", data "...")`, with the reconnection time when set.
 - **SseEvent** · [`export let message = func(payload: string) -> SseEvent`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/sse-event.nra#L72)
   An event of type `message` with the data and no identifier or reconnection time. Tagged `.NoDiscard`.

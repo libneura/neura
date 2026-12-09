@@ -20,19 +20,19 @@ The following public declarations are taken from the module source; each links t
 
 - **DohTransport** · [`export const MediaType = "application/dns-message"`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/doh-transport.nra#L21)
   The media type of DNS messages over HTTP (RFC 8484 section 6).
-- **DohTransport** · [`export let DohTransport = class implements transports.DnsTransport`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/doh-transport.nra#L26)
-  A DoH transport: an HTTP client, the endpoint URL (for example "https://dns.example/dns-query"), and the method. Tagged `.Final`, `.NotThreadSafe`.
+- **DohTransport** · [`export const DohTransport = class implements transports.DnsTransport`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/doh-transport.nra#L26)
+  A DoH transport: an HTTP client, the endpoint URL (for example "https://dns.example/dns-query"), and the method. Tagged `.NotThreadSafe`.
 - **DohTransport.DohTransport** · [`export last url: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/doh-transport.nra#L30)
   The endpoint URL without the `dns` parameter.
 - **DohTransport.DohTransport** · [`export last use_get: bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/doh-transport.nra#L32)
   Whether GET is used instead of POST.
-- **DohTransport.DohTransport** · [`export let init = func(carrier: http.Client, endpoint: string, get: bool)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/doh-transport.nra#L35)
+- **DohTransport.DohTransport** · [`export const init = func(carrier: http.Client, endpoint: string, get: bool)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/doh-transport.nra#L35)
   A transport over `carrier` to `endpoint`, with GET when `get` is true.
-- **DohTransport.DohTransport** · [`export let is_stream = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/doh-transport.nra#L42)
+- **DohTransport.DohTransport** · [`export const is_stream = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/doh-transport.nra#L42)
   A stream transport (HTTP responses are never truncated for size).
-- **DohTransport.DohTransport** · [`export let exchange = func(query: messages.Message) -> Result<messages.Message>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/doh-transport.nra#L45)
+- **DohTransport.DohTransport** · [`export const exchange = func(query: messages.Message) -> Result<messages.Message>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/doh-transport.nra#L45)
   One DoH exchange.
-- **DohTransport.DohTransport** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/doh-transport.nra#L53)
+- **DohTransport.DohTransport** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/doh-transport.nra#L53)
   Text such as "DohTransport(POST https://dns.example/dns-query)".
 - **DohTransport** · [`export let wire_query = func(query: messages.Message) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/doh-transport.nra#L59)
   The query's wire form with DNS ID 0 (RFC 8484 section 4.1). Tagged `.NoDiscard`.

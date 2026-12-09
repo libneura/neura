@@ -9,27 +9,27 @@ Import `Std.Crypto.Enclave.SevSnp` to use this module. The [package specificatio
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **SevSnp** · [`export let Report = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/sev-snp.nra#L30)
-  A structurally valid SEV-SNP report with its signed bytes retained. Verify it before trusting any field. Tagged `.Final`. Since 0.3.0.
-- **SevSnp.Report** · [`export let init = func(bytes: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/sev-snp.nra#L36)
+- **SevSnp** · [`export const Report = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/sev-snp.nra#L30)
+  A structurally valid SEV-SNP report with its signed bytes retained. Verify it before trusting any field. Since 0.3.0.
+- **SevSnp.Report** · [`export const init = func(bytes: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/sev-snp.nra#L36)
   Copies a structurally valid report. For untrusted bytes, call parse. Since 0.3.0.
-- **SevSnp.Report** · [`export let to_bytes = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/sev-snp.nra#L47)
+- **SevSnp.Report** · [`export const to_bytes = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/sev-snp.nra#L47)
   All bytes of this report, including its signature structure. Tagged `.NoDiscard`. Since 0.3.0.
-- **SevSnp.Report** · [`export let report_data = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/sev-snp.nra#L52)
+- **SevSnp.Report** · [`export const report_data = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/sev-snp.nra#L52)
   The signed 64-byte report data. Tagged `.NoDiscard`. Since 0.3.0.
-- **SevSnp.Report** · [`export let measurement = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/sev-snp.nra#L57)
+- **SevSnp.Report** · [`export const measurement = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/sev-snp.nra#L57)
   The signed 48-byte launch measurement. Tagged `.NoDiscard`. Since 0.3.0.
-- **SevSnp.Report** · [`export let reported_tcb = func -> uint64`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/sev-snp.nra#L62)
+- **SevSnp.Report** · [`export const reported_tcb = func -> uint64`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/sev-snp.nra#L62)
   The reported TCB field. Milan orders its SPLs as bootloader, TEE, four reserved bytes, SNP, microcode. Tagged `.NoDiscard`. Since 0.3.0.
-- **SevSnp.Report** · [`export let vmpl = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/sev-snp.nra#L67)
+- **SevSnp.Report** · [`export const vmpl = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/sev-snp.nra#L67)
   The reported guest VM privilege level. Tagged `.NoDiscard`. Since 0.3.0.
-- **SevSnp.Report** · [`export let debug_allowed = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/sev-snp.nra#L72)
+- **SevSnp.Report** · [`export const debug_allowed = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/sev-snp.nra#L72)
   Whether the signed policy allows debugging. Tagged `.NoDiscard`. Since 0.3.0.
-- **SevSnp.Report** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/sev-snp.nra#L77)
+- **SevSnp.Report** · [`export override const equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/sev-snp.nra#L77)
   Equality by complete report bytes. Since 0.3.0.
-- **SevSnp.Report** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/sev-snp.nra#L83)
+- **SevSnp.Report** · [`export override const hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/sev-snp.nra#L83)
   Hash of the complete report bytes. Since 0.3.0.
-- **SevSnp.Report** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/sev-snp.nra#L88)
+- **SevSnp.Report** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/sev-snp.nra#L88)
   Displays the report type without displaying chip identification or challenge bytes. Since 0.3.0.
 - **SevSnp** · [`export let parse = func(bytes: uint8[list]) -> Result<Report>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/sev-snp.nra#L129)
   Parses an untrusted version 2 report and checks its fixed layout and signature padding. Tagged `.NoDiscard`. Since 0.3.0.

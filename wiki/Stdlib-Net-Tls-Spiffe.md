@@ -22,25 +22,25 @@ The following public declarations are taken from the module source; each links t
   The longest SPIFFE ID implementations must support, in bytes (section 2.3).
 - **Spiffe** · [`export const MaxTrustDomainLength: int = 255`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/spiffe.nra#L42)
   The longest trust domain name, in bytes (section 2.3).
-- **Spiffe** · [`export let SpiffeId = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/spiffe.nra#L49)
-  A validated SPIFFE ID. Tagged `.Final`, `.Immutable`.
+- **Spiffe** · [`export const SpiffeId = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/spiffe.nra#L49)
+  A validated SPIFFE ID. Tagged `.Immutable`.
 - **Spiffe.SpiffeId** · [`export last trust_domain: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/spiffe.nra#L51)
   The trust domain name.
 - **Spiffe.SpiffeId** · [`export last path: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/spiffe.nra#L53)
   The path, empty or starting with `/`.
-- **Spiffe.SpiffeId** · [`export let init = func(seal: Seal, domain: string, path_text: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/spiffe.nra#L56)
+- **Spiffe.SpiffeId** · [`export const init = func(seal: Seal, domain: string, path_text: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/spiffe.nra#L56)
   Use `parse` or `of`.
-- **Spiffe.SpiffeId** · [`export let member_of = func(domain: string) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/spiffe.nra#L63)
+- **Spiffe.SpiffeId** · [`export const member_of = func(domain: string) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/spiffe.nra#L63)
   True when the ID belongs to `domain`. Tagged `.Pure`.
-- **Spiffe.SpiffeId** · [`export let segments = func -> string[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/spiffe.nra#L67)
+- **Spiffe.SpiffeId** · [`export const segments = func -> string[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/spiffe.nra#L67)
   The path segments; empty for an ID without a path. Tagged `.NoDiscard`.
-- **Spiffe.SpiffeId** · [`export let trust_domain_id = func -> SpiffeId`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/spiffe.nra#L74)
+- **Spiffe.SpiffeId** · [`export const trust_domain_id = func -> SpiffeId`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/spiffe.nra#L74)
   The ID of the trust domain itself (`spiffe://<domain>`), as a signing authority uses. Tagged `.NoDiscard`.
-- **Spiffe.SpiffeId** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/spiffe.nra#L77)
+- **Spiffe.SpiffeId** · [`export override const equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/spiffe.nra#L77)
   Equal when the trust domain and path are.
-- **Spiffe.SpiffeId** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/spiffe.nra#L85)
+- **Spiffe.SpiffeId** · [`export override const hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/spiffe.nra#L85)
   A hash consistent with equals.
-- **Spiffe.SpiffeId** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/spiffe.nra#L88)
+- **Spiffe.SpiffeId** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/spiffe.nra#L88)
   The URI text, `spiffe://<trust domain><path>`.
 - **Spiffe** · [`export let parse = func(text: string) -> Result<SpiffeId>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/spiffe.nra#L93)
   Parses a SPIFFE ID (see the module documentation). Tagged `.NoDiscard`.

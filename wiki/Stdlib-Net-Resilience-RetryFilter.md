@@ -18,17 +18,17 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **RetryFilter** · [`export let RetryFilter = class<Req, Resp> implements SimpleFilter<Req, Resp>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/retry-filter.nra#L21)
-  Retries the next service with backoff under a budget. Tagged `.Final`, `.NotThreadSafe`.
-- **RetryFilter.RetryFilter** · [`export let init = func(attempts: int, retry_if: func(Result<Resp>) -> bool, delays: backoffs.Backoff, limit: budgets.RetryBudget, source: Clock)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/retry-filter.nra#L39)
+- **RetryFilter** · [`export const RetryFilter = class<Req, Resp> implements SimpleFilter<Req, Resp>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/retry-filter.nra#L21)
+  Retries the next service with backoff under a budget. Tagged `.NotThreadSafe`.
+- **RetryFilter.RetryFilter** · [`export const init = func(attempts: int, retry_if: func(Result<Resp>) -> bool, delays: backoffs.Backoff, limit: budgets.RetryBudget, source: Clock)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/retry-filter.nra#L39)
   A retry filter. `attempts` must be at least 1, else the constructor traps with "invalid argument: max_attempts".
-- **RetryFilter.RetryFilter** · [`export let apply = func(request: Req, next: Service<Req, Resp>) -> Result<Resp>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/retry-filter.nra#L52)
+- **RetryFilter.RetryFilter** · [`export const apply = func(request: Req, next: Service<Req, Resp>) -> Result<Resp>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/retry-filter.nra#L52)
   Calls `next` and retries as described for the module.
-- **RetryFilter.RetryFilter** · [`export let retries = func -> int64`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/retry-filter.nra#L68)
+- **RetryFilter.RetryFilter** · [`export const retries = func -> int64`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/retry-filter.nra#L68)
   The retries made so far.
-- **RetryFilter.RetryFilter** · [`export let budget_refusals = func -> int64`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/retry-filter.nra#L71)
+- **RetryFilter.RetryFilter** · [`export const budget_refusals = func -> int64`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/retry-filter.nra#L71)
   The retries the budget refused so far.
-- **RetryFilter.RetryFilter** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/retry-filter.nra#L74)
+- **RetryFilter.RetryFilter** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/retry-filter.nra#L74)
   Text such as "RetryFilter(3 attempts)".
 - **RetryFilter** · [`export let on_error = func<Req, Resp>(max_attempts: int, backoff: backoffs.Backoff, budget: budgets.RetryBudget, clock: Clock) -> RetryFilter<Req, Resp>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/retry-filter.nra#L79)
   A filter that retries every `Err`. Tagged `.NoDiscard`.

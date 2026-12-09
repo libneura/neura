@@ -17,13 +17,13 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Cell** · [`export let Cell = class<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/cell.nra#L8)
-  A mutable slot shared by holders of the same Cell reference. Tagged `.Final`. Since 0.1.0.
+- **Cell** · [`export const Cell = class<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/cell.nra#L8)
+  A mutable slot shared by holders of the same Cell reference. Since 0.1.0.
 - **Cell.Cell** · [`export let value: T`](https://github.com/libneura/neura/blob/main/stdlib/std/core/cell.nra#L10)
   The value currently stored in the shared slot.
-- **Cell.Cell** · [`export let init = func(initial: T)`](https://github.com/libneura/neura/blob/main/stdlib/std/core/cell.nra#L13)
+- **Cell.Cell** · [`export const init = func(initial: T)`](https://github.com/libneura/neura/blob/main/stdlib/std/core/cell.nra#L13)
   Initializes the slot with the supplied value.
-- **Cell.Cell** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/cell.nra#L18)
+- **Cell.Cell** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/cell.nra#L18)
   Names the cell and shows its current value.
 - **Cell** · [`export let of = func<T>(value: T) -> Cell<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/cell.nra#L22)
   Creates a new, independent cell containing the value.

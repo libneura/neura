@@ -30,7 +30,7 @@ The following public declarations are taken from the module source; each links t
   The identifier of HTTP/2 over TLS as text (RFC 9113 section 3).
 - **Alpn** · [`export const H3Id: string = "h3"`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/alpn.nra#L32)
   The identifier of HTTP/3 as text (RFC 9114 section 11.1).
-- **Alpn** · [`export let Selection = enum (Selected(uint8[list]), NoApplicationProtocol)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/alpn.nra#L35)
+- **Alpn** · [`export const Selection = enum (Selected(uint8[list]), NoApplicationProtocol)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/alpn.nra#L35)
   The outcome of server-side selection (section 3.2).
 - **Alpn** · [`export let http11 = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/alpn.nra#L39)
   The bytes of "http/1.1": 0x68 0x74 0x74 0x70 0x2f 0x31 0x2e 0x31 (RFC 7301 section 6). Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.

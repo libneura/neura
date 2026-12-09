@@ -18,37 +18,37 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Ipv4Addr** · [`export let Ipv4Addr = class implements NetAddress, Comparable<Ipv4Addr>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/ipv4-addr.nra#L20)
-  An IPv4 address, ordered by its unsigned 32-bit value (the same as its octets in order). Tagged `.Final`, `.NoDiscard`, `.Immutable`, `.ThreadSafe`. Since 0.3.0.
+- **Ipv4Addr** · [`export const Ipv4Addr = class implements NetAddress, Comparable<Ipv4Addr>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/ipv4-addr.nra#L20)
+  An IPv4 address, ordered by its unsigned 32-bit value (the same as its octets in order). Tagged `.NoDiscard`, `.Immutable`, `.ThreadSafe`. Since 0.3.0.
 - **Ipv4Addr.Ipv4Addr** · [`export last bits: uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/ipv4-addr.nra#L22)
   The address as a number: the first octet is the most significant byte.
-- **Ipv4Addr.Ipv4Addr** · [`export let init = func(value: uint32)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/ipv4-addr.nra#L25)
+- **Ipv4Addr.Ipv4Addr** · [`export const init = func(value: uint32)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/ipv4-addr.nra#L25)
   Constructs the address with the given numeric value.
-- **Ipv4Addr.Ipv4Addr** · [`export let octets = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/ipv4-addr.nra#L31)
+- **Ipv4Addr.Ipv4Addr** · [`export const octets = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/ipv4-addr.nra#L31)
   The four octets in network order, as a new list. Tagged `.Pure`.
-- **Ipv4Addr.Ipv4Addr** · [`export let is_unspecified = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/ipv4-addr.nra#L42)
+- **Ipv4Addr.Ipv4Addr** · [`export const is_unspecified = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/ipv4-addr.nra#L42)
   Tests for `0.0.0.0`. Tagged `.Pure`.
-- **Ipv4Addr.Ipv4Addr** · [`export let is_loopback = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/ipv4-addr.nra#L46)
+- **Ipv4Addr.Ipv4Addr** · [`export const is_loopback = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/ipv4-addr.nra#L46)
   Tests for `127.0.0.0/8` (RFC 1122 section 3.2.1.3). Tagged `.Pure`.
-- **Ipv4Addr.Ipv4Addr** · [`export let is_private = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/ipv4-addr.nra#L50)
+- **Ipv4Addr.Ipv4Addr** · [`export const is_private = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/ipv4-addr.nra#L50)
   Tests for the private ranges of RFC 1918: `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`. Tagged `.Pure`.
-- **Ipv4Addr.Ipv4Addr** · [`export let is_link_local = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/ipv4-addr.nra#L58)
+- **Ipv4Addr.Ipv4Addr** · [`export const is_link_local = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/ipv4-addr.nra#L58)
   Tests for `169.254.0.0/16` (RFC 3927). Tagged `.Pure`.
-- **Ipv4Addr.Ipv4Addr** · [`export let is_multicast = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/ipv4-addr.nra#L62)
+- **Ipv4Addr.Ipv4Addr** · [`export const is_multicast = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/ipv4-addr.nra#L62)
   Tests for `224.0.0.0/4` (RFC 5771). Tagged `.Pure`.
-- **Ipv4Addr.Ipv4Addr** · [`export let is_broadcast = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/ipv4-addr.nra#L66)
+- **Ipv4Addr.Ipv4Addr** · [`export const is_broadcast = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/ipv4-addr.nra#L66)
   Tests for the limited broadcast address `255.255.255.255` (RFC 919). Tagged `.Pure`.
-- **Ipv4Addr.Ipv4Addr** · [`export let is_documentation = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/ipv4-addr.nra#L71)
+- **Ipv4Addr.Ipv4Addr** · [`export const is_documentation = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/ipv4-addr.nra#L71)
   Tests for the documentation ranges of RFC 5737: `192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`. Tagged `.Pure`.
-- **Ipv4Addr.Ipv4Addr** · [`export let family = func -> AddressFamily`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/ipv4-addr.nra#L81)
+- **Ipv4Addr.Ipv4Addr** · [`export const family = func -> AddressFamily`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/ipv4-addr.nra#L81)
   Always `AddressFamily.Ipv4`. Tagged `.Pure`.
-- **Ipv4Addr.Ipv4Addr** · [`export let compare_to = func(other: Ipv4Addr) -> Ordering`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/ipv4-addr.nra#L85)
+- **Ipv4Addr.Ipv4Addr** · [`export const compare_to = func(other: Ipv4Addr) -> Ordering`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/ipv4-addr.nra#L85)
   Compares the unsigned values. Tagged `.Pure`.
-- **Ipv4Addr.Ipv4Addr** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/ipv4-addr.nra#L91)
+- **Ipv4Addr.Ipv4Addr** · [`export override const equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/ipv4-addr.nra#L91)
   Tests whether another address is an `Ipv4Addr` with the same value.
-- **Ipv4Addr.Ipv4Addr** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/ipv4-addr.nra#L100)
+- **Ipv4Addr.Ipv4Addr** · [`export override const hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/ipv4-addr.nra#L100)
   Combines 17 with the value. Tagged `.Pure`.
-- **Ipv4Addr.Ipv4Addr** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/ipv4-addr.nra#L104)
+- **Ipv4Addr.Ipv4Addr** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/ipv4-addr.nra#L104)
   The dotted-decimal form, for example `192.0.2.1`. Tagged `.Pure`.
 - **Ipv4Addr** · [`export let of = func(a: int, b: int, c: int, d: int) -> Ipv4Addr`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/ipv4-addr.nra#L114)
   The address `a.b.c.d`; traps when a part is outside 0 to 255. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.

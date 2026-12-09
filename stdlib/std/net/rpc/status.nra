@@ -1,3 +1,4 @@
+import Std.Encoding.Base64 as base64;
 import Std.Core.Error as errors;
 import Std.Core.Hash as hashing;
 import Std.Net.Rpc.Metadata as metadata;
@@ -253,7 +254,7 @@ export let Status = module (
             out.add_raw(MessageHeader, encode_message(status.message));
         }
         if (!status.is_ok() && status.details.length > 0) {
-            last ignored = out.add_binary(DetailsHeader, status.details);
+            out.add_raw(DetailsHeader, base64.encode_unpadded(status.details));
         }
         return out;
     };

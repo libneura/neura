@@ -12,11 +12,20 @@ import Std.Net.Http.Wire as wire;
 /// their names and values are then ignored. A chunk that would take the decoded data past
 /// `Limits.max_body_bytes` is 413 before any of its data is read, however many digits its size has, so no size
 /// overflows. A chunk-size line longer than `Limits.max_chunk_line_bytes` is 400, a trailer section longer than
-/// `Limits.max_trailer_bytes` is 431, and trailer fields are checked as header fields are
+/// `Limits.max_trailer_bytes` is 431. The framing, the chunk-size lines with their extensions and each chunk's
+/// CRLF, may total `FramingFloor` (64 KiB) or `FramingFactor` (8) times the data decoded so far, whichever is more;
+/// past it the body is 400, so extensions cannot make each data byte cost a long line of parsing. Trailer fields are checked as header fields are
 /// (`Wire.parse_field_section`). Errors use the "http.status.NNN" codes of `Wire.rejection`.
 /// @see [Std.Net.Http.Chunked](https://github.com/libneura/neura/wiki/Stdlib-Net-Http-Chunked)
 .Since("0.3.0")
 export let Chunked = module (
+    /// @brief The framing a chunked body may always use, in bytes: 64 KiB.
+    .Since("0.3.1")
+    export const FramingFloor: int64 = 65536;
+    /// @brief How many framing bytes a body may use per data byte, past `FramingFloor`.
+    .Since("0.3.1")
+    export const FramingFactor: int64 = 8;
+
     /// @brief An incremental decoder of one chunked body.
     ///
     /// After the last chunk and the trailer section, the decoder is done and further bytes, including those of the
@@ -36,6 +45,8 @@ export let Chunked = module (
         let remaining: int64 = 0;
         /// @brief The data bytes of all chunks so far.
         let total: int64 = 0;
+        /// @brief The framing bytes so far: chunk-size lines with their CRLF, and each chunk's CRLF.
+        let framing: int64 = 0;
         /// @brief The trailer section read so far.
         last trailer: uint8[list] = new;
         /// @brief The offset in `trailer` of the line being read.
@@ -88,6 +99,14 @@ export let Chunked = module (
                         state = DataCr;
                     }
                     continue;
+                }
+                // Every byte past here is framing: a size line, a chunk's CRLF.
+                if (state != Trailer) {
+                    framing++;
+                    last budget = if (total * FramingFactor > FramingFloor) total * FramingFactor else FramingFloor;
+                    if (framing > budget) {
+                        return fail(400, $"chunk framing is over {budget} bytes for {total} bytes of data");
+                    }
                 }
                 if (state == SizeLine) {
                     if (line_cr) {

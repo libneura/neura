@@ -149,6 +149,10 @@ let FrameTests = module (
         last compressed = test.assert_some<frames.Frame>(test.assert_ok<optional.Optional<frames.Frame>>(allowed.next()));
         test.assert(compressed.rsv1);
         test.assert_equal<int>(1002, decode_status(frames.Role.Client, 1024, 4, "a10548656c6c6f"));
+        // RSV1 on a ping, a pong and a close is refused even when permessage-deflate allows it on data frames.
+        test.assert_equal<int>(1002, decode_status(frames.Role.Client, 1024, 4, "c900"));
+        test.assert_equal<int>(1002, decode_status(frames.Role.Client, 1024, 4, "ca00"));
+        test.assert_equal<int>(1002, decode_status(frames.Role.Client, 1024, 4, "c800"));
         // Reserved opcodes 3 and 11.
         test.assert_equal<int>(1002, decode_status(frames.Role.Client, 1024, 0, "8300"));
         test.assert_equal<int>(1002, decode_status(frames.Role.Client, 1024, 0, "8b00"));

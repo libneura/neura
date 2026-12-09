@@ -10,7 +10,9 @@
 #include "nvm/driver.hpp"
 #include "nvm/dtls_internal.hpp"
 #include "nvm/tls_internal.hpp"
+#ifdef NEURA_NVM_TLS
 #include "nvm/tls_material.hpp"
+#endif
 #include "nvm/generation_internal.hpp"
 #include "nvm/secret_services.hpp"
 #include "nvm/sql_services.hpp"
@@ -712,6 +714,7 @@ NEURA_TEST(host, file_prefixes_refuse_a_link_swapped_in_after_the_check) {
                  "a link out of the prefix is refused");
 }
 
+#ifdef NEURA_NVM_TLS
 // Credential files for TLS are opened through the same check.
 NEURA_TEST(host, tls_credential_files_refuse_a_link_swapped_in_after_the_check) {
     for (const bool swap_last : {false, true}) {
@@ -733,6 +736,7 @@ NEURA_TEST(host, tls_credential_files_refuse_a_link_swapped_in_after_the_check) 
                 "a credential file inside is read");
     check_equal(inside, std::string("inside"), "its bytes");
 }
+#endif
 
 // Std.Fs.Fs.remove_tree never descends into a link, also when a directory it
 // is about to enter is replaced by one, with or without prefixes.
@@ -831,6 +835,20 @@ NEURA_TEST(host, socket_services_report_error_codes) {
     check(!neura::nvm::provider::numeric_shorthand("::ffff:127.0.0.1"), "mapped");
     check(!neura::nvm::provider::numeric_shorthand("fe80::1%lo"), "zoned");
     check(!neura::nvm::provider::numeric_shorthand("localhost"), "a name");
+    // A timeout near INT64_MAX is no practical limit: the deadline stops at
+    // the clock's last point instead of wrapping into the past.
+    {
+        using Clock = std::chrono::steady_clock;
+        const auto now = Clock::now();
+        check(neura::nvm::provider::steady_deadline(now, INT64_MAX) == Clock::time_point::max(), "far deadline");
+        check(neura::nvm::provider::steady_deadline(now, 0) == now, "zero deadline");
+        check(neura::nvm::provider::steady_deadline(now, 5) == now + std::chrono::nanoseconds(5), "near deadline");
+        for (int round = 0; round < 20; ++round) {
+            const auto far = host.call("neura.net.connect", {text("127.0.0.1"), listening_port.value, i64(INT64_MAX)});
+            expect_ok(far, "connect with the largest timeout");
+            expect_ok(host.call("neura.net.close", {far.value}), "close the far connection");
+        }
+    }
     expect_error(host.call("neura.net.listen", {text("127.0.0.1"), i32(-1)}), host_error::invalid_input, "port -1");
 
     // The peer closed: the stream ends, and writes soon fail with a reset.
@@ -3110,6 +3128,73 @@ NEURA_TEST(secret_memory, secret_memory_is_locked_and_released) {
                  host_error::capability_denied, "secret memory without the entropy group");
 }
 
+
+// A request field or configuration value that is not UTF-8 cannot reach
+// the program as text: the provider answers InvalidInput, and the program's
+// `serve` fails, instead of trapping on the completion. The host refuses
+// such a field with 400 first; this is the worker side of that rule.
+NEURA_TEST(host, application_services_refuse_text_that_is_not_utf8) {
+    struct Exchange final : nvm::ServerExchange {
+        explicit Exchange(nvm::ServerRequest given) : request(std::move(given)) {}
+        std::optional<nvm::ServerRequest> next() override { return request; }
+        std::uint32_t read_body(std::size_t, std::string& out) override {
+            out.clear();
+            return 0;
+        }
+        std::uint32_t respond(std::uint32_t, const nvm::HeaderPairs&, std::string_view, bool) override { return 0; }
+        std::uint32_t write_body(std::string_view) override { return 0; }
+        std::uint32_t close_body() override { return 0; }
+        std::optional<std::string> config(std::string_view) override { return std::string("caf\xc3\xa9\xff"); }
+        void log(std::uint32_t, std::string_view, const nvm::HeaderPairs&) override {}
+        std::uint32_t metric(std::string_view, std::uint32_t, std::int64_t) override { return 0; }
+        nvm::ServerRequest request;
+    };
+    const auto base = [] {
+        nvm::ServerRequest request;
+        request.request_id = "r";
+        request.method = "GET";
+        request.target = "/a";
+        request.headers = {{"host", "h"}};
+        request.peer = "127.0.0.1";
+        request.scheme = "http";
+        return request;
+    };
+    std::vector<std::pair<std::string, nvm::ServerRequest>> cases;
+    for (const std::string& bad : {std::string("caf\xc3\xa9\xff"), std::string("\xc0\xaf"), std::string("\xed\xa0\x80"),
+                                  std::string("\xf4\x90\x80\x80"), std::string("\xe2\x82")}) {
+        auto value = base();
+        value.headers.push_back({"x-a", bad});
+        cases.emplace_back("header value", value);
+        auto name = base();
+        name.headers.push_back({bad, "v"});
+        cases.emplace_back("header name", name);
+        auto target = base();
+        target.target = "/" + bad;
+        cases.emplace_back("target", target);
+        auto method = base();
+        method.method = bad;
+        cases.emplace_back("method", method);
+    }
+    for (auto& [what, request] : cases) {
+        Exchange exchange(request);
+        nvm::ApplicationServices services(&exchange, true, true);
+        nvm::HostRegistry registry;
+        services.register_all(registry);
+        expect_error(registry.find("neura.http.server.next", 1)->invoke(nvm::HostRequest{}), host_error::invalid_input,
+                     "a request whose " + what + " is not UTF-8");
+    }
+    auto latin = base();
+    latin.headers.push_back({"x-a", "caf\xc3\xa9"});
+    Exchange exchange(latin);
+    nvm::ApplicationServices services(&exchange, true, true);
+    nvm::HostRegistry registry;
+    services.register_all(registry);
+    const auto request = registry.find("neura.http.server.next", 1)->invoke(nvm::HostRequest{});
+    expect_ok(request, "a UTF-8 header value");
+    check_equal(request.value.elements.at(4).elements.at(3).bytes, std::string("caf\xc3\xa9"), "value delivered");
+    expect_error(registry.find("neura.app.config", 1)->invoke(nvm::HostRequest{0, 0, {text("k")}}),
+                 host_error::invalid_input, "a configuration value that is not UTF-8");
+}
 
 // The application services of a server image (src/nvm/app_provider.cpp)
 // against a recording exchange.

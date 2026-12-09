@@ -279,6 +279,21 @@ let WireTests = module (
         test.assert_err<unit.Unit>(m.add("x-bin", "v"));
         test.assert_err<unit.Unit>(m.add("ok", "tab\there"));
         test.assert_err<unit.Unit>(m.add_binary("nobin", new));
+        // Names the call itself sends are reserved: custom `grpc-timeout: 1n` or a second `grpc-status`.
+        for (let reserved in ["grpc-timeout", "GRPC-Status", "content-type", "te", "user-agent", "connection",
+            "transfer-encoding", "upgrade", "keep-alive", "proxy-connection"]) {
+            test.assert_err<unit.Unit>(m.add(reserved, "1n"));
+        }
+        test.assert_err<unit.Unit>(m.add_binary("grpc-status-details-bin", new));
+        test.assert_ok<unit.Unit>(m.add("grpcx-ok", "1"));
+        // Padding is at most two `=`, and only to complete a group of four.
+        test.assert_err<uint8[list][list]>(meta.decode_binary("AAAA====="));
+        test.assert_err<uint8[list][list]>(meta.decode_binary("AAAA=="));
+        test.assert_err<uint8[list][list]>(meta.decode_binary("AA==="));
+        test.assert_equal<int>(1, test.assert_ok<uint8[list][list]>(meta.decode_binary("AA=="))[0].length);
+        test.assert_equal<int>(2, test.assert_ok<uint8[list][list]>(meta.decode_binary("AAA="))[0].length);
+        test.assert_equal<int>(1, test.assert_ok<uint8[list][list]>(meta.decode_binary("AA"))[0].length);
+        test.assert_equal<int>(1, m.remove("grpcx-ok"));
         // Padded and unpadded, and comma-joined values.
         last received: (string, string)[list] = new;
         received.append(("Trace-Bin", "AAH+/w==,AAH+/w"));

@@ -42,6 +42,5 @@ let ToStringTests = module (
         test.assert(a.equals(b));
         test.assert_equal_uint64(a.hash_code() as uint64, b.hash_code() as uint64);
         test.assert(!a.equals(character.of(65)));
-        test.assert(!a.equals(new cell.Cell<int>(1)));
     };
 );

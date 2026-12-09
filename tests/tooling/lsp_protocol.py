@@ -1728,17 +1728,17 @@ class LanguageServerTests(unittest.TestCase):
 
     def test_character_literal_is_a_char(self):
         # A character literal is a `char` (docs/lang/Types.md, Characters):
-        # no diagnostic, hover names the type, and the literal is one number
-        # token.
+        # no diagnostic, hover names the type, the literal is one number
+        # token, and a `char` value completes the companion's functions.
         path = self.root / 'characters.nra'
-        source = "let letter: char = '\u00e9';\n"
+        source = "import Std.Core.Character as character;\nlet letter: char = '\u00e9';\nlet upper = letter.to_upper();\nlet same = character.is_letter(upper);\n"
         self.client.open(path, source)
         self.client.request('textDocument/documentSymbol', params(path))
         diagnostics = [n['params']['diagnostics'] for n in self.client.notifications
                        if n.get('method') == 'textDocument/publishDiagnostics'
                        and n['params']['uri'] == path.as_uri()][-1]
         self.assertEqual(diagnostics, [])
-        hover = self.client.request('textDocument/hover', params(path, 0, 5))
+        hover = self.client.request('textDocument/hover', params(path, 1, 5))
         self.assertIn('char', hover['contents']['value'])
         data = self.client.request('textDocument/semanticTokens/full', params(path))['data']
         line = column = 0
@@ -1747,7 +1747,11 @@ class LanguageServerTests(unittest.TestCase):
             line += data[index]
             column = data[index + 1] if data[index] else column + data[index + 1]
             tokens[(line, column)] = (data[index + 2], data[index + 3])
-        self.assertEqual(tokens.get((0, 19)), (3, 18))
+        self.assertEqual(tokens.get((1, 19)), (3, 18))
+        completion = self.client.request('textDocument/completion', params(path, 2, 19))
+        labels = [item['label'] for item in completion['items']]
+        self.assertIn('is_letter', labels)
+        self.assertIn('to_upper', labels)
 
     def test_comparison_chain_is_published_with_its_fix(self):
         # A retired comparison chain is E0292, one diagnostic for the chain;

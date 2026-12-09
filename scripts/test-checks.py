@@ -1222,6 +1222,19 @@ def migrate_reading() -> None:
         r'"let x = 1;\n#Pure\nlet f = 2;"', r'"\n#[Final]"', "sin#Pure", r"\n#endif")]),
          str([True, True, True] + [False] * 7 + [True, True, False, False]))
 
+    # The character-class category's spelling: the class after a module
+    # alias, a `new` of it, and the field read; not the module's own path, a
+    # parameter named code_point, or a `new` of another class.
+    category = module.CATEGORIES["character-class"]
+    spelled = re.compile(category.spelling)
+    same("migrate: the retired Character spelling", str([bool(spelled.search(text)) for text in (
+        "let c: character.Character = x;", "new character.Character(65)", "new Character(65)", "c.code_point",
+        "import Std.Core.Character as character;", "func(code_point: uint32)", "new User(7)",
+        "character.is_letter(c)")]), str([True] * 4 + [False] * 4))
+    same("migrate: the retired Character skips its own tests", str([module.skipped(category, path) for path in (
+        "tests/ui/types/retired-character-class.nra", "docs/diagnostics/E0587.md",
+        "tests/stdlib/character/character-tests.nra")]), "[True, True, False]")
+
     # A re-blessed expectation that no source edit reached is kept only where
     # each changed line is the old one with the printed tag form replaced.
     printed = module.CATEGORIES["tags"].printed

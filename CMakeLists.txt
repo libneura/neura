@@ -2036,6 +2036,11 @@ if(BUILD_TESTING AND NEURA_SDK)
     add_test(NAME expressions-string-joins COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/string-joins.py" "$<TARGET_FILE:neura>")
     set_tests_properties(expressions-string-joins PROPERTIES TIMEOUT 300)
+    # The character type: literals, conversions, ranges, the companion and
+    # collections, in every tier, optimized or not and through `.nir`.
+    add_test(NAME expressions-characters COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/characters.py" "$<TARGET_FILE:neura>")
+    set_tests_properties(expressions-characters PROPERTIES TIMEOUT 600)
     # A returned conditional runs as a return in each arm (steps, slots, exits).
     add_test(NAME expressions-returned-conditionals COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/returned-conditionals.py" "$<TARGET_FILE:neura>")

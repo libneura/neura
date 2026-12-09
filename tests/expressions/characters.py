@@ -1,0 +1,203 @@
+#!/usr/bin/env python3
+"""The character type `char` (docs/lang/Types.md, Characters): one Unicode
+scalar value, which the converter gives one uint32 word.
+
+Each program is built optimized and with --no-optimize, and through its
+`.nir`, and each image runs twice in tiers 0, 1 and 2 and with the JIT on
+and off; every run must print the expected text, and the traps must trap
+with the reason of Std.Core.Character. Checked:
+  * literals (`'A'`, `'é'`, escapes), the first and last scalar of each
+    plane, U+0000, U+D7FF and U+E000;
+  * `as` to and from uint32, and the trap of a surrogate and of a value
+    above U+10FFFF;
+  * `==`, `<`, `hash_code()`, `equals`, `to_string()` (UTF-8 of one to four
+    bytes) and interpolation;
+  * ranges that skip the surrogate block, with steps forward and back;
+  * companion members (`c.is_letter()`), Optional<char> factories, a
+    generic function, `Ordered<char>`, arrays, lists, sets, map keys and
+    `match.is` on an `any` (tag 15);
+  * the `.nir` of a program that uses `char` is NeuraIR 1.21, and one that
+    does not keeps a lower version.
+
+Usage: characters.py <neura>
+"""
+import os
+import pathlib
+import subprocess
+import sys
+import tempfile
+import unittest
+
+NEURA = pathlib.Path(sys.argv[1]).resolve()
+
+# NEURA_TEST_TIMEOUT_SCALE comes from CMake (docs/ContinuousIntegration.md).
+TIMEOUT = 120 * int(os.environ.get('NEURA_TEST_TIMEOUT_SCALE', '1'))
+RUNS = [['--tier=0'], ['--tier=1'], ['--tier=2'], ['--tier=2', '--jit=off']]
+if os.name != 'nt':
+    RUNS.append(['--tier=2', '--jit=on'])
+
+HEADER = """import * from Std.Core.Arithmetic;
+import * from Std.Core.Optional;
+import * from Std.Core.Ordering;
+import Std.Collections.HashMap as hash_map;
+import Std.Collections.HashSet as hash_set;
+import Std.Core.Character as character;
+import Std.Core.Optional as optional;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let identity = func<T>(value: T) -> T => value;
+let largest = func<T: Ordered<T>>(a: T, b: T) -> T => if (T.compare(a, b) == Ordering.Less) b else a;
+let kind = func(value: any) -> string => match.is (value) {
+    c: char => "char " + c.to_string(),
+    u: uint32 => "uint32 " + u.to_string(),
+    _ => "other",
+};
+
+export let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+"""
+FOOTER = """        return program.ExitCode.Ok;
+    };
+);
+"""
+
+PROGRAMS = {
+    'literals': ("""
+        let a = 'A';
+        let e: char = '\\u{E9}';
+        console.print_line(a.to_string() + e.to_string() + '€'.to_string() + '\\u{1F600}'.to_string());
+        console.print_line($"{(a as uint32)} {(e as uint32)} {('\\n' as uint32)} {('\\'' as uint32)} {('\\x7F' as uint32)}");
+        console.print_line($"{a == 'A'} {a != e} {a < e} {'\\u{FFFF}' < '\\u{10000}'} {a <= 'A'} {e >= 'z'}");
+        console.print_line($"{a.hash_code()} {e.equals('é')} {e} {a.to_string().byte_length}");
+        console.print_line($"{typeof(a).kind} {typeof(a).name}");
+""", """Aé€\U0001F600
+65 233 10 39 127
+true true true true true true
+65 true é 1
+Char char
+"""),
+    'boundaries': ("""
+        let all: char[] = ['\\0', '\\u{7F}', '\\u{80}', '\\u{7FF}', '\\u{800}', '\\u{D7FF}', '\\u{E000}', '\\u{FFFF}',
+                           '\\u{10000}', '\\u{1FFFF}', '\\u{20000}', '\\u{2FFFF}', '\\u{30000}', '\\u{EFFFF}',
+                           '\\u{F0000}', '\\u{FFFFF}', '\\u{100000}', '\\u{10FFFF}'];
+        let text = "";
+        for (let c in all) {
+            text += (c as uint32).to_string() + ":" + c.to_string().byte_length.to_string() + " ";
+        }
+        console.print_line(text);
+        let u: uint32 = 1114111;
+        let low: uint32 = 55295;
+        let high: uint32 = 57344;
+        console.print_line($"{((u as char) as uint32)} {((low as char) as uint32)} {((high as char) as uint32)}");
+""", "0:1 127:1 128:2 2047:2 2048:3 55295:3 57344:3 65535:3 65536:4 131071:4 131072:4 196607:4 196608:4 "
+         "983039:4 983040:4 1048575:4 1048576:4 1114111:4 \n1114111 55295 57344\n"),
+    'ranges': ("""
+        let text = "";
+        for (let c in 'a' .. 'e') {
+            text += c.to_string();
+        }
+        for (let c: char in 'x' ..= 'z') {
+            text += c.to_string();
+        }
+        console.print_line(text);
+        let across = '\\u{D7FE}' ..= '\\u{E001}';
+        console.print_line($"{across.length} {(across[1] as uint32)} {(across[2] as uint32)} {('\\u{D7FF}' ..= '\\u{E000}').length}");
+        let codes = "";
+        for (let c in '\\u{D7FC}' ..= '\\u{E003}' : 2) {
+            codes += (c as uint32).to_string() + ",";
+        }
+        let stepped = '\\u{E003}' ..= '\\u{D7FC}' : -3;
+        for (let c in stepped) {
+            codes += (c as uint32).to_string() + ",";
+        }
+        console.print_line(codes);
+        let back = "";
+        for (let c in 'z' ..= 'v' : -1) {
+            back += c.to_string();
+        }
+        console.print_line(back + " " + ('e' ..= 'a' : -2).length.to_string() + " " + ('b' .. 'b').length.to_string());
+""", "abcdxyz\n4 55295 57344 2\n55292,55294,57344,57346,57347,57344,55293,\nzyxwv 3 0\n"),
+    'library': ("""
+        let e = '\\u{E9}';
+        let t = "\\u{E9}";
+        console.print_line($"{e.is_letter()} {e.to_upper()} {'a'.compare_to('b')} {character.compare('b', 'a')}");
+        console.print_line($"{e.get_type()} {'7'.digit(10)} {'\\u{1F600}'.char_count()} {'\\u{1F600}'.utf8_length()}");
+        console.print_line($"{identity('Z')} {largest('q', 'p')} {character.of(65)} {kind('q')} {kind(113 as uint32)}");
+        console.print_line($"{optional.equals(character.try_of(65), Optional<char>.Some('A'))} "
+            + $"{optional.equals(character.try_of(55296), Optional<char>.None)} "
+            + $"{optional.equals(character.from_text(t), Optional<char>.Some(e))}");
+        let set = hash_set.create<char>();
+        console.print_line($"{set.add('a')} {set.add('a')} {set.add('b')} {set.size()}");
+        let map = hash_map.create<char, int>();
+        map.put('x', 1);
+        map.put('\\u{10FFFF}', 2);
+        console.print_line($"{optional.value_or(map.get('\\u{10FFFF}'), 0)} {optional.value_or(map.get('y'), 0)}");
+        let list: char[list] = new char[list](['c', 'a', 'b']);
+        list.append('d');
+        console.print_line($"{list[0]}{list[3]} {list.length}");
+""", "true É Less Greater\nLowercaseLetter 7 2 4\nZ q A char q uint32 113\ntrue true true\n"
+     "true false true 2\n2 0\ncd 4\n"),
+}
+
+TRAPS = {'surrogate-low': 55296, 'surrogate-high': 57343, 'above-maximum': 1114112}
+
+
+class CharacterTests(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.root = pathlib.Path(self.directory.name)
+
+    def tearDown(self):
+        self.directory.cleanup()
+
+    def neura(self, *arguments, check=True):
+        result = subprocess.run([str(NEURA), *map(str, arguments)], cwd=self.root, capture_output=True,
+                                text=True, encoding='utf-8', timeout=TIMEOUT)
+        if check and result.returncode != 0:
+            self.fail(f'neura {" ".join(map(str, arguments))} exited {result.returncode}\n{result.stderr}')
+        return result
+
+    def images(self, name, body):
+        source = self.root / f'{name}.nra'
+        source.write_text(HEADER + body + FOOTER, encoding='utf-8')
+        self.neura('build', source, '-o', f'{name}.nvr')
+        self.neura('build', '--no-optimize', source, '-o', f'{name}-unoptimized.nvr')
+        self.neura('emit-ir', source, '-o', f'{name}.nir')
+        self.neura('build', f'{name}.nir', '-o', f'{name}-nir.nvr')
+        return [f'{name}.nvr', f'{name}-unoptimized.nvr', f'{name}-nir.nvr']
+
+    def test_programs(self):
+        for name, (body, expected) in PROGRAMS.items():
+            with self.subTest(program=name):
+                for image in self.images(name, body):
+                    for run in RUNS:
+                        for _ in range(2):
+                            result = self.neura('run', *run, image)
+                            self.assertEqual(result.stdout, expected, f'{image} {run}')
+
+    def test_traps(self):
+        for name, value in TRAPS.items():
+            with self.subTest(trap=name):
+                body = f'        let u: uint32 = {value};\n        console.print_line((u as char).to_string());\n'
+                for image in self.images(name, body):
+                    for run in RUNS:
+                        result = self.neura('run', *run, image, check=False)
+                        self.assertNotEqual(result.returncode, 0, f'{image} {run}')
+                        self.assertEqual(result.stdout, '')
+                        self.assertIn('invalid argument: not a Unicode scalar value', result.stderr)
+
+    def test_nir_version(self):
+        def minor(name, body):
+            source = self.root / f'{name}.nra'
+            source.write_text(body, encoding='utf-8')
+            self.neura('emit-ir', source, '-o', f'{name}.nir')
+            data = (self.root / f'{name}.nir').read_bytes()
+            self.assertEqual(data[:4], b'NEIR')
+            return int.from_bytes(data[6:8], 'little')
+        self.assertEqual(minor('with-char', "let c: char = 'A';\n"), 21)
+        self.assertLess(minor('without-char', 'let n: uint32 = 65;\n'), 21)
+
+
+if __name__ == '__main__':
+    unittest.main(argv=sys.argv[:1])

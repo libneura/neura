@@ -13,7 +13,8 @@ let TypeInfoTests = module (
         test.assert(kinds.of_ordinal(7) == kinds.TypeKind.Record);
         test.assert(kinds.of_ordinal(14) == kinds.TypeKind.TypeParameter);
         test.assert(kinds.of_ordinal(15) == kinds.TypeKind.Other);
-        test.assert(kinds.of_ordinal(16) == kinds.TypeKind.Other);
+        test.assert(kinds.of_ordinal(16) == kinds.TypeKind.Char);
+        test.assert(kinds.of_ordinal(17) == kinds.TypeKind.Other);
         test.assert(kinds.of_ordinal(-1) == kinds.TypeKind.Other);
     };
 

@@ -214,7 +214,11 @@ A tuple is written in parentheses ([Tuples](Types.md#tuples)): the type `(int32,
 
 ## Byte literals
 
-A byte is written `b'A'` ([Byte literals](CoreLanguage.md#byte-literals)), a `byte` wherever it stands; it does not widen, so an `int32` is written `b'A' as int32`. The escapes are `\n`, `\r`, `\t`, `\0`, `\\`, `\'`, `\"` and `\xHH`; a `\u` escape is [E0261](../diagnostics/E0261.md). The character literal `'A'` of 0.3.0 is retired: every one is [E0290](../diagnostics/E0290.md), reported with the file's other errors whether or not lowering reaches it. `neura check --fix` writes `b'A'` where the literal was a `byte` and `b'A' as T` where its context made it another integer type `T`, in parentheses under a prefix operator, and a program builds the same image with either spelling. A literal that lowering did not type or typed two ways, one in a statement that has another error, one that with its `-` is the least value of its type, one whose fix would nest past the syntax or lowering limit, and the default of a parameter that is not a `byte` have no fix ([E0290](../diagnostics/E0290.md)).
+A byte is written `b'A'` ([Byte literals](CoreLanguage.md#byte-literals)), a `byte` wherever it stands; it does not widen, so an `int32` is written `b'A' as int32`. The escapes are `\n`, `\r`, `\t`, `\0`, `\\`, `\'`, `\"` and `\xHH`; a `\u` escape is [E0261](../diagnostics/E0261.md).
+
+## Characters
+
+`char` is a built-in value type holding one Unicode scalar value ([Characters](Types.md#characters)), and `'A'`, `'é'` and `'\u{1F600}'` are its literals; the interim error for the character literal, E0290, is retired. `c as uint32` is the code point, and `u as char` traps with `invalid argument: not a Unicode scalar value` for a surrogate or a value above U+10FFFF. `==` and `<` compare code points, `hash_code()` is the code point, `to_string()` is the character in UTF-8, and a range `'a' .. 'z'` skips the surrogate block, its step counting scalar values. `Std.Core.Character` is the companion of `char`, so `c.is_letter()` reads as before; its class `Character` is retired ([E0587](../diagnostics/E0587.md)), and `neura check --fix` writes `char` for its name, `v as char` for `new Character(v)` and `(c as uint32)` for `c.code_point`. `scripts/migrate.py character-class` rewrote the repository. NeuraIR 1.21 adds the type kind `char`, written only by a program that uses it; an `any` holding a `char` has the tag 15, and the image holds a `char` as one `uint32` word, so no tier knows the type.
 
 ## `using (const ...)`
 

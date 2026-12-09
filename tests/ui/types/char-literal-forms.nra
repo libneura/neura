@@ -1,0 +1,7 @@
+// A character literal names one Unicode scalar value: its \x escape is ASCII
+// (E0261), a \u escape names a scalar (E0269), and it holds one character.
+let high = '\xFF';
+let surrogate = '\u{D800}';
+let above = '\u{110000}';
+let two = 'ab';
+let empty = '';

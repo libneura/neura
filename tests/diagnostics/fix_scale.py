@@ -27,6 +27,8 @@ counts. The programs:
   * character literals, one per statement, all in one list and all in the
     holes of one interpolated string: a valid program, each literal a
     `char` (docs/lang/Types.md, Characters);
+  * uses of the retired class Character (E0587 at each), which `neura check
+    --fix` writes with `char`, and a second `--fix` leaves unchanged;
   * `import { ... } from M;` listing 4,000 and 16,000 exports of a module,
     with and without `as`, and a use of each listed name: a valid program.
 
@@ -109,6 +111,12 @@ def character_list(n: int) -> str:
 
 def character_holes(n: int) -> str:
     return 'let s = $"' + "{'A'}" * n + '";\n'
+
+
+def retired_characters(n: int) -> str:
+    return ("import Std.Core.Character as character;\nlet f = func() {\n" +
+            "".join(f"    let c{i}: character.Character = new character.Character({i});\n"
+                    f"    let u{i} = c{i}.code_point;\n" for i in range(n)) + "};\n")
 
 
 def listed_imports(directory: Path, n: int, alias: bool) -> str:
@@ -207,6 +215,14 @@ def main() -> int:
         compare(neura, directory, "characters", characters, False, problems)
         compare(neura, directory, "character-list", character_list, False, problems, lines)
         compare(neura, directory, "character-holes", character_holes, False, problems, lines)
+        compare(neura, directory, "retired-character-fix", retired_characters, True, problems, (2_000, 8_000))
+        fixed = directory / "retired-character-fix-2000-0.nra"
+        text = fixed.read_text(encoding="utf-8")
+        if text.count(" as char;") != 2_000 or text.count(" as uint32);") != 2_000 or "Character(" in text:
+            problems.append("retired-character-fix: the fix did not rewrite every use")
+        subprocess.run([neura, "check", "--fix", str(fixed)], capture_output=True, timeout=600)
+        if fixed.read_text(encoding="utf-8") != text:
+            problems.append("retired-character-fix: a second --fix changed the fixed file")
         compare(neura, directory, "listed-imports", lambda n: listed_imports(directory, n, False), False, problems,
                 (4_000, 16_000))
         compare(neura, directory, "listed-import-aliases", lambda n: listed_imports(directory, n, True), False,

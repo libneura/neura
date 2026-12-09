@@ -3293,21 +3293,33 @@ Json AnalysisSession::completion(const EditorDocument &doc, std::size_t offset, 
                         add("to_bits", 3, "to_bits() -> uint" + std::string(name == "bfloat16" ? "16" : name.substr(5)));
                     const auto companion = imported("Std.Core." + wrapper->second, doc);
                     for (const auto &candidate : members(companion, 0)) {
-                        const auto &method = *candidate.declaration;
-                        if (!exported(candidate) || method.kind != Declaration::Kind::Function) continue;
+                        if (!exported(candidate) || candidate.declaration->kind != Declaration::Kind::Function) continue;
+                        // A member is the signature of an `or func` group whose first
+                        // parameter is the receiver's type, which need not be the first.
+                        const Declaration *chosen = candidate.declaration;
+                        if (type->value)
+                            for (const auto &overload : candidate.declaration->overloads)
+                                if (!overload.parameters.empty() && overload.parameters.front().type.collections.empty() &&
+                                    canonical(overload.parameters.front().type.name) == name &&
+                                    (chosen->parameters.empty() ||
+                                     canonical(chosen->parameters.front().type.name) != name)) chosen = &overload;
+                        const auto &method = *chosen;
+                        const auto &member = candidate.declaration->name;
+                        const auto &documentation = method.documentation ? method.documentation
+                            : candidate.declaration->documentation;
                         if (type->value && (method.parameters.empty() || !method.parameters.front().type.collections.empty() ||
                             canonical(method.parameters.front().type.name) != name || method.parameters.front().variadic ||
-                            method.name == "equals" || method.name == "hash_code" || method.name == "to_string" ||
-                            method.name == "to_bits" || method.name == "byte_at" || method.name == "slice")) continue;
+                            member == "equals" || member == "hash_code" || member == "to_string" ||
+                            member == "to_bits" || member == "byte_at" || member == "slice")) continue;
                         Declaration signature_source{};
                         signature_source.kind = Declaration::Kind::Function;
-                        signature_source.name = method.name;
-                        signature_source.exported = method.exported;
+                        signature_source.name = member;
+                        signature_source.exported = candidate.declaration->exported;
                         signature_source.type = method.type;
                         signature_source.parameters = method.parameters;
                         if (type->value) signature_source.parameters.erase(signature_source.parameters.begin());
-                        add(method.name, 3, signature(signature_source), method.documentation
-                            ? documentation_markdown(method.documentation->text) : "");
+                        add(member, 3, signature(signature_source), documentation
+                            ? documentation_markdown(documentation->text) : "");
                     }
                 }
                 add_extensions();

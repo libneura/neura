@@ -3,11 +3,12 @@
 /// @see [Std.Reflect.Type.TypeKind](https://github.com/libneura/neura/wiki/Stdlib-Reflect-Type-TypeKind)
 .Since("0.3.0")
 export let TypeKind = module (
-    /// @brief One kind of type. The order is part of the contract: `typeof` passes a kind as its ordinal.
+    /// @brief One kind of type. The order is part of the contract: `typeof` passes a kind as its ordinal. Char,
+    /// the kind of `char`, came in 0.3.1 after the kinds of 0.3.0, so their ordinals stay.
     .Since("0.3.0")
     export let TypeKind = enum (
         Nil, Bool, Integer, Float, String, Class, Interface, Record, Enum, Tuple, Array, List, Function, Any,
-        TypeParameter, Other
+        TypeParameter, Other, Char
     );
 
     /// @brief The kind whose ordinal is `ordinal`, or Other for an ordinal outside the enum.
@@ -17,7 +18,7 @@ export let TypeKind = module (
         let kinds: TypeKind[] = [
             TypeKind.Nil, TypeKind.Bool, TypeKind.Integer, TypeKind.Float, TypeKind.String, TypeKind.Class,
             TypeKind.Interface, TypeKind.Record, TypeKind.Enum, TypeKind.Tuple, TypeKind.Array, TypeKind.List,
-            TypeKind.Function, TypeKind.Any, TypeKind.TypeParameter, TypeKind.Other
+            TypeKind.Function, TypeKind.Any, TypeKind.TypeParameter, TypeKind.Other, TypeKind.Char
         ];
         return if (ordinal >= 0 && ordinal < kinds.length) kinds[ordinal] else TypeKind.Other;
     };

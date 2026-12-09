@@ -549,6 +549,38 @@ private:
         record(error);
     }
 
+    // The retired `T[list]` (Collections.md, Lists), with `element` the
+    // token that begins the element type and `suffixes` the `[` and `]` of
+    // each `[list]`. A `>` written before `=` with nothing between would
+    // join them into `>=`, so the fix writes a space there.
+    void retired_list_suffix(std::size_t element, const std::vector<std::pair<std::size_t, std::size_t>>& suffixes) {
+        const auto& first = tokens_[suffixes.front().first].span;
+        const auto& last = tokens_[suffixes.back().second].span;
+        auto span = first;
+        span.length = last.offset + last.length - first.offset;
+        auto error = Diagnostic(span, "the list suffix '[list]' is retired; write 'List<T>'").with_code("E0297")
+            .label("a list type is written 'List<T>'");
+        auto opening = tokens_[element].span;
+        opening.length = 0;
+        std::string prefix;
+        for (std::size_t i = 0; i < suffixes.size(); ++i) prefix += "List<";
+        std::vector<DiagnosticEdit> edits{{opening, prefix}};
+        for (const auto& [open, close] : suffixes) {
+            auto suffix = tokens_[open].span;
+            suffix.length = tokens_[close].span.offset + tokens_[close].span.length - suffix.offset;
+            std::string text = ">";
+            if (close == suffixes.back().second && close + 1 < tokens_.size()) {
+                const auto& next = tokens_[close + 1];
+                const bool adjacent = next.span.offset == suffix.offset + suffix.length;
+                if (adjacent && !next.text.empty() && next.text.front() == '=')
+                    text = "> ";
+            }
+            edits.push_back({suffix, text});
+        }
+        error.suggest("write 'List<T>'", std::move(edits), Applicability::MachineApplicable);
+        record(error);
+    }
+
     // `()` at the token `open`: neither a type nor a value (Types.md,
     // Tuples), with the parser's current token its ')'.
     Diagnostic empty_parentheses(std::size_t open, std::string_view what) const {
@@ -637,14 +669,24 @@ private:
                 result.collections.push_back(CollectionKind::List);
             }
         }
+        // The retired list suffix `T[list]` (E0297) is still read as
+        // `List<T>`, so the rest of the file is checked. One error covers
+        // every `[list]` of the type: the fix writes `List<` once for each
+        // before the element and `>` for each suffix, so `T[list][]` becomes
+        // `List<T>[]` and `T[][list]` becomes `List<T[]>`.
+        const auto element = start + (reference ? 1 : 0);
+        std::vector<std::pair<std::size_t, std::size_t>> retired_lists;
         while (match("[")) {
+            const auto open = cursor_ - 1;
             const bool list = current().kind == TokenKind::Identifier && current().text == "list";
             if (list) {
                 advance();
             }
             result.collections.push_back(list ? CollectionKind::List : CollectionKind::Array);
             expect("]");
+            if (list) retired_lists.emplace_back(open, cursor_ - 1);
         }
+        if (!retired_lists.empty()) retired_list_suffix(element, retired_lists);
         result.span = span_from(start);
         if (reference && result.reference)
             throw Diagnostic(result.span, "a type can have only one reference prefix").with_code("E0206");

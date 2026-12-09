@@ -1,9 +1,23 @@
-error[E0420]: 'new' for a list takes a list literal or a range
- --> $DIR/bad-payload.nra:3:27
+error[E0297]: the list suffix '[list]' is retired; write 'List<T>'
+ --> $DIR/bad-payload.nra:2:16
+  |
+2 | let source: int[list] = new([1]);
+  |                ^^^^^^ a list type is written 'List<T>'
+  |
+help: write 'List<T>'
+  |
+2 | let source: List<int> = new([1]);
+  |             +++++   ~
+
+error[E0297]: the list suffix '[list]' is retired; write 'List<T>'
+ --> $DIR/bad-payload.nra:3:14
   |
 3 | let copy: int[list] = new(source);
-  |                           ^^^^^^ this is neither
+  |              ^^^^^^ a list type is written 'List<T>'
   |
-  = help: write 'new([a, b, c])' or 'new(0 .. count)'
+help: write 'List<T>'
+  |
+3 | let copy: List<int> = new(source);
+  |           +++++   ~
 
-For more information about this error, try `neura explain E0420`.
+For more information about this error, try `neura explain E0297`.

@@ -1,13 +1,12 @@
-error[E0450]: a list is constructed with 'new', and this list literal is not
- --> $DIR/generic.nra:3:12
+error[E0297]: the list suffix '[list]' is retired; write 'List<T>'
+ --> $DIR/generic.nra:2:33
   |
-3 |     return [item];
-  |            ^^^^^^ the expected type is List<T>
+2 | let wrap = func<T>(item: T) -> T[list] {
+  |                                 ^^^^^^ a list type is written 'List<T>'
   |
-  = note: a bare literal or range is an array; a list needs 'new'
-help: construct the list with 'new'
+help: write 'List<T>'
   |
-3 |     return new([item]);
-  |            ++++      +
+2 | let wrap = func<T>(item: T) -> List<T> {
+  |                                +++++ ~
 
-For more information about this error, try `neura explain E0450`.
+For more information about this error, try `neura explain E0297`.

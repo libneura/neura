@@ -352,6 +352,19 @@ CATEGORIES = {
         # replaces, not a digit separator (1'000) nor a byte literal.
         spelling=r"(?<![\w'])'(?:\\u\{[0-9A-Fa-f]+\}|\\x[0-9A-Fa-f]{2}|\\[^\n]|[^'\\\n])'",
     ),
+    # The retired list suffix `T[list]` (E0297) becomes `List<T>`: the fix
+    # writes `List<` before the element type once for each `[list]` and
+    # replaces each `[list]` with `>`. Its own tests and pages keep the
+    # suffix. The compiler already prints `List<T>`, so no message changes.
+    "list-type": Category(
+        codes=("E0297",),
+        skip=HISTORY + ("tests/ui/lists/retired-list-suffix*", "docs/diagnostics/E0297.md",
+                        "docs/lang/Neura0.3.1.md"),
+        prose=r"\[\s*list\s*\]",
+        # From the element type, where `List<` is written, to the last
+        # `[list]`: a name with its type arguments, or a parenthesized type.
+        spelling=r"(?:[A-Za-z_][\w.]*(?:<[^;{}\n]*?>)?|\([^;{}\n]*?\))(?:\s*\[\s*(?:list)?\s*\])*\s*\[\s*list\s*\]",
+    ),
 }
 
 # Strings in tests that may hold Neura source, as (pattern, group, raw).

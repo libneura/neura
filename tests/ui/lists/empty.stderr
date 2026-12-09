@@ -1,13 +1,12 @@
-error[E0450]: a list is constructed with 'new', and this list literal is not
- --> $DIR/empty.nra:2:24
+error[E0297]: the list suffix '[list]' is retired; write 'List<T>'
+ --> $DIR/empty.nra:2:15
   |
 2 | let empty: int[list] = [];
-  |                        ^^ the expected type is List<int32>
+  |               ^^^^^^ a list type is written 'List<T>'
   |
-  = note: a bare literal or range is an array; a list needs 'new'
-help: write 'new' for an empty list
+help: write 'List<T>'
   |
-2 | let empty: int[list] = new;
-  |                        ~~~
+2 | let empty: List<int> = [];
+  |            +++++   ~
 
-For more information about this error, try `neura explain E0450`.
+For more information about this error, try `neura explain E0297`.

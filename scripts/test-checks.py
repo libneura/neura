@@ -1260,6 +1260,15 @@ def migrate_reading() -> None:
         r'"let x = 1;\n#Pure\nlet f = 2;"', r'"\n#[Final]"', "sin#Pure", r"\n#endif")]),
          str([True, True, True] + [False] * 7 + [True, True, False, False]))
 
+    # The list-type category's spelling runs from the element type, where
+    # the fix writes `List<`, to the last `[list]` of the type.
+    lists = re.compile(module.CATEGORIES["list-type"].spelling)
+    same("migrate: the list suffix spelling", str([m and m.group(0) for m in (lists.search(text) for text in (
+        "let x: int[list] = new;", "(int, string)[list]", "Map<string, int[list]>[list]", "T[][list]",
+        "int[list][]", "values[0]", "let a = [list];", "f.Box<T>[list]"))]),
+         str(["int[list]", "(int, string)[list]", "Map<string, int[list]>[list]", "T[][list]", "int[list]", None,
+              None, "f.Box<T>[list]"]))
+
     # A re-blessed expectation that no source edit reached is kept only where
     # each changed line is the old one with the printed tag form replaced.
     printed = module.CATEGORIES["tags"].printed

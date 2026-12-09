@@ -1,10 +1,155 @@
-error[E0403]: expected ListView<int32>, got List<int32>
-  --> $DIR/list-type-not-a-view.nra:11:53
+error[E0297]: the list suffix '[list]' is retired; write 'List<T>'
+  --> $ROOT/stdlib/std/collections/array-list.nra:17:24
    |
- 7 | let count = func(items: list_view.ListView<int>) -> int => items.size();
-   |                  ----- parameter 'items' is declared here
-...
-11 | let direct = func(items: List<int>) -> int => count(items);
-   |                                                     ^^^^^ expected ListView<int32>, found List<int32>
+17 |         last storage: T[list];
+   |                        ^^^^^^ a list type is written 'List<T>'
+   |
+help: write 'List<T>'
+   |
+17 |         last storage: List<T>;
+   |                       +++++ ~
 
-For more information about this error, try `neura explain E0403`.
+error[E0297]: the list suffix '[list]' is retired; write 'List<T>'
+  --> $ROOT/stdlib/std/collections/array-list.nra:22:41
+   |
+22 |         export let init = func(values: T[list]) {
+   |                                         ^^^^^^ a list type is written 'List<T>'
+   |
+help: write 'List<T>'
+   |
+22 |         export let init = func(values: List<T>) {
+   |                                        +++++ ~
+
+error[E0297]: the list suffix '[list]' is retired; write 'List<T>'
+  --> $ROOT/stdlib/std/collections/array-list.nra:27:37
+   |
+27 |         export let items = func -> T[list] => storage;
+   |                                     ^^^^^^ a list type is written 'List<T>'
+   |
+help: write 'List<T>'
+   |
+27 |         export let items = func -> List<T> => storage;
+   |                                    +++++ ~
+
+error[E0297]: the list suffix '[list]' is retired; write 'List<T>'
+   --> $ROOT/stdlib/std/collections/array-list.nra:104:43
+    |
+104 |         export let add_all = func(items: T[list]) {
+    |                                           ^^^^^^ a list type is written 'List<T>'
+    |
+help: write 'List<T>'
+    |
+104 |         export let add_all = func(items: List<T>) {
+    |                                          +++++ ~
+
+error[E0297]: the list suffix '[list]' is retired; write 'List<T>'
+   --> $ROOT/stdlib/std/collections/array-list.nra:200:27
+    |
+200 |             last result: T[list] = new;
+    |                           ^^^^^^ a list type is written 'List<T>'
+    |
+help: write 'List<T>'
+    |
+200 |             last result: List<T> = new;
+    |                          +++++ ~
+
+error[E0297]: the list suffix '[list]' is retired; write 'List<T>'
+   --> $ROOT/stdlib/std/collections/array-list.nra:210:39
+    |
+210 |         export let to_list = func -> T[list] {
+    |                                       ^^^^^^ a list type is written 'List<T>'
+    |
+help: write 'List<T>'
+    |
+210 |         export let to_list = func -> List<T> {
+    |                                      +++++ ~
+
+error[E0297]: the list suffix '[list]' is retired; write 'List<T>'
+   --> $ROOT/stdlib/std/collections/array-list.nra:211:27
+    |
+211 |             last result: T[list] = new;
+    |                           ^^^^^^ a list type is written 'List<T>'
+    |
+help: write 'List<T>'
+    |
+211 |             last result: List<T> = new;
+    |                          +++++ ~
+
+error[E0297]: the list suffix '[list]' is retired; write 'List<T>'
+   --> $ROOT/stdlib/std/collections/array-list.nra:374:23
+    |
+374 |         last source: T[list];
+    |                       ^^^^^^ a list type is written 'List<T>'
+    |
+help: write 'List<T>'
+    |
+374 |         last source: List<T>;
+    |                      +++++ ~
+
+error[E0297]: the list suffix '[list]' is retired; write 'List<T>'
+   --> $ROOT/stdlib/std/collections/array-list.nra:381:41
+    |
+381 |         export let init = func(values: T[list]) {
+    |                                         ^^^^^^ a list type is written 'List<T>'
+    |
+help: write 'List<T>'
+    |
+381 |         export let init = func(values: List<T>) {
+    |                                        +++++ ~
+
+error[E0297]: the list suffix '[list]' is retired; write 'List<T>'
+   --> $ROOT/stdlib/std/collections/array-list.nra:414:23
+    |
+414 |         last values: T[list] = new;
+    |                       ^^^^^^ a list type is written 'List<T>'
+    |
+help: write 'List<T>'
+    |
+414 |         last values: List<T> = new;
+    |                      +++++ ~
+
+error[E0297]: the list suffix '[list]' is retired; write 'List<T>'
+   --> $ROOT/stdlib/std/collections/array-list.nra:419:37
+    |
+419 |     export let of = func<T>(items: T[list]) -> ArrayList<T> {
+    |                                     ^^^^^^ a list type is written 'List<T>'
+    |
+help: write 'List<T>'
+    |
+419 |     export let of = func<T>(items: List<T>) -> ArrayList<T> {
+    |                                    +++++ ~
+
+error[E0297]: the list suffix '[list]' is retired; write 'List<T>'
+   --> $ROOT/stdlib/std/collections/array-list.nra:420:23
+    |
+420 |         last values: T[list] = new;
+    |                       ^^^^^^ a list type is written 'List<T>'
+    |
+help: write 'List<T>'
+    |
+420 |         last values: List<T> = new;
+    |                      +++++ ~
+
+error[E0297]: the list suffix '[list]' is retired; write 'List<T>'
+   --> $ROOT/stdlib/std/collections/array-list.nra:435:23
+    |
+435 |         last values: T[list] = new;
+    |                       ^^^^^^ a list type is written 'List<T>'
+    |
+help: write 'List<T>'
+    |
+435 |         last values: List<T> = new;
+    |                      +++++ ~
+
+error[E0297]: the list suffix '[list]' is retired; write 'List<T>'
+   --> $ROOT/stdlib/std/collections/array-list.nra:445:39
+    |
+445 |     export let wrap = func<T>(items: T[list]) -> ArrayList<T> => new(items);
+    |                                       ^^^^^^ a list type is written 'List<T>'
+    |
+help: write 'List<T>'
+    |
+445 |     export let wrap = func<T>(items: List<T>) -> ArrayList<T> => new(items);
+    |                                      +++++ ~
+
+For more information about this error, try `neura explain E0297`.

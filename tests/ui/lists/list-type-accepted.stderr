@@ -1,0 +1,23 @@
+error[E0297]: the list suffix '[list]' is retired; write 'List<T>'
+   --> $ROOT/stdlib/std/core/error.nra:213:47
+    |
+213 |     export let chain = func(e: Error) -> Error[list] {
+    |                                               ^^^^^^ a list type is written 'List<T>'
+    |
+help: write 'List<T>'
+    |
+213 |     export let chain = func(e: Error) -> List<Error> {
+    |                                          +++++     ~
+
+error[E0297]: the list suffix '[list]' is retired; write 'List<T>'
+   --> $ROOT/stdlib/std/core/error.nra:214:27
+    |
+214 |         last result: Error[list] = new;
+    |                           ^^^^^^ a list type is written 'List<T>'
+    |
+help: write 'List<T>'
+    |
+214 |         last result: List<Error> = new;
+    |                      +++++     ~
+
+For more information about this error, try `neura explain E0297`.

@@ -214,6 +214,7 @@ Every message and code below was produced by `neura check --error-format=short` 
 | `E0591` `'area' overrides nothing` (it implements an interface's requirement) | Remove `override`; it marks only the replacement of a base class's or module's member. |
 | `E0273` `the dot modifier 'let.override' is retired` | Write the word first: `override let`, `virtual get`, `invariant law`, `reverse rewrite`. `neura check --fix` rewrites it. |
 | `E0294` `the tag '.Sealed' is retired` | Write `sealed let` or `synchronized let`. `neura check --fix` rewrites it. |
+| `E0297` `the list suffix '[list]' is retired; write 'List<T>'` | Write `List<T>`: `List<int>`, `List<List<string>>`, `List<int>[]`. `neura check --fix` rewrites it. |
 | `E0274` `the modifier 'override' is written twice` | Write each modifier once, and drop one of a pair that does not combine, such as `static override`. |
 | `E0505` `cannot instantiate abstract class A with unimplemented method 'f'` | Implement every bodyless method in a subclass and construct that. |
 | `E0503` `cannot inherit a constant module` | The base module was declared with `const`. |

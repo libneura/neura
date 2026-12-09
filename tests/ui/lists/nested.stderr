@@ -1,13 +1,12 @@
-error[E0450]: a list is constructed with 'new', and this list literal is not
- --> $DIR/nested.nra:2:29
+error[E0297]: the list suffix '[list]' is retired; write 'List<T>'
+ --> $DIR/nested.nra:2:14
   |
 2 | let rows: int[list][list] = [[1, 2], [3]];
-  |                             ^^^^^^^^^^^^^ the expected type is List<List<int32>>
+  |              ^^^^^^^^^^^^ a list type is written 'List<T>'
   |
-  = note: a bare literal or range is an array; a list needs 'new'
-help: construct the list with 'new'
+help: write 'List<T>'
   |
-2 | let rows: int[list][list] = new([[1, 2], [3]]);
-  |                             ++++             +
+2 | let rows: List<List<int>> = [[1, 2], [3]];
+  |           ++++++++++   ~~
 
-For more information about this error, try `neura explain E0450`.
+For more information about this error, try `neura explain E0297`.

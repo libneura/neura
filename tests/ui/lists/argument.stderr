@@ -1,13 +1,12 @@
-error[E0450]: a list is constructed with 'new', and this list literal is not
- --> $DIR/argument.nra:7:18
+error[E0297]: the list suffix '[list]' is retired; write 'List<T>'
+ --> $DIR/argument.nra:2:29
   |
-7 |     return total([1, 2]);
-  |                  ^^^^^^ the expected type is List<int32>
+2 | let total = func(values: int[list]) -> int {
+  |                             ^^^^^^ a list type is written 'List<T>'
   |
-  = note: a bare literal or range is an array; a list needs 'new'
-help: construct the list with 'new'
+help: write 'List<T>'
   |
-7 |     return total(new([1, 2]));
-  |                  ++++      +
+2 | let total = func(values: List<int>) -> int {
+  |                          +++++   ~
 
-For more information about this error, try `neura explain E0450`.
+For more information about this error, try `neura explain E0297`.

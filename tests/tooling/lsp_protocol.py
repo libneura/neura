@@ -890,6 +890,35 @@ class LanguageServerTests(unittest.TestCase):
                 self.assertEqual(words.read_text(), self.LISTED_WORDS)
                 self.assertEqual(main.read_text(), source)
 
+    def test_rename_is_refused_when_a_type_or_an_unedited_file_would_change(self):
+        # An alias renamed to a type the file declares would make `c: Hue`
+        # name that type; an export renamed to a name another module of an
+        # `import *` gives would make a file the rename does not edit stop
+        # compiling.
+        files = {'shapes.nra': 'let Shapes = module (\n    export let Colour = enum (Red, Green, Blue);\n);\n',
+                 'user.nra': ('import { Colour as Hue } from Shapes;\nlet Tint = enum (Red, Green, Blue);\n'
+                              'let f = func(c: Hue) -> int => 1;\n'),
+                 'words.nra': 'let Words = module (\n    export let hello = func() -> int => 1;\n);\n',
+                 'other.nra': 'let Other = module (\n    export let hi = func() -> int => 2;\n);\n',
+                 'star.nra': 'import * from Words;\nimport * from Other;\nlet g = func() -> int => hi();\n'}
+        for name, text in files.items():
+            (self.root / name).write_text(text)
+        for name in ('shapes.nra', 'user.nra', 'words.nra'):
+            self.client.open(self.root / name, files[name])
+        user, words = self.root / 'user.nra', self.root / 'words.nra'
+        for line in (0, 2):
+            self.assertIn("would change what the name at", self.rename_refusal(user, files['user.nra'], line, 'Hue', 'Tint'))
+        self.assertIn("ambiguous promoted name 'hi'", self.rename_refusal(words, files['words.nra'], 1, 'hello', 'hi'))
+        for file, place, name, reason in (('user.nra', '1:20', 'Tint', 'would change what the name at'),
+                                          ('words.nra', '2:16', 'hi', "ambiguous promoted name 'hi'")):
+            with self.subTest(file=file):
+                result = subprocess.run([BINARY, 'rename', file, place, name], capture_output=True, text=True,
+                                        cwd=self.root)
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn(reason, result.stderr)
+        for name, text in files.items():
+            self.assertEqual((self.root / name).read_text(), text)
+
     def test_a_library_inside_the_workspace_is_not_workspace_source(self):
         # The repository's own layout: the standard library in the workspace.
         library = self.root / 'stdlib'

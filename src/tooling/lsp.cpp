@@ -949,6 +949,12 @@ class Server {
             const auto moved = moved_file(root);
             if (!after.document(path_uri(moved))) continue;
             after.analyze(path_uri(moved));
+            // A file the rename does not edit can still stop compiling, as
+            // when a name it imports with `import *` becomes ambiguous.
+            if (session_.program && !after.program)
+                throw RequestError(-32803, "Rename would not preserve a valid program: " +
+                                               (after.diagnostics.empty() ? std::string("in " + root)
+                                                                          : std::string(after.diagnostics.front().what())));
             const auto now = meanings(after, true);
             const auto refused = [&](const Place &at, const std::pair<Place, std::string> *old_meaning,
                                      const std::pair<Place, std::string> *new_meaning) {

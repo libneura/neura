@@ -456,6 +456,8 @@ The networking contracts, TCP streams and listeners, and the packages added in 0
 | Module | Detailed contracts | Exported declarations |
 | --- | --- | --- |
 | [`Std.Random.Random`](Stdlib-Random-Random) | [Contracts](Stdlib-Random-Random#detailed-contracts) | [Declarations](Stdlib-Random-Random#exported-declarations) |
+| [`Std.Random.RandomSource`](Stdlib-Random-RandomSource) | [Contracts](Stdlib-Random-RandomSource#detailed-contracts) | [Declarations](Stdlib-Random-RandomSource#exported-declarations) |
+| [`Std.Random.SecureRandom`](Stdlib-Random-SecureRandom) | [Contracts](Stdlib-Random-SecureRandom#detailed-contracts) | [Declarations](Stdlib-Random-SecureRandom#exported-declarations) |
 | [`Std.Random.Uuid`](Stdlib-Random-Uuid) | [Contracts](Stdlib-Random-Uuid#detailed-contracts) | [Declarations](Stdlib-Random-Uuid#exported-declarations) |
 
 ### `Std.Test`

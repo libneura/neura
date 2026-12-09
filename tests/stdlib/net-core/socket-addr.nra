@@ -40,7 +40,27 @@ let SocketAddrTests = module (
         test.assert_equal_int64(ips.hash(ip("::1")) as int64, ips.hash(ip("0::1")) as int64);
         test.assert(ips.is_loopback(ip("127.8.9.10")));
         test.assert(ips.is_loopback(ip("::1")));
-        test.assert(!ips.is_loopback(ip("::ffff:127.0.0.1")));
+        // The range tests look through an IPv4-mapped address to the IPv4 address a connection to it reaches, as
+        // Python 3.13's ipaddress does for IPv6Address.ipv4_mapped.
+        test.assert(ips.is_loopback(ip("::ffff:127.0.0.1")));
+        test.assert(ips.is_loopback(ip("::ffff:127.255.0.9")));
+        test.assert(!ips.is_loopback(ip("::ffff:128.0.0.1")));
+        test.assert(!ips.is_loopback(ip("::127.0.0.1")));
+        test.assert(ips.is_unspecified(ip("::ffff:0.0.0.0")));
+        test.assert(ips.is_unspecified(ip("0.0.0.0")) && ips.is_unspecified(ip("::")));
+        test.assert(ips.is_private(ip("::ffff:10.1.2.3")) && ips.is_private(ip("::ffff:172.16.0.1")));
+        test.assert(ips.is_private(ip("::ffff:192.168.0.1")) && ips.is_private(ip("fd00::1")));
+        test.assert(!ips.is_private(ip("::ffff:8.8.8.8")) && !ips.is_private(ip("2001:db8::1")));
+        test.assert(ips.is_link_local(ip("::ffff:169.254.169.254")) && ips.is_link_local(ip("fe80::1")));
+        test.assert(ips.is_multicast(ip("::ffff:224.0.0.1")) && !ips.is_multicast(ip("::ffff:223.0.0.1")));
+        test.assert(ips.is_documentation(ip("::ffff:192.0.2.1")) && ips.is_documentation(ip("2001:db8::1")));
+        test.assert(ips.equals(ips.unmapped(ip("::ffff:127.0.0.1")), ip("127.0.0.1")));
+        test.assert(ips.equals(ips.unmapped(ip("::1")), ip("::1")));
+        test.assert(ips.equals(ips.unmapped(ip("10.0.0.1")), ip("10.0.0.1")));
+        // The strict parser: an inet_aton shorthand is not an address (the runtime treats it as a host name).
+        for (let shorthand in ["127.1", "2130706433", "0x7f.0.0.1", "0177.0.0.1", "127.0.1", "0x7f000001"]) {
+            test.assert_err<ips.IpAddr>(ips.parse(shorthand));
+        }
         test.assert(kind_of(test.assert_err<ips.IpAddr>(ips.parse(""))) == errors.ParseErrorKind.Empty);
         test.assert_err<ips.IpAddr>(ips.parse("1.2.3"));
         test.assert_err<ips.IpAddr>(ips.parse("1::2::3"));

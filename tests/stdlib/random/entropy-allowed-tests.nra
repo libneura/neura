@@ -1,10 +1,32 @@
 // test-options: --allow-entropy
+// host-dependent-counts: the secure tests draw fresh values each run, and the rejection loops of next_int_below and next_gaussian take as many steps as those values need
+import Std.Net.Resilience.Backoff as backoffs;
+import Std.Net.Dns.DnsCache as caches;
+import Std.Time.Duration as durations;
+import Std.Time.FixedClock as fixed_clock;
+import Std.Net.Realtime.Ws.Frame as frames;
+import Std.Net.Realtime.Ws.Handshake as handshake;
+import Std.Net.Dns.HostsFile as hosts_files;
+import Std.Time.Instant as instant;
+import Std.Net.Core.IpAddr as ips;
+import Std.Net.Core.Ipv4Addr as ipv4;
+import Std.Net.Dns.Message as messages;
+import Std.Net.Dns.Name as names;
+import Std.Core.Optional as optional;
+import Std.Net.Mesh.TraceParent as parents;
 import Std.Random.Random as randoms;
+import * from Std.Random.RandomSource;
+import Std.Random.SecureRandom as secure_randoms;
+import Std.Net.Dns.ResolvConf as resolv_confs;
+import Std.Net.Dns.StubResolver as resolvers;
+import Std.Text.Strings as strings;
 import Std.Test as test;
+import Std.Net.Dns.DnsTransport as transports;
+import Std.Random.Uuid as uuids;
 
-// With --allow-entropy, from_entropy seeds a working generator. Its values
-// are not reproducible, so only their ranges are checked, with members whose
-// step counts do not depend on the values (the harness compares two runs).
+// With --allow-entropy, Random.from_entropy seeds a working generator and SecureRandom.create() gives the
+// cryptographic one. Their values are not reproducible, so only their ranges and the distribution checks of the
+// seeded tests are checked.
 let EntropyAllowedTests = module (
     export let test_from_entropy_seeds = func() -> void {
         let r = test.assert_ok<randoms.Random>(randoms.from_entropy());
@@ -13,5 +35,132 @@ let EntropyAllowedTests = module (
             test.assert(f >= 0.0 && f < 1.0);
         }
         test.assert_equal_int32(16, r.fill_bytes(16).length);
+    };
+
+    // The distribution check of random-tests over SecureRandom: every residue appears, the floats stay in [0, 1), and
+    // the counts are near uniform (each bound is five standard deviations from the mean).
+    export let test_secure_distribution = func() -> void {
+        let r = test.assert_ok<secure_randoms.SecureRandom>(secure_randoms.create());
+        let counts: int[list] = new([0, 0, 0, 0, 0, 0, 0]);
+        let low = 1.0;
+        let high = 0.0;
+        for (let i = 0; i < 7000; i = i + 1) {
+            let k = r.next_int_below(7);
+            counts[k] = counts[k] + 1;
+            let f = r.next_float64();
+            test.assert(f >= 0.0 && f < 1.0);
+            if (f < low) {
+                low = f;
+            }
+            if (f > high) {
+                high = f;
+            }
+        }
+        for (let count in counts) {
+            test.assert(count > 850 && count < 1150);
+        }
+        test.assert(low < 0.001 && high > 0.999);
+    };
+
+    // The mean of next_float64 and the share of set top bits of next_uint64 over SecureRandom, each within five
+    // standard deviations.
+    export let test_secure_moments = func() -> void {
+        let r = test.assert_ok<secure_randoms.SecureRandom>(secure_randoms.create());
+        let sum = 0.0;
+        let high_bits = 0;
+        for (let i = 0; i < 4000; i = i + 1) {
+            sum = sum + r.next_float64();
+            if ((r.next_uint64() >> 63) == 1) {
+                high_bits = high_bits + 1;
+            }
+        }
+        let mean = sum / 4000.0;
+        test.assert(mean > 0.477 && mean < 0.523);
+        test.assert(high_bits > 1842 && high_bits < 2158);
+    };
+
+    // Two secure generators give different output, and every member draws from the DRBG.
+    export let test_secure_instances_differ = func() -> void {
+        let a = test.assert_ok<secure_randoms.SecureRandom>(secure_randoms.create());
+        let b = test.assert_ok<secure_randoms.SecureRandom>(secure_randoms.create());
+        let differs = false;
+        for (let i = 0; i < 4; i = i + 1) {
+            differs = differs || a.next_uint64() != b.next_uint64();
+        }
+        test.assert(differs);
+        last first = a.fill_bytes(32);
+        last second = b.fill_bytes(32);
+        let bytes_differ = false;
+        for (let i = 0; i < 32; i = i + 1) {
+            bytes_differ = bytes_differ || first[i] != second[i];
+        }
+        test.assert(bytes_differ);
+        test.assert_equal_int32(13, a.fill_bytes(13).length);
+        test.assert_equal_int32(0, a.fill_bytes(0).length);
+        test.assert_equal_string("SecureRandom", a.to_string());
+    };
+
+    // Both generators are a RandomSource: a consumer draws the same from a seeded Random through the interface as
+    // directly, and takes a SecureRandom as well.
+    export let test_both_are_sources = func() -> void {
+        last draw = func(source: RandomSource) -> uint64 =>
+            source.next_uint64() ^ (source.next_int_below(1000) as uint64);
+        last direct = randoms.seeded(42);
+        last expected = direct.next_uint64() ^ (direct.next_int_below(1000) as uint64);
+        test.assert_equal<uint64>(expected, draw(randoms.seeded(42)));
+        last secure = test.assert_ok<secure_randoms.SecureRandom>(secure_randoms.create());
+        test.assert_equal_int32(5, secure.fill_bytes(5).length);
+        last bounded = secure.next_int_below(3);
+        test.assert(bounded >= 0 && bounded < 3);
+        let _ = draw(secure);
+    };
+
+    // The library's consumers of a RandomSource work with SecureRandom: the values a peer sees come from the DRBG.
+    export let test_secure_stub_resolver = func() -> void {
+        last name = test.assert_ok<names.DnsName>(names.parse("db.example.com"));
+        last server = new transports.MemoryTransport("main", false);
+        server.add(new messages.ResourceRecord(name, messages.TypeA, messages.ClassIn, 300,
+            messages.RecordData.A(ipv4.of(192, 0, 2, 9))));
+        last servers: resolvers.Upstream[list] = new;
+        servers.append(new resolvers.Upstream(server));
+        last clock = fixed_clock.of(instant.of_epoch_seconds(1700000000, 0));
+        last resolver = new resolvers.StubResolver(resolv_confs.parse(""), hosts_files.parse(""),
+            new caches.DnsCache(clock), servers, test.assert_ok<secure_randoms.SecureRandom>(secure_randoms.create()));
+        last answer = test.assert_ok<resolvers.Answer>(resolver.lookup("db.example.com.", messages.TypeA));
+        test.assert_equal_string("192.0.2.9", ips.to_string(answer.addresses()[0]));
+        test.assert(answer.source == resolvers.Source.Network);
+        test.assert_equal<int>(1, server.query_count());
+    };
+
+    export let test_secure_websocket_masks_and_keys = func() -> void {
+        last r = test.assert_ok<secure_randoms.SecureRandom>(secure_randoms.create());
+        last payload = strings.to_bytes("masked by the DRBG");
+        last encoded = test.assert_ok<uint8[list]>(frames.encode_as(frames.Role.Client, frames.of(frames.Text, payload), r));
+        // The mask bit is set, and the server-side decoder unmasks the payload.
+        test.assert((encoded[1] & 128) != 0);
+        last decoder = new frames.FrameDecoder(frames.Role.Server, 1048576, 0);
+        decoder.push(encoded);
+        last frame = test.assert_some<frames.Frame>(test.assert_ok<optional.Optional<frames.Frame>>(decoder.next()));
+        test.assert_equal_string("masked by the DRBG", strings.from_bytes_lossy(frame.payload));
+        last first = handshake.generate_key(r);
+        last second = handshake.generate_key(r);
+        test.assert_equal<int>(24, first.byte_length);
+        test.assert(first != second);
+    };
+
+    export let test_secure_trace_ids_uuids_and_jitter = func() -> void {
+        last r = test.assert_ok<secure_randoms.SecureRandom>(secure_randoms.create());
+        last root = parents.start(r, true);
+        test.assert_equal<int>(3, root.flags);
+        test.assert(root.trace_id_hex() != parents.start(r, true).trace_id_hex());
+        test.assert_ok<parents.TraceParent>(parents.parse(root.to_header()));
+        last id = uuids.random(r).to_string();
+        test.assert_equal_string("4", id.slice(14, 15));
+        test.assert(id != uuids.random(r).to_string());
+        last retry = backoffs.exponential(durations.of_millis(100), durations.of_seconds(10), backoffs.Jitter.Full, r);
+        for (let attempt = 1; attempt <= 8; attempt = attempt + 1) {
+            last delay = retry.delay(attempt).to_nanos();
+            test.assert(delay >= 0 && delay <= retry.ceiling(attempt).to_nanos());
+        }
     };
 );

@@ -106,13 +106,13 @@ Console input and output and `Std.Program.Process.exit` are always available. Wi
 | Group | Services | Turn it off | Grant it again |
 | --- | --- | --- | --- |
 | Files | Files and directories ([`Std.Fs`](Stdlib.md#112-stdfs)) | `--deny-fs` | `--allow-fs`, or `--allow-fs=prefix,...` for only the paths at or below the listed prefixes, after resolving symbolic links |
-| Network | Sockets and network protocols ([`Std.Net`](Stdlib.md#114-stdnet)) | `--deny-net` | `--allow-net` |
+| Network | Sockets and network protocols ([`Std.Net`](Stdlib.md#114-stdnet)). A Unix-domain socket at a path also needs the file group for that path, prefixes included; an abstract name (`@name`, Linux) needs only this group | `--deny-net` | `--allow-net` |
 | Raw | Raw IP sockets, also requiring network access. Denied by default | `--deny-raw` | `--allow-raw` |
-| eBPF | eBPF programs and socket maps (`Std.Net.Mesh.Ebpf`, Linux only, and privileged: `CAP_BPF`), also requiring network access. Denied by default and not implied by `--allow-net`. A run that grants it runs directly, never through the runtime service | `--deny-ebpf` | `--allow-ebpf` |
+| eBPF | eBPF programs and socket maps (`Std.Net.Mesh.Ebpf`, Linux only, and privileged: `CAP_BPF`), also requiring network access, and file access for the cgroup or namespace path an attachment names. Denied by default and not implied by `--allow-net`. A run that grants it runs directly, never through the runtime service | `--deny-ebpf` | `--allow-ebpf` |
 | HTTP client | Outgoing HTTP(S) requests. Denied by default. Without an origin list the grant reaches every origin, private and loopback addresses included. [Services](../runtime/NVM.md#http-client-services) | `--deny-http-client` | `--allow-http-client`, or `--allow-http-client=origin,...` for only the listed origins (`--allow-http-client=` for none). A plain `--allow-http-client` given directly reaches every origin. A project bundle's list is fixed: `neura run` refuses either form after `--` for a server bundle whose list came from the manifest, and a desktop target with no `connect` list on it or its `ui` target gets the empty list ([Running a bundle](../apps/Projects.md#running-a-bundle)) |
 | Environment | Environment variables (`Std.Program.Environment`) | `--deny-env` | `--allow-env` |
 | Clock | The wall and monotonic clocks and sleeping (`Std.Time.SystemClock`) | `--deny-clock` | `--allow-clock` |
-| Entropy | Operating-system entropy (`Std.Random.Random.from_entropy`) | `--deny-entropy` | `--allow-entropy` |
+| Entropy | Operating-system entropy (`Std.Random.Random.from_entropy`, `Std.Random.SecureRandom`, `Std.Crypto.Random`) | `--deny-entropy` | `--allow-entropy` |
 | Native | Native libraries, memory, and calls ([`Std.DynamicForeign`](ForeignInterop.md)); native code runs outside Neura's memory-safety and determinism guarantees. The machine code the runner generates for tier 2 regions is not covered: `--deny-native` leaves it on, and `--jit=off` turns it off | `--deny-native` | `--allow-native` |
 | SQL | The pools of [`Std.Data.Sql`](../runtime/Sql.md), served in process; denied unless a pool is named | `--deny-all` | `--sql-pool <name>=<url>`, with `<name>.migrations=<directory>` and `<name>.password_env=<variable>` |
 | Every group above | | `--deny-all` | |

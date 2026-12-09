@@ -212,4 +212,24 @@ let MessageTests = module (
         test.assert_equal<int>(512, test.assert_some<messages.Edns>(
             test.assert_ok<messages.Message>(messages.decode(once)).edns).udp_payload_size);
     };
+
+    // RFC 2181 section 8: a TTL with the top bit set is treated as 0, so a cache never keeps it for its clamp. The
+    // OPT record's TTL field holds the extended RCODE and flags, and is kept as sent.
+    // The response of ttl-msb: example.com A with TTL 0x80000000, then the same with 0x7fffffff.
+    export let test_top_bit_ttl_is_zero = func {
+        last header = "000181800001000100000000076578616d706c650000010001";
+        last high = test.assert_ok<messages.Message>(messages.decode(bytes_of(header + "c00c00010001800000000004c0000201")));
+        test.assert_equal<int64>(0, high.answers[0].ttl);
+        last highest = test.assert_ok<messages.Message>(messages.decode(bytes_of(header + "c00c00010001ffffffff0004c0000201")));
+        test.assert_equal<int64>(0, highest.answers[0].ttl);
+        last kept = test.assert_ok<messages.Message>(messages.decode(bytes_of(header + "c00c000100017fffffff0004c0000201")));
+        test.assert_equal<int64>(2147483647, kept.answers[0].ttl);
+        last message = new messages.Message();
+        message.edns = optional.Optional<messages.Edns>.Some(new messages.Edns(4096, 200, 0, true, new));
+        last round = test.assert_ok<messages.Message>(messages.decode(test.assert_ok<uint8[list]>(
+            messages.encode(message))));
+        last edns = test.assert_some<messages.Edns>(round.edns);
+        test.assert_equal<int>(200, edns.extended_rcode);
+        test.assert(edns.dnssec_ok);
+    };
 );

@@ -8,7 +8,7 @@ neura assemble program.nvra -o program.nvr      # back to an image
 neura decompile program.nvr                     # typed reconstruction
 ```
 
-Optional metadata, the source map (`SMAP`) and names (`NAME`), only labels the output. It never decides what an operation is. `decompile --no-provenance` omits it, and decompiling an image with both sections removed produces the same text as `--no-provenance`.
+Optional metadata, the source map (`SMAP`), names (`NAME`) and nullability (`OPTN`, [Nullability](#nullability)), only labels the output. It never decides what an operation is. `decompile --no-provenance` omits it, and decompiling an image with both sections removed produces the same text as `--no-provenance`.
 
 The `LIFT` section ([NVR](runtime/NVR.md#lift-hints)), which records the operations the converter built each block from, is not evidence either: the decompiler does not read it, keeps proving every lifted block by regenerating it from the circuit, and decompiles an image to the same text with or without it. Like any optional section, `disassemble` writes it as a `section "LIFT"` record of hex bytes and `assemble` reproduces it, so a disassembled and edited image keeps its hints; the runtime proves each hint against the edited graph, and a hint that no longer matches leaves its block on the reference evaluator.
 
@@ -94,6 +94,19 @@ function f1(s0: int32) -> int32  // provenance: Computation.sum_to
 ```
 
 The reconstruction form is a description of the image, not Neura source: slots, blocks, and parallel assignments appear as the image has them, and the text is not meant to be compiled.
+
+## Nullability
+
+Whether a reference may be nil is not part of the executable image: an object type is one reference, and `nil` is a value of each ([NVR](runtime/NVR.md#nullability)). `decompile` takes it only from the optional `OPTN` section, for the parameters, results, fields and globals it records:
+
+| Shown | Source |
+| --- | --- |
+| `s1: L2?` | `OPTN`: the declaration may be nil (`C?` in the source) |
+| `s0: L2` | `OPTN`: the declaration is never nil (`C`) |
+| `s0: L2 /* nullability unknown */` | No record: the image has no `OPTN`, `--no-provenance` was given, or the word belongs to a value of several words |
+| `s0: uint32 /* starts a value that may be nil */` | `OPTN`, on the first word of an `any` or of an optional that is not one word |
+
+These statements come from the section, not from the circuit, and the decompiler does not check them against it: a section that names an entity of the image but records the wrong answer is shown as recorded. A section that names no entity of the image, or that is malformed, is refused, and `decompile` fails with the record it names. The section is optional metadata like `NAME`: decompiling an image with `NAME`, `SMAP`, `OPTN` and the other optional sections removed produces the same text as `--no-provenance`. What the circuit itself shows about nil stays in the blocks and is not raised to a type: a nil test, which is usually a `[circuit]` block that reads the reference, a `nil` constant, and an unwrap that traps (`trap 7 (nil class reference)`) are printed where they occur, and the decompiler infers no nullability from them. The function's frame line shows each slot's image type without a mark.
 
 ## Tasks and scheduler operations
 

@@ -1958,6 +1958,10 @@ if(BUILD_TESTING AND NEURA_SDK)
     add_test(NAME nir-library-identity COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/tools/nir-library-identity.py" "$<TARGET_FILE:neura>"
         "${CMAKE_CURRENT_SOURCE_DIR}/stdlib")
+    # The OPTN nullability metadata of an image: listed by inspect-image,
+    # printed by the decompiler, ignored by the runtime, stripped and tampered.
+    add_test(NAME nvr-nullability COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/tools/nvr-nullability.py" "$<TARGET_FILE:neura>")
     add_test(NAME nir-core-roundtrip COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/tools/nir-core-roundtrip.py" "$<TARGET_FILE:neura>")
     # When the compiler's thread cannot reserve its stack (an address-space

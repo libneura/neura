@@ -69,6 +69,7 @@ Minor version 15 adds trap reasons 7 and 8, the unwrap of an absent optional (`e
 | `NATV` | The embedded native library (1.4); present only when the image has C imports | Yes, when present |
 | `NAME` | Source names for tools (provenance; not interpreted by the loader) | Optional |
 | `NILP` | Non-nil receiver hints for field accesses and dispatch tag reads | Optional |
+| `OPTN` | Whether each class, interface or `any` declaration may be nil, for tools (not interpreted by the loader; never read by execution) | Optional |
 | `SMAP` | Source locations for function blocks | Optional |
 | `TRNS` | Transferable layout indices (1.5) | Yes, when present: required for a scheduler exit or poll, and present exactly when the image has one |
 | `TYPE` | Type records | Yes |
@@ -482,6 +483,21 @@ Every record must name an entity of the image: `index` is below the image's coun
 The optional `GETR` section tells the debugger which fields the program reads through a getter, so that a watch expression, which never calls a getter, refuses such a field instead of showing its storage ([Tooling](../lang/Tooling.md#editor-tooling)). It is needed because the image keeps a getter only when the program calls it. `neura build` writes the section together with `NAME`, only when the program has such a field, and `--no-source-map` omits it, so an image built without debugging data, or for a program without getters, has the same bytes as before the section existed. It raises no format version, and a loader that does not know it keeps it as an unknown optional section, so an older runtime runs the image and an older debugger shows the stored value as before.
 
 All integers are little-endian. The section contains `version:u32` (1), `count:u32`, and that many records `layout:u32, field:u32` in strictly ascending order: a layout and the index of the first word of one of its fields, own or inherited. A field that a subclass inherits is listed again under the subclass's layout. The loader checks a version-1 section after the layouts: the count must be nonzero and within the load limit, the records must fit the section exactly and be strictly ascending, and each must name a layout of the image and a field index below its field count. A section that fails any of these checks, or that sets the required flag, makes the image malformed, so `neura inspect-image`, `neura run` and the debugger refuse it. A section of another version is kept as opaque bytes and read by no tool. Execution never reads the section, so removing it changes nothing but what the debugger refuses.
+
+### Nullability
+
+The optional `OPTN` section tells tools whether a parameter, result, field or global whose source type is a class, interface or `any` type may be nil: `C?` may, `C` never is ([Types](../lang/Types.md)). The image's types do not carry this. An object type is one reference whatever its source type, `nil` is a value of every object type, type equality, the loader and the validator ignore nullability, and a `C`-typed slot that receives nil traps only where the converter placed a check (trap reason 7). The section is metadata for tools: `neura inspect-image` lists it and `neura decompile` prints `L5?` or `L5` from it ([Decompiler](../Decompiler.md#nullability)). `neura build` writes it together with `NAME`, only when the program has such a declaration, and `--no-source-map` omits it. It raises no format version. The loader keeps it as an unknown optional section without reading it, and execution never reads it, so an image without the section, or with a malformed one, runs the same.
+
+All integers are little-endian. The section contains `version:u32` (1), `count:u32`, and that many records `kind:u8, index:u32, sub:u32, nil:u8` in strictly ascending order of `(kind, index, sub)`. `nil` is 1 when the declaration may be nil and 0 when it never is.
+
+| Kind | Declaration | `index` | `sub` |
+| --- | --- | --- | --- |
+| 0 | Parameter, including a method's receiver, which is never nil | Function | Frame slot of its first word |
+| 1 | Result | Function | Zero |
+| 2 | Field, own or inherited | Layout | Index of its first word |
+| 3 | Global, including a static | Global | Zero |
+
+A declaration of any other type has no record, and a generated function's result has none. A value of several words, an `any` or an optional that is not one word such as `C??`, has its record on its first word, which need not be a reference. A tool reads a version-1 section only after checking every record: the section must fit exactly, each kind and `nil` must be known, each record must name an entity of the image (a function, layout or global below the image's count, a parameter slot below the function's parameter count, a field word below the layout's field count, and zero `sub` for a result or a global), and the records must be strictly ascending. `neura inspect-image` and `neura decompile` refuse an image whose section fails a check, naming the failing record; `neura run` runs it. A section of another version is read by no tool, as if absent.
 
 ### Lift hints
 

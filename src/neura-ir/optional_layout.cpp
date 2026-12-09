@@ -12,6 +12,14 @@
 namespace neura {
 namespace {
 
+IrNode make_node(IrOp op, IrType type, const Span& span) {
+    IrNode node;
+    node.op = op;
+    node.type = std::move(type);
+    node.span = span;
+    return node;
+}
+
 constexpr std::string_view optional_path = "std/core/optional.nra";
 
 // An erased instance: the reference type that represents it and the
@@ -61,6 +69,9 @@ public:
             // value of it remains, and they stay well formed.
             const bool own = erased_.contains(id) ||
                              (item.kind == SymbolKind::Variant && erased_.contains(item.owner));
+            // A declaration whose own type was a one-word C? keeps that fact
+            // for tools (the image's OPTN section) once its type is C.
+            if (!own && erased(item.type)) program_.one_word_optional_symbols.push_back(id);
             if (!own) erase(item.type);
             if (item.bound) erase(*item.bound);
             for (auto& type : item.payload_types) erase(type);
@@ -128,16 +139,16 @@ private:
             {
                 // The tag of a one-word optional: None's ordinal for nil.
                 const auto tag_type = item.type;
-                IrNode absent{IrOp::Binary, IrType{TypeKind::Bool, "bool", no_symbol, {}}, item.span};
+                auto absent = make_node(IrOp::Binary, IrType{TypeKind::Bool, "bool", no_symbol, {}}, item.span);
                 absent.text = "==";
                 const auto reference = item.operands.front().type;
                 absent.operands.push_back(std::move(item.operands.front()));
-                absent.operands.push_back(IrNode{IrOp::Nil, reference, item.span});
-                IrNode none{IrOp::Integer, tag_type, item.span};
+                absent.operands.push_back(make_node(IrOp::Nil, reference, item.span));
+                auto none = make_node(IrOp::Integer, tag_type, item.span);
                 none.text = std::to_string(operand_optional->none_ordinal);
-                IrNode some{IrOp::Integer, tag_type, item.span};
+                auto some = make_node(IrOp::Integer, tag_type, item.span);
                 some.text = std::to_string(operand_optional->some_ordinal);
-                IrNode select{IrOp::SelectValue, tag_type, item.span};
+                auto select = make_node(IrOp::SelectValue, tag_type, item.span);
                 select.inline_site = item.inline_site;
                 select.operands.push_back(std::move(absent));
                 select.body.push_back(std::move(none));

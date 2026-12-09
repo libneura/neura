@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <tuple>
 
 namespace neura::nvr {
 namespace {
@@ -134,6 +135,74 @@ RawSection encode_getter_reads(const std::vector<FieldWord>& fields) {
         put(field.field);
     }
     return {getter_reads_tag, std::move(bytes)};
+}
+
+RawSection encode_nullability(const std::vector<Nullability>& records) {
+    std::vector<std::uint8_t> bytes;
+    const auto put = [&](std::uint32_t value) {
+        for (int i = 0; i < 4; ++i) bytes.push_back(static_cast<std::uint8_t>(value >> (8 * i)));
+    };
+    put(nullability_version);
+    put(static_cast<std::uint32_t>(records.size()));
+    for (const auto& record : records) {
+        bytes.push_back(static_cast<std::uint8_t>(record.kind));
+        put(record.index);
+        put(record.sub);
+        bytes.push_back(record.may_be_nil ? 1 : 0);
+    }
+    return {nullability_tag, std::move(bytes)};
+}
+
+NullabilityTable decode_nullability(const Image& image) {
+    NullabilityTable table;
+    const auto section = std::find_if(image.other_sections.begin(), image.other_sections.end(),
+                                      [](const RawSection& s) { return s.tag == nullability_tag; });
+    if (section == image.other_sections.end()) return table;
+    Reader in(section->data);
+    const auto version = in.number(4);
+    if (version && *version != nullability_version) return table;
+    table.present = true;
+    const auto refuse = [&](std::string problem) {
+        table.records.clear();
+        table.problem = "OPTN: " + std::move(problem);
+        return table;
+    };
+    const auto count = in.number(4);
+    if (!version || !count) return refuse("the section is truncated");
+    for (std::uint64_t i = 0; i < *count; ++i) {
+        const auto kind = in.number(1);
+        const auto index = in.number(4);
+        const auto sub = in.number(4);
+        const auto nil = in.number(1);
+        if (!kind || !index || !sub || !nil) return refuse("the section is truncated");
+        if (*kind > static_cast<std::uint8_t>(NullableKind::Global) || *nil > 1)
+            return refuse("record " + std::to_string(i) + " has an unknown kind or flag");
+        Nullability record{static_cast<NullableKind>(*kind), static_cast<std::uint32_t>(*index),
+                           static_cast<std::uint32_t>(*sub), *nil == 1};
+        bool names_entity = false;
+        switch (record.kind) {
+        case NullableKind::Parameter:
+            names_entity = record.index < image.functions.size() &&
+                           record.sub < image.functions[record.index].parameter_count;
+            break;
+        case NullableKind::Result:
+            names_entity = record.index < image.functions.size() && record.sub == 0;
+            break;
+        case NullableKind::Field:
+            names_entity = record.index < image.layouts.size() && record.sub < image.layouts[record.index].fields.size();
+            break;
+        case NullableKind::Global:
+            names_entity = record.index < image.globals.size() && record.sub == 0;
+            break;
+        }
+        if (!names_entity) return refuse("record " + std::to_string(i) + " names no entity of the image");
+        if (!table.records.empty() && std::tie(table.records.back().kind, table.records.back().index,
+                                               table.records.back().sub) >= std::tie(record.kind, record.index, record.sub))
+            return refuse("the records are not in strictly ascending order");
+        table.records.push_back(record);
+    }
+    if (!in.done()) return refuse("the section has trailing bytes");
+    return table;
 }
 
 RawSection encode_names(const Names& names) {

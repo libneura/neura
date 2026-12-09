@@ -438,6 +438,11 @@ struct IrProgram {
     // carries after specialization. Set by specialization; not part of a
     // .nir file, which holds IR as lowered.
     std::vector<std::pair<SymbolId, IrType>> pointer_pointees{};
+    // Set by erase_reference_optionals, never written to .nir: the symbols
+    // whose declared type was a C? that the pass made one word (its type is
+    // now C), ascending. The converter records them as possibly nil in the
+    // image's OPTN section.
+    std::vector<SymbolId> one_word_optional_symbols{};
     // Each specialized instance of a generic class, interface or enum, with
     // the generic declaration it copies and its type arguments, which the
     // instance's own type no longer carries, and each class that holds a

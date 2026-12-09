@@ -335,6 +335,7 @@ stdlib-uuid 2
 stdlib-csv 2
 stdlib-path 2
 nir-library-identity 2
+nvr-nullability 2
 stdlib-net-socket-mptcp 2
 tooling-lsp_scaling 1
 stdlib-net-socket-udp-coalescing 1

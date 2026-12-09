@@ -506,6 +506,17 @@ public:
     void set_function(std::uint32_t index, nvr::Function function, std::vector<std::optional<Span>> spans,
                       std::vector<std::uint32_t> placeholders);
     void name_slots(std::uint32_t index, std::vector<std::string> names) { slot_names_[index] = std::move(names); }
+    // Whether the declaration `id` of type `type` may be nil, for the OPTN
+    // section: only for a class, interface or `any` type or an optional of
+    // one; nothing for any other type.
+    std::optional<bool> declared_nullability(SymbolId id, const IrType& type) const;
+    void note_receiver(std::uint32_t function, std::uint32_t slot) {
+        nullability_.push_back({nvr::NullableKind::Parameter, function, slot, false});
+    }
+    void note_parameter(std::uint32_t function, std::uint32_t slot, SymbolId parameter) {
+        if (const auto nil = declared_nullability(parameter, symbol(parameter).type))
+            nullability_.push_back({nvr::NullableKind::Parameter, function, slot, *nil});
+    }
     bool lift_hints() const { return options_.lift_hints; }
     bool debug_statements() const { return options_.debug_statements; }
     void add_hint(std::uint32_t function, std::uint32_t block, lift::LiftedForm form) {
@@ -580,6 +591,7 @@ private:
     std::vector<std::vector<std::optional<Span>>> spans_;
     std::vector<std::vector<std::uint32_t>> placeholders_;
     std::map<std::uint32_t, std::vector<std::string>> slot_names_;
+    std::vector<nvr::Nullability> nullability_;
     // Lifted forms by (function, block) for the LIFT section.
     std::map<std::pair<std::uint32_t, std::uint32_t>, lift::LiftedForm> hints_;
     std::set<std::pair<std::uint32_t, std::uint32_t>> kept_stops_;
@@ -1954,10 +1966,49 @@ void Converter::names() {
         names.slots[function] = std::move(slots);
     }
     image_.other_sections.push_back(nvr::encode_names(names));
+    // Whether each declaration of a class, interface or any type may be nil,
+    // for tools (the OPTN section); execution never reads it.
+    for (std::uint32_t f = 0; f < origins_.size(); ++f) {
+        if (origins_[f].role != Role::Function) continue;
+        const auto id = origins_[f].symbol;
+        if (const auto nil = declared_nullability(id, symbol(id).type))
+            nullability_.push_back({nvr::NullableKind::Result, f, 0, *nil});
+    }
+    for (const auto& [cls, layout] : layouts_) {
+        for (auto scope = cls; scope != no_symbol; scope = symbol(scope).base) {
+            for (const auto& [field, index] : fields_) {
+                if (symbol(field).owner != scope) continue;
+                if (const auto nil = declared_nullability(field, symbol(field).type))
+                    nullability_.push_back({nvr::NullableKind::Field, layout, index, *nil});
+            }
+        }
+    }
+    for (const auto& [global, index] : globals_) {
+        if (const auto nil = declared_nullability(global, symbol(global).type))
+            nullability_.push_back({nvr::NullableKind::Global, index, 0, *nil});
+    }
+    std::ranges::sort(nullability_);
+    nullability_.erase(std::ranges::unique(nullability_, [](const nvr::Nullability& a, const nvr::Nullability& b) {
+        return a.kind == b.kind && a.index == b.index && a.sub == b.sub;
+    }).begin(), nullability_.end());
+    if (!nullability_.empty()) image_.other_sections.push_back(nvr::encode_nullability(nullability_));
     std::ranges::sort(getter_reads);
     const auto [repeated, end] = std::ranges::unique(getter_reads);
     getter_reads.erase(repeated, end);
     if (!getter_reads.empty()) image_.other_sections.push_back(nvr::encode_getter_reads(getter_reads));
+}
+
+std::optional<bool> Converter::declared_nullability(SymbolId id, const IrType& type) const {
+    if (std::ranges::binary_search(program_.one_word_optional_symbols, id)) return true;
+    const std::function<bool(const IrType&)> referenced = [&](const IrType& candidate) {
+        if (candidate.kind == TypeKind::Any || (candidate.kind == TypeKind::Object && !candidate.name.starts_with('&')))
+            return true;
+        if (candidate.kind != TypeKind::Enum) return false;
+        const auto payload = library_optional_payload(program_, candidate.symbol);
+        return payload && referenced(*payload);
+    };
+    if (!referenced(type)) return std::nullopt;
+    return type.kind == TypeKind::Enum;
 }
 
 bool Converter::value_member(Role role) {
@@ -2311,6 +2362,15 @@ void FunctionCompiler::finish() {
     if (self_slot_ != absent && self_slot_ < slot_names.size()) {
         slot_names[self_slot_] = "this";
     }
+    for (const auto& [symbol, slot] : slots_) {
+        const auto& item = c_.symbol(symbol);
+        if (item.kind == SymbolKind::Parameter && !item.name.starts_with("$") && slot < function_.parameter_count)
+            c_.note_parameter(index_, slot, symbol);
+    }
+    // The receiver of a method or constructor is never nil.
+    if (self_slot_ != absent && self_slot_ < function_.parameter_count &&
+        c_.type_at(function_.frame_types[self_slot_]).kind == nvr::TypeKind::Object)
+        c_.note_receiver(index_, self_slot_);
     c_.name_slots(index_, std::move(slot_names));
     c_.set_function(index_, std::move(function_), std::move(spans_), std::move(placeholders_));
 }

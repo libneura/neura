@@ -25,6 +25,8 @@
 #include <openssl/ssl.h>
 #include <openssl/x509.h>
 
+#include "../server/tls_policy.hpp"
+
 namespace neura::nvm::provider::tls_material {
 
 inline bool path_permitted(const ResolvedPath& path, const std::vector<ResolvedPath>& prefixes) {
@@ -362,7 +364,11 @@ inline bool trust(SSL_CTX* context, const std::string& bytes) {
 // What every TLS and DTLS context of the providers allows (docs/runtime/NVM.md, "TLS services"): no
 // renegotiation, and for TLS 1.2 (and DTLS 1.2) only ECDHE key exchange with an AEAD cipher. TLS 1.3 suites and
 // the security level stay OpenSSL's defaults.
-constexpr const char* tls12_cipher_list = "ECDHE+AESGCM:ECDHE+CHACHA20";
+// The server host's TLS 1.2 list (server/tls_policy.hpp), shared so the two
+// cannot drift. The library does not call tls_policy::apply: its contexts set
+// their own exact version range (DTLS versions for DTLS) and do not prefer the
+// server's suite order.
+constexpr const char* tls12_cipher_list = neura::server::tls_policy::tls12_ciphers;
 
 inline bool harden(SSL_CTX* context) {
     SSL_CTX_set_options(context, SSL_OP_NO_RENEGOTIATION);

@@ -102,7 +102,9 @@ class EquivalenceTests(unittest.TestCase):
                         with pathlib.Path(str(image) + '.nvra').open(encoding='utf-8', newline=None) as stream:
                             self.assertNotIn('section "NAME"', stream.read())
                     modes = [([], {}), (['--tier=0'], {})]
-                    if source.name.startswith('hook-'):
+                    # Hooks, optionals, narrowing and static stores run at every
+                    # tier and with native code on and off.
+                    if source.name.startswith(('hook-', 'optional-', 'narrowing-', 'static-store-reentry')):
                         modes += [(['--tier=1'], {}), (['--tier=2'], {}), (['--jit=off'], {}),
                                   *([(['--jit=on'], {})] if NATIVE_JIT else []),
                                   ([], {'NEURA_TIER3': 'interp', 'NEURA_TIER_EAGER': '1'}),

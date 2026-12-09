@@ -1,10 +1,9 @@
-error[E0403]: expected List<int32>, got List<int32>
-  --> $DIR/list-type-not-own.nra:14:33
-   |
-12 | let size = func(items: List<int>) -> int => items.length;
-   |                 ----- parameter 'items' is declared here
-13 |
-14 | let wrong = func -> int => size(new Shapes.List<int>(7));
-   |                                 ^^^^^^^^^^^^^^^^^^^^^^^ expected List<int32>, found List<int32>
+error[E0589]: 'List' is a built-in type name
+ --> $DIR/list-type-not-own.nra:4:16
+  |
+4 |     export let List = class<T> (
+  |                ^^^^ no type, module or alias takes the name of a built-in type
+  |
+  = help: rename it; 'List' is the built-in list type, 'List<T>'
 
-For more information about this error, try `neura explain E0403`.
+For more information about this error, try `neura explain E0589`.

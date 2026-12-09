@@ -56,14 +56,35 @@ void Lowering::reject_owner_target(const IrType& actual, const IrType& target, c
         .help("keep the UniquePointer itself where the value comes from");
 }
 
-// `any` is a type name wherever a type is read, so no type-like
-// declaration takes the name (E0311). Functions, methods, fields,
-// parameters and locals named `any` keep their meaning.
-void Lowering::reserve_any(const std::string& name, const Span& span, std::string_view what) const {
-    if (name != "any") return;
-    throw Diagnostic(span, "'any' is a reserved type name").with_code("E0311")
-        .label("'any' is the built-in type, so no " + std::string(what) + " takes its name")
-        .help("choose another name");
+// A built-in type name is a type name wherever a type is read, so no
+// type-like declaration takes it: a declaration that did would be
+// unreachable as a type, or change what the name means (Types.md, Built-in
+// type names). `any` keeps its own code, E0311; the other built-in names
+// (lexer/builtin_types.hpp) are E0589. Functions, methods,
+// fields, parameters and locals with these names keep their meaning.
+void Lowering::reserve_type_name(const std::string& name, const Span& span, std::string_view what) const {
+    if (name == "any")
+        throw Diagnostic(span, "'any' is a reserved type name").with_code("E0311")
+            .label("'any' is the built-in type, so no " + std::string(what) + " takes its name")
+            .help("choose another name");
+    if (!builtin_type_name(name)) return;
+    std::string builtin;
+    if (name == "List") {
+        builtin = "list type, 'List<T>'";
+    } else if (auto type = primitive(name)) {
+        switch (type->kind) {
+        case TypeKind::Integer: builtin = "integer type"; break;
+        case TypeKind::Float: builtin = "floating-point type"; break;
+        case TypeKind::Bool: builtin = "Boolean type"; break;
+        case TypeKind::String: builtin = "string type"; break;
+        case TypeKind::Void: builtin = "type of no value"; break;
+        default: builtin = "type " + describe(*type); break;
+        }
+        if (type->name != name) builtin += ", another name for " + type->name;
+    }
+    throw Diagnostic(span, "'" + name + "' is a built-in type name").with_code("E0589")
+        .label("no " + std::string(what) + " takes the name of a built-in type")
+        .help("rename it; '" + name + "' is the built-in " + builtin);
 }
 
 // Packs a value where an `any` is expected. Packing an `any` gives the same

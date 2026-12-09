@@ -1,0 +1,9 @@
+error[E0589]: 'int32' is a built-in type name
+ --> $DIR/builtin-type-name-alias.nra:4:5
+  |
+4 | let int32 = Count;
+  |     ^^^^^ no type, module or alias takes the name of a built-in type
+  |
+  = help: rename it; 'int32' is the built-in integer type
+
+For more information about this error, try `neura explain E0589`.

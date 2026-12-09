@@ -1,0 +1,9 @@
+error[E0589]: 'string' is a built-in type name
+ --> $DIR/builtin-type-name-import-item.nra:2:18
+  |
+2 | import { Pair as string } from App.Pairs;
+  |                  ^^^^^^ no type, module or alias takes the name of a built-in type
+  |
+  = help: rename it; 'string' is the built-in string type
+
+For more information about this error, try `neura explain E0589`.

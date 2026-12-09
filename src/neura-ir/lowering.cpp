@@ -34,6 +34,7 @@
 #include "visibility.hpp"
 #include "parser/html_template.hpp"
 #include "parser/syntax.hpp"
+#include "lexer/builtin_types.hpp"
 #include "lexer/lexer.hpp"
 #include "tooling/json.hpp"
 #include "util/sha256.hpp"
@@ -165,12 +166,9 @@ std::optional<IrType> primitive(std::string_view name) {
     if (name == "int") return int32_type;
     if (name == "byte") return IrType{TypeKind::Integer, "uint8", no_symbol, {}};
     if (name == "float") return IrType{TypeKind::Float, "float32", no_symbol, {}};
-    constexpr std::array integers{"int8", "int16", "int32", "int64",
-                                  "uint8", "uint16", "uint32", "uint64"};
-    constexpr std::array floats{"float16", "float32", "float64", "bfloat16"};
-    if (std::ranges::find(integers, name) != integers.end())
+    if (std::ranges::find(builtin_integer_types, name) != builtin_integer_types.end())
         return IrType{TypeKind::Integer, std::string(name), no_symbol, {}};
-    if (std::ranges::find(floats, name) != floats.end())
+    if (std::ranges::find(builtin_float_types, name) != builtin_float_types.end())
         return IrType{TypeKind::Float, std::string(name), no_symbol, {}};
     return {};
 }
@@ -690,7 +688,7 @@ private:
     void reject_owner_erasure(const IrType& actual, const IrType& target, const Span& span) const;
     void reject_owner_test(const IrType& subject, const Span& span) const;
     void reject_owner_target(const IrType& actual, const IrType& target, const Span& span) const;
-    void reserve_any(const std::string& name, const Span& span, std::string_view what) const;
+    void reserve_type_name(const std::string& name, const Span& span, std::string_view what) const;
     IrNode pack_any(IrNode inner, const Span& span);
     IrNode pack_expression(const Expr& expr, Context& context, bool call_argument);
     IrNode any_tag_of(SymbolId local, const Span& span);
@@ -1286,7 +1284,7 @@ SymbolId Lowering::declare(const Declaration& decl, SymbolId owner, SymbolKind k
     }
     if (decl.kind == DeclKind::Class || decl.kind == DeclKind::Interface || decl.kind == DeclKind::Enum ||
         decl.kind == DeclKind::Module || (decl.initializer && decl.initializer->kind == ExprKind::Import))
-        reserve_any(decl.name, decl.name_span.value_or(decl.span), "type, module or alias");
+        reserve_type_name(decl.name, decl.name_span.value_or(decl.span), "type, module or alias");
     if (decl.cast_target) {
         if (symbol(owner).kind != SymbolKind::Class || decl.static_member || decl.override_member ||
             !decl.has_body || !decl.generics.empty() || !decl.parameters.empty()) {
@@ -1548,8 +1546,19 @@ void Lowering::check_import_items(const Declaration& decl, SymbolId owner) {
             if (entries_[module].resolution == Resolution::Pending && entries_[module].declaration &&
                 entries_[module].declaration->base)
                 resolve(module);
-            exported = exported || member(module, item.name, true) != no_symbol;
+            const auto found_member = member(module, item.name, true);
+            exported = exported || found_member != no_symbol;
             hidden = hidden || own_member(module, item.name) != no_symbol;
+            // An item that binds a type takes no built-in type name (E0589);
+            // one that binds a function or a value may.
+            if (found_member == no_symbol || item.alias == item.name) continue;
+            if (entries_[found_member].resolution == Resolution::Pending && entries_[found_member].declaration &&
+                entries_[found_member].declaration->kind == DeclKind::Binding)
+                resolve(found_member);
+            const auto kind = symbol(found_member).kind;
+            if (class_or_interface(kind) || kind == SymbolKind::Enum || kind == SymbolKind::Alias ||
+                kind == SymbolKind::Module || kind == SymbolKind::Import)
+                reserve_type_name(item.alias, item.alias_span, "type, module or alias");
         }
         if (exported) continue;
         // The exports a suggestion may name, read only for the error.
@@ -2294,7 +2303,7 @@ std::optional<IrNode> Lowering::static_qualifier(IrNode& callee) {
 
 void Lowering::resolve_generics(SymbolId id, const Declaration& decl, Context& context) {
     for (const auto& parameter : decl.generics) {
-        reserve_any(parameter.name, parameter.span, "type parameter");
+        reserve_type_name(parameter.name, parameter.span, "type parameter");
         auto generic = add(SymbolKind::TypeParameter, parameter.name, parameter.span, id);
         if (!entries_[id].names.emplace(parameter.name, generic).second)
             throw Diagnostic(parameter.span, "duplicate type parameter '" + parameter.name + "'").with_code("E0303");
@@ -2338,6 +2347,7 @@ void Lowering::resolve_binding(SymbolId id, const Declaration& decl) {
         const auto& init = *decl.initializer;
         if (init.kind == ExprKind::Name && primitive(init.text)) {
             auto builtin = *primitive(init.text);
+            reserve_type_name(decl.name, decl.name_span.value_or(decl.span), "type, module or alias");
             symbol(id).kind = SymbolKind::Alias;
             symbol(id).type = std::move(builtin);
             return;
@@ -2355,6 +2365,7 @@ void Lowering::resolve_binding(SymbolId id, const Declaration& decl) {
             if (kind == SymbolKind::Alias || class_or_interface(kind) || kind == SymbolKind::Enum) {
                 if (!symbol(initializer.symbol).generics.empty() && init.kind != ExprKind::TypeApplication)
                     throw Diagnostic(init.span, "generic type overlays are not supported").with_code("E0421");
+                reserve_type_name(decl.name, decl.name_span.value_or(decl.span), "type, module or alias");
                 symbol(id).kind = SymbolKind::Alias;
                 symbol(id).type = initializer.type;
                 return;

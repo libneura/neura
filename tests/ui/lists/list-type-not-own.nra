@@ -1,14 +1,11 @@
-// A program's own `List` class is not the built-in list: `List<int>` written
-// alone is the built-in list, so the program's class does not convert to it.
+// A module's own `List` class is rejected as a file's is: it would read as
+// the built-in list wherever the module's members write `List<int>` (E0589).
 let Shapes = module (
     export let List = class<T> (
-        export let first: T;
-        export let init = func(value: T) {
-            first = value;
-        };
+        export let length: int = 42;
     );
+    export let make = func -> List<int> => new;
+    export let describe = func(items: List<int>) -> int => items.length;
 );
 
-let size = func(items: List<int>) -> int => items.length;
-
-let wrong = func -> int => size(new Shapes.List<int>(7));
+let size = Shapes.describe(Shapes.make());

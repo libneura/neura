@@ -47,7 +47,33 @@ def case(name, source, expected, contains=(), absent=(), prelude=True, extra=(),
             assert needle in report, f"{name}: '{needle}' not in report:\n{report}"
         for needle in absent:
             assert needle not in report, f"{name}: '{needle}' in report:\n{report}"
+        idempotent(name, root, program, text, want, extra)
         return report
+
+
+def idempotent(name, root, program, text, want, extra):
+    """A second run changes nothing. The rewritten text is the new typing's
+    and the old compiler, which the analysis needs, refuses most of it; so
+    the check is in two parts. The edits the old typing accepts (the
+    receivers' casts, added types without their `?`) are a fixed point: the
+    full rewrite of that text is the rewrite of the original. And a run on
+    the rewritten text leaves it as it is: it compiles and nothing is left
+    to do, or it does not compile and the program is only listed (in
+    single-file mode the run stops with status 2)."""
+    program.write_text(text, encoding="utf-8")
+    migrate(root, [program], "--old-valid-only", *extra)
+    migrate(root, [program], *extra)
+    again = program.read_text(encoding="utf-8")
+    assert again == want, f"{name}: the rewrite of the old-valid edits differs:\n{again}\n--- want\n{want}"
+    report = migrate(root, [program], *extra)
+    assert program.read_text(encoding="utf-8") == want, f"{name}: a second run changed the text"
+    if "programs that did not compile: 0" in report:
+        assert "files changed: 0" in report, f"{name}: a second run would change files:\n{report}"
+    else:
+        result = subprocess.run([sys.executable, SCRIPT, "--neura", NEURA, "--root", root, "--write", "--file",
+                                 program, *extra], capture_output=True, text=True, timeout=300)
+        assert result.returncode == 2 and "does not compile" in result.stderr, (name, result)
+        assert program.read_text(encoding="utf-8") == want, f"{name}: single-file mode changed rewritten text"
 
 
 # Seeds.
@@ -409,5 +435,55 @@ with tempfile.TemporaryDirectory(prefix="nil-migrate-") as temporary:
         assert result.returncode == 0, result
         reports.append(result.stdout)
     assert reports[0] == reports[1], reports
+
+# --corpus embedded: a program in a test's Python string and in a ```neura
+# block is rewritten in place; one that does not compile alone but holds nil
+# is left to a hand, as is a `.fixed` expectation and an escaped literal.
+with tempfile.TemporaryDirectory(prefix="nil-migrate-") as temporary:
+    root = Path(temporary)
+    (root / "tests/area").mkdir(parents=True)
+    (root / "docs").mkdir()
+    python = root / "tests/area/check.py"
+    python.write_text('SOURCE = """\n' + PRELUDE + 'let f = func() -> int { let b: Box = nil; return b.v; };\n"""\n'
+                      'BROKEN = """\nlet g = func() -> int { let b: Box = nil; return b.w; };\n"""\n'
+                      'ESCAPED = """\n' + PRELUDE + 'let h = func() -> string { let b: Box = nil; return "\\n"; };\n"""\n',
+                      encoding="utf-8")
+    page = root / "docs/page.md"
+    page.write_text("Text.\n\n  ```neura\n  " + PRELUDE.strip() + "\n  let make = func() -> Box => nil;\n  ```\n",
+                    encoding="utf-8")
+    fixed = root / "tests/area/case.fixed"
+    fixed.write_text(PRELUDE + "let k = func(b: Box) -> bool => b == nil;\n", encoding="utf-8")
+    report_path = root / "report.txt"
+    result = subprocess.run([sys.executable, SCRIPT, "--neura", NEURA, "--root", root, "--corpus", "embedded",
+                             "--write", "--report", report_path], capture_output=True, text=True, timeout=300)
+    assert result.returncode == 0, result
+    report = report_path.read_text(encoding="utf-8")
+    text = python.read_text(encoding="utf-8")
+    assert "let b: Box? = nil; return (b as Box).v;" in text, text
+    assert "let g = func() -> int { let b: Box = nil; return b.w; };" in text, text
+    assert "tests/area/check.py:5: does not compile alone" in report, report
+    assert "tests/area/check.py:8: written with escapes" in report, report
+    assert "tests/area/case.fixed:1: a .fixed expectation" in report, report
+    assert fixed.read_text(encoding="utf-8").endswith("func(b: Box) -> bool => b == nil;\n")
+    assert page.read_text(encoding="utf-8").endswith("\n  let make = func() -> Box? => nil;\n  ```\n"), page.read_text()
+
+# --corpus tests rewrites the programs under tests/ and lists a rejection
+# test that holds nil; a module beside a program is found.
+with tempfile.TemporaryDirectory(prefix="nil-migrate-") as temporary:
+    root = Path(temporary)
+    (root / "tests/area").mkdir(parents=True)
+    (root / "tests/area/shapes.nra").write_text("export let Shapes = module ( export let Box = class ( export let v = 1; ); );\n",
+                                                encoding="utf-8")
+    user = root / "tests/area/user.nra"
+    user.write_text("import Shapes as shapes;\nlet f = func() -> int { let b: shapes.Box = nil; return b.v; };\n", encoding="utf-8")
+    rejected = root / "tests/area/rejected.nra"
+    rejected.write_text("let f = func() -> int { let b: Missing = nil; return 0; };\n", encoding="utf-8")
+    report_path = root / "report.txt"
+    result = subprocess.run([sys.executable, SCRIPT, "--neura", NEURA, "--root", root, "--corpus", "tests",
+                             "--write", "--report", report_path], capture_output=True, text=True, timeout=300)
+    assert result.returncode == 0, result
+    report = report_path.read_text(encoding="utf-8")
+    assert "let b: shapes.Box? = nil; return (b as shapes.Box).v;" in user.read_text(encoding="utf-8"), report
+    assert "tests/area/rejected.nra: does not compile" in report, report
 
 print("nil-migrate: ok")

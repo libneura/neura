@@ -12,6 +12,8 @@ Usage:
                  [--report FILE] [--write | --patch FILE] [--only PREFIX]...
                  [--no-cuts]
   nil-migrate.py --neura BIN [--root DIR] --file PROGRAM.nra [--report FILE] [--write | --patch FILE]
+  nil-migrate.py --neura BIN [--root DIR] --corpus library|tests|embedded [--jobs N] [--decisions FILE]
+                 [--report FILE] [--write | --patch FILE]
 
 For each program it runs `neura emit-ir --nil-graph` (one compile per
 program, in parallel) and merges the graphs: a declaration seen by several
@@ -25,6 +27,27 @@ together. `--graph` reads graphs written earlier (tests).
 typing after the corpus was rewritten (on another branch, say): run on a
 tree from before the change with that file added, it analyzes the program
 together with the whole library and rewrites only that file.
+
+`--corpus` rewrites one part of the checkout at --root: `library`
+(stdlib/) or `tests` (tests/, examples/, templates/), both from one
+analysis of the library, the probe and every program of those three
+directories (with its test area's `support` directory), so the two parts
+agree; or `embedded`, the programs held in tests' Python, C++ and CMake
+literals (the rule of scripts/migrate.py) and in the ```neura blocks of the
+Markdown pages, each analyzed with the library and written back into its
+host. Left to a hand, and listed: a program of the part that the typing
+before the change cannot analyze, a literal that does not compile alone,
+when they hold `nil` or `Optional`; a literal written with escapes; and a
+`.fixed` expectation the rewrite would change (its edits belong to its test,
+and it is blessed again from the test).
+
+A second run changes nothing. Rewritten text is the new typing's, which
+the old compiler refuses, so such a program is only listed; when it is the
+`--file` program or a whole-library program the run stops with status 2
+and writes nothing. The edits the old typing accepts (receivers' casts,
+added types without `?`; `--old-valid-only`) are a fixed point: the full
+rewrite of their output is the full rewrite of the original. A type
+already written `X?` is left as it is.
 
 What it decides
 - Seeds: `nil` stored, passed, returned or used as an initializer; a
@@ -245,18 +268,28 @@ class Sources:
     def __init__(self, root):
         self.root = os.path.realpath(root)
         self.cache = {}
+        # Programs held in other files (--corpus embedded) are written to a
+        # scratch directory and named here by a path of their own.
+        self.aliases = {}       # real path -> name
+        self.alias_paths = {}   # name -> real path
+
+    def alias(self, real, name):
+        self.aliases[os.path.realpath(real)] = name
+        self.alias_paths[name] = real
 
     def relative(self, path):
         if not path:
             return path
         real = os.path.realpath(path)
+        if real in self.aliases:
+            return self.aliases[real]
         if real == self.root or real.startswith(self.root + os.sep):
             return os.path.relpath(real, self.root).replace(os.sep, "/")
         return path
 
     def text(self, relative):
         if relative not in self.cache:
-            path = os.path.join(self.root, relative)
+            path = self.alias_paths.get(relative) or os.path.join(self.root, relative)
             try:
                 with open(path, "rb") as handle:
                     self.cache[relative] = handle.read()
@@ -423,6 +456,8 @@ class Migration:
         self.json_listed = set()                    # (kind, slot, place, derive place) not rewritten
         self.programs = 0
         self.failed = []
+        self.manual = []                            # (literal, why): embedded programs left to a hand
+        self.literals_written = []                  # (literal, old, new)
 
     # -- merging ----------------------------------------------------------
     def site(self, file, offset, length):
@@ -555,6 +590,11 @@ class Migration:
         if os.path.isabs(node.file):
             return False
         return not self.only or any(node.file == p or node.file.startswith(p + "/") for p in self.only)
+
+    def kept_file(self, file):
+        if not file or os.path.isabs(file):
+            return False
+        return bool(self.only) and any(file == p or file.startswith(p + "/") for p in self.only)
 
     def decision(self, node):
         for key in ((node.file, node.path, node.kind, node.elem, node.line), (node.file, node.path, node.kind, node.elem, None)):
@@ -855,6 +895,8 @@ def balanced(text):
 
 
 OPTIONAL_DECLARATION = re.compile(r'^Optional@[^#]*std/core/optional\.nra#\d+<')
+# A type already written with the optional suffix.
+NEW_SPELLING = re.compile(rb'.*\?\s*', re.S)
 
 
 def plan(migration):
@@ -940,7 +982,8 @@ def plan(migration):
                                       node.label()))
             continue
         if OPTIONAL_DECLARATION.match(canon):
-            report["refused"].append((node.file, offset, "already optional", node.label()))
+            # Written `Optional<C>` (rewritten `C?` by step 5) or already `C?`.
+            report["already-optional"].append((node, written))
             continue
         if written.lstrip().startswith("func"):
             # `func(A) -> B?` would make the result optional.
@@ -1057,6 +1100,9 @@ def plan(migration):
         text = sources.text(file)
         whole = text[offset:offset + length]
         inner = [(o, l) for (f, o, l) in types_at if f == file and o > offset and o + l < offset + length]
+        if NEW_SPELLING.fullmatch(whole):
+            # Already written `X?`: a second run leaves it as it is.
+            continue
         if not inner:
             report["refused-optional"].append(((file, offset, length), "argument not resolved"))
             continue
@@ -1215,6 +1261,8 @@ def write_marks(out, migration, report):
         disposition.setdefault(node.key, "through a type argument (the template keeps T)")
     for node, reason in report["synthetic"]:
         disposition.setdefault(node.key, "compiler-made, no text")
+    for node, written in report["already-optional"]:
+        disposition.setdefault(node.key, "already optional (" + written + ")")
     for key in report["author"]:
         disposition.setdefault(key, "author row")
     refused = {}
@@ -1277,6 +1325,7 @@ def write_report(out, migration, edits, report, applied):
       f"{len(report['casts'])}, Optional spellings {len(report['optional-spelling'])}, foreign "
       f"{len(report['foreign'])}, type-argument sites {sum(len(s) for _, _, s in report['type-arguments'])}\n")
     w(f"declarations whose type follows from the initializer (no edit): {len(report['inferred'])}\n")
+    w(f"marked declarations already written optional (no edit of their own): {len(report['already-optional'])}\n")
     w(f"casts used as a receiver (kept, they trap as the read did): {len(report['casts-kept'])}\n")
     refused = (len(report['refused']) + len(report['refused-use']) + len(report['refused-cast']) +
                len(report['refused-optional']) + len(report['refused-foreign']) + len(report['refused-targ']) +
@@ -1295,6 +1344,10 @@ def write_report(out, migration, edits, report, applied):
                        if entry[3] == 0 and not os.path.isabs(file) and
                        (not migration.only or any(file == p or file.startswith(p + "/") for p in migration.only)))
     w(f"generics no program instantiates (bodies not analyzed): {len(unreached)}\n")
+    w(f"left to a hand (programs it cannot analyze that hold nil or Optional, literals it cannot write): "
+      f"{len(migration.manual)}\n")
+    if migration.literals_written:
+        w(f"embedded programs rewritten: {len(migration.literals_written)}\n")
 
     def place(site):
         file, offset, length = site
@@ -1427,6 +1480,12 @@ def write_report(out, migration, edits, report, applied):
     w("\ncompiler-made declarations that are marked (no text to rewrite):\n")
     for node, reason in sorted(report["synthetic"], key=lambda r: r[0].key):
         w(f"  {node.label()} ; {chain(node.key)}\n")
+    w("\nleft to a hand:\n")
+    for where, why in sorted(migration.manual):
+        w(f"  {where}: {why}\n")
+    w("\nembedded programs rewritten (host, line of the literal):\n")
+    for literal, before, after in sorted(migration.literals_written, key=lambda r: (r[0].host, r[0].line)):
+        w(f"  {literal.host}:{literal.line}\n")
     w("\ngenerics no program instantiates (their bodies were not analyzed; add a program that uses them):\n")
     for file, line, column, name in unreached:
         w(f"  {file}:{line}:{column} {name}\n")
@@ -1462,6 +1521,168 @@ def library_program(root, directory):
     return paths
 
 
+# The parts of the repository's corpus (--corpus): the files each rewrites.
+# All three analyze the same programs (the library, its probe and every
+# program of tests/, examples/ and templates/), so a declaration of one part
+# that a flow from another reaches is decided the same way in each.
+CORPUS_PARTS = {"library": ["stdlib"], "tests": ["tests", "examples", "templates"]}
+CORPUS_PROGRAMS = ("tests/", "examples/", "templates/")
+# Neura held in other files: tests' Python, C++ and CMake literals, the
+# ```neura blocks of the Markdown pages, and the `.fixed` expectations.
+NIL_HINT = re.compile(r"\bnil\b|\bOptional\s*<|null_segment|is_null")
+
+
+def tree_files(root):
+    """The tracked files of the tree, or every file when it is no checkout."""
+    try:
+        output = subprocess.run(["git", "ls-files", "-z"], cwd=root, capture_output=True, check=True).stdout
+        files = [name.decode("utf-8") for name in output.split(b"\0") if name]
+        if files:
+            return sorted(files)
+    except (OSError, subprocess.CalledProcessError):
+        pass
+    found = []
+    for folder, subfolders, names in os.walk(root):
+        subfolders[:] = sorted(d for d in subfolders if not d.startswith(".") and d != "build")
+        for name in names:
+            found.append(os.path.relpath(os.path.join(folder, name), root).replace(os.sep, "/"))
+    return sorted(found)
+
+
+def corpus_programs(root, files):
+    """Every program of tests/, examples/ and templates/, with the support
+    directory of its test area (`-I tests/stdlib/<area>/support`, as the
+    area's tests pass it) where it has one."""
+    programs = []
+    for path in files:
+        if not path.endswith(".nra") or not path.startswith(CORPUS_PROGRAMS):
+            continue
+        parts = path.split("/")
+        support = "/".join(parts[:3] + ["support"]) if len(parts) >= 4 and parts[1] == "stdlib" else None
+        if support and os.path.isdir(os.path.join(root, support)):
+            programs.append(f"{path} -I {support}")
+        else:
+            programs.append(path)
+    return programs
+
+
+def load_script(name):
+    """A script beside this one, by file name (`migrate.py`)."""
+    import importlib.util
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), name)
+    module_name = "nil_migrate_" + re.sub(r'\W', '_', name)
+    if module_name in sys.modules:
+        return sys.modules[module_name]
+    spec = importlib.util.spec_from_file_location(module_name, path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[module_name] = module
+    saved = sys.argv
+    try:
+        sys.argv = [path]
+        spec.loader.exec_module(module)
+    finally:
+        sys.argv = saved
+    return module
+
+
+class Literal:
+    """A program held in another file: its host, where it lies, and how its
+    text is written back."""
+    __slots__ = ("host", "kind", "line", "start", "end", "content", "raw", "indent", "block", "name")
+
+
+def embedded_literals(root, files):
+    """The Neura programs held in other files, in file order: the literals
+    of tests' Python, C++ and CMake files that look like Neura (the rule of
+    scripts/migrate.py), each ```neura block of a Markdown page, and each
+    `.fixed` expectation (whose edits belong to its test, see below)."""
+    migrate = load_script("migrate.py")
+    examples = load_script("check-doc-examples.py")
+    literals = []
+    for path in files:
+        suffix = os.path.splitext(path)[1]
+        host_kind = ".cmake" if path.endswith("CMakeLists.txt") else suffix
+        full = os.path.join(root, path)
+        if path.startswith("tests/") and host_kind in migrate.EMBEDDED:
+            text = open(full, encoding="utf-8", errors="replace").read()
+            name = path if host_kind == suffix else path + ".cmake"
+            for start, end, content, raw in migrate.embedded_blocks(name, text):
+                literal = Literal()
+                literal.host, literal.kind, literal.start, literal.end = path, host_kind, start, end
+                literal.line, literal.content, literal.raw = text.count("\n", 0, start) + 1, content, raw
+                literal.indent, literal.block = 0, None
+                literals.append(literal)
+        elif path.endswith(".md"):
+            text = open(full, encoding="utf-8", errors="replace").read()
+            lines = text.split("\n")
+            for index, language, content in examples.fenced_blocks(lines):
+                if language != "neura":
+                    continue
+                indent = len(lines[index]) - len(lines[index].lstrip(" "))
+                body = "\n".join(line[indent:] if line[:indent].strip() == "" else line for line in content.split("\n"))
+                literal = Literal()
+                literal.host, literal.kind, literal.line = path, ".md", index + 1
+                literal.start, literal.end = index + 1, index + 1 + content.count("\n")
+                literal.content, literal.raw, literal.indent, literal.block = body, True, indent, None
+                literals.append(literal)
+        elif path.startswith("tests/") and path.endswith(".fixed"):
+            literal = Literal()
+            literal.host, literal.kind, literal.line, literal.start = path, ".fixed", 1, 0
+            literal.content = open(full, encoding="utf-8", errors="replace").read()
+            literal.end, literal.raw, literal.indent, literal.block = len(literal.content), True, 0, None
+            literals.append(literal)
+    for number, literal in enumerate(literals):
+        literal.name = f"{literal.host}@{literal.line}.nra"
+    return literals
+
+
+def put_back(literal, new):
+    """The host's text with the literal's new content, as the host writes
+    it: re-indented in a Markdown page, as it is in a raw string."""
+    if literal.kind == ".md":
+        lines = [(" " * literal.indent + line) if line else line for line in new.split("\n")]
+        if lines and lines[-1] == "":
+            lines = lines[:-1]
+        return lines
+    return new
+
+
+def put_literals_back(sources, literals, changed, migration):
+    """The host files with their literals' rewrites. A literal written with
+    escapes is not rewritten but listed, and so is a `.fixed` expectation:
+    it is what the fix of its test writes, so its edits belong to the test
+    and the expectation is blessed again from it."""
+    by_host = collections.defaultdict(list)
+    for literal in literals:
+        new = changed.get(literal.name)
+        if new is None:
+            continue
+        new = new.decode("utf-8")
+        if literal.kind == ".fixed":
+            migration.manual.append((f"{literal.host}:{literal.line}", "a .fixed expectation the rewrite changes: "
+                                     "make the same edits in its test and bless the expectation again"))
+        elif not literal.raw:
+            migration.manual.append((f"{literal.host}:{literal.line}", "written with escapes, not rewritten"))
+        else:
+            by_host[literal.host].append(literal)
+            migration.literals_written.append((literal, literal.content, new))
+    hosts = {}
+    for host, items in sorted(by_host.items()):
+        original = sources.text(host).decode("utf-8")
+        if items[0].kind == ".md":
+            lines = original.split("\n")
+            for literal in sorted(items, key=lambda l: -l.start):
+                new = changed[literal.name].decode("utf-8")
+                lines[literal.start:literal.end] = put_back(literal, new)
+            text = "\n".join(lines)
+        else:
+            text = original
+            for literal in sorted(items, key=lambda l: -l.start):
+                text = text[:literal.start] + changed[literal.name].decode("utf-8") + text[literal.end:]
+        hosts[host] = text.encode("utf-8")
+    return hosts
+
+
 def program_arguments(program):
     """The emit-ir arguments of a program line: files joined by `+` compile
     together, and options such as `-I DIR` pass through."""
@@ -1472,8 +1693,13 @@ def program_arguments(program):
 
 
 def run_graph(neura, program, cwd):
-    result = subprocess.run([neura, "emit-ir", "--nil-graph", *program_arguments(program)], capture_output=True,
-                            text=True, cwd=cwd)
+    # A program is compiled from its own directory, as a user compiles it,
+    # so that a module beside it is found.
+    arguments = [word if word.startswith("-") else os.path.join(cwd, word) for word in program_arguments(program)]
+    first = next((word for word in arguments if not word.startswith("-")), None)
+    directory = os.path.dirname(first) if first else cwd
+    result = subprocess.run([neura, "emit-ir", "--nil-graph", *arguments], capture_output=True, text=True,
+                            cwd=directory)
     if result.returncode != 0:
         return program, None, result.stderr
     return program, result.stdout, None
@@ -1511,6 +1737,11 @@ def main(argv=None):
     parser.add_argument("--file", action="append", default=[],
                         help="single-file mode: analyze this program with the whole library and rewrite only it "
                              "(the same as giving it as a program, with --only for it and --library)")
+    parser.add_argument("--corpus", choices=["library", "tests", "embedded"],
+                        help="rewrite one part of the repository at --root: 'library' (stdlib/) and 'tests' (tests/, "
+                             "examples/, templates/) from one analysis of the library and every program of the "
+                             "tests; 'embedded' the programs held in tests' Python, C++ and CMake files and in the "
+                             "Markdown pages, each analyzed with the library")
     parser.add_argument("--no-cuts", action="store_true", help="follow author rows as if decided optional")
     parser.add_argument("--old-valid-only", action="store_true",
                         help="apply only the edits the old typing accepts ('as C' around receivers, added types "
@@ -1528,37 +1759,92 @@ def main(argv=None):
     for path in args.file:
         args.only.append(sources.relative(path))
         args.library = True
+    literals = []
+    corpus_programs_ = []
+    literal_directory = None
+    if args.corpus:
+        files = tree_files(sources.root)
+        args.library = True
+        if args.corpus in CORPUS_PARTS:
+            corpus_programs_ = corpus_programs(sources.root, files)
+            args.only += CORPUS_PARTS[args.corpus]
+        else:
+            literals = embedded_literals(sources.root, files)
+            literal_directory = tempfile.TemporaryDirectory(prefix="nil-migrate-literals-")
+            for number, literal in enumerate(literals):
+                folder = os.path.join(literal_directory.name, f"{number:05d}")
+                os.makedirs(folder)
+                path = os.path.join(folder, "literal.nra")
+                with open(path, "w", encoding="utf-8") as handle:
+                    handle.write(literal.content)
+                sources.alias(path, literal.name)
+                literal.block = path
+                corpus_programs_.append(path)
+                args.only.append(literal.name)
     migration = Migration(sources, read_decisions(args.decisions, sources), cuts=not args.no_cuts, only=args.only)
     for path in args.graph:
         with open(path, encoding="utf-8") as handle:
             migration.add(parse_graph(path, handle.read()))
-    programs = list(args.programs_) + list(args.file)
+    programs = list(args.programs_) + list(args.file) + corpus_programs_
     if args.programs:
         with open(args.programs, encoding="utf-8") as handle:
             programs += [line.strip() for line in handle if line.strip() and not line.startswith("#")]
+    # Programs whose graph the result cannot do without: a failure of one
+    # stops the run before anything is written.
+    required = set(args.file)
     with tempfile.TemporaryDirectory(prefix="nil-migrate-") as scratch:
         if args.library:
-            programs += library_program(sources.root, scratch)
+            library = library_program(sources.root, scratch)
+            programs += library
+            required.update(library)
             # Instances of generic bodies that write or test nil and that no
             # library module instantiates (the report lists any left).
             probe = os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, "tests", "tools",
                                  "nil-migrate-probe.nra")
             if os.path.exists(probe):
                 programs.append(os.path.normpath(probe))
+                required.add(os.path.normpath(probe))
         if programs:
             if not args.neura:
                 parser.error("--neura is needed to analyze programs")
             neura = os.path.abspath(args.neura)
+            literal_programs = {literal.block: literal for literal in literals}
             with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
                 results = list(pool.map(lambda p: run_graph(neura, p, sources.root), sorted(set(programs))))
             if args.keep_graphs:
                 os.makedirs(args.keep_graphs, exist_ok=True)
+            stopped = [(program, error) for program, text, error in results if text is None and program in required]
+            for program, error in stopped:
+                sys.stderr.write(f"nil-migrate: {program} does not compile with the typing before the change "
+                                 f"(a file already rewritten does not), so nothing is written:\n{error}")
+            if stopped:
+                return 2
             for number, (program, text, error) in enumerate(results):
                 if args.keep_graphs and text is not None:
                     with open(os.path.join(args.keep_graphs, f"{number:05d}.graph"), "w", encoding="utf-8") as handle:
                         handle.write(text)
                 if text is None:
-                    migration.failed.append(sources.relative(program) if os.path.exists(program) else program)
+                    if program in literal_programs:
+                        # Most literals are fragments or rejected on purpose:
+                        # only those that hold nil or Optional are listed.
+                        literal = literal_programs[program]
+                        if NIL_HINT.search(literal.content):
+                            first = next((line.strip() for line in error.splitlines() if line.strip()), "")
+                            migration.manual.append((f"{literal.host}:{literal.line}", "does not compile alone with "
+                                                     "the typing before the change: " + first))
+                        continue
+                    name = sources.relative(program) if os.path.exists(program) else program
+                    first = next((line.strip() for line in error.splitlines() if line.strip()), "")
+                    migration.failed.append(f"{name}: {first}")
+                    # A program of the part being rewritten that the old typing
+                    # cannot analyze (a rejection test, say) is left to a hand
+                    # when it holds nil or Optional.
+                    main_file = program_arguments(program)[0]
+                    text = sources.text(sources.relative(main_file))
+                    if migration.kept_file(sources.relative(main_file)) and text is not None and \
+                            NIL_HINT.search(text.decode("utf-8", "replace")):
+                        migration.manual.append((sources.relative(main_file), "does not compile with the typing "
+                                                 "before the change: " + first))
                 else:
                     migration.add(parse_graph(program, text))
     migration.solve()
@@ -1574,6 +1860,10 @@ def main(argv=None):
                                    if e[4].startswith("receiver") or e[4] in ("type added", "result type added")]
     applied = edits.apply(sources)
     changed = {f: t for f, t in applied.items() if t != sources.text(f)}
+    if literals:
+        changed = put_literals_back(sources, literals, changed, migration)
+        if literal_directory is not None:
+            literal_directory.cleanup()
     out = open(args.report, "w", encoding="utf-8") if args.report else sys.stdout
     try:
         write_report(out, migration, edits, report, changed)

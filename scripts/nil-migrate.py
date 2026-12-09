@@ -1037,6 +1037,9 @@ def plan(migration):
         node = nodes.get(slot)
         if kind in SAFE_USES:
             continue
+        if node is not None and node.synthetic and node.name.startswith("$optional"):
+            # The receiver of a `?.`, which already tests for absence.
+            continue
         if node is not None and node.tparam and slot in tparam_targ and node.instance and in_template_text(sources, node, site):
             report["template-use"].append((site, kind, node))
             continue

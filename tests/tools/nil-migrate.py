@@ -242,6 +242,15 @@ let f = func(a: Optional<Box>, b: Optional<Optional<int>>) -> int => 0;
 let f = func(a: Box?, b: int??) -> int => 0;
 """, header=OPTIONAL)
 
+# The receiver of `?.` already tests for absence: no cast, no refusal.
+case("optional-chain", """
+let f = func(b: Box) -> int { let n = b?.get(); return 0; };
+let g = func() -> int => f(nil);
+""", """
+let f = func(b: Box?) -> int { let n = b?.get(); return 0; };
+let g = func() -> int => f(nil);
+""", contains=["refused sites: 0"])
+
 # Listed, never written.
 case("listed-rows", """
 let f = func(b: Box) -> Optional<Box> {

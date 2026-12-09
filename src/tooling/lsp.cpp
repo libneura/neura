@@ -522,6 +522,92 @@ class Server {
             return std::nullopt;
         return variant.compiler_id;
     }
+    // Whether only the file that declares `selected` can name it: a local,
+    // a parameter or a type parameter, or a member of a class, interface or
+    // module that is not exported.
+    bool file_private(const EditorSymbol &selected) const {
+        if (!session_.program || selected.compiler_id >= session_.program->symbols.size()) return false;
+        const auto &symbols = session_.program->symbols;
+        const auto &symbol = symbols[selected.compiler_id];
+        if (symbol.kind == SymbolKind::Parameter || symbol.kind == SymbolKind::Local ||
+            symbol.kind == SymbolKind::TypeParameter)
+            return true;
+        if (symbol.exported || symbol.owner >= symbols.size()) return false;
+        const auto owner = symbols[symbol.owner].kind;
+        return owner == SymbolKind::Class || owner == SymbolKind::Module || owner == SymbolKind::Interface;
+    }
+    // The files among `sources` (path and text) that can name a
+    // declaration of `file`: the file and, in turn, each file whose imports
+    // name the file or one of its top-level declarations, which includes
+    // every file that imports it directly, by `import *` or through a
+    // re-export. Naming is read from the text, so the set may hold more
+    // files than import one, never fewer. Names compare without case, `_`
+    // and `-`, as a module path names a file (`Std.Text.UnicodeCase` and
+    // `unicode_case.nra`).
+    static std::set<std::string> files_seeing(const std::string &file,
+                                              const std::map<std::string, std::string_view, std::less<>> &sources) {
+        const auto folded = [](std::string_view word) {
+            std::string result;
+            for (const char c : word)
+                if (c != '_' && c != '-') result += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            return result;
+        };
+        const auto word_char = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; };
+        const auto words_in = [&](std::string_view text, std::set<std::string> &into) {
+            for (std::size_t i = 0; i < text.size();) {
+                if (!word_char(text[i])) { ++i; continue; }
+                std::size_t j = i;
+                while (j < text.size() && word_char(text[j])) ++j;
+                into.insert(folded(text.substr(i, j - i)));
+                i = j;
+            }
+        };
+        std::map<std::string, std::set<std::string>, std::less<>> imported;
+        for (const auto &[path, text] : sources) {
+            auto &words = imported[path];
+            for (auto at = text.find("import"); at != std::string_view::npos; at = text.find("import", at + 6)) {
+                if ((at && word_char(text[at - 1])) || (at + 6 < text.size() && word_char(text[at + 6]))) continue;
+                const auto end = text.find(';', at);
+                words_in(text.substr(at + 6, end == std::string_view::npos ? std::string_view::npos : end - at - 6),
+                         words);
+            }
+        }
+        std::set<std::string> seeing{file};
+        std::vector<std::string> work{file};
+        while (!work.empty()) {
+            const auto current = work.back();
+            work.pop_back();
+            std::set<std::string> names{folded(fs::path(current).stem().string())};
+            // A top-level declaration starts a line: `let M`, `export let M`.
+            if (const auto found = sources.find(current); found != sources.end()) {
+                const auto text = found->second;
+                for (std::size_t line = 0; line < text.size();) {
+                    auto end = text.find('\n', line);
+                    if (end == std::string_view::npos) end = text.size();
+                    auto rest = text.substr(line, end - line);
+                    for (const auto prefix : {"export ", "static ", "sealed ", "synchronized ", "extension "})
+                        while (rest.starts_with(prefix)) rest.remove_prefix(std::string_view(prefix).size());
+                    for (const auto introducer : {"let ", "const ", "last "})
+                        if (rest.starts_with(introducer)) {
+                            rest.remove_prefix(std::string_view(introducer).size());
+                            std::size_t length = 0;
+                            while (length < rest.size() && word_char(rest[length])) ++length;
+                            if (length) names.insert(folded(rest.substr(0, length)));
+                        }
+                    line = end + 1;
+                }
+            }
+            for (const auto &[path, words] : imported)
+                if (!seeing.contains(path) &&
+                    std::ranges::any_of(names, [&](const std::string &name) { return words.contains(name); })) {
+                    seeing.insert(path);
+                    work.push_back(path);
+                }
+        }
+        return seeing;
+    }
+    // The user files that can name `selected`.
+    std::set<std::string> rename_scope_;
     std::vector<Span> all_references(const EditorSymbol &selected, bool declarations,
                                      std::vector<DiagnosticEdit>* schema_edits = nullptr,
                                      const std::string& new_name = {}) {
@@ -530,12 +616,25 @@ class Server {
         std::vector<Span> spans;
         if (declarations)
             spans.push_back(selected.selection);
+        const bool private_name = file_private(selected);
         session_.index_workspace();
-        std::vector<std::string> roots;
+        // A library declaration is named by library files, and by user
+        // files, which a user declaration never is.
+        const auto declaring = session_.documents.find(key_file);
+        const bool library_symbol =
+            session_.in_library(key_file) || (declaring != session_.documents.end() && declaring->second.library);
+        std::map<std::string, std::string_view, std::less<>> sources;
+        if (library_symbol)
+            for (const auto &[path, text] : session_.library_sources()) sources.emplace(path, text);
         for (const auto &[path, doc] : session_.documents)
-            if (!doc.library && (doc.source.find(selected.name) != std::string::npos ||
-                                 (schema_edits && doc.source.find("derive") != std::string::npos)))
-                roots.push_back(doc.uri);
+            if (!doc.library || library_symbol) sources.insert_or_assign(path, std::string_view(doc.source));
+        rename_scope_ = private_name ? std::set<std::string>{key_file} : files_seeing(key_file, sources);
+        std::vector<std::string> roots;
+        for (const auto &[path, text] : sources)
+            if (rename_scope_.contains(path) &&
+                (text.find(selected.name) != std::string::npos ||
+                 (schema_edits && text.find("derive") != std::string::npos)))
+                roots.push_back(path_uri(path));
         for (const auto &uri : roots) {
             session_.analyze(uri);
             std::optional<std::size_t> found;
@@ -737,9 +836,16 @@ class Server {
         if (!found)
             throw RequestError(-32602, "No resolved symbol at this position");
         const auto selected = *found;
-        if (doc.library || selected.file.empty() || selected.name == "main" || selected.name == "init" ||
-            selected.name == "destroy")
-            throw RequestError(-32602, "This language-defined or library symbol cannot be renamed");
+        // The standard library is not workspace source, also where it lies
+        // inside the workspace: none of its declarations, a local of one of
+        // its files included, is renamed.
+        const auto declaring = session_.documents.find(selected.file);
+        if (doc.library || session_.in_library(doc.path) || session_.in_library(selected.file) ||
+            (declaring != session_.documents.end() && declaring->second.library))
+            throw RequestError(-32602, "'" + selected.name +
+                                           "' is declared in the standard library, which a rename does not edit");
+        if (selected.file.empty() || selected.name == "main" || selected.name == "init" || selected.name == "destroy")
+            throw RequestError(-32602, "This language-defined symbol cannot be renamed");
         if (!valid_identifier(name))
             throw RequestError(-32602, "The new name must be a Neura identifier");
         // An import alias has no compiler symbol; it is renamed once lowering
@@ -880,15 +986,14 @@ class Server {
         // What each name at a place in a user file refers to: the place of
         // its declaration's name, in the text as it is.
         using Meanings = std::map<Place, std::pair<Place, std::string>>;
-        const auto meanings = [&](const AnalysisSession &session, bool edited) {
+        const auto meanings = [&](const AnalysisSession &session, bool edited, const std::string &file) {
             Meanings result;
             const auto key = [&](const Span &span) -> Place {
                 return edited ? Place{span.file, span.offset} : forward(span.file, span.offset);
             };
-            const auto user = [&](const std::string &file) {
-                const auto found = session.documents.find(file);
-                return found != session.documents.end() && !found->second.library;
-            };
+            // The names in `file` only: every file that can see the renamed
+            // declaration is a root of its own.
+            const auto user = [&](const std::string &at) { return at == file; };
             for (const auto &symbol : session.symbols)
                 if (user(symbol.file) && symbol.selection.length)
                     result.try_emplace(key(symbol.selection), key(symbol.selection), symbol.name);
@@ -899,13 +1004,15 @@ class Server {
                 }
             return result;
         };
+        // Only a file that can name the renamed declaration can change what
+        // a name means: its old name stops naming it there, or its new name
+        // starts to, so the files outside `rename_scope_` are left out.
         std::set<std::string> roots;
         for (const auto &[path, doc] : session_.documents)
-            if (!doc.library && (doc.source.find(selected.name) != std::string::npos ||
-                                 doc.source.find(name) != std::string::npos))
+            if (!doc.library && rename_scope_.contains(path) &&
+                (doc.source.find(selected.name) != std::string::npos || doc.source.find(name) != std::string::npos))
                 roots.insert(path);
-        for (const auto &[path, text] : overlays)
-            if (!hidden.contains(path)) roots.insert(path);
+        for (const auto &[file, edits] : by_file) roots.insert(file);
         AnalysisSession after;
         after.root = session_.root;
         after.library = session_.library;
@@ -945,7 +1052,7 @@ class Server {
         };
         for (const auto &root : roots) {
             session_.analyze(path_uri(root));
-            const auto before = meanings(session_, false);
+            const auto before = meanings(session_, false, root);
             const auto moved = moved_file(root);
             if (!after.document(path_uri(moved))) continue;
             after.analyze(path_uri(moved));
@@ -955,7 +1062,7 @@ class Server {
                 throw RequestError(-32803, "Rename would not preserve a valid program: " +
                                                (after.diagnostics.empty() ? std::string("in " + root)
                                                                           : std::string(after.diagnostics.front().what())));
-            const auto now = meanings(after, true);
+            const auto now = meanings(after, true, moved);
             const auto refused = [&](const Place &at, const std::pair<Place, std::string> *old_meaning,
                                      const std::pair<Place, std::string> *new_meaning) {
                 const auto what = [&](const std::pair<Place, std::string> *meaning) {

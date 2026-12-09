@@ -698,7 +698,7 @@ class LanguageServerTests(unittest.TestCase):
             with self.subTest(line=line):
                 with self.assertRaises(AssertionError) as raised:
                     rename(line, 'print_line', 'show')
-                self.assertIn('Rename would modify a library declaration', str(raised.exception))
+                self.assertIn("is declared in the standard library, which a rename does not edit", str(raised.exception))
         # `import { hello as hello }`: the uses are the alias's.
         same = self.root / 'same.nra'
         self.client.open(same, 'import { hello as hello } from Words;\nlet one = func() -> string => hello();\n')
@@ -731,7 +731,7 @@ class LanguageServerTests(unittest.TestCase):
         before = main.read_text()
         result = rename('main.nra', '2:10', 'show')
         self.assertEqual(result.returncode, 1)
-        self.assertIn('Rename would modify a library declaration', result.stderr)
+        self.assertIn("is declared in the standard library, which a rename does not edit", result.stderr)
         self.assertEqual(main.read_text(), before)
         check = subprocess.run([BINARY, 'check', '-I', '.', 'main.nra'], capture_output=True, text=True, cwd=self.root)
         self.assertEqual(check.returncode, 0, check.stderr)
@@ -920,8 +920,19 @@ class LanguageServerTests(unittest.TestCase):
             self.assertEqual((self.root / name).read_text(), text)
 
     def test_a_library_inside_the_workspace_is_not_workspace_source(self):
-        # The repository's own layout: the standard library in the workspace.
-        library = self.root / 'stdlib'
+        # The standard library inside the workspace, as in the repository,
+        # and outside it: user renames edit only user files, nothing of the
+        # library is renamed, and references, definition and hover resolve
+        # inside the library and from user files into it.
+        outside = pathlib.Path(tempfile.mkdtemp(prefix='neura-lsp-library-'))
+        try:
+            for layout, library in (('inside', self.root / 'stdlib'), ('outside', outside / 'stdlib')):
+                with self.subTest(layout=layout):
+                    self.check_library_layout(library)
+        finally:
+            shutil.rmtree(outside, ignore_errors=True)
+
+    def check_library_layout(self, library):
         shutil.copytree(REPOSITORY / 'stdlib', library)
         client = Client(self.root, stdlib=library)
         try:
@@ -939,7 +950,49 @@ class LanguageServerTests(unittest.TestCase):
                 with self.subTest(word=word):
                     with self.assertRaises(AssertionError) as raised:
                         self.rename_edits(path, source, line, word, 'zz', client=client)
-                    self.assertIn('Rename would modify a library declaration', str(raised.exception))
+                    self.assertIn(f"'{word}' is declared in the standard library, which a rename does not edit",
+                                  str(raised.exception))
+            # A library function's references inside the library: the
+            # declaration of `append_bytes` in strings.nra and its eight uses.
+            strings = library / 'std/text/strings.nra'
+            text = strings.read_text()
+            client.open(strings, text)
+            lines = text.split('\n')
+            declared = next(i for i, line in enumerate(lines) if 'let append_bytes = func' in line)
+            uses = [i for i, line in enumerate(lines) if re.search(r'\bappend_bytes\(bytes', line)]
+            self.assertEqual(len(uses), 8)
+            column = lines[declared].index('append_bytes')
+            found = client.request('textDocument/references', {**params(strings, declared, column),
+                                                                'context': {'includeDeclaration': True}})
+            self.assertEqual(sorted((pathlib.Path(item['uri']).name, item['range']['start']['line']) for item in found),
+                             sorted([('strings.nra', declared)] + [('strings.nra', i) for i in uses]))
+            definition = client.request('textDocument/definition',
+                                        params(strings, uses[0], lines[uses[0]].index('append_bytes')))
+            definition = definition[0] if isinstance(definition, list) else definition
+            self.assertEqual((pathlib.Path(definition['uri']).name, definition['range']['start']['line']),
+                             ('strings.nra', declared))
+            hover = client.request('textDocument/hover', params(strings, uses[0], lines[uses[0]].index('append_bytes')))
+            self.assertIn('append_bytes', json.dumps(hover))
+            # Nothing of the library is renamed, a local of one of its files
+            # included, with the same answer.
+            local = next(i for i, line in enumerate(lines) if line.strip() == 'let k = 0;')
+            for line, word in ((declared, 'append_bytes'), (local, 'k')):
+                with self.assertRaises(AssertionError) as raised:
+                    client.request('textDocument/rename', {**params(strings, line, lines[line].index(word)),
+                                                           'newName': 'renamed'})
+                self.assertIn(f"'{word}' is declared in the standard library, which a rename does not edit",
+                              str(raised.exception))
+            # From a user file into the library: an export's references
+            # include its declaration and its uses in library files.
+            found = client.request('textDocument/references', {**params(path, 1, source.split('\n')[1].index('of_seconds')),
+                                                               'context': {'includeDeclaration': True}})
+            files = {pathlib.Path(item['uri']).name for item in found}
+            self.assertLessEqual({'m.nra', 'duration.nra'}, files)
+            self.assertTrue(files - {'m.nra', 'duration.nra'}, files)
+            definition = client.request('textDocument/definition',
+                                        params(path, 2, source.split('\n')[2].index('of_seconds')))
+            definition = definition[0] if isinstance(definition, list) else definition
+            self.assertEqual(pathlib.Path(definition['uri']).name, 'duration.nra')
         finally:
             client.close()
 
@@ -1949,66 +2002,106 @@ class LanguageServerTests(unittest.TestCase):
     WORD_STATEMENTS = {
         'let': 'let z = 1;', 'const': 'const z = 1;', 'last': 'last z = 1;', 'if': 'if (true) { }',
         'while': 'while (true) { }', 'loop': 'loop { break; }', 'do': 'do { } while (false);',
-        'for': 'for (let i = 0; i < 1; i++) { }', 'return': 'return;', 'match': 'match (1) { _ => { } }',
-        'scope': 'scope { }', 'spawn': 'spawn work();', 'select': 'select { }', 'defer': 'defer work();',
-        'using': 'using (const r = make()) { }', 'yield': 'yield 1;', 'new': 'new P(1);', 'with': 'with (p) { x: 2 };',
-        'typeof': 'typeof(1);', 'nameof': 'nameof(p);', 'export': 'export let z = 1;', 'static': 'static let z = 1;',
-        'override': 'override let z = 1;', 'sealed': 'sealed let z = 1;', 'synchronized': 'synchronized let z = 1;',
-        'extension': 'extension let z = func(x: int) -> int => x;', 'proof': 'proof let L: { {==} };',
+        'for': 'for (let i = 0; i < 1; i++) { }', 'return': 'return;', 'match': 'match (E.A) { E.A => { }, E.B => { } }',
+        'scope': 'scope { }', 'spawn': 'spawn work();', 'select': 'select { let v = inbox().receive() => { } }',
+        'defer': 'defer work();',
+        'using': 'using (const r = new Resource()) { }', 'yield': 'yield 1;', 'new': 'new P(1);',
+        'with': 'with (new P(1)) { x: 2 };', 'typeof': 'typeof(1);', 'nameof': 'nameof(work);',
+        'export': 'export let z = 1;', 'static': 'static let z = func() -> int => 1;',
+        'override': 'export override let value = func() -> bool => true;', 'sealed': 'sealed let Z = class ( );',
+        'synchronized': 'synchronized let Z = class ( );',
+        'extension': 'extension let z = func(x: int) -> int => x;', 'proof': 'proof let AlwaysTrue: {==};',
         'import': 'import Std.Io.Console;', 'break': 'break;', 'continue': 'continue;', 'else': 'else { }',
     }
     WORD_VALUES = {
-        'if': 'if (true) 1 else 2', 'match': 'match (1) { _ => 1 }', 'new': 'new P(1)', 'with': 'with (p) { x: 2 }',
-        'typeof': 'typeof(1)', 'nameof': 'nameof(p)', 'nil': 'nil', 'true': 'true', 'false': 'false',
-        'func': 'func() -> int => 1', 'iterator': 'iterator() -> int { yield 1; }', 'spawn': 'spawn work()',
-        'class': 'class ( )', 'interface': 'interface ( )', 'module': 'module ( )', 'enum': 'enum (A)',
-        'record': 'record (x: int)', 'singleton': 'singleton ( )', 'derive': 'derive json.Codec<P> { }',
-        'law': 'law (for b: bool; claim: { b == b : bool };)',
-        'invariant': 'invariant law (for b: bool; claim: { b == b : bool };)', 'unless': 'unless (true) 1',
-        'else': 'else 2',
+        'if': 'if (true) 1 else 2', 'match': 'match (E.A) { E.A => 1, E.B => 2 }', 'new': 'new P(1)',
+        'with': 'with (new P(1)) { x: 2 }', 'typeof': 'typeof(1)', 'nameof': 'nameof(work)', 'nil': 'nil',
+        'true': 'true', 'false': 'false', 'func': 'func() -> int => 1', 'iterator': 'iterator() -> int { yield 1; }',
+        'spawn': 'spawn make()', 'class': 'class ( )', 'interface': 'interface ( )', 'module': 'module ( )',
+        'enum': 'enum (A)', 'record': 'record (x: int)', 'singleton': 'singleton ( )',
+        'derive': 'derive json.Codec<P>', 'law': 'law (\n    claim: { true == true : bool };\n)',
+        'unless': 'unless (false) 1', 'else': 'else 2',
+    }
+    # Typed places: what the word is written as there.
+    WORD_IN_CONDITION = {
+        'if': 'if (true) true else false', 'match': 'match (E.A) { E.A => true, E.B => false }',
+        'new': 'new P(1).x == 1', 'with': 'with (new P(1)) { x: 2 }.x == 2', 'typeof': 'typeof(1) == typeof(2)',
+        'nameof': 'nameof(work) == "work"',
     }
     WORD_PLACES = (
-        # (name, text with § where the word is written, words read as statements, words that must be offered)
-        ('file', 'let a = 1;\n§\n', True, {'let', 'export', 'static', 'extension', 'proof', 'import', 'loop'}),
-        ('file start', '§\n', True, {'let', 'export', 'import'}),
-        ('after a modifier', 'export §\n', True, {'let', 'const', 'static', 'extension'}),
-        ('after a modifier in a class', 'let C = class (\n    export §\n);\n', True, {'let', 'static', 'override'}),
-        ('after an else', 'let f = func() {\n    if (true) { } else §\n};\n', True, {'if'}),
-        ('initializer', 'let a = §;\n', False, {'law', 'invariant', 'derive', 'class', 'record', 'if', 'with'}),
-        ('module member', 'let M = module (\n    §\n);\n', True, {'let', 'export', 'extension', 'proof'}),
-        ('module initializer', 'let M = module (\n    export let a = §;\n);\n', False, {'law', 'invariant'}),
-        ('class member', 'let C = class (\n    §\n);\n', True, {'let', 'export', 'override'}),
-        ('generic class member', 'let C = class<T> (\n    let a = 1;\n    §\n);\n', True, {'let', 'export'}),
-        ('class initializer', 'let C = class (\n    export let a = §;\n);\n', False, {'derive', 'if'}),
-        ('interface member', 'let I = interface (\n    §\n);\n', True, {'let', 'export'}),
-        ('function', 'let f = func() {\n    let p = new P(1);\n    §\n};\n', True,
-         {'let', 'loop', 'do', 'with', 'typeof', 'if', 'using', 'match', 'return'}),
-        ('loop', 'let f = func() {\n    let p = new P(1);\n    while (true) {\n        §\n    }\n};\n', True,
-         {'break', 'continue', 'loop'}),
-        ('loop word', 'let f = func() {\n    let p = new P(1);\n    loop {\n        §\n    }\n};\n', True,
-         {'break', 'continue'}),
+        # (name, text with § where the word is written, words read as statements, words that must be offered,
+        #  words written otherwise there)
+        ('file', 'let a = 1;\n§\n', True, {'let', 'export', 'sealed', 'extension', 'import', 'loop'}, {}),
+        ('file start', '§\n', True, {'let', 'export', 'import'}, {}),
+        ('after a modifier', 'export §\n', True, {'let', 'const', 'sealed', 'extension'}, {}),
+        ('after a modifier in a class', 'let C = class: Shape (\n    export §\n);\n', True, {'let', 'static', 'override'},
+         {'override': 'override let value = func() -> bool => true;'}),
+        ('after static', 'let C = class (\n    export static §\n);\n', True, {'let', 'const'}, {}),
+        ('after an else', 'let f = func() {\n    if (true) { } else §\n};\n', True, {'if'}, {}),
+        ('initializer', 'let a = §;\n', False, {'derive', 'class', 'record', 'if', 'with'}, {}),
+        ('module member', 'let M = module:Base (\n    §\n);\n', True, {'let', 'export', 'extension', 'proof', 'override'},
+         {}),
+        ('module initializer', 'let M = module (\n    export let a = §;\n);\n', False, {'law', 'derive'}, {}),
+        ('class member', 'let C = class: Shape (\n    §\n);\n', True, {'let', 'export', 'override', 'static'}, {}),
+        ('generic class member', 'let C = class<T> (\n    let a = 1;\n    §\n);\n', True, {'let', 'export'},
+         {'override': 'export override let to_string = func() -> string => "c";'}),
+        ('class initializer', 'let C = class (\n    export let a = §;\n);\n', False, {'if', 'class'}, {}),
+        ('interface member', 'let I = interface (\n    §\n);\n', True, {'let', 'export', 'static'},
+         {'let': 'let z = func() -> int;', 'export': 'export let z = func() -> int;',
+          'static': 'static let z = func() -> int;', 'const': 'const z = func() -> int;'}),
+        ('function', 'let f = func() {\n    §\n};\n', True,
+         {'let', 'loop', 'do', 'with', 'typeof', 'if', 'defer', 'match', 'return'}, {}),
+        ('loop', 'let f = func() {\n    while (true) {\n        §\n    }\n};\n', True, {'break', 'continue', 'loop'}, {}),
+        ('loop word', 'let f = func() {\n    loop {\n        §\n    }\n};\n', True, {'break', 'continue'}, {}),
+        ('scope', 'let f = func() {\n    scope {\n        §\n    }\n};\n', True, {'spawn', 'let'}, {}),
         ('lambda in a loop', 'let f = func() {\n    while (true) {\n        let g = func() {\n            §\n'
-         '        };\n    }\n};\n', True, {'return', 'let'}),
+         '        };\n    }\n};\n', True, {'return', 'let'}, {}),
         ('loop in a lambda', 'let ys = [1, 2].map(func(x: int) -> int {\n    while (true) {\n        §\n    }\n'
-         '    return x;\n});\n', True, {'break'}),
-        ('generator', 'let g = iterator() -> int {\n    §\n};\n', True, {'yield', 'return'}),
-        ('after an if block', 'let f = func() {\n    if (true) { }\n    §\n};\n', True, {'else'}),
-        ('function initializer', 'let f = func() {\n    let p = new P(1);\n    let x = §;\n};\n', False,
-         {'if', 'with', 'match', 'new', 'derive'}),
-        ('after return', 'let f = func() -> int {\n    return §;\n};\n', False, {'unless', 'if', 'with'}),
-        ('argument', 'let g = func(v: int) -> int => v;\nlet f = func() {\n    let p = new P(1);\n    g(§);\n};\n',
-         False, {'if', 'new'}),
-        ('condition', 'let f = func() {\n    let p = new P(1);\n    if (§) { }\n};\n', False, {'true', 'nameof'}),
-        ('if value', 'let f = func() -> int {\n    let x = if (true) 1 §;\n    return x;\n};\n', False, {'else'}),
+         '    return x;\n});\n', True, {'break'}, {'return': 'return 1;'}),
+        ('generator', 'let g = iterator() -> int {\n    §\n};\n', True, {'yield', 'return'}, {}),
+        ('loop in a generator', 'let g = iterator() -> int {\n    while (true) {\n        if (true) {\n            §\n'
+         '        }\n    }\n};\n', True, {'yield', 'break'}, {}),
+        ('function without parameters', 'let g = func {\n    §\n};\n', True, {'let', 'return', 'if'}, {}),
+        ('function with only a result', 'let C = class (\n    export let f = func -> int {\n        §\n'
+         '        return 1;\n    };\n);\n', True, {'let', 'return'}, {'return': 'return 2;'}),
+        ('generator without parameters', 'let g = iterator -> int {\n    while (true) {\n        §\n    }\n};\n',
+         True, {'yield', 'break', 'let'}, {'return': 'return;'}),
+        ('after an if block', 'let f = func() {\n    if (true) { }\n    §\n};\n', True, {'else'}, {}),
+        ('function returning a result', 'let f = func() -> Result<Unit> {\n    §\n    return Result<Unit>.Ok(Unit.Value);\n};\n',
+         True, {'using', 'defer', 'return'}, {'return': 'return Result<Unit>.Ok(Unit.Value);'}),
+        ('function initializer', 'let f = func() {\n    let x = §;\n};\n', False, {'if', 'with', 'match', 'new'}, {}),
+        ('after return', 'let f = func() -> int {\n    return §;\n};\n', False, {'unless', 'if', 'match'},
+         {'new': 'new P(1).x', 'with': 'with (new P(1)) { x: 2 }.x', 'typeof': 'typeof(1).hash_code() as int',
+          'nameof': 'nameof(work).byte_length', 'nil': None,
+          'unless': 'unless (false) 1;\n    return 0', 'true': None, 'false': None, 'func': None,
+          'iterator': None}),
+        ('argument', 'let f = func() {\n    keep(§);\n};\n', False, {'if', 'new'}, {'nil': None}),
+        ('condition', 'let f = func() {\n    if (§) { }\n};\n', False, {'true', 'nameof'},
+         dict(WORD_IN_CONDITION, nil=None, iterator=None, func=None)),
+        ('if value', 'let f = func() -> int {\n    let x = if (true) 1 §;\n    return x;\n};\n', False, {'else'}, {}),
+        ('tag arguments', '.Since(§)\nlet z = 1;\n', False, set(), {'true': None, 'false': None}),
     )
-    WORD_HEAD = ('import Std.Encoding.Json as json;\nlet P = record (x: int);\nlet work = func() { };\n'
-                 'let make = func() -> int => 1;\n')
+    WORD_HEAD = ('import Std.Encoding.Json as json;\nimport Std.Concurrent.Channel as channels;\n'
+                 'import Std.Io.Closeable as closeable;\nimport * from Std.Core.Result;\nimport * from Std.Core.Unit;\n'
+                 'let Resource = class implements closeable.Closeable (\n'
+                 '    export let close = func -> Result<Unit> => Result<Unit>.Ok(Unit.Value);\n);\n'
+                 'let P = record (x: int);\nlet work = func() { };\n'
+                 'let inbox = func() -> channels.Receiver<int> {\n    let (o, i, c) = channels.open<int>(1);\n'
+                 '    return i;\n};\n'
+                 'let make = func() -> int => 1;\nlet keep = func<T>(v: T) { };\nlet E = enum (A, B);\n'
+                 'let Shape = class (\n    export let value = func() -> bool => false;\n);\n'
+                 'let Base = module (\n    .Pure\n    export let value = func() -> bool => true;\n\n'
+                 '    export let AlwaysTrue = law (\n        claim: { value() == true : bool };\n    );\n);\n')
 
     def test_completion_offers_only_words_that_parse_where_they_are_offered(self):
         # Each language word completion offers at a place is accepted there:
-        # the program with the word written out has no syntax error and no
-        # loop control outside a loop (E0431).
-        for index, (name, text, statements, expected) in enumerate(self.WORD_PLACES):
+        # the program with the word written out has no error that the
+        # program without it lacks. A word written otherwise at a typed place
+        # (an alternative of None) is held to parse only, as no text of it has
+        # the place's type there. The checks of every place run in one pool,
+        # as each `neura check` is a process of its own.
+        jobs = []
+        for index, (name, text, statements, expected, alternatives) in enumerate(self.WORD_PLACES):
             with self.subTest(place=name):
                 source = self.WORD_HEAD + text
                 at = source.index('§')
@@ -2020,21 +2113,34 @@ class LanguageServerTests(unittest.TestCase):
                     'textDocument/completion', params(path, line, at - source.rfind('\n', 0, at) - 1))['items']
                     if item['kind'] == 14}
                 self.assertLessEqual(expected, offered)
-                self.assertFalse(offered & {'not', 'promote', 'mut', 'virtual', 'and', 'or'}, offered)
+                self.assertFalse(offered & {'not', 'promote', 'mut', 'virtual', 'and', 'or', 'invariant'}, offered)
                 table = self.WORD_STATEMENTS if statements else self.WORD_VALUES
-
-                def check(word):
-                    written = self.root / f'written{index}_{word}.nra'
-                    written.write_text(source[:at] + table[word] + source[at:])
-                    return subprocess.run([BINARY, 'check', str(written)], capture_output=True, text=True).stderr
-
-                for word in offered:
+                baseline = self.root / f'baseline{index}.nra'
+                baseline.write_text(source)
+                jobs.append((name, None, baseline, False))
+                for word in sorted(offered):
                     self.assertIn(word, table, f'{word} offered at {name} has no program in the table')
-                with concurrent.futures.ThreadPoolExecutor(4) as pool:
-                    for word, stderr in zip(sorted(offered), pool.map(check, sorted(offered))):
-                        codes = re.findall(r'error\[(E\d+)\]', stderr)
-                        self.assertFalse([code for code in codes if code.startswith('E02') or code == 'E0431'],
-                                         f'{word} at {name}:\n{stderr}')
+                    if word in table:
+                        written = self.root / f'written{index}_{word}.nra'
+                        inserted = alternatives.get(word, table[word])
+                        written.write_text(source[:at] + (inserted or table[word]) + source[at:])
+                        jobs.append((name, word, written, inserted is None))
+
+        def check(job):
+            stderr = subprocess.run([BINARY, 'check', str(job[2])], capture_output=True, text=True).stderr
+            return set(re.findall(r'error\[(E\d+)\]', stderr)), stderr
+
+        with concurrent.futures.ThreadPoolExecutor(max(4, os.cpu_count() or 1)) as pool:
+            results = list(pool.map(check, jobs))
+        baselines = {name: codes for (name, word, _, _), (codes, _) in zip(jobs, results) if word is None}
+        for (name, word, _, parse_only), (codes, stderr) in zip(jobs, results):
+            if word is None:
+                continue
+            with self.subTest(place=name, word=word):
+                new = codes - baselines[name]
+                if parse_only:
+                    new = {code for code in new if code.startswith('E02')}
+                self.assertFalse(new, f'{word} at {name}:\n{stderr}')
         # Where no word begins anything, none is offered: in parameters, enum
         # variants, a match body, a with body, after a value and a member dot.
         for index, text in enumerate(('let f = func(§) { };\n', 'let E = enum (A, §);\n',

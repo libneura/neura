@@ -321,6 +321,8 @@ private:
     // named as the image's NAME section names it, from the lowered program
     // of a source launch.
     std::set<std::string> getters_;
+    // The image's record of fields read through a getter (its GETR section).
+    std::set<nvr::FieldWord> getter_reads_;
     fs::path cwd_;
     std::map<std::string, Source> sources_;
     std::map<std::pair<std::uint32_t, std::uint32_t>, const nvr::SourceLocation*> locations_;
@@ -788,6 +790,7 @@ void Adapter::launch(const Json& arguments) {
     if (!image_->source_map || image_->source_map->empty())
         throw std::runtime_error("the image has no source map; rebuild without --no-source-map");
     names_ = nvr::decode_names(*image_);
+    if (const auto reads = nvr::decode_getter_reads(*image_)) getter_reads_.insert(reads->begin(), reads->end());
     for (const auto& at : *image_->source_map) {
         locations_.emplace(std::pair{at.function, at.block}, &at);
         if (!sources_.contains(at.path)) {
@@ -1435,6 +1438,25 @@ InspectedValue Adapter::expression(std::string_view text, const FrameRef& select
                 if (adapter.image_->types[i].kind == kind && (width == 0 || adapter.image_->types[i].width == width)) return i;
             return nvr::absent;
         }
+        // An index, which must be an integer below `count`.
+        std::uint64_t integer_index(const InspectedValue& value, std::uint64_t count) const {
+            const auto kind = value.raw.type < adapter.image_->types.size()
+                ? adapter.image_->types[value.raw.type].kind : nvr::TypeKind::Void;
+            // A literal of an image without an integer type of its width has
+            // no type index; its text says it is an integer.
+            const auto& shown = value.raw.text;
+            const bool literal = value.raw.type == nvr::absent && !shown.empty() &&
+                                 std::ranges::all_of(shown, [](char c) { return (c >= '0' && c <= '9') || c == '-'; });
+            if (!value.elements.empty() ||
+                (kind != nvr::TypeKind::Signed && kind != nvr::TypeKind::Unsigned && !literal))
+                throw std::runtime_error("an index must be an integer, not " + value.raw.text);
+            std::uint64_t index = 0;
+            const auto& text = value.raw.text;
+            const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), index);
+            if (error != std::errc{} || end != text.data() + text.size() || index >= count)
+                throw std::runtime_error("debug index " + text + " is out of bounds");
+            return index;
+        }
         InspectedValue boolean(bool value) const {
             return {{type(nvr::TypeKind::Bool), value ? 1U : 0U, true, value ? "true" : "false", 0}};
         }
@@ -1452,19 +1474,24 @@ InspectedValue Adapter::expression(std::string_view text, const FrameRef& select
             const WordNames names = adapter.names_->fields[raw.layout];
             // A getter runs program code, which the evaluator never does;
             // the storage behind it is not the field's value.
+            auto found = std::ranges::find(names, field);
+            const bool marked = found == names.end();
+            if (marked) found = std::ranges::find(names, field + std::string(any_marker));
+            const auto index = static_cast<std::size_t>(found - names.begin());
+            const auto refuse = [&] {
+                throw std::runtime_error("the field '" + field + "' is read through its getter, which a debug "
+                                         "expression does not call");
+            };
+            if (found != names.end() && adapter.getter_reads_.contains({raw.layout, static_cast<std::uint32_t>(index)}))
+                refuse();
             if (raw.layout < adapter.names_->layouts.size()) {
                 const auto& layout = adapter.names_->layouts[raw.layout];
                 if (adapter.getters_.contains(layout + "." + field) ||
                     std::ranges::find(adapter.names_->functions, layout + ".$get_" + field) !=
                         adapter.names_->functions.end())
-                    throw std::runtime_error("the field '" + field + "' is read through its getter, which a debug "
-                                             "expression does not call");
+                    refuse();
             }
-            auto found = std::ranges::find(names, field);
-            const bool marked = found == names.end();
-            if (marked) found = std::ranges::find(names, field + std::string(any_marker));
             if (found == names.end()) throw std::runtime_error("unknown stored field: " + field);
-            const auto index = static_cast<std::size_t>(found - names.begin());
             const auto values = adapter.execution_->debug_children(raw.type, raw.bits, index, marked ? any_words + 1 : 2);
             const auto tail = names.subspan(index);
             const auto width = marked ? adapter.any_width(tail, values.size(), [&](auto i) { return values[i].type; }) : 0;
@@ -1496,6 +1523,63 @@ InspectedValue Adapter::expression(std::string_view text, const FrameRef& select
                     return stored_field(*receiver, field);
             return std::nullopt;
         }
+        // A tuple local is stored as one slot for each of its words, named
+        // `pair.0`, `pair.1` and, for a tuple inside it, `pair.0.1`
+        // (docs/Backend.md, Tuples and enums are words): the name reads them
+        // back as a tuple, which an index reads.
+        std::optional<InspectedValue> tuple_local(const std::string& identifier) const {
+            const auto& f = adapter.snapshot_.threads.at(frame.thread).frames.at(frame.frame);
+            if (!adapter.names_ || f.function >= adapter.names_->slots.size()) return std::nullopt;
+            const WordNames names = adapter.names_->slots[f.function];
+            const DebugWords slots = f.slots;
+            std::map<std::vector<std::size_t>, InspectedValue> leaves;
+            const auto prefix = identifier + ".";
+            adapter.bindings(names, slots.size(), [&](auto i) { return slots[i].type; },
+                             [&](std::size_t i, std::string_view name, std::size_t width) {
+                if (!name.starts_with(prefix)) return;
+                std::vector<std::size_t> path;
+                for (auto rest = name.substr(prefix.size());;) {
+                    const auto dot = rest.find('.');
+                    const auto part = rest.substr(0, dot);
+                    std::size_t index = 0;
+                    const auto [end, error] = std::from_chars(part.data(), part.data() + part.size(), index);
+                    if (part.empty() || error != std::errc{} || end != part.data() + part.size()) return;
+                    path.push_back(index);
+                    if (dot == std::string_view::npos) break;
+                    rest = rest.substr(dot + 1);
+                }
+                // A later assigned shadow occupies later slots.
+                auto item = adapter.inspect(slots.subspan(i), names.subspan(i), width);
+                const auto found = leaves.find(path);
+                if (found == leaves.end()) leaves.emplace(std::move(path), std::move(item));
+                else if (item.raw.initialized) found->second = std::move(item);
+            });
+            if (leaves.empty()) return std::nullopt;
+            const auto build = [&](auto& self, const std::vector<std::size_t>& at) -> InspectedValue {
+                if (const auto leaf = leaves.find(at); leaf != leaves.end()) {
+                    if (!leaf->second.raw.initialized) throw std::runtime_error(identifier + " is not initialized");
+                    return leaf->second;
+                }
+                std::vector<InspectedValue> elements;
+                for (std::size_t index = 0;; ++index) {
+                    auto next = at;
+                    next.push_back(index);
+                    const auto below = leaves.lower_bound(next);
+                    if (below == leaves.end() || below->first.size() < next.size() ||
+                        !std::equal(next.begin(), next.end(), below->first.begin()))
+                        break;
+                    elements.push_back(self(self, next));
+                }
+                if (elements.empty()) throw std::runtime_error("unknown variable: " + identifier);
+                std::string shown = "(";
+                for (std::size_t i = 0; i < elements.size(); ++i) shown += (i ? ", " : "") + elements[i].raw.text;
+                shown += elements.size() == 1 ? ",)" : ")";
+                InspectedValue tuple{{type(nvr::TypeKind::Aggregate), 0, true, std::move(shown), 0}};
+                tuple.elements = std::move(elements);
+                return tuple;
+            };
+            return build(build, {});
+        }
         InspectedValue lookup(const std::string& identifier) const {
             const auto& f = adapter.snapshot_.threads.at(frame.thread).frames.at(frame.frame);
             std::optional<InspectedValue> found;
@@ -1514,6 +1598,7 @@ InspectedValue Adapter::expression(std::string_view text, const FrameRef& select
                 if (!found->raw.initialized) throw std::runtime_error(identifier + " is not initialized");
                 return *found;
             }
+            if (auto tuple = tuple_local(identifier)) return std::move(*tuple);
             // A local of a generator body whose scope contains a `yield`
             // lives in the generator's state as `$local<M>:<name>`
             // (docs/design/Lifetime030.md, Lowering): in its `$resume`
@@ -1570,7 +1655,20 @@ InspectedValue Adapter::expression(std::string_view text, const FrameRef& select
                 const bool chosen = parent && truth(condition);
                 evaluating = parent && chosen;
                 auto taken = expression();
-                if (!keyword("else")) throw std::runtime_error("an 'if' value needs 'else' and a value");
+                if (!keyword("else")) {
+                    // Name what stands where `else` was expected: a call,
+                    // which the evaluator never makes, or another token.
+                    space();
+                    if (position == input.size()) throw std::runtime_error("an 'if' value needs 'else' and a value");
+                    if (input[position] == '(')
+                        throw std::runtime_error("'(' after a value in an 'if' value: a debug expression calls "
+                                                 "nothing");
+                    auto end = position + 1;
+                    if (word_char(input[position]))
+                        while (end < input.size() && word_char(input[end])) ++end;
+                    throw std::runtime_error("unexpected '" + std::string(input.substr(position, end - position)) +
+                                             "' in an 'if' value, where 'else' and a value are expected");
+                }
                 evaluating = parent && !chosen;
                 auto other = expression();
                 evaluating = parent;
@@ -1654,11 +1752,7 @@ InspectedValue Adapter::expression(std::string_view text, const FrameRef& select
                     const auto index_value = expression();
                     if (!take("]")) throw std::runtime_error("expected ']'");
                     std::uint64_t index = 0;
-                    const auto& index_text = index_value.raw.text;
-                    const auto [end, error] = std::from_chars(index_text.data(), index_text.data() + index_text.size(), index);
-                    if (evaluating && (error != std::errc{} || end != index_text.data() + index_text.size() ||
-                                       index >= result.elements.size()))
-                        throw std::runtime_error("debug index is out of bounds");
+                    if (evaluating) index = integer_index(index_value, result.elements.size());
                     // An element keeps its own elements, so that a tuple
                     // inside a tuple is indexed in turn.
                     result = evaluating ? InspectedValue(result.elements[static_cast<std::size_t>(index)]) : boolean(false);
@@ -1677,11 +1771,7 @@ InspectedValue Adapter::expression(std::string_view text, const FrameRef& select
                     const auto index_value = expression();
                     if (!take("]")) throw std::runtime_error("expected ']'");
                     if (!evaluating) continue;
-                    std::uint64_t index = 0;
-                    const auto& index_text = index_value.raw.text;
-                    const auto [end, error] = std::from_chars(index_text.data(), index_text.data() + index_text.size(), index);
-                    if (error != std::errc{} || end != index_text.data() + index_text.size() || index >= result.raw.children)
-                        throw std::runtime_error("debug index is out of bounds");
+                    const auto index = integer_index(index_value, result.raw.children);
                     const auto values = adapter.execution_->debug_children(result.raw.type, result.raw.bits, static_cast<std::size_t>(index), 1);
                     if (values.empty() || !values.front().initialized) throw std::runtime_error("element is not initialized");
                     result = {values.front()};

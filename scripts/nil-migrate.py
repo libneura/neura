@@ -1122,14 +1122,21 @@ def plan(migration):
         # The same argument written for another generic in the rest of the
         # statement (`let m: StringMap<C> = create<C>();`) makes the value
         # the declaration holds, so it changes with it.
+        # So does the one in a statement that assigns the declaration.
         for file, offset, length in list(sites):
             text = sources.text(file)
-            end = statement_end(text, offset + length)
-            for other in targ_by_file.get(file, ()):
-                o_file, o_offset, o_length, o_canon, o_parameter = other
-                if offset + length < o_offset < end and o_canon == argument and o_parameter != parameter \
-                        and (o_file, o_offset, o_length) not in sites:
-                    sites.append((o_file, o_offset, o_length))
+            spans = [(offset + length, statement_end(text, offset + length))]
+            line_start = text.rfind(b"\n", 0, offset) + 1
+            declared = re.search(rb'\b(?:let|last)\s+([A-Za-z_][A-Za-z0-9_]*)\s*:[^=;]*$', text[line_start:offset])
+            if declared:
+                for m in re.finditer(rb'(?<![.\w])' + re.escape(declared[1]) + rb'\s*=(?!=)', text):
+                    spans.append((m.end(), statement_end(text, m.end())))
+            for start, end in spans:
+                for other in targ_by_file.get(file, ()):
+                    o_file, o_offset, o_length, o_canon, o_parameter = other
+                    if start <= o_offset < end and o_canon == argument and o_parameter != parameter \
+                            and (o_file, o_offset, o_length) not in sites:
+                        sites.append((o_file, o_offset, o_length))
         for file, offset, length in sites:
             text = sources.text(file)
             written = text[offset:offset + length].decode("utf-8", "replace")

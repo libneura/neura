@@ -241,11 +241,11 @@ let f = func() -> int { let c: Cell<Box?> = new Cell<Box?>(nil); return (c.value
 case("type-argument-of-a-maker", """
 let Cell = class<T> ( export let value: T; export let init = func(initial: T) { value = initial; }; );
 let make = func<T>(initial: T) -> Cell<T> => new Cell<T>(initial);
-let f = func() -> int { let c: Cell<Box> = make<Box>(new Box()); let d = new Cell<Box>(nil); return 0; };
+let f = func() -> int { let c: Cell<Box> = make<Box>(new Box()); let d = new Cell<Box>(nil); c = make<Box>(new Box()); return 0; };
 """, """
 let Cell = class<T> ( export let value: T; export let init = func(initial: T) { value = initial; }; );
 let make = func<T>(initial: T) -> Cell<T> => new Cell<T>(initial);
-let f = func() -> int { let c: Cell<Box?> = make<Box?>(new Box()); let d = new Cell<Box?>(nil); return 0; };
+let f = func() -> int { let c: Cell<Box?> = make<Box?>(new Box()); let d = new Cell<Box?>(nil); c = make<Box?>(new Box()); return 0; };
 """, contains=["type arguments made optional: 1"])
 
 # A list a function returns shares its elements with the parameter it is

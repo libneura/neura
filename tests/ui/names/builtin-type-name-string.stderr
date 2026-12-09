@@ -2,7 +2,7 @@ error[E0589]: 'string' is a built-in type name
  --> $DIR/builtin-type-name-string.nra:3:5
   |
 3 | let string = class (
-  |     ^^^^^^ no type, module or alias takes the name of a built-in type
+  |     ^^^^^^ this names a type, so it cannot take a built-in type name
   |
   = help: rename it; 'string' is the built-in string type
 

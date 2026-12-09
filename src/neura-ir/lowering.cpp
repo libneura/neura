@@ -154,7 +154,11 @@ const IrType uint64_type{TypeKind::Integer, "uint64", no_symbol, {}};
 const IrType uint32_type{TypeKind::Integer, "uint32", no_symbol, {}};
 const IrType float64_type{TypeKind::Float, "float64", no_symbol, {}};
 
+// The built-in type that a built-in type name other than `List` names. The
+// names come from lexer/builtin_types.hpp, the one list of them, so that a
+// type this function knows is also a name no declaration takes (E0589).
 std::optional<IrType> primitive(std::string_view name) {
+    if (!builtin_type_name(name) || name == "List") return {};
     if (name == "void") return void_type;
     if (name == "bool") return bool_type;
     if (name == "string") return string_type;
@@ -688,7 +692,8 @@ private:
     void reject_owner_erasure(const IrType& actual, const IrType& target, const Span& span) const;
     void reject_owner_test(const IrType& subject, const Span& span) const;
     void reject_owner_target(const IrType& actual, const IrType& target, const Span& span) const;
-    void reserve_type_name(const std::string& name, const Span& span, std::string_view what) const;
+    void reserve_type_name(const std::string& name, const Span& span, std::string_view what,
+                           bool names_type = true) const;
     IrNode pack_any(IrNode inner, const Span& span);
     IrNode pack_expression(const Expr& expr, Context& context, bool call_argument);
     IrNode any_tag_of(SymbolId local, const Span& span);
@@ -1284,7 +1289,9 @@ SymbolId Lowering::declare(const Declaration& decl, SymbolId owner, SymbolKind k
     }
     if (decl.kind == DeclKind::Class || decl.kind == DeclKind::Interface || decl.kind == DeclKind::Enum ||
         decl.kind == DeclKind::Module || (decl.initializer && decl.initializer->kind == ExprKind::Import))
-        reserve_type_name(decl.name, decl.name_span.value_or(decl.span), "type, module or alias");
+        reserve_type_name(decl.name, decl.name_span.value_or(decl.span), "type, module or alias",
+                          decl.kind == DeclKind::Class || decl.kind == DeclKind::Interface ||
+                              decl.kind == DeclKind::Enum);
     if (decl.cast_target) {
         if (symbol(owner).kind != SymbolKind::Class || decl.static_member || decl.override_member ||
             !decl.has_body || !decl.generics.empty() || !decl.parameters.empty()) {
@@ -1550,15 +1557,14 @@ void Lowering::check_import_items(const Declaration& decl, SymbolId owner) {
             exported = exported || found_member != no_symbol;
             hidden = hidden || own_member(module, item.name) != no_symbol;
             // An item that binds a type takes no built-in type name (E0589);
-            // one that binds a function or a value may.
+            // one that binds a module, a function or a value may.
             if (found_member == no_symbol || item.alias == item.name) continue;
             if (entries_[found_member].resolution == Resolution::Pending && entries_[found_member].declaration &&
                 entries_[found_member].declaration->kind == DeclKind::Binding)
                 resolve(found_member);
             const auto kind = symbol(found_member).kind;
-            if (class_or_interface(kind) || kind == SymbolKind::Enum || kind == SymbolKind::Alias ||
-                kind == SymbolKind::Module || kind == SymbolKind::Import)
-                reserve_type_name(item.alias, item.alias_span, "type, module or alias");
+            if (class_or_interface(kind) || kind == SymbolKind::Enum || kind == SymbolKind::Alias)
+                reserve_type_name(item.alias, item.alias_span, "import of a type");
         }
         if (exported) continue;
         // The exports a suggestion may name, read only for the error.
@@ -2339,6 +2345,11 @@ void Lowering::resolve_binding(SymbolId id, const Declaration& decl) {
     if (decl.initializer && decl.initializer->kind == ExprKind::Import) {
         if (decl.type) throw Diagnostic(decl.span, "import aliases cannot have a type annotation").with_code("E0704");
         auto target = resolve_import(*decl.initializer);
+        // An import alias of a type is a type name (E0589); one of a module
+        // is not.
+        if (const auto kind = symbol(target).kind;
+            class_or_interface(kind) || kind == SymbolKind::Enum || kind == SymbolKind::Alias)
+            reserve_type_name(decl.name, decl.name_span.value_or(decl.span), "import of a type");
         symbol(id).kind = SymbolKind::Import;
         symbol(id).type = symbol(target).type;
         return;
@@ -2347,7 +2358,7 @@ void Lowering::resolve_binding(SymbolId id, const Declaration& decl) {
         const auto& init = *decl.initializer;
         if (init.kind == ExprKind::Name && primitive(init.text)) {
             auto builtin = *primitive(init.text);
-            reserve_type_name(decl.name, decl.name_span.value_or(decl.span), "type, module or alias");
+            reserve_type_name(decl.name, decl.name_span.value_or(decl.span), "type alias");
             symbol(id).kind = SymbolKind::Alias;
             symbol(id).type = std::move(builtin);
             return;
@@ -2365,7 +2376,7 @@ void Lowering::resolve_binding(SymbolId id, const Declaration& decl) {
             if (kind == SymbolKind::Alias || class_or_interface(kind) || kind == SymbolKind::Enum) {
                 if (!symbol(initializer.symbol).generics.empty() && init.kind != ExprKind::TypeApplication)
                     throw Diagnostic(init.span, "generic type overlays are not supported").with_code("E0421");
-                reserve_type_name(decl.name, decl.name_span.value_or(decl.span), "type, module or alias");
+                reserve_type_name(decl.name, decl.name_span.value_or(decl.span), "type alias");
                 symbol(id).kind = SymbolKind::Alias;
                 symbol(id).type = initializer.type;
                 return;

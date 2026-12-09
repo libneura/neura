@@ -2,7 +2,7 @@ error[E0589]: 'int32' is a built-in type name
  --> $DIR/builtin-type-name-alias.nra:4:5
   |
 4 | let int32 = Count;
-  |     ^^^^^ no type, module or alias takes the name of a built-in type
+  |     ^^^^^ this names a type, so it cannot take a built-in type name
   |
   = help: rename it; 'int32' is the built-in integer type
 

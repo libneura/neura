@@ -2,7 +2,7 @@ error[E0589]: 'List' is a built-in type name
  --> $DIR/builtin-type-name-class.nra:3:5
   |
 3 | let List = class<T> (
-  |     ^^^^ no type, module or alias takes the name of a built-in type
+  |     ^^^^ this names a type, so it cannot take a built-in type name
   |
   = help: rename it; 'List' is the built-in list type, 'List<T>'
 

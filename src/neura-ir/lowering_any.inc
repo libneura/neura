@@ -60,14 +60,18 @@ void Lowering::reject_owner_target(const IrType& actual, const IrType& target, c
 // type-like declaration takes it: a declaration that did would be
 // unreachable as a type, or change what the name means (Types.md, Built-in
 // type names). `any` keeps its own code, E0311; the other built-in names
-// (lexer/builtin_types.hpp) are E0589. Functions, methods,
-// fields, parameters and locals with these names keep their meaning.
-void Lowering::reserve_type_name(const std::string& name, const Span& span, std::string_view what) const {
+// (lexer/builtin_types.hpp) are E0589 on a declaration that names a type
+// (`names_type`): a module or a module's import alias, such as `import
+// Std.Core.Int32 as int32;`, names no type and may take them. Functions,
+// methods, fields, parameters and locals with these names keep their
+// meaning.
+void Lowering::reserve_type_name(const std::string& name, const Span& span, std::string_view what,
+                                 bool names_type) const {
     if (name == "any")
         throw Diagnostic(span, "'any' is a reserved type name").with_code("E0311")
             .label("'any' is the built-in type, so no " + std::string(what) + " takes its name")
             .help("choose another name");
-    if (!builtin_type_name(name)) return;
+    if (!names_type || !builtin_type_name(name)) return;
     std::string builtin;
     if (name == "List") {
         builtin = "list type, 'List<T>'";
@@ -83,7 +87,7 @@ void Lowering::reserve_type_name(const std::string& name, const Span& span, std:
         if (type->name != name) builtin += ", another name for " + type->name;
     }
     throw Diagnostic(span, "'" + name + "' is a built-in type name").with_code("E0589")
-        .label("no " + std::string(what) + " takes the name of a built-in type")
+        .label("this names a type, so it cannot take a built-in type name")
         .help("rename it; '" + name + "' is the built-in " + builtin);
 }
 

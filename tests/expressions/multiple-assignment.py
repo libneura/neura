@@ -14,6 +14,12 @@ be the source images byte for byte. Each image runs twice, with the same
 output, in tiers 0, 1 and 2, with the native JIT where there is one, and
 with the tier check and eager tiering.
 
+An accepted-NAME.expected is the output of tests/ui/bindings/accepted-
+NAME.nra, the UI test that shows each form accepted, which runs here too.
+
+NAME.single.nra is NAME.nra with its multiple assignment written one
+assignment per statement: the two run alike, standard error included.
+
 NAME.multiple.nra and NAME.tuple.nra are a multiple declaration and the same
 names destructured in parentheses: built without a source map, their images
 are byte for byte the same.
@@ -29,6 +35,7 @@ import unittest
 
 NEURA = pathlib.Path(sys.argv[1]).resolve()
 DIRECTORY = pathlib.Path(__file__).resolve().parent / 'multiple-assignment'
+UI = pathlib.Path(__file__).resolve().parents[1] / 'ui' / 'bindings'
 
 # NEURA_TEST_TIMEOUT_SCALE comes from CMake (docs/ContinuousIntegration.md).
 TIMEOUT = 120 * int(os.environ.get('NEURA_TEST_TIMEOUT_SCALE', '1'))
@@ -54,11 +61,13 @@ class MultipleAssignmentTests(unittest.TestCase):
 
     def test_programs_run_alike_in_every_build_and_tier(self):
         programs = sorted(DIRECTORY.glob('*.expected'))
-        self.assertGreaterEqual(len(programs), 8)
+        self.assertGreaterEqual(len(programs), 10)
         with tempfile.TemporaryDirectory() as scratch:
             scratch = pathlib.Path(scratch)
             for expected in programs:
                 source = expected.with_suffix('.nra')
+                if not source.exists():
+                    source = UI / source.name
                 stdout = expected.read_text(encoding='utf-8')
                 trap_file = expected.with_suffix('.trap')
                 trap = trap_file.read_text(encoding='utf-8').strip() if trap_file.exists() else ''
@@ -84,6 +93,31 @@ class MultipleAssignmentTests(unittest.TestCase):
                             self.assertEqual(runs[0].stderr, runs[1].stderr)
                 self.assertEqual(images['nir'], images['source'], source.name)
                 self.assertEqual(images['nir-unoptimized'], images['unoptimized'], source.name)
+
+    def test_a_multiple_assignment_runs_as_its_single_assignments_do(self):
+        # NAME.single.nra is NAME.nra with its multiple assignment written one
+        # assignment per statement: the two run alike, standard error and
+        # status included, in every tier and under every task quantum.
+        singles = sorted(DIRECTORY.glob('*.single.nra'))
+        self.assertGreaterEqual(len(singles), 1)
+        with tempfile.TemporaryDirectory() as scratch:
+            scratch = pathlib.Path(scratch)
+            for single in singles:
+                multiple = single.with_name(single.name.replace('.single.', '.'))
+                images = []
+                for source in (multiple, single):
+                    image = scratch / (source.stem + '.nvr')
+                    self.build(image, source)
+                    images.append(image)
+                for tier, env in MODES:
+                    for quantum in ([], ['--task-quantum', '1']):
+                        with self.subTest(program=multiple.name, tier=tier, env=env, quantum=quantum):
+                            results = [run('run', *tier, *quantum, image, env=env) for image in images]
+                            self.assertEqual(results[0].stdout, results[1].stdout)
+                            self.assertEqual(results[0].returncode, results[1].returncode)
+                            stderr = [result.stderr.replace(image.name, 'program.nvr').replace(str(image.parent), '')
+                                      for result, image in zip(results, images)]
+                            self.assertEqual(stderr[0], stderr[1])
 
     def test_a_multiple_declaration_of_a_tuple_builds_the_destructuring_image(self):
         pairs = sorted(DIRECTORY.glob('*.multiple.nra'))

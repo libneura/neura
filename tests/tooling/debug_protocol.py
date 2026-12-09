@@ -916,6 +916,55 @@ let App = module:program.Entry (
         outputs = ''.join(e['body']['output'] for e in self.client.events if e.get('event') == 'output')
         self.assertIn('Node(Leaf(1), Node(Leaf(2), Leaf(3))) true true\nPair(2, 3) true\n(4, x) true\n', outputs)
 
+    MULTIPLE = """import Std.Program as program;
+import Std.Io.Console as console;
+let fa, fb = 10, 20;
+let Box = class (
+    export let v: int = 0;
+);
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let a, b = 1, 2;
+        let xs: int[list] = new([1, 2, 3]);
+        let box: Box = new;
+        a, b = b, a;
+        xs[a], box.v = xs[b], a + b;
+        let c, d = (a, b);
+        console.print_line($"{a} {b} {c} {d} {xs[2]} {box.v} {fa} {fb}");
+        return program.ExitCode.Ok;
+    };
+);
+"""
+
+    def test_multiple_declarations_and_assignments_step_once_and_hide_temporaries(self):
+        # A multiple declaration or assignment is one line to step over, and
+        # its temporaries ($value, $place, $tuple) are in no variables view.
+        path = self.source('multiple.nra', self.MULTIPLE)
+        self.launch(path)
+        self.client.request('setBreakpoints', {'source': {'path': str(path)}, 'breakpoints': [{'line': 9}]})
+        self.client.request('configurationDone')
+        self.assertEqual(self.client.event('stopped')['reason'], 'breakpoint')
+        lines = []
+        while True:
+            frame = self.frame()
+            lines.append(frame['line'])
+            for scope in self.client.request('scopes', {'frameId': frame['id']})['scopes']:
+                variables = self.client.request('variables', {'variablesReference': scope['variablesReference']})
+                names = [variable['name'] for variable in variables['variables']]
+                self.assertFalse([name for name in names if name.startswith('$')], (frame['line'], names))
+                if scope['name'] == 'Locals':
+                    self.assertEqual(names, ['args', 'a', 'b', 'xs', 'box', 'c', 'd'])
+            if frame['line'] >= 15:
+                break
+            self.client.request('next', {'threadId': self.client.request('threads')['threads'][0]['id']})
+            self.client.event('stopped')
+        self.assertEqual(lines, [9, 10, 11, 12, 13, 14, 15])
+        locals_reference = next(scope for scope in self.client.request('scopes', {'frameId': self.frame()['id']})
+                                ['scopes'] if scope['name'] == 'Locals')['variablesReference']
+        values = {variable['name']: variable['value'] for variable in
+                  self.client.request('variables', {'variablesReference': locals_reference})['variables']}
+        self.assertEqual([values[name] for name in ('a', 'b', 'c', 'd')], ['2', '1', '2', '1'])
+
     def test_stepping_enters_user_code_and_passes_value_members(self):
         path = self.source('members.nra', self.VALUE_MEMBERS)
         self.launch(path)

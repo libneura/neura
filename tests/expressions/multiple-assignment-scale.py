@@ -5,19 +5,27 @@ CoreLanguage.md, Multiple declarations and Multiple assignment).
 Generates each program here, so no large input is checked in, and checks:
 
   * that `neura check` accepts a declaration of n names, a multiple
-    assignment of n locals, of n elements of a list and of n fields, and
+    assignment of n locals, of n elements of a list, of n fields of one
+    object and of a field of each of n objects (each checked for nil), and
     rejects n distinct places followed by a repeated one (E0598), at n =
     2,000 and 8,000, and that the larger takes less than eight times as
     long as the smaller: linear work takes about four times as long, and
     comparing each place with every other about sixteen. Each size runs
-    twice and its faster run counts. The 8,000 places are also built
-    without the optimizer and run, to the expected output, and 200 are
-    built with it. (The optimizer takes time that grows faster than the
-    square of a function's straight-line stores, as it does for the same
-    stores written one per statement, so it is not run on the large ones.);
+    twice and its faster run counts. The 8,000 places (4,000 fields and
+    objects, whose programs pass the image size limit at 8,000 even without
+    the statement) are also built without the optimizer and run, to the
+    expected output, which holds a checksum of every place's value, and 200
+    are built with it. (The
+    optimizer's common-subexpression pass takes time that grows faster than
+    the square of the count when many definitions are followed by as many
+    stores, the shape one long multiple assignment lowers to; stores written
+    one per statement do not grow so. It is not run on the large ones.);
   * that n retired listed destructurings (E0224 at each) are rewritten by
     `neura check --fix`, after which the file checks clean, with the same
-    growth bound;
+    growth bound, and runs to the output the retired form meant: a
+    checksum of every name's value and the names' types, whose order
+    alternates, so a fix that swapped them would compile but print
+    otherwise;
   * that a value, a place and a type nested ten levels past the syntax
     limit in either form end with E0809, and nested just within it with an
     ordinary exit status (E0810 where lowering's own nesting ends first),
@@ -58,34 +66,58 @@ def entry(body: str, before: str = "") -> str:
             + body + "        return program.ExitCode.Ok;\n    };\n);\n")
 
 
+def checksum(places: list[str]) -> str:
+    """Statements that print the first and last place and a checksum of every
+    place, each weighed by its position (checksum_of gives the value), fifty
+    places to a statement."""
+    lines = ["        let sum: int64 = 0;\n"]
+    terms = [f"({place} as int64) * {i + 1}" for i, place in enumerate(places)]
+    lines.extend(f"        sum += {' + '.join(terms[at:at + 50])};\n" for at in range(0, len(terms), 50))
+    lines.append(f"        console.print_line($\"{{{places[0]}}} {{{places[-1]}}} {{sum}}\");\n")
+    return "".join(lines)
+
+
+def checksum_of(values: list[int]) -> str:
+    return f"{values[0]} {values[-1]} {sum(value * (i + 1) for i, value in enumerate(values))}\n"
+
+
 def declaration(n: int) -> str:
     names = ", ".join(f"v{i}" for i in range(n))
     values = ", ".join(str(i) for i in range(n))
-    return entry(f"        let {names} = {values};\n        console.print_line($\"{{v0}} {{v{n - 1}}}\");\n")
+    return entry(f"        let {names} = {values};\n" + checksum([f"v{i}" for i in range(n)]))
 
 
 def locals_swap(n: int) -> str:
     body = "".join(f"        let v{i} = {i};\n" for i in range(n))
     places = ", ".join(f"v{i}" for i in range(n))
     values = ", ".join(f"v{n - 1 - i}" for i in range(n))
-    return entry(body + f"        {places} = {values};\n        console.print_line($\"{{v0}} {{v{n - 1}}}\");\n")
+    return entry(body + f"        {places} = {values};\n" + checksum([f"v{i}" for i in range(n)]))
 
 
 def elements(n: int) -> str:
     places = ", ".join(f"xs[{i}]" for i in range(n))
     values = ", ".join(f"xs[{n - 1 - i}]" for i in range(n))
     return entry(f"        let xs: int[list] = new;\n        for (let i = 0; i < {n}; i++) {{\n            xs.append(i);\n"
-                 f"        }}\n        {places} = {values};\n"
-                 f"        console.print_line($\"{{xs[0]}} {{xs[{n - 1}]}}\");\n")
+                 f"        }}\n        {places} = {values};\n        let sum: int64 = 0;\n"
+                 f"        for (let i = 0; i < {n}; i++) {{\n            sum += (xs[i] as int64) * ((i + 1) as int64);\n"
+                 f"        }}\n        console.print_line($\"{{xs[0]}} {{xs[{n - 1}]}} {{sum}}\");\n")
 
 
 def fields(n: int) -> str:
     declared = "".join(f"    export let f{i}: int = {i};\n" for i in range(n))
     places = ", ".join(f"r.f{i}" for i in range(n))
     values = ", ".join(f"r.f{n - 1 - i}" for i in range(n))
-    return entry(f"        let r: Record = new;\n        {places} = {values};\n"
-                 f"        console.print_line($\"{{r.f0}} {{r.f{n - 1}}}\");\n",
+    return entry(f"        let r: Record = new;\n        {places} = {values};\n" +
+                 checksum([f"r.f{i}" for i in range(n)]),
                  "let Record = class (\n" + declared + ");\n")
+
+
+def objects(n: int) -> str:
+    made = "".join(f"        let o{i}: Record = new;\n" for i in range(n))
+    places = ", ".join(f"o{i}.v" for i in range(n))
+    values = ", ".join(str(n - 1 - i) for i in range(n))
+    return entry(made + f"        {places} = {values};\n" + checksum([f"o{i}.v" for i in range(n)]),
+                 "let Record = class (\n    export let v: int = 0;\n);\n")
 
 
 def repeated(n: int) -> str:
@@ -95,11 +127,35 @@ def repeated(n: int) -> str:
     return entry(body + f"        {places}, v0 = {values};\n")
 
 
+def retired_types(i: int) -> tuple[str, str]:
+    """The annotation of the i-th retired destructuring: the order of the two
+    types alternates, so a fix that swapped them would still compile."""
+    return ("int32", "int64") if i % 2 == 0 else ("int64", "int32")
+
+
 def retired(n: int) -> str:
-    return entry("".join(f"        let (a{i}, b{i}): (int, int64) = {i}, {i};\n" for i in range(n)))
+    """n retired listed destructurings, then a checksum of every name's value
+    and the type of each name of the first two and the last."""
+    lines = []
+    for i in range(n):
+        first, second = retired_types(i)
+        lines.append(f"        let (a{i}, b{i}): ({first}, {second}) = {i}, {i + 100_000};\n")
+    lines.append("        let sum: int64 = 0;\n")
+    lines.extend(f"        sum += (a{i} as int64) * 3 + (b{i} as int64);\n" for i in range(n))
+    shown = " ".join(f"{{typeof(a{i}).name}} {{typeof(b{i}).name}}" for i in (0, 1, n - 1))
+    lines.append(f"        console.print_line($\"{{sum}} {shown}\");\n")
+    return entry("".join(lines))
 
 
-def timed(problems: list[str], name: str, make, check) -> None:
+def retired_output(n: int) -> str:
+    """The output of retired(n) under the meaning the listed form had before
+    it was retired: each name takes its own value, with its annotated type."""
+    total = sum(3 * i + i + 100_000 for i in range(n))
+    shown = " ".join(" ".join(retired_types(i)) for i in (0, 1, n - 1))
+    return f"{total} {shown}\n"
+
+
+def timed(problems: list[str], name: str, make, check, after=None) -> None:
     durations = {}
     with tempfile.TemporaryDirectory() as scratch:
         for n in (SMALL, LARGE):
@@ -110,6 +166,8 @@ def timed(problems: list[str], name: str, make, check) -> None:
                 start = time.perf_counter()
                 problem = check(source, n)
                 elapsed = time.perf_counter() - start
+                if not problem and after:
+                    problem = after(source, n)
                 if problem:
                     problems.append(f"{name} at {n}: {problem}")
                     return
@@ -143,6 +201,18 @@ def fixes_e0224(source: Path, n: int) -> str | None:
         return f"the fixed file does not check ({fixed.returncode}): {after.stderr[-2000:]}"
     if "let (" in source.read_text(encoding="utf-8"):
         return "a listed destructuring is left after the fix"
+    return None
+
+
+def fixed_e0224_runs(source: Path, n: int) -> str | None:
+    """The fixed program prints what the retired one meant (not timed)."""
+    image = source.with_suffix(".nvr")
+    built = run("build", "--no-optimize", source, "-o", image)
+    if built.returncode != 0:
+        return f"the fixed file does not build: {built.stderr[-2000:]}"
+    result = run("run", image)
+    if result.returncode != 0 or result.stdout != retired_output(n):
+        return f"the fixed file prints {result.stdout!r}, not {retired_output(n)!r}"
     return None
 
 
@@ -228,13 +298,21 @@ def main() -> int:
     timed(problems, "locals", locals_swap, accepts)
     timed(problems, "elements", elements, accepts)
     timed(problems, "fields", fields, accepts)
+    timed(problems, "objects", objects, accepts)
     timed(problems, "repeated", repeated, rejects_e0598)
-    timed(problems, "retired", retired, fixes_e0224)
+    timed(problems, "retired", retired, fixes_e0224, fixed_e0224_runs)
     for n, flags in ((LARGE, ("--no-optimize",)), (200, ())):
-        runs(problems, "declaration-run", declaration(n), f"0 {n - 1}\n", *flags)
-        runs(problems, "locals-run", locals_swap(n), f"{n - 1} 0\n", *flags)
-        runs(problems, "elements-run", elements(n), f"{n - 1} 0\n", *flags)
-        runs(problems, "fields-run", fields(n), f"{n - 1} 0\n", *flags)
+        ascending, descending = list(range(n)), list(reversed(range(n)))
+        runs(problems, "declaration-run", declaration(n), checksum_of(ascending), *flags)
+        runs(problems, "locals-run", locals_swap(n), checksum_of(descending), *flags)
+        runs(problems, "elements-run", elements(n), checksum_of(descending), *flags)
+        # A program that declares 8,000 fields or objects and reads each in
+        # the checksum makes an image past the 256 MB limit even without the
+        # statement, so these two run at half the count.
+        half = n // 2 if n == LARGE else n
+        halved = list(reversed(range(half)))
+        runs(problems, "fields-run", fields(half), checksum_of(halved), *flags)
+        runs(problems, "objects-run", objects(half), checksum_of(halved), *flags)
     nested(problems)
     prefixes(problems)
     for problem in problems:

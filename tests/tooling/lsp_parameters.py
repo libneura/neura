@@ -96,6 +96,48 @@ class ParameterEditorTests(unittest.TestCase):
             tokens.append((line, start, semantic[index + 2]))
         self.assertEqual([token for token in tokens if token[0] == 0 and token[1] == 19], [(0, 19, 5)])
 
+    def test_each_name_of_a_multiple_declaration_navigates_and_renames(self):
+        # Definition, references and rename on each name, at its declaration
+        # and at a use: a file-level group, a local group with a single tuple,
+        # and names a multiple assignment assigns.
+        source = ('let width, height: int64 = 1, 2;\n'
+                  'let pair = func() -> (int64, string) => (1, "x");\n'
+                  'let use = func() -> int64 {\n'
+                  '    let a, b = pair();\n'
+                  '    a, b = 2, b + "y";\n'
+                  '    return width + height + a;\n'
+                  '};\n')
+        lines = source.splitlines()
+        path = self.open(source)
+
+        def at(line, word, nth=0):
+            column = -1
+            for _ in range(nth + 1):
+                column = lines[line].index(word, column + 1)
+            return line, column
+
+        def places(result):
+            return sorted((item['range']['start']['line'], item['range']['start']['character']) for item in result)
+
+        names = {
+            'width': [at(0, 'width'), at(5, 'width')],
+            'height': [at(0, 'height'), at(5, 'height')],
+            'a': [at(3, 'a'), at(4, 'a'), at(5, 'a')],
+            'b': [at(3, 'b'), at(4, 'b'), at(4, 'b', 1)],
+        }
+        for name, uses in names.items():
+            for line, column in uses:
+                definition = self.client.request('textDocument/definition', params(path, line, column))
+                definition = definition if isinstance(definition, list) else [definition]
+                self.assertEqual(places(definition), [uses[0]], (name, line, column))
+                references = self.client.request('textDocument/references',
+                                                 {**params(path, line, column), 'context': {'includeDeclaration': True}})
+                self.assertEqual(places(references), sorted(uses), (name, line, column))
+            rename = self.client.request('textDocument/rename', {**params(path, *uses[-1]), 'newName': name + '2'})
+            edits = rename['documentChanges'][0]['edits']
+            self.assertEqual(places(edits), sorted(uses), name)
+            self.assertTrue(all(edit['newText'] == name + '2' for edit in edits), name)
+
     def test_shorthand_parameters_are_symbols_and_hover(self):
         path = self.open(SHORTHAND)
         symbols = self.client.request('textDocument/documentSymbol', params(path))

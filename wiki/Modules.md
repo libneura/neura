@@ -39,7 +39,7 @@ import * from Std.Time.Clock;
 import * from Std.Time.Duration;
 
 let zero: Duration = Zero;
-let current_clock: Clock = nil;
+let current_clock: Clock? = nil;
 ```
 
 `import * from Std.Time.*;` promotes exports from the immediate

@@ -1504,14 +1504,8 @@ IrNode Lowering::interpolation(const Expr& expr, Context& context) {
         if (input.type.kind == TypeKind::Any)
             throw any_operation(hole.span, "formatting").note("an any is not formatted; match it first");
         types.push_back(input.type);
-        if (auto object = optional_variadic(input, own_member(argument, "Object"), hole.span, context)) {
-            auto value = node(IrOp::EnumConstruct, hole.span, argument_type);
-            value.symbol = own_member(argument, "Object");
-            value.operands.push_back(std::move(*object));
-            packed.push_back(std::move(value));
-            kinds.push_back(FormatKind::Text);
-            continue;
-        }
+        // An optional hole, a C? included, is formatted as the optional's
+        // text: nil when absent (Types.md, Optional types).
         std::string variant = "Text";
         std::optional<FormatKind> kind = FormatKind::Text;
         const IrType* widened = nullptr;

@@ -28,7 +28,11 @@ counts. The programs:
     holes of one interpolated string: a valid program, each literal a
     `char` (docs/lang/Types.md, Characters);
   * uses of the retired class Character (E0587 at each), which `neura check
-    --fix` writes with `char`, and a second `--fix` leaves unchanged;
+    --fix` writes with `char`, and a second `--fix` leaves unchanged; and
+    `new character.Character(65)` many times in one list, which `neura check`
+    reports, each with its fix. A diagnostic shows the line that holds its
+    site, so on one line of n sites a renderer that walks the line for each
+    takes time n squared; the shape compares 8,000 sites with 32,000;
   * `import { ... } from M;` listing 4,000 and 16,000 exports of a module,
     with and without `as`, and a use of each listed name: a valid program.
 
@@ -39,6 +43,10 @@ type, so these take time quadratic in the depth: the deeper must take less
 than 32 times as long as the shallower. Sixteen is quadratic, and 64 is
 cubic, as checking each level's type by copying or keying the whole of it
 at each of its own levels was.
+
+It also checks that `neura check --fix` writes the fix of a use of the
+retired class in a statement that completed, beside one in a statement that
+lowering left at an error, whose use it leaves as written.
 
 Usage: fix_scale.py <neura>
 """
@@ -117,6 +125,44 @@ def retired_characters(n: int) -> str:
     return ("import Std.Core.Character as character;\nlet f = func() {\n" +
             "".join(f"    let c{i}: character.Character = new character.Character({i});\n"
                     f"    let u{i} = c{i}.code_point;\n" for i in range(n)) + "};\n")
+
+
+def retired_character_list(n: int) -> str:
+    return ("import Std.Core.Character as character;\nlet a: char[] = [" +
+            ", ".join(["new character.Character(65)"] * n) + "];\n")
+
+
+def reported(neura: str, directory: Path, name: str, source: str, sites: int, problems: list[str]) -> float:
+    """`neura check` of a file with `sites` uses of the retired class: it fails with E0587 at each, and no other
+    error."""
+    best = None
+    for attempt in range(2):
+        path = directory / f"{name}-{attempt}.nra"
+        path.write_text(source, encoding="utf-8")
+        start = time.monotonic()
+        result = subprocess.run([neura, "check", "--color=never", str(path)], capture_output=True, text=True,
+                                timeout=600)
+        seconds = time.monotonic() - start
+        found = result.stderr.count("error[E0587]")
+        if result.returncode != 1 or found != sites or result.stderr.count("error[") != sites:
+            problems.append(f"{name}: check exited {result.returncode} with {found} of {sites} E0587 errors")
+        best = seconds if best is None else min(best, seconds)
+    return best
+
+
+def abandoned_sibling(neura: str, directory: Path, problems: list[str]) -> None:
+    """The statement before the one that fails keeps its fix; the failing one's use has none."""
+    path = directory / "abandoned-sibling.nra"
+    path.write_text("import Std.Core.Character as character;\n"
+                    "let f = func() -> uint32 {\n"
+                    "    let a = new character.Character(65);\n"
+                    "    let b = new character.Character(missing);\n"
+                    "    return a as uint32;\n"
+                    "};\n", encoding="utf-8")
+    subprocess.run([neura, "check", "--fix", str(path)], capture_output=True, timeout=600)
+    text = path.read_text(encoding="utf-8")
+    if "let a = 65 as char;" not in text or "let b = new character.Character(missing);" not in text:
+        problems.append(f"abandoned-sibling: --fix wrote\n{text}")
 
 
 def listed_imports(directory: Path, n: int, alias: bool) -> str:
@@ -223,6 +269,15 @@ def main() -> int:
         subprocess.run([neura, "check", "--fix", str(fixed)], capture_output=True, timeout=600)
         if fixed.read_text(encoding="utf-8") != text:
             problems.append("retired-character-fix: a second --fix changed the fixed file")
+        small = reported(neura, directory, "retired-character-list-8000", retired_character_list(8_000), 8_000,
+                         problems)
+        large = reported(neura, directory, "retired-character-list-32000", retired_character_list(32_000), 32_000,
+                         problems)
+        ratio = large / max(small, 1e-3)
+        print(f"retired-character-list: 8000 sites {small:.2f} s, 32000 sites {large:.2f} s, ratio {ratio:.1f}")
+        if ratio >= RATIO:
+            problems.append(f"retired-character-list: 32000 sites take {ratio:.1f} times as long as 8000, not about four")
+        abandoned_sibling(neura, directory, problems)
         compare(neura, directory, "listed-imports", lambda n: listed_imports(directory, n, False), False, problems,
                 (4_000, 16_000))
         compare(neura, directory, "listed-import-aliases", lambda n: listed_imports(directory, n, True), False,

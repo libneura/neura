@@ -212,6 +212,12 @@ public:
     }
     const std::vector<Diagnostic>& entries() const { return entries_; }
     std::size_t size() const { return entries_.size(); }
+    // Calls `change` on every entry: a stage that learns later that a fix
+    // it reported cannot be applied withdraws it.
+    template <typename Change>
+    void amend(Change change) {
+        for (auto& entry : entries_) change(entry);
+    }
     // Pins the entries at or after `from`: what lowering reported while it
     // resolved a declaration that it then keeps (lowering.cpp, resolve).
     // The declaration is not lowered again, so its reports must outlive the

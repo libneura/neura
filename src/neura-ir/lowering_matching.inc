@@ -431,7 +431,11 @@ Lowering::IsCover Lowering::is_pattern(const PatternSyntax& pattern, const IrNod
         steps.push_back({equals(value, node(IrOp::Nil, pattern.span, subject), pattern.span), std::nullopt});
         return {IsCover::Kind::Nil, {}};
     }
+    const auto retired_sites = retired_character_sites_.size();
     auto tested = type(*pattern.type, context);
+    if (const auto site = retired_character_since(retired_sites);
+        site && tested.kind == TypeKind::Char && class_reference(subject))
+        decline_retired_character(*site, class_test_reason);
     if (is_primitive_reference(tested))
         throw Diagnostic(pattern.type->span, "a primitive reference is not a match.is pattern").with_code("E0490");
     reject_owner_test(subject, pattern.span);

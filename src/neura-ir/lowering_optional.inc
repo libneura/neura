@@ -88,6 +88,7 @@ IrNode Lowering::optional_receiver(const Expr& access, Context& context) {
     }
     const auto& type = receiver.type;
     if (class_reference(type)) return receiver;
+    if (type.kind == TypeKind::Char) decline_retired_binding(receiver, "a char is never absent; read the member with '.'");
     if (library_enum_type(type, "std/core/optional.nra", "Optional") && type.arguments.size() == 1 &&
         class_reference(type.arguments.front()))
         return receiver;

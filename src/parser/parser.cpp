@@ -4207,6 +4207,10 @@ private:
         const nesting::Window window;
         const auto start = cursor_;
         auto operand = primary(branch_keyword);
+        // `(v as char)` or `(c as uint32)` in parentheses nests two levels
+        // deeper than the expression; the margin keeps it under the limit.
+        constexpr std::size_t conversion_margin = 8;
+        operand.conversion_fits = nesting::height() + conversion_margin <= limits::syntax_nesting;
         return propagation(start, postfix_tail(start, std::move(operand)));
     }
 

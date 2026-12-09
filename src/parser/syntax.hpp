@@ -147,6 +147,10 @@ struct Expr {
     // joined with '+', stay within the syntax's nesting limit (E0809); a
     // longer chain has no fix (E0292, E0287).
     bool chain_fits{true};
+    // Whether a fix that writes this expression with `as` (the retired
+    // class Character, E0587) stays within the syntax's nesting limit
+    // (E0809); past it the fix is declined.
+    bool conversion_fits{true};
     // The '&' written before an argument, an initializer or a returned
     // value, which marks the place bound as a reference (E0286, E0293).
     std::optional<Span> reference_mark{};

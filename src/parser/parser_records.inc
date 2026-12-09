@@ -105,24 +105,12 @@ bool header_group() const {
 
 // `class (components)`: each component declares a field and a parameter of
 // the class's one constructor, in order. The fields come first among the
-// members, then the constructor, an exported `init` that stores each
-// parameter in its field: the constructor `export let init = func(...) =>
-// set;` that the header replaces, so the class is the same.
+// members, marked `component`, and the components are kept as the
+// constructor's parameters; lowering declares the constructor, and reports
+// a second `init` (Types.md, Class headers).
 //   component := {tag | doc-comment} ['export'] ['let'] name ':' type ['=' expression]
 void class_header(Declaration& result) {
     const auto open = advance().span;
-    Declaration constructor{};
-    constructor.kind = Declaration::Kind::Function;
-    constructor.name = "init";
-    constructor.name_span = open;
-    constructor.span = open;
-    constructor.introducer = open;
-    constructor.exported = true;
-    constructor.has_body = true;
-    constructor.expression_body = true;
-    constructor.generated = true;
-    constructor.header = true;
-    constructor.type = TypeSyntax{open, "void", {}, {}};
     while (!at_end() && !at(")")) {
         const nesting::Level level(current().span);
         const auto tags_start = cursor_;
@@ -132,6 +120,7 @@ void class_header(Declaration& result) {
         const auto documentation = current().documentation ? current().documentation : tags_documentation;
         Declaration field{};
         field.kind = Declaration::Kind::Binding;
+        field.component = true;
         field.constant = field.last = true;
         std::optional<Span> let_word;
         for (const auto words = component_words_ahead(0); cursor_ < component_start + words;) {
@@ -179,38 +168,13 @@ void class_header(Declaration& result) {
         parameter.span = name.span;
         parameter.name = name.text;
         parameter.type = std::move(component_type);
-        constructor.parameters.push_back(std::move(parameter));
+        result.components.push_back(std::move(parameter));
         result.members.push_back(std::move(field));
         if (!match(",")) break;
     }
     result.header_open = open;
     result.header_close = current().span;
     expect(")");
-    Statement set{};
-    set.kind = Statement::Kind::Expression;
-    set.span = open;
-    set.expressions.push_back(make_expression(Expr::Kind::Name, open, "set"));
-    constructor.body.push_back(std::move(set));
-    result.members.push_back(std::move(constructor));
-}
-
-// A class with a header has no other `init` (Types.md, Class headers): the
-// header declares its one constructor.
-void check_header_constructor(const Declaration& result) {
-    const Declaration* header = nullptr;
-    for (const auto& member : result.members) {
-        if (member.kind != Declaration::Kind::Function || member.name != "init" || member.static_member) continue;
-        if (member.header) {
-            header = &member;
-            continue;
-        }
-        if (!header) continue;
-        record(Diagnostic(member.name_span.value_or(member.span), "'init' is declared again").with_code("E0302")
-                   .label("a second constructor")
-                   .label(header->span, "the header declares the class's one constructor")
-                   .help("a class with a header has no other 'init': give the class an explicit 'init' "
-                         "instead of a header to construct it in other ways"));
-    }
 }
 
 // Where a class's parts stand, as token indices, for the fix of E0296: the

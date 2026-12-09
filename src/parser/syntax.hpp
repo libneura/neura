@@ -636,12 +636,19 @@ struct Declaration {
     // A member that lowering generated and no source spells, such as a
     // record's value members. Tools skip it where they show written source.
     bool generated{};
-    // The constructor that a class header declares (Types.md, Class
-    // headers); it is also `generated`.
+    // The constructor that lowering declares for a class header (Types.md,
+    // Class headers); it is also `generated`. The parser sets it on no
+    // declaration.
     bool header{};
-    // A class's header: its '(' and ')' (Types.md, Class headers).
+    // A field that a component of its class's header declares.
+    bool component{};
+    // A class's header: its '(' and ')', and its components in order, each
+    // the parameter of the constructor that lowering declares: its name,
+    // type, span (the name's) and default (Types.md, Class headers). The
+    // fields they declare are the first `members`, marked `component`.
     std::optional<Span> header_open{};
     std::optional<Span> header_close{};
+    std::vector<Parameter> components{};
     // A generator, `iterator(parameters) -> T { body }`
     // (docs/design/Lifetime030.md): `type` is `[generator]` with the element
     // type as its argument, which lowering reads as Sequence<T>.

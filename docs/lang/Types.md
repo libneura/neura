@@ -238,7 +238,30 @@ let origin = new Point(0, 0);
 
 After `class` and its generics, the first `(` group is a header exactly when it begins as a component does, with any tags, then `export` or `let` or neither, then a name, and has no `;` at its top level; otherwise it is the body. So `class ()` is an empty body, and `class (let x: int = 1)` is a header with one `let` component. A `;` inside a string, an island or a nested block is not at the top level. A body whose members all end with `;` is never read as a header. Neither is a group that begins with the `|` of a hook clause, the `static scope` of a startup block, or a word no component takes, such as `override`, `const` or the `let.` of an accessor, so an unfinished member such as `class (override let f = func => 1)` is reported as a body's missing `;`.
 
-A header is the short form for the plain case: its constructor has the class's visibility, carries no tags and calls no base constructor. A class whose constructor needs a tag, such as `.Internal`, `.Deprecated` or `.Experimental`, or that has a base writes `init`. A tag before `class` is the class's and a tag on a component is its field's, so a header has no position for its constructor's tags; and a header has no place for the base constructor's arguments.
+A field initializer of the body may read the components and the body's fields declared before it; reading a field declared after it is [E0306](../diagnostics/E0306.md). A method that a field initializer calls runs on the partly built instance, and reading a field that is not stored yet traps (reason: `read of an uninitialized field`). The order differs from a class with an explicit `init`, whose field initializers run before the body of `init` ([Object lifecycle](ObjectLifecycle.md#construction)): a header class whose field initializers read its components has no twin with an explicit `init` and the same initializers. It is the class whose `init` stores the components and then gives each of those fields its value.
+
+<!-- example: run -->
+```neura
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Range = class (export low: int, export high: int) (
+    export let width: int = high - low;
+);
+
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        console.print_line(new Range(3, 10).width.to_string());
+        return program.ExitCode.Ok;
+    };
+);
+```
+
+```text
+7
+```
+
+A header is the short form for the plain case: its constructor can be called wherever the class can be named, carries no tags and calls no base constructor. A class whose constructor needs a tag, such as `.Internal`, `.Deprecated` or `.Experimental`, or that has a base writes `init`. A tag before `class` is the class's and a tag on a component is its field's, so a header has no position for its constructor's tags; and a header has no place for the base constructor's arguments.
 
 <!-- example: check -->
 ```neura

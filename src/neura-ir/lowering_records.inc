@@ -606,3 +606,81 @@ IrNode Lowering::copy(const Expr& expr, Context& context) {
     body.push_back(std::move(allocation));
     return result;
 }
+
+// The constructor of a class header (Types.md, Class headers): exported,
+// `const` in a `const` class, with one parameter per component, whose body
+// stores each parameter in its field, in order. It is declared after the
+// header's fields; an `init` of the body is a second constructor (E0302).
+void Lowering::declare_header_constructor(SymbolId id, const Declaration& decl) {
+    const auto& open = *decl.header_open;
+    for (const auto& member : decl.members) {
+        if (member.kind != DeclKind::Function || member.name != "init" || member.static_member || member.cast_target)
+            continue;
+        throw Diagnostic(member.name_span.value_or(member.span), "'init' is declared again").with_code("E0302")
+            .label("a second constructor")
+            .label(open, "the header declares the class's one constructor")
+            .help("a class with a header has no other 'init': give the class an explicit 'init' instead of a "
+                  "header to construct it in other ways");
+    }
+    auto& constructor = generated_declarations_.emplace_back();
+    constructor.kind = DeclKind::Function;
+    constructor.name = "init";
+    constructor.name_span = open;
+    constructor.span = open;
+    constructor.introducer = open;
+    constructor.exported = true;
+    constructor.constant = decl.constant && !decl.last;
+    constructor.has_body = true;
+    constructor.expression_body = true;
+    constructor.generated = true;
+    constructor.header = true;
+    constructor.type = record_syntax::type(open, "void");
+    constructor.parameters = decl.components;
+    for (const auto& parameter : decl.components) {
+        Statement store{};
+        store.kind = StmtKind::Assignment;
+        store.assignment_operator = "=";
+        store.span = parameter.span;
+        store.expressions.push_back(record_syntax::field(parameter.span, "$instance", parameter.name));
+        store.expressions.push_back(record_syntax::name(parameter.span, parameter.name));
+        constructor.body.push_back(std::move(store));
+    }
+    header_constructors_.emplace(id, declare(constructor, id, SymbolKind::Field));
+}
+
+// After the class's members are lowered: the constructor of a header runs
+// the class's instance initializers after it stores the components, so a
+// field initializer of the body reads the components (Types.md, Class
+// headers). Its body takes them, in order, each field initializer as a
+// store to the field, and the class keeps none. A constant field so stored
+// is a deferred `last` field, which receives its value by the
+// constructor's store: the class is the one whose `init` assigns the
+// components and then those fields.
+void Lowering::lower_header_constructor(SymbolId id, std::vector<IrNode>& initializers) {
+    if (initializers.empty()) return;
+    const auto constructor = header_constructors_.at(id);
+    // The class's members were lowered last, the constructor among them.
+    const auto found = std::find_if(program_.bodies.rbegin(), program_.bodies.rend(),
+                                    [&](const IrBody& item) { return item.owner == constructor; });
+    if (found == program_.bodies.rend()) return;
+    const auto body = std::prev(found.base());
+    for (auto& initializer : initializers) {
+        if (initializer.op != IrOp::Initialize || symbol(initializer.symbol).kind != SymbolKind::Field) {
+            body->instructions.push_back(std::move(initializer));
+            continue;
+        }
+        const auto span = initializer.span;
+        if (symbol(initializer.symbol).constant)
+            set_attribute(symbol(initializer.symbol), AttributeId::BindingLast, attribute_bool(true));
+        auto receiver = node(IrOp::Receiver, span, symbol(id).type);
+        receiver.symbol = id;
+        auto field = node(IrOp::Field, span, symbol(initializer.symbol).type);
+        field.symbol = initializer.symbol;
+        field.operands.push_back(std::move(receiver));
+        auto store = node(IrOp::Store, span);
+        store.operands.push_back(std::move(field));
+        store.operands.push_back(std::move(initializer.operands.front()));
+        body->instructions.push_back(std::move(store));
+    }
+    initializers.clear();
+}

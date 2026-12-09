@@ -390,8 +390,9 @@ void missing_members(Json::Array& actions, AnalysisSession& session, const Edito
 
 void constructor(Json::Array& actions, AnalysisSession& session, const EditorDocument& document,
                  const Declaration& target) {
-    if (target.singleton || target.base || std::any_of(target.members.begin(), target.members.end(),
-        [](const auto& member) { return member.name == "init"; })) return;
+    // A class header declares the class's one constructor.
+    if (target.singleton || target.base || target.header_open || std::any_of(target.members.begin(),
+        target.members.end(), [](const auto& member) { return member.name == "init"; })) return;
     std::vector<const Declaration*> fields;
     std::set<std::string> names;
     for (const auto& member : target.members) {

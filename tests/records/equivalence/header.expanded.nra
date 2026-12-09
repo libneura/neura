@@ -1,4 +1,6 @@
-// The classes of header.header.nra written out with an explicit 'init'.
+// The classes of header.header.nra written out with an explicit 'init'. A
+// header's constructor gives the body's fields their values after it
+// stores the components, so 'count' is assigned there.
 import Std.Io.Console as console;
 import Std.Program as program;
 
@@ -21,8 +23,9 @@ let Tally = class implements Named (
     export let init = func(key: string, total: int = 0) {
         instance.key = key;
         instance.total = total;
+        instance.count = 0;
     };
-    export let count: int = 0;
+    export let count: int;
     export let name = func -> string => key;
     export let add = func(amount: int) {
         total += amount;

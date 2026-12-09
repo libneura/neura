@@ -1,7 +1,6 @@
-// A header's constructor comes right after its fields. A class written out
-// with a field after the stored ones and the 'init' after that field
-// (order.expanded.nra) builds the same image: the fix of the retired '=>
-// set' writes a header for it.
+// A header's constructor comes right after its fields and gives the body's
+// fields their values after it stores them: the class written out with the
+// 'init' after the stored field (order.expanded.nra) builds the same image.
 import Std.Io.Console as console;
 import Std.Program as program;
 

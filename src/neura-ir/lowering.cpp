@@ -918,6 +918,10 @@ private:
     bool record_class(SymbolId cls) const;
     void check_record_syntax(const Declaration& decl) const;
     void declare_record(SymbolId id, const Declaration& decl);
+    // Class headers (Types.md, Class headers); lowering_records.inc.
+    std::map<SymbolId, SymbolId> header_constructors_;
+    void declare_header_constructor(SymbolId id, const Declaration& decl);
+    void lower_header_constructor(SymbolId id, std::vector<IrNode>& initializers);
     std::vector<SymbolId> derivations_;
     std::map<SymbolId, std::vector<SymbolId>> derived_members_;
     void expand_derivation(SymbolId id);
@@ -1375,11 +1379,20 @@ SymbolId Lowering::declare(const Declaration& decl, SymbolId owner, SymbolKind k
     auto member_kind = kind == SymbolKind::Class ? SymbolKind::Field
                      : kind == SymbolKind::Enum ? SymbolKind::Variant
                                                 : SymbolKind::Global;
+    // A header's constructor is declared after its fields, before the body's
+    // members.
+    const bool header = kind == SymbolKind::Class && decl.header_open;
+    bool header_declared = false;
     for (const auto& child : decl.members) {
+        if (header && !header_declared && !child.component) {
+            declare_header_constructor(id, decl);
+            header_declared = true;
+        }
         // A property requirement is a field of its interface, without storage.
         const bool property = kind == SymbolKind::Interface && !child.static_member && property_requirement_syntax(child);
         declare(child, id, property ? SymbolKind::Field : member_kind);
     }
+    if (header && !header_declared) declare_header_constructor(id, decl);
     if (decl.record) declare_record(id, decl);
     if (decl.derive) derivations_.push_back(id);
     return id;
@@ -6810,7 +6823,13 @@ void Lowering::lower_declaration(SymbolId id) {
         }
         std::vector<IrNode> initializers;
         std::vector<IrNode> static_initializers;
+        bool header_lowered = false;
         for (const auto& member : declaration.members) {
+            // A header's constructor is lowered where it is declared.
+            if (!member.component && !header_lowered && header_constructors_.contains(id)) {
+                lower_declaration(header_constructors_.at(id));
+                header_lowered = true;
+            }
             if (member.kind == DeclKind::LawProof || member.cast_target ||
                 (symbol(id).kind == SymbolKind::Class && accessor_override_syntax(member)))
                 continue;
@@ -6837,6 +6856,10 @@ void Lowering::lower_declaration(SymbolId id) {
         for (const auto& block : declaration.startup_blocks) {
             auto ctx = context(id);
             initializers.push_back(startup_block(block, ctx));
+        }
+        if (header_constructors_.contains(id)) {
+            if (!header_lowered) lower_declaration(header_constructors_.at(id));
+            lower_header_constructor(id, initializers);
         }
         lower_record_members(id);
         lower_accessor_overrides(id);

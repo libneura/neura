@@ -2193,9 +2193,7 @@ private:
                         .help("declare the fields in the body and write an explicit 'init' that calls "
                               "'super.init(...)' first");
                 // The body is optional after a header.
-                if (header && !at("(")) {
-                    check_header_constructor(result);
-                } else {
+                if (!header || at("(")) {
                 const auto body_open = cursor_;
                 expect("(");
                 hook_clauses(result, result.kind == Declaration::Kind::Class ? nullptr
@@ -2231,8 +2229,7 @@ private:
                     unfinished_at_end_ = true;
                 else
                     expect(")");
-                if (header) check_header_constructor(result);
-                else if (result.kind == Declaration::Kind::Class && !unfinished_at_end_)
+                if (!header && result.kind == Declaration::Kind::Class && !unfinished_at_end_)
                     retired_set_shorthands(result, ShorthandPlace{class_token, header_place, body_open, cursor_ - 1});
                 }
                 expand_constructor_shorthands(result);

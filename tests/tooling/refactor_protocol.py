@@ -119,6 +119,13 @@ class RefactorTests(unittest.TestCase):
         updated = self.assert_compiles_after(source, action)
         self.assertIn('export const init = func(initial_x: int)', updated)
 
+    def test_no_constructor_generation_for_a_header(self):
+        # A class header declares the class's one constructor: lowering
+        # declares it, so the class's syntax has no `init` member.
+        source = 'let Point = class (export x: int) (\n    export last label: string = "p";\n);\n'
+        actions = self.actions(source, 'Point', 'refactor.rewrite')
+        self.assertFalse([item for item in actions if item['title'].startswith('Generate constructor')])
+
     def test_implement_interface_closes_in_a_const_class(self):
         # A method of a `const` class is closed (E0582).
         source = ('let Reader = interface (\n    export let read = func() -> int;\n);\n'

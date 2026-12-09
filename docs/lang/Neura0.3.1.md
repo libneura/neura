@@ -181,7 +181,7 @@ const Square = class : Shape (
 
 ## Class headers
 
-A class may declare its fields and its one constructor in a header, the grammar of a record's: `class (export x: int, let label: string = "")` ([Class headers](Types.md#class-headers)). The body follows and is optional, and `implements` stands between them. A class with a base has no header. The constructor shorthand `init = func(...) => set;` is retired, as [E0296](../diagnostics/E0296.md); `neura check --fix` writes the header, or the explicit `init` with one assignment per parameter where a header would change the class, and never changes who can construct it.
+A class may declare its fields and its one constructor in a header, the grammar of a record's: `class (export x: int, let label: string = "")` ([Class headers](Types.md#class-headers)). The body follows and is optional, and `implements` stands between them. A class with a base has no header. The constructor stores the components in order, and then the body's field initializers run, so they may read the components. The constructor shorthand `init = func(...) => set;` is retired, as [E0296](../diagnostics/E0296.md); `neura check --fix` writes the header, or the explicit `init` with one assignment per parameter where a header would change the class, and never changes who can construct it.
 
 ## Import statements
 

@@ -26,7 +26,7 @@ A server image gets its pool from `context.sql_pool("main")`, which fails when t
 
 ## Configuring pools
 
-`neura-server-host --sql-pool <name>=<url>` declares a pool; its other settings are configuration keys `sql.<name>.<setting>`, given with `--config` or in the `--config-file`. These keys and every password stay in the host: they are removed from the configuration before any worker starts, and `Context.config` answers `None` for any key that starts with `sql.`, even when an environment variable under the configuration prefix names it.
+`neura-server-host --sql-pool <name>=<url>` declares a pool; its other settings are configuration keys `sql.<name>.<setting>`, given with `--config` or in the `--config-file`. These keys and every password stay in the host: they are removed from the configuration before any worker starts, and `Context.config` answers `None` for any key that starts with `sql.`, even when an environment variable under the configuration prefix names it. The variable a `password_env` setting names, and every `PG*` variable when a PostgreSQL pool is configured, is left out of the workers' environment, with `--allow-env` or without ([worker environment](ServerHost.md#worker-environment)).
 
 | URL | Database |
 | --- | --- |

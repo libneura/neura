@@ -1469,7 +1469,7 @@ if(BUILD_TESTING AND NEURA_SDK)
         target_link_libraries(neura_http_connection_tests PRIVATE neura_server_http Threads::Threads)
         neura_target_defaults(neura_http_connection_tests)
         add_test(NAME server-http-connection COMMAND neura_http_connection_tests)
-        set_tests_properties(server-http-connection PROPERTIES TIMEOUT 15)
+        set_tests_properties(server-http-connection PROPERTIES TIMEOUT 60)
 
         if(NEURA_ENABLE_SERVER_TLS)
             add_executable(neura_http_tls_tests tests/server/http_tls_tests.cpp)

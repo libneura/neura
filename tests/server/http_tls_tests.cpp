@@ -193,8 +193,13 @@ private:
 
 class Client {
 public:
-    Client(native_socket socket, const fs::path& certificate, int version)
+    // `ciphers`, when set, is the client's only TLS 1.2 cipher list.
+    Client(native_socket socket, const fs::path& certificate, int version, const char* ciphers = nullptr)
         : context_(SSL_CTX_new(TLS_client_method()), SSL_CTX_free), ssl_(nullptr, SSL_free) {
+        if (context_ && ciphers) {
+            SSL_CTX_set_security_level(context_.get(), 0);
+            check(SSL_CTX_set_cipher_list(context_.get(), ciphers) == 1, "could not set client ciphers");
+        }
         check(context_ && SSL_CTX_set_min_proto_version(context_.get(), version) == 1 &&
               SSL_CTX_set_max_proto_version(context_.get(), version) == 1 &&
               SSL_CTX_load_verify_locations(context_.get(), certificate.string().c_str(), nullptr) == 1,
@@ -208,6 +213,8 @@ public:
               SSL_set_tlsext_host_name(ssl_.get(), "localhost") == 1 &&
               SSL_set_alpn_protos(ssl_.get(), protocols, sizeof protocols) == 0, "could not configure TLS client");
     }
+
+    SSL* ssl() const { return ssl_.get(); }
 
     bool connect() {
         ERR_clear_error();
@@ -399,6 +406,30 @@ private:
     TlsContextHandle context_;
 };
 
+// TLS 1.2 offers only ECDHE with AEAD ciphers, and refuses renegotiation.
+void tls12_policy(TlsContextHandle context, const KeyPair& pair) {
+    for (const char* ciphers : {"AES128-GCM-SHA256", "AES256-SHA", "ECDHE-ECDSA-AES128-SHA", "ECDHE-ECDSA-AES256-SHA384"}) {
+        Loopback server(context, unexpected);
+        Client client(server.client(), pair.certificate, TLS1_2_VERSION, ciphers);
+        check(!client.connect(), string("the server accepted TLS 1.2 cipher ") + ciphers);
+        (void)server.end();
+    }
+    {
+        Loopback server(context, echo_target);
+        Client client(server.client(), pair.certificate, TLS1_2_VERSION);
+        check(client.connect(), "a default TLS 1.2 client was refused");
+        const string cipher = SSL_get_cipher_name(client.ssl());
+        check(cipher.starts_with("ECDHE-") && (cipher.find("GCM") != string::npos || cipher.find("CHACHA20") != string::npos),
+              "TLS 1.2 negotiated " + cipher);
+        // A renegotiation the client asks for is refused (a no_renegotiation
+        // alert ends the client's handshake).
+        check(SSL_renegotiate(client.ssl()) == 1, "the client could not ask to renegotiate");
+        ERR_clear_error();
+        check(SSL_do_handshake(client.ssl()) != 1, "the server renegotiated TLS 1.2");
+        (void)server.end();
+    }
+}
+
 void context_snapshots(TlsContextHandle first, const KeyPair& first_pair, const KeyPair& second_pair) {
     PublishedContext current(std::move(first));
     Loopback original(current.load(), echo_target);
@@ -437,6 +468,7 @@ int main() {
         protocol_and_http(context, first);
         expect_and_large_write(context, first);
         deadlines_and_truncation(context, first);
+        tls12_policy(context, first);
         context_snapshots(std::move(context), first, second);
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

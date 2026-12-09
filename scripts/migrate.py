@@ -113,6 +113,10 @@ class Category:
     # is in its message (an empty word matches any), or "the sites after it
     # are not seen". An empty tuple lists a stop only as stopped.
     stops: tuple[tuple[str, str, str], ...] = ()
+    # Text by which a file reaches what the category retires without
+    # spelling the retired form (an import of its module, a qualified path):
+    # a stop in such a file needs a hand too.
+    reaches: str | None = None
 
 
 HISTORY = ("CHANGELOG.md", "docs/design/*030.md", "docs/design/*031.md")
@@ -358,6 +362,10 @@ CATEGORIES = {
         # module, is not it), a `new` of a name that holds Character, and the
         # field read, each as the fix replaces it.
         spelling=r"\b[a-z_]\w*\.Character\b|\bnew\s+(?:\w+\.)?\w*Character\(|\.code_point\b",
+        # A file that reaches the module: `import ... Std.Core.Character`,
+        # `import * from` it, a listed import, or a qualified path; `of`,
+        # `try_of` and `from_text` are reached only so.
+        reaches=r"\bStd\.Core\.Character\b",
         # A `char` is a value where the class was a reference.
         stops=(("E0425", "nil", "a char is a value, never nil; write Optional<char> or a sentinel character"),
                ("E0418", "char", "a char is a value, not a class reference"),
@@ -416,12 +424,12 @@ class Report:
         name = place.rsplit(":", 2)[0]
         source = base / name
         if name not in edited:
-            spelling = self.category.spelling
             try:
                 text = source.read_text(encoding="utf-8")
             except OSError:
                 return None
-            if not spelling or not re.search(spelling, text):
+            if not any(pattern and re.search(pattern, text)
+                       for pattern in (self.category.spelling, self.category.reaches)):
                 return None
         return next((reason for known, word, reason in self.category.stops if known == code and word in message),
                     "lowering stops here, so the sites after it are not seen")

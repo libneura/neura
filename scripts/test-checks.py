@@ -1260,6 +1260,40 @@ def migrate_reading() -> None:
              "--\n"
              "tests/plain.nra: E0403 plain.nra:1:16 expected int32, got string")
 
+    # A file reaches the class's module without spelling the class: a star
+    # or listed import, an alias, a qualified path. A stop there needs a hand
+    # as well, so the counts never say no hand while such a file fails.
+    with tempfile.TemporaryDirectory() as directory:
+        tree = Path(directory) / "tests"
+        tree.mkdir()
+        files = {
+            "star.nra": ("import * from Std.Core.Character;\nlet c = of(65);\nlet n = c == nil;\n",
+                         "error E0425 star.nra:3:14 nil requires a class reference type\n"),
+            "listed.nra": ("import { of } from Std.Core.Character;\nlet m = biggest(of(65), of(90));\n",
+                           "error E0418 listed.nra:2:17 type argument char does not satisfy the bound "
+                           "Comparable<char> of type parameter 'T'\n"),
+            "alias.nra": ("import Std.Core.Character as ch;\nlet k: class = ch.from_text(\"a\");\n",
+                          "error E0403 alias.nra:2:16 expected class, got char\n"),
+            "qualified.nra": ("let c = Std.Core.Character.try_of(65);\n",
+                              "error E0304 qualified.nra:1:9 unknown name 'Std'\n"),
+            "other.nra": ("let x: int32 = \"t\";\n", "error E0403 other.nra:1:16 expected int32, got string\n"),
+            "clean.nra": ("import Std.Core.Character as ch;\nlet c = ch.of(65);\n", "summary: 0 edits\n"),
+        }
+        report = module.Report(category=category)
+        for name, (text, output) in files.items():
+            (tree / name).write_text(text, encoding="utf-8")
+            report.read(f"tests/{name}", output, tree)
+        same("migrate: a stop in a file that reaches Std.Core.Character", "\n".join(report.hands + ["--"] + report.stopped),
+             "tests/star.nra: E0425 star.nra:3:14 nil requires a class reference type: a char is a value, never nil; "
+             "write Optional<char> or a sentinel character\n"
+             "tests/listed.nra: E0418 listed.nra:2:17 type argument char does not satisfy the bound Comparable<char> "
+             "of type parameter 'T': a char is a value, not a class reference\n"
+             "tests/alias.nra: E0403 alias.nra:2:16 expected class, got char: a char is a value, not a class reference\n"
+             "tests/qualified.nra: E0304 qualified.nra:1:9 unknown name 'Std': lowering stops here, so the sites after "
+             "it are not seen\n"
+             "--\n"
+             "tests/other.nra: E0403 other.nra:1:16 expected int32, got string")
+
     # A re-blessed expectation that no source edit reached is kept only where
     # each changed line is the old one with the printed tag form replaced.
     printed = module.CATEGORIES["tags"].printed

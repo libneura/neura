@@ -367,7 +367,9 @@ if (entry is LogEntry) {
 
 ### Conversions
 
-A class or record converts to another type `T` by conforming to `Convertible<T>` from `Std.Core.Convertible` and declaring `convert`, an exported instance method without parameters that returns `T`. `value as T` calls it. A class may list `Convertible` once for each of several types; it is the one interface that a class may list with different type arguments. The `convert` alternatives then form one overload group, written with `or`, whose alternatives differ by their result alone, which no other overload group may do ([E0433](../diagnostics/E0433.md)). Each alternative implements one of the conformances, and each conformance needs one ([E0504](../diagnostics/E0504.md)).
+A class converts to another type `T` by conforming to `Convertible<T>` from `Std.Core.Convertible` and declaring `convert`, an exported instance method without parameters that returns `T`. `value as T` calls it. A class may list `Convertible` once for each of several types; it is the one interface that a class may list with different type arguments. The `convert` alternatives then form one overload group, written with `or`, whose alternatives differ by their result alone, which no other overload group may do ([E0433](../diagnostics/E0433.md)). Each alternative implements one of the conformances, and each conformance needs one ([E0504](../diagnostics/E0504.md)). An interface that extends `Convertible<T>` may give `convert` a default, which implements the conformance for a class that declares no alternative for `T`, as any interface default does. Only a class conforms: a record has no methods until value records have bodies, and a record that lists `Convertible<T>` is E0504.
+
+`T` is not the class itself, one of its bases or an interface it implements ([E0585](../diagnostics/E0585.md)): `as` reaches those types without calling user code. A generic class whose type arguments make such a target, or make two of its conformances one, as `Box<int64>` does for `class<T> implements Convertible<T>, Convertible<int64>`, is rejected where it is instantiated ([E0585](../diagnostics/E0585.md), [E0503](../diagnostics/E0503.md)).
 
 <!-- example: check -->
 ```neura
@@ -394,11 +396,28 @@ let passed = accept(reading as int64);
 let bounded = measure<Reading>(reading);
 ```
 
-`as` resolves statically: it uses the conformance of the source's static type, a class, a record, an interface reference or a type parameter whose bound lists `Convertible<T>`, to exactly `T`. When there is none, the usual numeric or checked reference cast rules apply. A call of `convert` itself selects the alternative by the type expected where it stands, and is ambiguous where nothing is expected ([E0409](../diagnostics/E0409.md)). Through a `Convertible<T>` reference, or a type parameter bounded by one, the call dispatches to the instance's alternative for `T`. `is` always tests the reference type. Converting a nil receiver traps like any other instance method call.
+`as` resolves statically: it uses the conformance of the source's static type, a class, an interface reference or a type parameter whose bound lists `Convertible<T>`, to exactly `T`. When there is none, the usual numeric or checked reference cast rules apply. A call of `convert` itself selects the alternative by the type expected where it stands, and is ambiguous where nothing is expected ([E0409](../diagnostics/E0409.md)). Through a `Convertible<T>` reference, or a type parameter bounded by one, the call dispatches to the instance's alternative for `T`. An interface that extends several instances of `Convertible`, or a type parameter bounded by several, reaches one requirement for each: `as T`, and a call of `convert` where a `T` is expected, go through the instance whose argument is `T`, and a call where nothing is expected is ambiguous. `is` always tests the reference type. Converting a nil receiver traps like any other instance method call.
 
-A value is converted only where `as T` is written. An argument, an assignment or a returned value is never converted implicitly; an argument that was converted where it was passed before 0.3.1 is [E0584](../diagnostics/E0584.md), whose fix writes `as T`. The retired declaration `let.as T = func -> T` is [E0223](../diagnostics/E0223.md), whose fix writes the conformance. A conversion that can fail is a method of its own that returns an optional or a result; there is no `TryConvertible`.
+A value is converted only where `as T` is written. An argument, an assignment or a returned value is never converted implicitly. Among the alternatives of an overloaded function, one that takes the arguments as written wins over one that would need a conversion, whatever their ranks: `log(new Meters())` calls `log(value: any)` rather than `log(value: int64)`. Only where no alternative applies without a conversion is the argument one that was converted where it was passed before 0.3.1, which is [E0584](../diagnostics/E0584.md); its fix writes `as T`, with `T` spelled as the parameter declares it where that spelling names the type at the argument. The retired declaration `let.as T = func -> T` is [E0223](../diagnostics/E0223.md), whose fix writes the conformance. A conversion that can fail is a method of its own that returns an optional or a result; there is no `TryConvertible`.
 
-A class inherits its base's conformances and their `convert`. A derived class may override an alternative, but cannot add a conversion when its base already declares `convert` ([E0502](../diagnostics/E0502.md)).
+A class inherits its base's conformances and their alternatives, and declares only the conversions it adds or replaces. An alternative whose result type a base converts to overrides that base's alternative, and the declaration is written with `override`; an alternative with a type of its own adds a conversion, for a `Convertible<T>` the class lists. `override` where no alternative replaces one, or no `override` where one does, is [E0502](../diagnostics/E0502.md). `as` resolves by the static type to the nearest class that declares the alternative, and the call runs the most derived alternative for its result type, as any method call does. A base's `convert` that implements no conformance is an ordinary method, which a derived class overrides only with the same signature.
+
+<!-- example: check -->
+```neura
+import { Convertible } from Std.Core.Convertible;
+
+let Length = class implements Convertible<int64> (
+    export let convert = func -> int64 => 1;
+);
+
+let Labelled = class:Length implements Convertible<string> (
+    export override let convert = func -> int64 => 2
+        or func -> string => "two";
+);
+
+let item: Length = new Labelled();
+let number = item as int64;
+```
 
 ### match.is
 

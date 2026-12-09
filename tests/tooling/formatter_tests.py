@@ -813,7 +813,7 @@ export let g=func(a:int)->int=>a;
         source = '''let run = func(arena: Arena) {
     do { step(); } while (more());
     while (more()) { step(); }
-    let (left, right): (Point, Point) = make("a"), new;
+    let left, right: Point = make("a"), new;
     last indices = {0 .. 10};
     last s = arena.scope();
     scope(handle) { step(); }
@@ -827,7 +827,7 @@ export let g=func(a:int)->int=>a;
     while (more()) {
         step();
     }
-    let (left, right): (Point, Point) = make("a"), new;
+    let left, right: Point = make("a"), new;
     last indices = {0 .. 10};
     last s = arena.scope();
     scope (handle) {

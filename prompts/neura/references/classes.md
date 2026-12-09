@@ -153,9 +153,9 @@ let Point = class (
     export let x: int = 0;
 );
 
-let (width, height) = 640, 480;                          // one value per name
-const (origin, corner): (Point, Point) = new, new;        // each value gets its element type
-let (name, scale): (string, float64) = "zoom", 2.0;
+let width, height = 640, 480;                          // one value per name
+const origin, corner: Point = new, new;        // each value gets its element type
+let name: string, scale: float64 = "zoom", 2.0;
 let (a, b) = (1, 2);                                      // one value: the tuple itself
 ```
 

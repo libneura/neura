@@ -43,7 +43,7 @@ let Counter = class (
 );
 
 let first: Counter = new;
-let (low, high): (Counter, int) = new, 10;
+let low: Counter, high: int = new, 10;
 let point: class (
     export let x: int = 0;
     export let y: int = 0;

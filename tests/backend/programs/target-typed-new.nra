@@ -81,11 +81,11 @@ let Main = module:program.Entry (
 
         // Typed multi-binding: each value is lowered with its own expected
         // type, from left to right.
-        let (k, v): (Pair, Tag) = new(5, 6), new;
+        let k: Pair, v: Tag = new(5, 6), new;
         console.print_line(k.sum().to_string() + " " + v.name);
-        const (first, second) = next(), next();
+        const first, second = next(), next();
         console.print_line(first.to_string() + " " + second.to_string());
-        let (label, amount): (string, int64) = "total", 9;
+        let label: string, amount: int64 = "total", 9;
         console.print_line(label + " " + amount.to_string());
         let (whole, _) = (11, "ignored");
         console.print_line(whole.to_string());

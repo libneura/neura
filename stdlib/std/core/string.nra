@@ -183,6 +183,9 @@ export let String = module:strings (
     };
 
     /// @brief Returns the character beginning at a UTF-8 byte offset, as `code_point_at(s, offset) as char`.
+    /// Traps with `invalid argument: offset is not a character boundary` for an offset inside a
+    /// multi-byte sequence, and with the byte read's bounds trap for a negative offset or one at or
+    /// past the end, as every offset of the empty string is.
     .[Pure, ThreadSafe, Since("0.3.1")]
     export let character_at = func(s: string, offset: int) -> char => strings.scalar_at(s, offset) as char;
 

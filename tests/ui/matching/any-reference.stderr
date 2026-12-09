@@ -1,4 +1,4 @@
-error[E0428]: a primitive reference needs a Boolean, numeric, or string type
+error[E0428]: a primitive reference needs a Boolean, numeric, character, or string type
  --> $DIR/any-reference.nra:4:20
   |
 4 | let read = func(v: &any) => 1;

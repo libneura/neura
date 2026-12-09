@@ -427,4 +427,20 @@ let CharacterTests = module (
         test.assert(set.add(character.of(65)) && !set.add(65 as char) && set.add(character.of(66)));
         test.assert(set.size() == 2 && set.contains(character.of(66)));
     };
+
+    // A `&char` refers to the storage of a char, as a `&uint32` does to a
+    // uint32's (docs/lang/Types.md, Characters).
+    let advance = func(target: &C, by: uint32) {
+        target = ((target as uint32) + by) as char;
+    };
+
+    export let test_char_reference = func() -> void {
+        let letter: C = 'a';
+        advance(&letter, 1);
+        let alias: &C = &letter;
+        advance(&alias, 2);
+        test.assert(letter == 'd' && alias == 'd');
+        alias = '\u{1F600}';
+        test.assert(letter as uint32 == 128512);
+    };
 );

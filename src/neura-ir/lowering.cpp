@@ -1876,9 +1876,10 @@ IrType Lowering::type(const TypeSyntax& syntax, const Context& context) {
 }
 
 IrType Lowering::primitive_reference(const IrType& referent, const Span& span) {
+    // A `char` is one word, as a uint32 is (docs/lang/Types.md, Characters).
     if (referent.kind != TypeKind::Integer && referent.kind != TypeKind::Float &&
-        referent.kind != TypeKind::Bool && referent.kind != TypeKind::String)
-        throw Diagnostic(span, "a primitive reference needs a Boolean, numeric, or string type").with_code("E0428");
+        referent.kind != TypeKind::Bool && referent.kind != TypeKind::String && referent.kind != TypeKind::Char)
+        throw Diagnostic(span, "a primitive reference needs a Boolean, numeric, character, or string type").with_code("E0428");
     if (const auto found = reference_layouts_.find(referent.name); found != reference_layouts_.end())
         return symbol(found->second).type;
 

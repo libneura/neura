@@ -59,7 +59,7 @@ The following sections are taken from the [standard library specification](Stdli
 
 ### 8.3 `Scalars`
 
-**There is no `char` type.** A code point is a `uint32` holding a Unicode scalar value. `StringBuilder.append_scalar` and `Strings.from_scalars` print a code point as its character explicitly.
+**Code points and `char`.** `Scalars` works on a code point as a `uint32`. A [`char`](Types#characters) holds one Unicode scalar value, and `c as uint32` and `u as char` convert between the two. `StringBuilder.append_scalar` and `Strings.from_scalars` print a code point as its character explicitly.
 
 `Scalars` is a module of functions on `uint32`: `is_valid` (at most 0x10FFFF and not a surrogate), `utf8_length` (1 through 4), `is_ascii`, `is_ascii_digit`, `is_ascii_hex_digit`, `is_ascii_alphabetic`, `is_ascii_alphanumeric`, `is_ascii_uppercase`, `is_ascii_lowercase`, `is_ascii_whitespace`, `is_ascii_punctuation`, `is_ascii_control`, `to_ascii_upper`, `to_ascii_lower`, `digit_value(scalar, radix: int) → int` (-1 when it is not a digit of the radix), and `from_digit(value: int, radix: int) → uint32` (lowercase; traps when out of range). Each is a range comparison; none uses a table. The constant `Replacement` is 0xFFFD. [`Character`](Stdlib-Design#85-character) classifies and maps every code point with the Unicode data.
 

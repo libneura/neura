@@ -1336,7 +1336,8 @@ private:
                 (place->op != IrOp::Load && place->op != IrOp::Field) || place->symbol != node.symbol ||
                 place->type != referent ||
                 (referent.kind != TypeKind::Bool && referent.kind != TypeKind::Integer &&
-                 referent.kind != TypeKind::Float && referent.kind != TypeKind::String)) {
+                 referent.kind != TypeKind::Float && referent.kind != TypeKind::String &&
+                 referent.kind != TypeKind::Char)) {
                 report(node.span, "a primitive reference must bind to matching mutable storage");
             }
             break;

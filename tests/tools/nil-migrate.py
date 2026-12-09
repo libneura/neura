@@ -236,6 +236,18 @@ let Cell = class<T> ( export let value: T; export let init = func(initial: T) { 
 let f = func() -> int { let c: Cell<Box?> = new Cell<Box?>(nil); return (c.value as Box).v; };
 """, contains=["type arguments made optional: 1"])
 
+# The argument of a generic function that makes the declared instance, in
+# the same statement, changes with the declaration's.
+case("type-argument-of-a-maker", """
+let Cell = class<T> ( export let value: T; export let init = func(initial: T) { value = initial; }; );
+let make = func<T>(initial: T) -> Cell<T> => new Cell<T>(initial);
+let f = func() -> int { let c: Cell<Box> = make<Box>(new Box()); let d = new Cell<Box>(nil); return 0; };
+""", """
+let Cell = class<T> ( export let value: T; export let init = func(initial: T) { value = initial; }; );
+let make = func<T>(initial: T) -> Cell<T> => new Cell<T>(initial);
+let f = func() -> int { let c: Cell<Box?> = make<Box?>(new Box()); let d = new Cell<Box?>(nil); return 0; };
+""", contains=["type arguments made optional: 1"])
+
 case("optional-spelling", """
 let f = func(a: Optional<Box>, b: Optional<Optional<int>>) -> int => 0;
 """, """
@@ -250,6 +262,16 @@ let g = func() -> int => f(nil);
 let f = func(b: Box?) -> int { let n = b?.get(); return 0; };
 let g = func() -> int => f(nil);
 """, contains=["refused sites: 0"])
+
+# A possibly absent value packed into an enum payload, whose type stays as
+# written, is cast where it is packed.
+case("enum-payload", """
+let Held = enum (One(Box), Empty);
+let f = func() -> Held { let b: Box = nil; return Held.One(b); };
+""", """
+let Held = enum (One(Box), Empty);
+let f = func() -> Held { let b: Box? = nil; return Held.One(b as Box); };
+""", contains=["enum payloads 1"])
 
 # Listed, never written.
 case("listed-rows", """
@@ -290,6 +312,14 @@ export let give = func() -> Box { let x: Box? = nil; return x as Box; };
 let f = func() -> int { let y: Box? = nil; take(nil); return take(y as Box) + take((y) as Box); };
 """, path="stdlib/std/demo.nra", contains=["flows into declarations left as written 3",
                                           "stdlib/std/demo.nra:5:48 nil into"])
+
+# An exported parameter whose default is nil is optional (ruling A), even
+# when no analyzed call leaves it out.
+case("default-nil-parameter", """
+export let draw = func(n: int, b: Box = nil, m: int = 0) -> int => if (b == nil) 0 else n;
+""", """
+export let draw = func(n: int, b: Box? = nil, m: int = 0) -> int => if (b == nil) 0 else n;
+""", path="stdlib/std/demo.nra", contains=["author rows (exported from a public library module, not rewritten): 0"])
 
 # An exported member of a class its module does not export is not reachable
 # from outside the file, so it is rewritten like any other declaration.
@@ -507,5 +537,25 @@ with tempfile.TemporaryDirectory(prefix="nil-migrate-") as temporary:
     report = report_path.read_text(encoding="utf-8")
     assert "let b: shapes.Box? = nil; return (b as shapes.Box).v;" in user.read_text(encoding="utf-8"), report
     assert "tests/area/rejected.nra: does not compile" in report, report
+
+# A receiver whose type its file cannot name borrows another file's import.
+with tempfile.TemporaryDirectory(prefix="nil-migrate-") as temporary:
+    root = Path(temporary)
+    (root / "tests/area").mkdir(parents=True)
+    (root / "tests/area/shapes.nra").write_text("export let Shapes = module ( export let Box = class ( export let v = 1; ); );\n",
+                                                encoding="utf-8")
+    (root / "tests/area/maker.nra").write_text(
+        "import Shapes as shapes;\nexport let Maker = module ( export let make = func() -> shapes.Box => nil; );\n",
+        encoding="utf-8")
+    user = root / "tests/area/user.nra"
+    user.write_text("import Maker as maker;\nlet f = func() -> int => maker.make().v;\n", encoding="utf-8")
+    report_path = root / "report.txt"
+    result = subprocess.run([sys.executable, SCRIPT, "--neura", NEURA, "--root", root, "--corpus", "tests",
+                             "--write", "--report", report_path], capture_output=True, text=True, timeout=300)
+    assert result.returncode == 0, result
+    report = report_path.read_text(encoding="utf-8")
+    assert user.read_text(encoding="utf-8") == ("import Maker as maker;\nimport Shapes as shapes;\n"
+                                                "let f = func() -> int => (maker.make() as shapes.Box).v;\n"), \
+        user.read_text(encoding="utf-8") + report
 
 print("nil-migrate: ok")

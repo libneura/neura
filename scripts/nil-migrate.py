@@ -427,7 +427,10 @@ def result_type_place(text, stream):
 
 class Node:
     __slots__ = ("key", "kind", "name", "elem", "type", "file", "offset", "length", "line", "column", "export",
-                 "synthetic", "path", "template", "instance", "public", "tparam", "programs")
+                 "synthetic", "path", "template", "instance", "public", "tparam", "programs", "default_nil")
+
+    def __init__(self):
+        self.default_nil = False
 
     def label(self):
         return f"{self.file}:{self.line}:{self.column} {self.kind} {self.name}{'[]' if self.elem else ''}"
@@ -463,6 +466,18 @@ class Migration:
     def site(self, file, offset, length):
         return (self.sources.relative(file), offset, length)
 
+    DEFAULT = re.compile(rb'\s*:[^=,()]*(?:\([^()]*\)[^=,()]*)*=\s*nil\b')
+
+    def default_nil(self, file, offset, length):
+        """The site of the `nil` of `name: T = nil` at a parameter's place, or None."""
+        text = self.sources.text(file)
+        if text is None:
+            return None
+        found = self.DEFAULT.match(text, offset + length)
+        if not found:
+            return None
+        return (file, found.end() - 3, 3)
+
     def add(self, program):
         self.programs += 1
         local = {}
@@ -493,6 +508,13 @@ class Migration:
             node.public = (row["public"] and file.startswith("stdlib/") and "/internal/" not in file)
             node.programs = 1
             self.nodes[key] = node
+            # A parameter whose default is `nil` holds nil when a call leaves
+            # it out, whether or not an analyzed call does.
+            if node.kind == "parameter" and not node.elem and not node.synthetic:
+                default = self.default_nil(file, row["offset"], row["length"])
+                if default is not None:
+                    node.default_nil = True
+                    self.seeds[key].add(("nil", "seed", default))
         for edge in program.edges:
             source, target = local.get(edge["from"]), local.get(edge["to"])
             if source is None or target is None:
@@ -601,6 +623,9 @@ class Migration:
         for key in ((node.file, path, node.kind, node.elem, node.line), (node.file, path, node.kind, node.elem, None)):
             if key in self.decisions:
                 return self.decisions[key]
+        # Ruling A: an exported parameter whose default is nil is optional.
+        if node.kind == "parameter" and node.default_nil:
+            return "optional"
         # The design makes these producers' results optional (the foreign
         # interface's one representation of the null pointer).
         if node.kind == "result" and node.name in ("of_address", "get_address") and \
@@ -800,6 +825,38 @@ class Edits:
         return results
 
 
+def statement_end(text, start):
+    """The offset of the `;` that ends the statement going on at `start`,
+    outside brackets, else the end of the text."""
+    depth = 0
+    for i in range(start, len(text)):
+        c = text[i:i + 1]
+        if c in b"([{":
+            depth += 1
+        elif c in b")]}":
+            depth -= 1
+            if depth < 0:
+                return i
+        elif c == b";" and depth == 0:
+            return i
+    return len(text)
+
+
+def cast_at(edits, text, site, expression, spelling, label):
+    """Writes `e as C` at a site, in parentheses unless the expression is a
+    whole argument, initializer or returned value."""
+    file, offset, length = site
+    before = text[:offset].rstrip()
+    after = text[offset + length:]
+    alone = (before.endswith((b"(", b",", b"=", b"=>")) or re.search(rb'\breturn$', before)) and \
+        after.lstrip()[:1] in (b")", b",", b";")
+    if alone:
+        edits.add(file, offset + length, 0, f" as {spelling}".encode(), length, f"{label} {expression} as {spelling}")
+    else:
+        edits.add(file, offset, 0, b"(", -length, label)
+        edits.add(file, offset + length, 0, f" as {spelling})".encode(), length, f"{label} {expression} as {spelling}")
+
+
 def spelling_table(migration):
     """For each canonical type, the texts it is written as, by file."""
     table = collections.defaultdict(lambda: collections.defaultdict(collections.Counter))
@@ -847,7 +904,43 @@ def import_spelling(sources, file, module, name):
     return sorted(found, key=lambda t: (len(t), t))[0] if found else None
 
 
-def spell(table, canon, file, sources=None):
+def borrowed_import(table, canon, file, sources):
+    """A spelling of `canon` for a `file` that cannot name it: the
+    spelling `alias.Name` another file writes through `import M as alias;`,
+    with the import to add to `file`. None when no file does, or when
+    `alias` is already a word of `file`."""
+    text = sources.text(file) if sources else None
+    if text is None:
+        return None
+    words = set(re.findall(r'[A-Za-z_][A-Za-z0-9_]*', text.decode("utf-8", "replace")))
+    choices = []
+    for other, written in table.get(canon, {}).items():
+        other_text = sources.text(other)
+        if other_text is None:
+            continue
+        aliases = {}
+        for m in IMPORT.finditer(other_text.decode("utf-8", "replace")):
+            if not m[1] and m[2] is None and m[4] != "_":
+                aliases[m[4] or m[3].split(".")[-1]] = m[3]
+        for spelling, count in written.items():
+            head = spelling.split(".")[0]
+            if "." in spelling and "<" not in spelling and head in aliases and head not in words:
+                choices.append((-count, spelling, aliases[head], head))
+    if not choices:
+        return None
+    _, spelling, module, alias = sorted(choices)[0]
+    return spelling, f"import {module} as {alias};\n".encode()
+
+
+def import_place(text):
+    """The offset after the last import line of a file, else its start."""
+    place = 0
+    for m in IMPORT.finditer(text.decode("utf-8", "replace")):
+        place = len(text.decode("utf-8", "replace")[:m.end()].encode()) + 1
+    return min(place, len(text))
+
+
+def spell(table, canon, file, sources=None, edits=None):
     """A spelling of `canon` used in `file`: the most frequent, then the
     shortest, then the first in byte order. When the file never writes the
     type, its bare name if `file` declares it, its name through an import of
@@ -875,6 +968,14 @@ def spell(table, canon, file, sources=None):
                 if text.endswith(o[1]) and (len(text) == len(o[1]) or text[-len(o[1]) - 1] == "."):
                     siblings[text[:len(text) - len(o[1])] + m[1]] += count
         if not siblings:
+            if edits is not None and (borrowed := borrowed_import(table, canon, file, sources)):
+                spelling, line = borrowed
+                text = sources.text(file)
+                place = import_place(text)
+                if place and text[place - 1:place] != b"\n":
+                    line = b"\n" + line
+                edits.add(file, place, 0, line, -10**9, "import " + line.decode().strip())
+                return spelling
             return None
         return sorted(siblings, key=lambda t: (-siblings[t], len(t), t))[0]
     candidates = [t for t in written if "\n" not in t and "/*" not in t and "//" not in t]
@@ -1003,9 +1104,11 @@ def plan(migration):
 
     # 2. Type arguments.
     targ_sites = collections.defaultdict(list)
+    targ_by_file = collections.defaultdict(list)
     for (file, offset, length), (canon, parameter) in sorted(types_at.items()):
         if parameter:
             targ_sites[(parameter, canon)].append((file, offset, length))
+            targ_by_file[file].append((file, offset, length, canon, parameter))
     for key in sorted(k for k in migration.marked if k[0] == "targ"):
         _, parameter, argument = key
         sites = targ_sites.get((parameter, argument), [])
@@ -1016,6 +1119,17 @@ def plan(migration):
         sites = [s for s in sites if kept(s[0])]
         if not sites:
             continue
+        # The same argument written for another generic in the rest of the
+        # statement (`let m: StringMap<C> = create<C>();`) makes the value
+        # the declaration holds, so it changes with it.
+        for file, offset, length in list(sites):
+            text = sources.text(file)
+            end = statement_end(text, offset + length)
+            for other in targ_by_file.get(file, ()):
+                o_file, o_offset, o_length, o_canon, o_parameter = other
+                if offset + length < o_offset < end and o_canon == argument and o_parameter != parameter \
+                        and (o_file, o_offset, o_length) not in sites:
+                    sites.append((o_file, o_offset, o_length))
         for file, offset, length in sites:
             text = sources.text(file)
             written = text[offset:offset + length].decode("utf-8", "replace")
@@ -1031,6 +1145,7 @@ def plan(migration):
         if node.tparam and key in migration.marked and key not in migration.template_marked:
             tparam_targ[key] = True
     receiver_sites = {}
+    payload_sites = {}
     for slot, kind, canon, narrowed, cast, read, site in sorted(migration.uses, key=repr):
         if not absent(slot, narrowed) or not kept(site[0]):
             continue
@@ -1051,6 +1166,12 @@ def plan(migration):
         if kind == "some":
             report["some"].append((site, node, canon))
             continue
+        if kind == "enum-payload" and canon != "$class" and "<" not in canon:
+            # A payload's type stays as written: the value is cast where it
+            # is packed, as a flow into a declaration left as written.
+            if cast is None:
+                payload_sites.setdefault(site, (canon, slot))
+            continue
         report["refused-use"].append((site, kind, node, canon))
     for site, (canon, slot) in sorted(receiver_sites.items()):
         file, offset, length = site
@@ -1065,7 +1186,7 @@ def plan(migration):
             continue
         owner = nodes.get(slot)
         spelling = spell(spellings, written_canon(owner) if owner is not None and canon == owner.type else canon, file,
-                         sources)
+                         sources, edits)
         if spelling is None:
             report["refused-use"].append((site, "receiver: no spelling of " + short(canon) + " in the file",
                                           nodes.get(slot), canon))
@@ -1094,7 +1215,7 @@ def plan(migration):
                 continue
             text = sources.text(file)
             expression = text[offset:offset + length].decode("utf-8", "replace") if text else ""
-            spelling = spell(spellings, written_canon(target), file, sources)
+            spelling = spell(spellings, written_canon(target), file, sources, edits)
             if not expression or not balanced(expression) or spelling is None or target.elem:
                 report["flows-listed"].append((site, reason, key))
                 continue
@@ -1102,19 +1223,27 @@ def plan(migration):
             if re.match(rb'\)?\s*as\s+' + re.escape(spelling.encode()) + rb'(?![A-Za-z0-9_.?])', after):
                 continue    # already written `e as C`
             wrapped.add(site)
-            before = text[:offset].rstrip()
-            # A whole argument, initializer or returned value needs no
-            # parentheses around its cast.
-            alone = (before.endswith((b"(", b",", b"=", b"=>")) or re.search(rb'\breturn$', before)) and \
-                after.lstrip()[:1] in (b")", b",", b";")
-            if alone:
-                edits.add(file, offset + length, 0, f" as {spelling}".encode(), length,
-                          f"receiver flow {expression} as {spelling}")
-            else:
-                edits.add(file, offset, 0, b"(", -length, "receiver flow")
-                edits.add(file, offset + length, 0, f" as {spelling})".encode(), length,
-                          f"receiver flow {expression} as {spelling}")
+            cast_at(edits, text, site, expression, spelling, "receiver flow")
             report["flows"].append((site, expression, spelling, key))
+
+    for site, (canon, slot) in sorted(payload_sites.items()):
+        file, offset, length = site
+        text = sources.text(file)
+        expression = text[offset:offset + length].decode("utf-8", "replace") if text else ""
+        spelling = spell(spellings, canon, file, sources, edits)
+        node = nodes.get(slot)
+        if node is not None and any(reason == "foreign-null" for reason, _, _ in migration.seeds.get(slot, ())):
+            # The null pointer itself: the payload's type is the author's
+            # (it becomes optional; a cast would trap on every null).
+            report["refused-use"].append((site, "enum-payload: a null pointer, the payload's type becomes optional",
+                                          node, canon))
+            continue
+        if not expression or not balanced(expression) or spelling is None or site in wrapped:
+            report["refused-use"].append((site, "enum-payload", node, canon))
+            continue
+        wrapped.add(site)
+        cast_at(edits, text, site, expression, spelling, "payload")
+        report["payloads"].append((site, expression, spelling, slot))
 
     # 4. Casts of such a value. One whose value flows into a declaration
     # left as written is the cast step 3b writes: it keeps `as D`.
@@ -1382,7 +1511,7 @@ def write_report(out, migration, edits, report, applied):
     counts = collections.Counter(reason.split(" ")[0] if not reason.startswith(("receiver", "cast", "type"))
                                  else reason.split(" ")[0] for edits_ in edits.by_file.values() for *_, reason in edits_)
     w(f"rewrites: declarations {len(report['declarations'])}, receivers {len(report['receivers'])}, casts "
-      f"{len(report['casts'])}, flows into declarations left as written {len(report['flows'])}, Optional spellings {len(report['optional-spelling'])}, foreign "
+      f"{len(report['casts'])}, flows into declarations left as written {len(report['flows'])}, enum payloads {len(report['payloads'])}, Optional spellings {len(report['optional-spelling'])}, foreign "
       f"{len(report['foreign'])}, type-argument sites {sum(len(s) for _, _, s in report['type-arguments'])}\n")
     w(f"declarations whose type follows from the initializer (no edit): {len(report['inferred'])}\n")
     w(f"marked declarations already written optional (no edit of their own): {len(report['already-optional'])}\n")
@@ -1480,6 +1609,9 @@ def write_report(out, migration, edits, report, applied):
     w("\nflows into a declaration left as written, wrapped in 'as C':\n")
     for site, expression, spelling, key in report["flows"]:
         w(f"  {place(site)} ({expression} as {spelling}) into {node_label(key)}\n")
+    w("\nenum payloads (their types stay as written), wrapped in 'as C':\n")
+    for site, expression, spelling, key in report["payloads"]:
+        w(f"  {place(site)} ({expression} as {spelling}) from {node_label(key)}\n")
     w("\nflows into a declaration left as written that it cannot wrap (a nil, or no text to wrap):\n")
     for site, reason, key in sorted(report["flows-listed"], key=lambda r: (r[0], r[1], r[2])):
         w(f"  {place(site)} {reason} into {node_label(key)}\n")

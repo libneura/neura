@@ -1,0 +1,4 @@
+// The fix of E0587 is withheld, with the reason, for a Comparable<Character> bound: a char is Ordered.
+import Std.Core.Character as character;
+import Std.Core.Comparable as comparable;
+let same = func<T: comparable.Comparable<character.Character>>(a: T) -> T => a;

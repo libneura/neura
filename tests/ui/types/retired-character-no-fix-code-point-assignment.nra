@@ -1,0 +1,6 @@
+// The fix of E0587 is withheld, with the reason, for an assignment to code_point.
+import Std.Core.Character as character;
+let moved = func() -> void {
+    let c = character.of(65);
+    c.code_point = 66;
+};

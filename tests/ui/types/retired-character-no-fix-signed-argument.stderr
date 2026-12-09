@@ -1,0 +1,20 @@
+error[E0415]: cannot convert int32 to char
+ --> $DIR/retired-character-no-fix-signed-argument.nra:3:42
+  |
+3 | let signed = func(v: int32) -> uint32 => new character.Character(v).code_point;
+  |                                          ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: a char converts to and from uint32 only: 'c as uint32' gives its code point, and 'u as char' checks that a uint32 is a Unicode scalar value
+  = help: convert to uint32 first: '(value as uint32) as char'
+
+error[E0587]: the class Character is retired; convert with 'as char'
+ --> $DIR/retired-character-no-fix-signed-argument.nra:3:42
+  |
+3 | let signed = func(v: int32) -> uint32 => new character.Character(v).code_point;
+  |                                          ^^^^^^^^^^^^^^^^^^^^^^^^^^ no fix: the rewrite would not compile
+  |
+  = note: Std.Core.Character's class is retired: a character is the built-in type 'char', whose companion is Std.Core.Character
+  = help: the argument is int32, and a char converts from uint32 only; the class took a uint32 too
+
+Some errors have detailed explanations: E0415, E0587.
+For more information about an error, try `neura explain E0415`.

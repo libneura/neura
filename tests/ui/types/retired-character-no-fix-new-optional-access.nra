@@ -1,0 +1,3 @@
+// The fix of E0587 is withheld, with the reason, for a new Character read with ?..
+import Std.Core.Character as character;
+let shown = func() -> string => new character.Character(65)?.to_string() ?? "none";

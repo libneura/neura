@@ -1,0 +1,8 @@
+// The fix of E0587 writes `v as char` for `new Character(v)` when `v` is a
+// uint32 or an integer-literal expression, which adapts as it would for a
+// uint32 parameter; `new(65)` whose target was the class is `65 as char`.
+import Std.Core.Character as character;
+
+let sum = (60 + 5) as char;
+let chosen = func(flag: bool) -> char => (if (flag) 65 else 66) as char;
+let typed: char = 67 as char;

@@ -86,10 +86,21 @@ std::size_t component_words_ahead(std::size_t offset) const {
 }
 
 // Whether a header component begins `offset` tokens ahead: its tags, its
-// words, then its name.
+// words, then its name. A component with a word no component takes
+// (`const`, `static`, `last` and the like) is one too when its name and
+// ':' follow, so that it is reported as a component's word (E0202); a group
+// that begins with such a word and no ':' after the name, such as an
+// unfinished `override let f = func => 1`, is a body.
 bool at_header_component(std::size_t offset) const {
     offset = component_words_ahead(skip_tags_ahead(offset));
-    return cursor_ + offset < tokens_.size() && tokens_[cursor_ + offset].kind == TokenKind::Identifier;
+    const auto words = offset;
+    while (at_declaration(offset) || modifier_word(offset)) ++offset;
+    if (cursor_ + offset >= tokens_.size()) return false;
+    // A keyword where the name goes, followed by ':', is a component's
+    // name that is reported (E0311).
+    if (tokens_[cursor_ + offset].kind == TokenKind::Keyword) return next_is(offset + 1, ":");
+    if (tokens_[cursor_ + offset].kind != TokenKind::Identifier) return false;
+    return offset == words || next_is(offset + 1, ":");
 }
 
 // After `class` and its generics, at '(': the group is a header exactly
@@ -140,7 +151,23 @@ void class_header(Declaration& result) {
                        .help("a component is 'name: Type', 'let name: Type' for one that can be assigned, and "
                              "'export' before either to export its field"));
         }
-        const auto& name = declared_name();
+        if (current().kind == TokenKind::Keyword && next_is(1, ":")) {
+            // The component is read on with the keyword as its name.
+            record(Diagnostic(current().span, "a header component cannot be named '" + current().text + "'")
+                       .with_code("E0311")
+                       .label("'" + current().text + "' is a keyword")
+                       .help("rename the component"));
+        }
+        const auto& name = current().kind == TokenKind::Keyword && next_is(1, ":") ? advance() : declared_name();
+        // `last` is a word no component is written with, `init` the
+        // constructor that the header declares, and `instance` the receiver,
+        // which the constructor's parameter of that name would hide.
+        if (name.text == "last" || name.text == "init" || name.text == "instance")
+            record(Diagnostic(name.span, "a header component cannot be named '" + name.text + "'").with_code("E0311")
+                       .label(name.text == "last" ? "'last' is a declaration's word"
+                              : name.text == "init" ? "'init' is the constructor that the header declares"
+                                                    : "the constructor's parameter 'instance' would hide the receiver")
+                       .help("rename the component"));
         if (!at(":")) {
             throw Diagnostic(current().kind == TokenKind::End ? after_previous() : current().span,
                              "expected ':' and a type after the component name")

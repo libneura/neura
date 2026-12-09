@@ -1,12 +1,12 @@
 error[E0201]: expected ';'
- --> $DIR/body-member-word-without-semicolon.nra:3:36
+ --> $DIR/body-member-word-without-semicolon.nra:5:53
   |
-3 | let Point = class (const x: int = 1);
-  |                                    ^ expected ';' here
+5 | let Point = class (override let f = func -> int => 1);
+  |                                                     ^ expected ';' here
   |
 help: add the missing ';'
   |
-3 | let Point = class (const x: int = 1;);
-  |                                    +
+5 | let Point = class (override let f = func -> int => 1;);
+  |                                                     +
 
 For more information about this error, try `neura explain E0201`.

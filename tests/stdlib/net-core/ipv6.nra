@@ -193,6 +193,16 @@ let Ipv6Tests = module (
         test.assert(mapped.is_ipv4_mapped());
         test.assert_equal_string("129.144.52.38", test.assert_some<v4.Ipv4Addr>(mapped.to_ipv4_mapped()).to_string());
         test.assert_none<v4.Ipv4Addr>(parsed("::13.1.68.3").to_ipv4_mapped());
+        // The range tests look through an IPv4-mapped address (python3 -I -c "import ipaddress as I;
+        // a = I.IPv6Address(t); print(a.is_loopback, a.is_unspecified, a.is_multicast, a.is_link_local)" agrees
+        // from Python 3.13 on); an IPv4-compatible one (::a.b.c.d) is not mapped.
+        test.assert(parsed("::ffff:127.0.0.1").is_loopback());
+        test.assert(!parsed("::127.0.0.1").is_loopback());
+        test.assert(parsed("::ffff:0.0.0.0").is_unspecified());
+        test.assert(parsed("::ffff:239.1.2.3").is_multicast());
+        test.assert(parsed("::ffff:169.254.0.1").is_link_local());
+        test.assert(parsed("::ffff:203.0.113.7").is_documentation());
+        test.assert(!parsed("::ffff:129.144.52.38").is_loopback());
         test.assert(v6.from_ipv4_mapped(v4.of(129, 144, 52, 38)).equals(mapped));
         test.assert_equal_string("::1", v6.localhost().to_string());
         test.assert_equal_string("::", v6.unspecified().to_string());

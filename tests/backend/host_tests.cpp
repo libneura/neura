@@ -13,6 +13,7 @@
 #include "nvm/generation_internal.hpp"
 #include "nvm/secret_services.hpp"
 #include "nvm/sql_services.hpp"
+#include "nvm/provider_internal.hpp"
 #include "nvm/providers.hpp"
 #include "nvm/trace.hpp"
 #include "nvm/trace_file.hpp"
@@ -47,6 +48,8 @@
 #include <sys/stat.h>
 #include <sys/wait.h>
 #ifdef __linux__
+#include <linux/magic.h>
+#include <sys/statfs.h>
 #include <sys/syscall.h>
 #endif
 #include <unistd.h>
@@ -645,6 +648,21 @@ NEURA_TEST(host, socket_services_report_error_codes) {
     expect_error(host.call("neura.net.connect", {text("127.0.0.1"), i32(70000), i64(0)}), host_error::invalid_input,
                  "port out of range");
     expect_error(host.call("neura.net.connect", {text(""), i32(80), i64(0)}), host_error::invalid_input, "no host");
+    // Only inet_pton's forms are numeric addresses; an inet_aton shorthand is
+    // a host name, which no name service answers, so it never reaches the
+    // listener on 127.0.0.1.
+    const auto listening_port = host.call("neura.net.local_port", {i64(listener)});
+    for (const char* shorthand : {"127.1", "2130706433", "0x7f.0.0.1", "0177.0.0.1", "127.0.1"}) {
+        expect_error(host.call("neura.net.connect", {text(shorthand), listening_port.value, i64(2'000'000'000)}),
+                     host_error::not_found, shorthand);
+        expect_error(host.call("neura.net.resolve", {text(shorthand), i32(0)}), host_error::not_found, shorthand);
+        expect_error(host.call("neura.net.listen", {text(shorthand), i32(0)}), host_error::not_found, shorthand);
+    }
+    check(neura::nvm::provider::numeric_shorthand("127.1"), "shorthand");
+    check(!neura::nvm::provider::numeric_shorthand("127.0.0.1"), "dotted quad");
+    check(!neura::nvm::provider::numeric_shorthand("::ffff:127.0.0.1"), "mapped");
+    check(!neura::nvm::provider::numeric_shorthand("fe80::1%lo"), "zoned");
+    check(!neura::nvm::provider::numeric_shorthand("localhost"), "a name");
     expect_error(host.call("neura.net.listen", {text("127.0.0.1"), i32(-1)}), host_error::invalid_input, "port -1");
 
     // The peer closed: the stream ends, and writes soon fail with a reset.
@@ -1513,6 +1531,93 @@ NEURA_TEST(host, unix_socket_paths_need_the_file_grant) {
     fs::current_path(previous);
 #endif
 }
+
+#ifdef __linux__
+// neura.net.ebpf.prog_attach cannot run here (it needs CAP_BPF and a loaded
+// program), so its two checks are tested as the service calls them.
+NEURA_TEST(host, ebpf_attach_targets_are_checked) {
+    using Object = nvm::StandardServices::Tables::EbpfObject;
+    TemporaryDirectory dir("ebpfgrant");
+    const auto allowed = dir.path() / "allowed";
+    fs::create_directories(allowed);
+    const auto fifo = allowed / "fifo";
+    check(::mkfifo(fifo.c_str(), 0600) == 0, "make a FIFO");
+    nvm::Capabilities whole;
+    whole.fs = whole.net = whole.ebpf = true;
+    const std::vector<nvm::ResolvedPath> none;
+    const auto closes = [](const nvm::provider::EbpfTarget& opened) {
+        if (opened.descriptor >= 0) ::close(opened.descriptor);
+        return opened.error;
+    };
+
+    // The type check: a cgroup v2 directory for target 0, an nsfs file for
+    // target 2. A FIFO is opened without blocking (no writer is waiting) and
+    // refused.
+    check_equal(closes(nvm::provider::open_ebpf_target(whole, none, allowed.string(), 0)), host_error::invalid_input,
+                "a plain directory is not a cgroup");
+    check_equal(closes(nvm::provider::open_ebpf_target(whole, none, fifo.string(), 2)), host_error::invalid_input,
+                "a FIFO is not a namespace");
+    check_equal(closes(nvm::provider::open_ebpf_target(whole, none, (allowed / "missing").string(), 2)),
+                host_error::not_found, "a missing file, with the whole grant");
+    const auto namespace_file = nvm::provider::open_ebpf_target(whole, none, "/proc/self/ns/net", 2);
+    check_equal(closes(namespace_file), std::uint32_t{0}, "a network namespace file");
+    check(namespace_file.inode != 0, "its identity");
+    struct statfs cgroups {};
+    const bool cgroup2 = ::statfs("/sys/fs/cgroup", &cgroups) == 0 && cgroups.f_type == CGROUP2_SUPER_MAGIC;
+    if (cgroup2) {
+        check_equal(closes(nvm::provider::open_ebpf_target(whole, none, "/sys/fs/cgroup", 0)), std::uint32_t{0},
+                    "the cgroup v2 root");
+    }
+    check_equal(closes(nvm::provider::open_ebpf_target(whole, none, "/proc/self/ns/net", 0)),
+                host_error::not_a_directory, "a namespace file is no cgroup");
+
+    // The file grant, as for a Unix socket path: none, or a prefix the path
+    // is outside of, is CapabilityDenied whether or not the path exists.
+    nvm::Capabilities no_files = whole;
+    no_files.fs = false;
+    check_equal(closes(nvm::provider::open_ebpf_target(no_files, none, "/proc/self/ns/net", 2)),
+                host_error::capability_denied, "without the file grant");
+    const std::vector<nvm::ResolvedPath> limited{nvm::resolve_path(allowed.string(), true)};
+    check_equal(closes(nvm::provider::open_ebpf_target(whole, limited, "/proc/self/ns/net", 2)),
+                host_error::capability_denied, "outside the prefix");
+    check_equal(closes(nvm::provider::open_ebpf_target(whole, limited, (dir.path() / "missing").string(), 2)),
+                host_error::capability_denied, "a missing path outside the prefix");
+    check_equal(closes(nvm::provider::open_ebpf_target(whole, limited, fifo.string(), 2)), host_error::invalid_input,
+                "inside the prefix the type check follows");
+    fs::create_symlink("/proc/self/ns/net", allowed / "escape");
+    check_equal(closes(nvm::provider::open_ebpf_target(whole, limited, (allowed / "escape").string(), 2)),
+                host_error::capability_denied, "a link inside the prefix that leads outside");
+    check_equal(closes(nvm::provider::open_ebpf_target(whole, none, "", 2)), host_error::invalid_input, "no path");
+
+    // At most 64 attachments per program, and none twice.
+    Object program;
+    program.program = true;
+    const auto file = [](std::uint64_t inode) {
+        Object::Attachment attachment;
+        attachment.device = 7;
+        attachment.inode = inode;
+        return attachment;
+    };
+    Object::Attachment map;
+    map.map = 3;
+    check(!nvm::provider::ebpf_attachment_refusal(program, file(1)).has_value(), "the first attachment");
+    program.attachments.push_back(file(1));
+    program.attachments.push_back(map);
+    check_equal(nvm::provider::ebpf_attachment_refusal(program, file(1)).value_or(0), host_error::already_exists,
+                "the same file again");
+    check_equal(nvm::provider::ebpf_attachment_refusal(program, map).value_or(0), host_error::already_exists,
+                "the same map again");
+    Object::Attachment other_map;
+    other_map.map = 4;
+    check(!nvm::provider::ebpf_attachment_refusal(program, other_map).has_value(), "another map");
+    check(!nvm::provider::ebpf_attachment_refusal(program, file(2)).has_value(), "another file");
+    while (program.attachments.size() < nvm::provider::max_ebpf_attachments) {
+        program.attachments.push_back(file(100 + program.attachments.size()));
+    }
+    check_equal(nvm::provider::ebpf_attachment_refusal(program, file(2)).value_or(0), host_error::other,
+                "a 65th attachment");
+}
+#endif
 
 // UDP segmentation offload and receive coalescing, Multipath TCP, and
 // splice through a pipe (src/nvm/socket_provider.cpp). Each is a Linux

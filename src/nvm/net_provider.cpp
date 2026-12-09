@@ -111,7 +111,7 @@ std::optional<std::uint32_t> resolve(const std::string& host, std::int32_t port,
     std::optional<std::wstring> name;
     if (!(passive && host.empty())) {
         name = platform::try_to_utf16(host);
-        if (!name) return host_error::not_found;
+        if (!name || numeric_shorthand(host)) return host_error::not_found;
     }
     if (const int code = ::GetAddrInfoW(name ? name->c_str() : nullptr, service.c_str(), &hints, &out.list);
         code != 0) {
@@ -1101,6 +1101,7 @@ std::optional<std::uint32_t> resolve(const std::string& host, std::int32_t port,
     if (passive) hints.ai_flags = AI_PASSIVE;
     const auto service = std::to_string(port);
     const char* node = passive && host.empty() ? nullptr : host.c_str();
+    if (node != nullptr && numeric_shorthand(host)) return host_error::not_found;
     if (const int code = ::getaddrinfo(node, service.c_str(), &hints, &out.list); code != 0) {
         return resolution_error(code);
     }

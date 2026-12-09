@@ -125,6 +125,29 @@ HostType option_values() { return HostType(Kind::List, std::vector<HostType>{int
 
 } // namespace
 
+bool numeric_shorthand(const std::string& host) {
+#ifdef NEURA_NUMERIC_ADDRESSES_ONLY
+    // This build never asks the system's resolver, and takes only inet_pton's
+    // forms already.
+    (void)host;
+    return false;
+#else
+    if (host.empty() || host.find('\0') != std::string::npos) return false;
+    in_addr v4{};
+    if (::inet_pton(AF_INET, host.c_str(), &v4) == 1) return false;
+    in6_addr v6{};
+    const auto zone = host.find('%');
+    if (::inet_pton(AF_INET6, host.substr(0, zone).c_str(), &v6) == 1) return false;
+    addrinfo hints{};
+    hints.ai_family = AF_UNSPEC;
+    hints.ai_flags = AI_NUMERICHOST;
+    addrinfo* found = nullptr;
+    if (::getaddrinfo(host.c_str(), nullptr, &hints, &found) != 0) return false;
+    ::freeaddrinfo(found);
+    return true;
+#endif
+}
+
 GrantedPath granted_path(const Capabilities& capabilities, const std::vector<ResolvedPath>& prefixes,
                          const std::string& path, bool follow_last) {
     if (!capabilities.fs) return {{}, host_error::capability_denied};
@@ -555,7 +578,7 @@ void add_socket_transport_services(const Adder& add, StandardServices::Tables& t
         if (const auto failure = start_sockets()) return fail(*failure);
         // Text that is not UTF-8 names no host.
         const auto name = platform::try_to_utf16(host);
-        if (!name) return fail(host_error::not_found);
+        if (!name || numeric_shorthand(host)) return fail(host_error::not_found);
         ADDRINFOW hints{};
         hints.ai_family = family == 4 ? AF_INET : family == 6 ? AF_INET6 : AF_UNSPEC;
         hints.ai_socktype = SOCK_STREAM;
@@ -1164,6 +1187,7 @@ void add_socket_transport_services(const Adder& add, StandardServices::Tables& t
         addrinfo hints{};
         hints.ai_family = family == 4 ? AF_INET : family == 6 ? AF_INET6 : AF_UNSPEC;
         hints.ai_socktype = SOCK_STREAM;
+        if (numeric_shorthand(host)) return fail(host_error::not_found);
         addrinfo* found = nullptr;
         if (const int code = ::getaddrinfo(host.c_str(), nullptr, &hints, &found); code != 0) {
             return fail(code == EAI_NONAME ? host_error::not_found : host_error::other);

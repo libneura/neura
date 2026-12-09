@@ -232,9 +232,10 @@ let App = module:program.Entry (
 
     def test_records_and_getters_show_raw_fields(self):
         # docs/design/Records030.md, Tooling: a record's fields are shown
-        # raw, and a field with a getter or a virtual accessor shows its
-        # stored value; inspecting runs no getter, override, adapter or
-        # to_string (the getter and the override would print).
+        # raw, and in the variables view a field with a getter or a virtual
+        # accessor shows its stored value; inspecting runs no getter,
+        # override, adapter or to_string (the getter and the override would
+        # print).
         path = self.source('records.nra', '''import Std.Io.Console as console;
 import Std.Program as program;
 let User = record (id: int64, name: string);
@@ -281,10 +282,12 @@ let App = module:program.Entry (
         self.assertIn('ada', user['name'])
         self.assertIn('stored', fields('badge')['label'])
         self.assertIn('shape', fields('circle')['kind'])
-        self.assertIn('shape', self.client.request('evaluate', {'frameId': frame['id'],
-                                                                'expression': 'circle.kind'})['result'])
-        self.assertIn('stored', self.client.request('evaluate', {'frameId': frame['id'],
-                                                                 'expression': 'badge.label'})['result'])
+        # A watch expression calls no getter, and the storage behind one is
+        # not the field's value, so reading such a field is refused.
+        for expression in ('circle.kind', 'badge.label'):
+            refused = self.client.request('evaluate', {'frameId': frame['id'], 'expression': expression},
+                                          success=False)['message']
+            self.assertIn('read through its getter', refused)
         self.client.request('continue')
         self.assertEqual(self.client.event('exited')['exitCode'], 0)
         self.client.event('terminated')
@@ -1359,13 +1362,16 @@ let App = module:program.Entry (
 
     def test_a_request_that_is_not_json_is_answered_and_the_adapter_keeps_serving(self):
         # `\udcff` escapes half of a UTF-16 pair, which no text holds: each
-        # such request, of whatever command, is answered as failed, and the
-        # next request is served.
-        bodies = [b'{"seq": 50, "type": "request", "command": "source", "arguments": {"source": {"path": "\\udcff"}}}',
-                  b'{"seq": 51, "type": "request", "command": "evaluate", "arguments": {"expression": "name\\udcff"}}',
-                  b'{"seq": 52, "type": "request", "command": "threads\\udcff"}',
-                  b'{"seq": 53, "type": "request", ']
-        for body in bodies:
+        # such request, of whatever command, is answered as failed, under its
+        # own `seq` where the rest of the body can be read, and the next
+        # request is served.
+        bodies = [(b'{"seq": 50, "type": "request", "command": "source", "arguments": {"source": {"path": "\\udcff"}}}',
+                   50, 'source'),
+                  (b'{"seq": 51, "type": "request", "command": "evaluate", "arguments": {"expression": "name\\udcff"}}',
+                   51, 'evaluate'),
+                  (b'{"seq": 52, "type": "request", "command": "threads\\udcff"}', 52, 'threads\ufffd'),
+                  (b'{"seq": 53, "type": "request", ', 0, '')]
+        for body, sequence, command in bodies:
             with self.subTest(body=body):
                 self.client.process.stdin.write(b'Content-Length: ' + str(len(body)).encode() + b'\r\n\r\n' + body)
                 self.client.process.stdin.flush()
@@ -1375,6 +1381,7 @@ let App = module:program.Entry (
                     answer = self.client.next()
                 self.assertFalse(answer['success'])
                 self.assertIn('invalid request', answer['message'])
+                self.assertEqual((answer['request_seq'], answer['command']), (sequence, command))
         self.assertIn('threads', self.client.request('threads'))
         self.assertIsNone(self.client.process.poll())
 

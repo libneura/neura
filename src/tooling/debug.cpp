@@ -378,9 +378,25 @@ int Adapter::run() {
         catch (const InvalidMessage& error) {
             // A frame read whole whose body is not JSON, such as one that
             // escapes a lone surrogate: the stream is still in step, so the
-            // request is answered as failed, with no sequence of its own,
-            // and the next one is read.
-            response(Json{{"seq", 0}, {"command", ""}}, {}, std::string("invalid request: ") + error.what());
+            // request is answered as failed and the next one is read. The
+            // answer names the request's `seq` and `command` when the body
+            // reads as JSON with each escaped surrogate taken as U+FFFD, so
+            // that the client can match it; otherwise `seq` 0.
+            Json request{{"seq", 0}, {"command", ""}};
+            std::string lenient = error.body;
+            for (std::size_t at = lenient.find("\\u"); at != std::string::npos; at = lenient.find("\\u", at + 2))
+                if (at + 6 <= lenient.size() && (lenient[at + 2] == 'd' || lenient[at + 2] == 'D') &&
+                    std::string_view("89abcdefABCDEF").find(lenient[at + 3]) != std::string_view::npos)
+                    lenient.replace(at + 2, 4, "fffd");
+            try {
+                const auto read = Json::parse(lenient);
+                if (read.is_object() && read["seq"].is_number()) {
+                    request["seq"] = read["seq"];
+                    if (read["command"].is_string()) request["command"] = read["command"];
+                }
+            } catch (const std::exception&) {
+            }
+            response(request, {}, std::string("invalid request: ") + error.what());
             continue;
         }
         catch (const std::exception& error) {

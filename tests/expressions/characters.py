@@ -16,19 +16,25 @@ with the reason of Std.Core.Character. Checked:
   * companion members (`c.is_letter()`), Optional<char> factories, a
     generic function, `Ordered<char>`, arrays, lists, sets, map keys and
     `match.is` on an `any` (tag 15);
-  * the `.nir` of a program that uses `char` is NeuraIR 1.21, and one that
-    does not keeps a lower version.
+  * the `.nir` of a program that uses `char` has the minor version
+    `nir_char_minor` (src/neura-ir/nir_format.hpp), and one that does not
+    keeps a lower version.
 
 Usage: characters.py <neura>
 """
 import os
 import pathlib
+import re
 import subprocess
 import sys
 import tempfile
 import unittest
 
 NEURA = pathlib.Path(sys.argv[1]).resolve()
+# The minor version that adds `char`, read from the one constant the writer
+# and the reader use, so that renumbering it changes no test.
+CHAR_MINOR = int(re.search(r"nir_char_minor = (\d+);", (pathlib.Path(__file__).resolve().parents[2] / "src" /
+                           "neura-ir" / "nir_format.hpp").read_text(encoding="utf-8")).group(1))
 
 # NEURA_TEST_TIMEOUT_SCALE comes from CMake (docs/ContinuousIntegration.md).
 TIMEOUT = 120 * int(os.environ.get('NEURA_TEST_TIMEOUT_SCALE', '1'))
@@ -90,8 +96,17 @@ Char char
         let low: uint32 = 55295;
         let high: uint32 = 57344;
         console.print_line($"{((u as char) as uint32)} {((low as char) as uint32)} {((high as char) as uint32)}");
+        let planes = "";
+        for (let p: uint32 = 0; p < 17; p += 1) {
+            let first = (p * 65536) as char;
+            let last_scalar = (p * 65536 + 65535) as char;
+            let bytes = first.to_string().byte_length + last_scalar.to_string().byte_length;
+            planes += $"{(first as uint32) + (last_scalar as uint32) - p * 131072}:{bytes} ";
+        }
+        console.print_line(planes);
 """, "0:1 127:1 128:2 2047:2 2048:3 55295:3 57344:3 65535:3 65536:4 131071:4 131072:4 196607:4 196608:4 "
-         "983039:4 983040:4 1048575:4 1048576:4 1114111:4 \n1114111 55295 57344\n"),
+         "983039:4 983040:4 1048575:4 1048576:4 1114111:4 \n1114111 55295 57344\n"
+         "65535:4 65535:8 65535:8 65535:8 65535:8 65535:8 65535:8 65535:8 65535:8 65535:8 65535:8 65535:8 65535:8 65535:8 65535:8 65535:8 65535:8 \n"),
     'ranges': ("""
         let text = "";
         for (let c in 'a' .. 'e') {
@@ -195,8 +210,8 @@ class CharacterTests(unittest.TestCase):
             data = (self.root / f'{name}.nir').read_bytes()
             self.assertEqual(data[:4], b'NEIR')
             return int.from_bytes(data[6:8], 'little')
-        self.assertEqual(minor('with-char', "let c: char = 'A';\n"), 21)
-        self.assertLess(minor('without-char', 'let n: uint32 = 65;\n'), 21)
+        self.assertEqual(minor('with-char', "let c: char = 'A';\n"), CHAR_MINOR)
+        self.assertLess(minor('without-char', 'let n: uint32 = 65;\n'), CHAR_MINOR)
 
 
 if __name__ == '__main__':

@@ -44,7 +44,7 @@ inline constexpr std::uint16_t nir_soft_minor = 19;
 // request.wait, request.take, request.cancel and request.drop, and the select
 // arm kind 4. No new node operation.
 inline constexpr std::uint16_t nir_started_minor = 20;
-// NeuraIR 1.21 adds the primitive type kind `char`, a Unicode scalar value
+// This minor adds the primitive type kind `char`, a Unicode scalar value
 // (docs/lang/Types.md, Characters). No new node operation.
 inline constexpr std::uint16_t nir_char_minor = 21;
 // The highest minor version this code reads and writes. The writer emits the

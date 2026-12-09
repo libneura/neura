@@ -13,7 +13,7 @@ namespace neura {
 
 // Tag 0 is a class or interface reference, or nil.
 inline constexpr std::uint32_t any_reference_tag = 0;
-// Tag 15 is a character (NeuraIR 1.21), so that `a is char` and `a is
+// Tag 15 is a character (NeuraIR minor nir_char_minor), so that `a is char` and `a is
 // uint32` stay distinct; its scalar word holds the code point.
 inline constexpr std::uint32_t any_char_tag = 15;
 // The highest tag.

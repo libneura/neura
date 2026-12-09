@@ -3289,10 +3289,12 @@ std::optional<IrNode> Lowering::optional_variadic(IrNode& input, SymbolId object
                                                   Context& context) {
     const auto* inner = optional_payload(input.type);
     if (!inner) return std::nullopt;
-    const auto& payload = symbol(object).payload_types;
+    // A copy: fitting can add symbols, which moves the table.
+    const auto payload = symbol(object).payload_types;
     if (optional_reference(input.type) && !payload.empty() && optional_payload(payload.front())) {
-        auto fitted = fit_optional(std::move(input), payload.front(), span, context);
-        require_type(fitted.type, payload.front(), span);
+        const auto expected = payload.front();
+        auto fitted = fit_optional(std::move(input), expected, span, context);
+        require_type(fitted.type, expected, span);
         return fitted;
     }
     throw Diagnostic(span, "cannot pack " + describe(input.type) + " as a variadic argument").with_code("E0403")
@@ -3329,9 +3331,9 @@ IrNode Lowering::pack_argument(const Expr& expr, const IrType& argument, Context
     } else if (class_reference(input.type)) {
         reject_erasure(input.type, symbol(root_class()).type, expr.span);
         variant_name = "Object";
-        const auto& payload = symbol(own_member(argument.symbol, "Object")).payload_types;
+        const auto payload = symbol(own_member(argument.symbol, "Object")).payload_types;
         if (!payload.empty() && optional_payload(payload.front()))
-            input = fit_optional(std::move(input), payload.front(), expr.span, context);
+            input = fit_optional(std::move(input), IrType(payload.front()), expr.span, context);
         if (native && input.type.kind == TypeKind::TypeParameter) {
             // Preserve the origin of the object carrier until the actual
             // argument type is available during specialization.

@@ -79,7 +79,10 @@ IrNode Lowering::lift(IrNode value, const IrType& optional, const Span& span) {
 // lifted into exactly one layer, and a `D?` where `B?` is expected, with `D`
 // a subclass of `B`, keeps its absence and upcasts a present value. Any
 // other value is returned unchanged for the caller's type check.
-IrNode Lowering::fit_optional(IrNode value, const IrType& expected, const Span& span, Context& context) {
+IrNode Lowering::fit_optional(IrNode value, const IrType& expected_type, const Span& span, Context& context) {
+    // A copy: `expected_type` may name a symbol's type, and the hidden locals
+    // made below add symbols, which moves the table.
+    const IrType expected = expected_type;
     const auto* payload = optional_payload(expected);
     if (!payload || value.type == expected) return value;
     // Where `any?` is expected (Types.md, Optional types): a value is

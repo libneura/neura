@@ -1220,7 +1220,11 @@ private:
 
     // Statements that read the any in the constant local `source` as a value of
     // ordinal `k` and continue with `next` on it; a value of another type
-    // runs `otherwise`. Nil passes as a class reference of any class type.
+    // runs `otherwise`. Nil passes as a class reference of any class type
+    // only where `allow_nil` says so: a field or an argument of a class type
+    // is never absent (Types.md, Optional types), so a write or a call by
+    // reflection refuses nil there with the mismatch, and an optional
+    // destination is an enum, which arrives boxed.
     std::vector<IrNode> unpack_then(SymbolId source, int k, SymbolId owner,
                                     const std::function<std::vector<IrNode>(IrNode)>& next,
                                     const std::vector<IrNode>& otherwise, bool allow_nil) {
@@ -1317,7 +1321,7 @@ private:
                 auto next = values;
                 next.push_back(std::move(value));
                 return step(i + 1, std::move(next));
-            }, mismatch, true);
+            }, mismatch, false);
             for (auto& item : rest) statements.push_back(std::move(item));
             return statements;
         };
@@ -1479,7 +1483,7 @@ private:
                         }
                         done.push_back(make(IrOp::Return, span_));
                         return done;
-                    }, mismatch, true);
+                    }, mismatch, false);
                     statements.push_back(branch(selected, std::move(write)));
                 }
                 return statements;
@@ -1728,7 +1732,7 @@ private:
                                  body.push_back(std::move(step));
                              body.push_back(ret(pack(load(filled), type, build.id)));
                              return body;
-                         }, wrong, true))
+                         }, wrong, false))
                         nonempty.push_back(std::move(item));
                     statements.push_back(branch(binary(">", load(count), integer(0)), std::move(nonempty)));
                     statements.push_back(ret(pack(make(IrOp::Collection, span_, type), type, build.id)));
@@ -1745,7 +1749,7 @@ private:
                 for (auto& item : unpack_then(item_local, element_kind, build.id, [&](IrNode value) {
                          auto append = with(make(IrOp::Append, span_), {load(made), std::move(value)});
                          return std::vector<IrNode>{with(make(IrOp::Discard, span_), {std::move(append)})};
-                     }, wrong, true))
+                     }, wrong, false))
                     loop.body.push_back(std::move(item));
                 loop.body.push_back(store(load(index), binary("+", load(index), integer(1), int_type)));
                 statements.push_back(std::move(loop));
@@ -1774,7 +1778,7 @@ private:
         for (auto& item : unpack_then(item_local, element_kind, owner, [&](IrNode value) {
                  auto target = with(make(IrOp::Index, span_, element_type), {load(filled), load(index)});
                  return std::vector<IrNode>{store(std::move(target), std::move(value))};
-             }, wrong, true))
+             }, wrong, false))
             loop.body.push_back(std::move(item));
         loop.body.push_back(store(load(index), binary("+", load(index), integer(1), int_type)));
         result.push_back(std::move(loop));

@@ -2122,10 +2122,11 @@ void FunctionCompiler::assign(std::uint32_t slot, Operand operand) {
 }
 
 void FunctionCompiler::operation_at(const Span& span) {
-    // An operation without a position (a fall-through region release in
-    // the debugger's build) leaves the block's position to its other
-    // operations.
-    if (!span.file.empty()) current().operation_span = span;
+    // In the debugger's build an operation without a position (a
+    // fall-through region release) leaves the block's position to its other
+    // operations. An ordinary image keeps the rule it had: the block's last
+    // operation decides, and one without a position defers to the statement.
+    if (!span.file.empty() || !c_.debug_statements()) current().operation_span = span;
 }
 
 lift::ExpressionPtr FunctionCompiler::form_of(const Operand& original) {

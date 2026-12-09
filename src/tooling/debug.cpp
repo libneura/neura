@@ -1041,7 +1041,10 @@ void Adapter::execute() {
                         returned = true;
                     }
                     auto& current = visits[frame];
-                    if (current.function != position.function) current = FrameVisit{.function = position.function};
+                    if (current.function != position.function) {
+                        current = FrameVisit{};
+                        current.function = position.function;
+                    }
                     const bool changed = current.location != key;
                     const auto began = current.began.find(key);
                     const auto ran = current.ran.find(position.block);

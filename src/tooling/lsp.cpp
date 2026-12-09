@@ -548,11 +548,20 @@ class Server {
                 continue;
             std::set<std::size_t> family{*found};
             if (session_.program && session_.symbols[*found].compiler_id != no_symbol) {
+                // A function is renamed with what it overrides and what
+                // overrides it, and with the other overloads of its name,
+                // which `or` declares under that one name.
                 const auto root_of = [&](SymbolId id) {
                     std::set<SymbolId> visited;
-                    while (id < session_.program->symbols.size() &&
-                           session_.program->symbols[id].overrides != no_symbol && visited.insert(id).second)
-                        id = session_.program->symbols[id].overrides;
+                    while (id < session_.program->symbols.size() && visited.insert(id).second) {
+                        const auto &item = session_.program->symbols[id];
+                        if (item.overload_group != no_symbol && item.overload_group != id)
+                            id = item.overload_group;
+                        else if (item.overrides != no_symbol)
+                            id = item.overrides;
+                        else
+                            break;
+                    }
                     return id;
                 };
                 const auto target = session_.symbols[*found].compiler_id;
@@ -684,6 +693,8 @@ class Server {
                 if (family.contains(reference.symbol))
                     spans.push_back(reference.span);
         }
+        // An overload declared after `or` writes no name of its own.
+        std::erase_if(spans, [](const Span &span) { return span.length == 0; });
         std::sort(spans.begin(), spans.end(),
                   [](const auto &a, const auto &b) { return std::tie(a.file, a.offset) < std::tie(b.file, b.offset); });
         spans.erase(std::unique(spans.begin(), spans.end(),
@@ -731,7 +742,10 @@ class Server {
             throw RequestError(-32602, "This language-defined or library symbol cannot be renamed");
         if (!valid_identifier(name))
             throw RequestError(-32602, "The new name must be a Neura identifier");
-        if (!session_.program || (selected.compiler_id == no_symbol && !payload_variant(selected)))
+        // An import alias has no compiler symbol; it is renamed once lowering
+        // has resolved the export it names.
+        if (!session_.program ||
+            (selected.compiler_id == no_symbol && !payload_variant(selected) && selected.imported == static_cast<std::size_t>(-1)))
             throw RequestError(-32803, "Resolve source errors before renaming this symbol");
         RenamePlan plan;
         auto references = all_references(selected, true, &plan.schema_edits, name);
@@ -771,7 +785,7 @@ class Server {
             overlays[edit.span.file].replace(edit.span.offset, edit.span.length, edit.replacement);
         }
         std::set<std::string> hidden;
-        if (selected.kind == 2 && selected.parent == static_cast<std::size_t>(-1) &&
+        if (selected.kind == 2 && selected.parent == static_cast<std::size_t>(-1) && !selected.import_item &&
             fs::path(selected.file).filename() == module_path(selected.name).filename()) {
             const auto destination =
                 (fs::path(selected.file).parent_path() / module_path(name).filename()).generic_string();
@@ -800,7 +814,175 @@ class Server {
                 throw RequestError(-32803, "Rename would not preserve a valid program: " + std::string(error.what()));
             }
         }
+        check_meanings(plan, selected, name, overlays, hidden);
         return plan;
+    }
+    // A rename must not change what any name means: with the edits applied,
+    // each name the analysis resolves, in every user file that spells the
+    // old or the new name, must refer to the declaration it referred to,
+    // the renamed one included. A program that still lowers can have
+    // changed meaning, as when the new name is captured by a declaration
+    // nearer the use.
+    void check_meanings(const RenamePlan &plan, const EditorSymbol &selected, const std::string &name,
+                        const std::map<std::string, std::string, std::less<>> &overlays,
+                        const std::set<std::string> &hidden) {
+        // The edits of each file, in increasing order, to map an offset of
+        // the text as it is to the edited text and back.
+        std::map<std::string, std::vector<const DiagnosticEdit *>, std::less<>> by_file;
+        for (const auto &edit : plan.edits) by_file[edit.span.file].push_back(&edit);
+        for (auto &[file, edits] : by_file)
+            std::sort(edits.begin(), edits.end(), [](const auto *a, const auto *b) {
+                return std::tie(a->span.offset, a->span.length) < std::tie(b->span.offset, b->span.length);
+            });
+        const auto moved_file = [&](const std::string &file) {
+            return plan.moved && file == plan.moved->first ? plan.moved->second : file;
+        };
+        using Place = std::pair<std::string, std::size_t>;
+        const auto forward = [&](const std::string &file, std::size_t offset) -> Place {
+            std::ptrdiff_t delta = 0;
+            if (const auto found = by_file.find(file); found != by_file.end())
+                for (const auto *edit : found->second) {
+                    if (edit->span.offset + edit->span.length > offset) break;
+                    if (edit->span.length && edit->span.offset == offset) break;
+                    delta += static_cast<std::ptrdiff_t>(edit->replacement.size()) -
+                             static_cast<std::ptrdiff_t>(edit->span.length);
+                }
+            return {moved_file(file), static_cast<std::size_t>(static_cast<std::ptrdiff_t>(offset) + delta)};
+        };
+        // Where the edited text holds the new name, and the text that an
+        // edit inserts besides it, such as the ` as M` that keeps an
+        // import's binding or a derivation's mapping that keeps a wire name.
+        std::set<Place> renamed;
+        std::map<std::string, std::vector<std::pair<std::size_t, std::size_t>>, std::less<>> inserted;
+        for (const auto &[file, edits] : by_file) {
+            std::ptrdiff_t delta = 0;
+            for (const auto *edit : edits) {
+                const auto start = static_cast<std::size_t>(static_cast<std::ptrdiff_t>(edit->span.offset) + delta);
+                const auto &text = edit->replacement;
+                if (text == name)
+                    renamed.emplace(moved_file(file), start);
+                else {
+                    if (text.ends_with(" as " + name))
+                        renamed.emplace(moved_file(file), start + text.size() - name.size());
+                    inserted[moved_file(file)].emplace_back(start, start + text.size());
+                }
+                delta += static_cast<std::ptrdiff_t>(text.size()) - static_cast<std::ptrdiff_t>(edit->span.length);
+            }
+        }
+        const auto declared = forward(selected.file, selected.selection.offset);
+        renamed.insert(declared);
+        const auto in_inserted = [&](const Place &place) {
+            const auto found = inserted.find(place.first);
+            return found != inserted.end() && std::ranges::any_of(found->second, [&](const auto &range) {
+                return place.second >= range.first && place.second < range.second;
+            });
+        };
+        // What each name at a place in a user file refers to: the place of
+        // its declaration's name, in the text as it is.
+        using Meanings = std::map<Place, std::pair<Place, std::string>>;
+        const auto meanings = [&](const AnalysisSession &session, bool edited) {
+            Meanings result;
+            const auto key = [&](const Span &span) -> Place {
+                return edited ? Place{span.file, span.offset} : forward(span.file, span.offset);
+            };
+            const auto user = [&](const std::string &file) {
+                const auto found = session.documents.find(file);
+                return found != session.documents.end() && !found->second.library;
+            };
+            for (const auto &symbol : session.symbols)
+                if (user(symbol.file) && symbol.selection.length)
+                    result.try_emplace(key(symbol.selection), key(symbol.selection), symbol.name);
+            for (const auto &reference : session.references)
+                if (user(reference.span.file) && reference.symbol < session.symbols.size()) {
+                    const auto &target = session.symbols[reference.symbol];
+                    result.try_emplace(key(reference.span), key(target.selection), target.name);
+                }
+            return result;
+        };
+        std::set<std::string> roots;
+        for (const auto &[path, doc] : session_.documents)
+            if (!doc.library && (doc.source.find(selected.name) != std::string::npos ||
+                                 doc.source.find(name) != std::string::npos))
+                roots.insert(path);
+        for (const auto &[path, text] : overlays)
+            if (!hidden.contains(path)) roots.insert(path);
+        AnalysisSession after;
+        after.root = session_.root;
+        after.library = session_.library;
+        after.source_roots = session_.source_roots;
+        after.trusted = session_.trusted;
+        after.hidden = hidden;
+        for (const auto &[path, text] : overlays) after.open(path_uri(path), text, 1);
+        // A place, in the text as it is, for a message.
+        const auto describe = [&](const Place &place, bool edited) {
+            auto [file, offset] = place;
+            if (edited) {
+                if (plan.moved && file == plan.moved->second) file = plan.moved->first;
+                std::ptrdiff_t delta = 0;
+                if (const auto found = by_file.find(file); found != by_file.end())
+                    for (const auto *edit : found->second) {
+                        const auto start = static_cast<std::ptrdiff_t>(edit->span.offset) + delta;
+                        if (start + static_cast<std::ptrdiff_t>(edit->replacement.size()) >
+                                static_cast<std::ptrdiff_t>(offset) ||
+                            (edit->span.length && start == static_cast<std::ptrdiff_t>(offset)))
+                            break;
+                        delta += static_cast<std::ptrdiff_t>(edit->replacement.size()) -
+                                 static_cast<std::ptrdiff_t>(edit->span.length);
+                    }
+                offset = static_cast<std::size_t>(static_cast<std::ptrdiff_t>(offset) - delta);
+            }
+            std::size_t line = 1, column = 1;
+            if (const auto doc = session_.documents.find(file); doc != session_.documents.end()) {
+                const auto &source = doc->second.source;
+                for (std::size_t i = 0; i < offset && i < source.size(); ++i)
+                    if (source[i] == '\n') {
+                        ++line;
+                        column = 1;
+                    } else
+                        ++column;
+            }
+            return file + ":" + std::to_string(line) + ":" + std::to_string(column);
+        };
+        for (const auto &root : roots) {
+            session_.analyze(path_uri(root));
+            const auto before = meanings(session_, false);
+            const auto moved = moved_file(root);
+            if (!after.document(path_uri(moved))) continue;
+            after.analyze(path_uri(moved));
+            // A file the rename does not edit can still stop compiling, as
+            // when a name it imports with `import *` becomes ambiguous.
+            if (session_.program && !after.program)
+                throw RequestError(-32803, "Rename would not preserve a valid program: " +
+                                               (after.diagnostics.empty() ? std::string("in " + root)
+                                                                          : std::string(after.diagnostics.front().what())));
+            const auto now = meanings(after, true);
+            const auto refused = [&](const Place &at, const std::pair<Place, std::string> *old_meaning,
+                                     const std::pair<Place, std::string> *new_meaning) {
+                const auto what = [&](const std::pair<Place, std::string> *meaning) {
+                    return meaning ? "'" + meaning->second + "' declared at " + describe(meaning->first, true)
+                                   : std::string("nothing");
+                };
+                throw RequestError(-32803, "Renaming to '" + name + "' would change what the name at " +
+                                               describe(at, true) + " refers to: " + what(new_meaning) +
+                                               " instead of " + what(old_meaning));
+            };
+            // A name that now resolves to nothing is left to the lowering
+            // above, which found the program valid. The renamed declaration
+            // may have moved, as to the ` as M` of an import.
+            for (const auto &[at, meaning] : before) {
+                const auto found = now.find(at);
+                if (found == now.end() || found->second.first == meaning.first ||
+                    (renamed.contains(meaning.first) && renamed.contains(found->second.first)))
+                    continue;
+                // The path segment that `import M;` binds names the module
+                // once the binding moves to ` as N`.
+                if (at == declared && meaning.first == declared) continue;
+                refused(at, &meaning, &found->second);
+            }
+            for (const auto &[at, meaning] : now)
+                if (!before.contains(at) && !in_inserted(at) && !renamed.contains(at))
+                    refused(at, nullptr, &meaning);
+        }
     }
     Json rename(EditorDocument &doc, const Json &params) {
         const auto name = params["newName"].string();
@@ -1127,7 +1309,7 @@ class Server {
         if (method == "textDocument/prepareRename") {
             const auto *symbol = session_.symbol_at(*doc, offset);
             if (!symbol || doc->library || symbol->name == "main" || symbol->name == "init" ||
-                symbol->name == "destroy" || symbol->compiler_id == no_symbol)
+                symbol->name == "destroy" || (symbol->compiler_id == no_symbol && symbol->imported == static_cast<std::size_t>(-1)))
                 return Json{};
             for (const auto &token : doc->tokens)
                 if (token.text == symbol->name && offset >= token.span.offset &&
@@ -1204,6 +1386,11 @@ class Server {
                         if (candidate.compiler_id == of->value.items.front().symbol)
                             return session_.location(candidate.selection);
             }
+            // On the name after `as` of `import { B as C } from M;`, the
+            // definition is the export's.
+            if (symbol && symbol->imported < session_.symbols.size() && symbol->selection.file == doc->path &&
+                offset >= symbol->selection.offset && offset <= symbol->selection.offset + symbol->selection.length)
+                return session_.location(session_.symbols[symbol->imported].selection);
             // `import A.B;` binds the last segment of its path, which also
             // names the module: there, the definition is the module's.
             if (symbol && symbol->declaration && symbol->selection.file == doc->path &&

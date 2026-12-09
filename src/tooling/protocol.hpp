@@ -38,7 +38,9 @@ inline void require_binary_stdio(std::initializer_list<int> descriptors) {
 // or nested past the reader's limit). The stream is still in step, so a
 // server can answer it and read on.
 struct InvalidMessage : std::runtime_error {
-    using std::runtime_error::runtime_error;
+    InvalidMessage(const std::string &what, std::string text) : std::runtime_error(what), body(std::move(text)) {}
+    // The body as read, for a server that answers the message.
+    std::string body;
 };
 inline std::optional<Json> read_message(std::istream &input) {
     constexpr std::size_t maximum = 16 * 1024 * 1024;
@@ -84,7 +86,7 @@ inline std::optional<Json> read_message(std::istream &input) {
     try {
         return Json::parse(body);
     } catch (const std::runtime_error &error) {
-        throw InvalidMessage(error.what());
+        throw InvalidMessage(error.what(), std::move(body));
     }
 }
 inline void write_message(std::ostream &output, const Json &message) {

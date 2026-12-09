@@ -531,6 +531,8 @@ SymbolId hierarchy_target(const AnalysisSession& session, const EditorDocument& 
         return no_symbol;
     }
     const auto* symbol = session.symbol_at(document, source_offset(document.source, params["position"]));
+    // An import alias stands for the export it names.
+    if (symbol && symbol->imported < session.symbols.size()) symbol = &session.symbols[symbol->imported];
     return symbol ? symbol->compiler_id : no_symbol;
 }
 

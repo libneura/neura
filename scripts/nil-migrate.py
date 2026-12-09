@@ -1747,6 +1747,24 @@ def put_literals_back(sources, literals, changed, migration):
     return hosts
 
 
+def formatted(neura, sources, changed, jobs):
+    """The rewritten files through `neura fmt`, for each file that was
+    formatted before the rewrite: an inserted `(` can begin a statement,
+    which the formatter indents as a continuation."""
+    def one(item):
+        file, text = item
+        if not file.endswith(".nra"):
+            return file, text
+        before = subprocess.run([neura, "fmt", "--check", "--stdin", "--stdin-filepath", file],
+                                input=sources.text(file), capture_output=True)
+        if before.returncode != 0:
+            return file, text
+        after = subprocess.run([neura, "fmt", "--stdin", "--stdin-filepath", file], input=text, capture_output=True)
+        return file, after.stdout if after.returncode == 0 and after.stdout else text
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, jobs)) as pool:
+        return dict(pool.map(one, sorted(changed.items())))
+
+
 def program_arguments(program):
     """The emit-ir arguments of a program line: files joined by `+` compile
     together, and options such as `-I DIR` pass through."""
@@ -1938,6 +1956,8 @@ def main(argv=None):
                                    if e[4].startswith("receiver") or e[4] in ("type added", "result type added")]
     applied = edits.apply(sources)
     changed = {f: t for f, t in applied.items() if t != sources.text(f)}
+    if args.neura and changed and not literals:
+        changed = formatted(os.path.abspath(args.neura), sources, changed, args.jobs)
     if literals:
         changed = put_literals_back(sources, literals, changed, migration)
         if literal_directory is not None:

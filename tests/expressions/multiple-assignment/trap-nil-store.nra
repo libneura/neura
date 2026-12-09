@@ -30,7 +30,9 @@ let Main = module:program.Entry (
         let gauge: Gauge = new;
         let other: Gauge = new;
         let missing = gauge.inner;
-        gauge.level, missing.level, other.level = 1, 2, 3;
+        // `missing` holds the second place and is nil: it traps in the
+        // first phase, before any value is evaluated or stored.
+        gauge.level, missing.level, other.level = note("value 1", 1), note("value 2", 2), note("value 3", 3);
         console.print_line("not reached");
         return program.ExitCode.Ok;
     };

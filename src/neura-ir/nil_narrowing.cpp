@@ -652,6 +652,26 @@ private:
         return true;
     }
 
+    // The paths that leave a branch whose nil arm faults: those where the
+    // tested binding is not nil, which are condition(test).no. Each path is
+    // narrowed in place and the arm that cannot continue is never built, so
+    // a statement with many such checks copies no path.
+    Paths past_nil_check(const IrNode& test, const IrNode& tested, Paths input, Scan scan) {
+        auto evaluated = visit(test, std::move(input), scan);
+        Paths result;
+        for (auto& path : evaluated.next) {
+            if (const auto field = owner_field(tested, path)) {
+                const auto known = path.fields.find(*field);
+                if (known != path.fields.end() && known->second != Nullability::NonNil) continue;
+                path.fields[*field] = Nullability::NonNil;
+                add_path(result, std::move(path));
+            } else if (assume(path, binding(tested, path), Nullability::NonNil)) {
+                add_path(result, std::move(path));
+            }
+        }
+        return result;
+    }
+
     Predicate region_condition(const std::vector<IrNode>& nodes, Paths input, Scan scan) {
         const auto prefix = std::span(nodes).first(nodes.size() - 1);
         auto flow = region(prefix, std::move(input), scan, false);
@@ -839,7 +859,9 @@ private:
                     for (auto& path : input) path.result = value_at(*resource, path);
                     warn_access(node, *resource, "implicit", input);
                 }
-                if (stable(resource->symbol)) return {condition(node.operands.front(), std::move(input), scan).no};
+                // The nil arm faults at once, so only the other continues,
+                // whatever the binding.
+                return {past_nil_check(node.operands.front(), *resource, std::move(input), scan)};
             }
             auto predicate = condition(node.operands.front(), std::move(input), scan);
             auto yes = region(node.body, std::move(predicate.yes), scan);

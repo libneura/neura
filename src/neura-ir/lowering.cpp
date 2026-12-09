@@ -642,6 +642,7 @@ private:
     // lowering_multiple.inc.
     IrNode multiple_assignment(const Statement& stmt, Context& context);
     bool fixed_operand(const IrNode& operand) const;
+    void nil_objects_check(std::vector<IrNode>& body, std::vector<IrNode> objects);
     void resolve_destructure(const Statement& stmt, SymbolId file);
     IrNode lower_match(const Statement& stmt, Context& context, bool produces_value,
                        const IrType* expected = nullptr, bool call_argument = false,

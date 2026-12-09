@@ -68,7 +68,17 @@ public:
     // are not looked at. The #Pure check passes the functions of prebuilt
     // .nir modules; the optimizer, which sees the whole linked program,
     // passes nothing.
-    explicit PurityAnalysis(const IrProgram& program, std::function<bool(SymbolId)> opaque = {});
+    //
+    // The analysis leaves out values of immutable types: it does not follow
+    // them, and it takes a parameter or receiver of such a type as retained
+    // in an unknown way. `tracked`, when given, names classes whose values
+    // it follows even when they are immutable: a type that may hold one of
+    // them, through its parts, type arguments or a type parameter, is
+    // followed like a mutable one. The `using` check passes its resource
+    // classes, so that a call on an #Immutable resource is judged by what the
+    // callee does with it; every other user passes nothing.
+    explicit PurityAnalysis(const IrProgram& program, std::function<bool(SymbolId)> opaque = {},
+                            std::set<SymbolId> tracked = {});
 
     struct Impure {
         // Functions called on the way, outermost first, each with the span of
@@ -215,6 +225,9 @@ private:
     bool function_value_call(const IrNode& node) const;
     bool cannot_trap(const IrNode& node) const;
     bool immutable(const IrType& type) const;
+    // Whether the analysis leaves values of `type` out: immutable, and
+    // unable to hold a value of a tracked class.
+    bool untracked(const IrType& type) const;
     // The functions whose summaries a node applies, for the caller graph.
     void callees(const IrNode& node, std::vector<SymbolId>& out) const;
     // The constructor chain an allocation of `cls` runs besides `init`.
@@ -235,6 +248,8 @@ private:
     std::map<SymbolId, std::vector<const IrBody*>> bodies_;
     std::map<SymbolId, Summary> summaries_;
     mutable std::map<std::string, bool> immutable_;
+    std::set<SymbolId> tracked_;
+    mutable std::map<std::string, bool> untracked_;
     mutable std::map<SymbolId, bool> total_;
 };
 

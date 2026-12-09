@@ -31,15 +31,14 @@ import * from Std.Core.Unit;
 /// for a close (or its timeout) while the peer's further streams wait unaccepted and the peer gets no new stream
 /// credit. Over its life a connection takes at most `QuicConfig.stream_lifetime` streams (100,000): the pinned
 /// QUIC stack keeps about 0.3 KiB of a closed stream that had a receive side until the connection is closed.
-/// In 0.3.1 a `using` block does not accept a `QuicStream` (the compiler rejects `using` on a `Final`, `Immutable`
-/// class, a known compiler limit), so close a stream explicitly:
+/// A `using` block closes the stream however the block is left:
 ///
 /// ```neura
-/// last stream = connection.open(true)?;
-/// stream.write(strings.to_bytes("hi"))?;
-/// let _ = stream.finish()?;
-/// let answer = stream.read(16)?;
-/// stream.close()?;
+/// using (const stream = connection.open(true)?) {
+///     stream.write(strings.to_bytes("hi"))?;
+///     let _ = stream.finish()?;
+///     let answer = stream.read(16)?;
+/// }
 /// ```
 ///
 /// @see [Std.Net.Quic.QuicStream](https://github.com/libneura/neura/wiki/Stdlib-Net-Quic-QuicStream)

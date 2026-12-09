@@ -336,6 +336,7 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 - `typeof([A, B])` with types reports E0276 with its fix that writes `(A, B)`; with values it remains an array.
 - `match ()` reports E0204 and says a tuple has at least one element.
 - A template can write `pathLength` on the SVG elements that list it (`path`, `rect`, `circle`, `ellipse`, `line`, `polygon`, `polyline`); the parser refused its capital with `E0245`. The capitals an SVG attribute may have are those of the SVG attribute table, and `E0245` for another capitalization on an SVG element, such as `PathLength`, names the spelling to write. [HTML templates](docs/design/Html030.md)
+- A `using` block over a resource of an `#Immutable` class, such as `Std.Net.Quic.QuicStream`, was E0475 at the first call of one of its methods, although nothing left the block: the analysis behind the check does not follow immutable values, and took a call that received one as keeping it. The check now follows the values of every class a `using` binding can hold, and of the types that can hold one, so a call on an `#Immutable` resource is judged by what the callee does with it. The same change rejects a resource kept inside an enum whose payload is a type parameter, such as an `Optional<Resource>` stored in a global, which was accepted. [Diagnostic E0475](docs/diagnostics/E0475.md)
 
 ### Security
 

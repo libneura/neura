@@ -9,12 +9,14 @@ import Std.Crypto.Token.Jwk as jwk;
 import Std.Crypto.Token.Jws as jws;
 import Std.Core.Optional as optional;
 import Std.Core.Result as result;
+import Std.Digest.Sha256 as sha256;
 import Std.Text.Strings as strings;
 import Std.Net.Tls.Acme as acme;
 import Std.Core.Error as error;
 import Std.Test as test;
 
-// Std.Net.Tls.Acme: the challenge computations of RFC 8555, RFC 7638 and RFC 8737.
+// Std.Net.Tls.Acme: the challenge computations of RFC 8555, RFC 7638 and RFC 8737, and the client against
+// fake CAs.
 let AcmeTests = module (
     // RFC 7638 section 3.1: the RSA key of the example and its thumbprint.
     const RsaModulus: string = "0vx7agoebGcQSuuPiLJXZptN9nndrQmbXEps2aiAFbWhM78LhWx4cbbfAAtVT86zwu1RK7aPFFxuhDR1L6tSoc_BJECPebWKRXjBZCiFV4n3oknjhMstn64tZ_2W-5JsGY4Hc5n9yBXArwl93lqt7_RN5w6Cf0h4QyQ5v-65YGjQR0_FDW2QvzqY368QQMicAtaSqzs8KJZgnYb9c7d0zgdAZHzu6qMQvRL5hajrn1n91CbOpbISD08qNLyrdkt-bFTWhAI4vMQFh6WeZu0fM4lFd2NcRwr3XPksINHaQ-G_xBniIqbw0Ls1jF44-csFCur-kEgU8awapJzKnqDKgw";
@@ -22,22 +24,52 @@ let AcmeTests = module (
     // RFC 8555 section 8.4: the dns-01 challenge token of the example.
     const Token: string = "evaGxfADs6pSRb2LAv9IZf17Dt3juxGJ-PCt92wr-oA";
 
+    let failure_code = func(problem: error.Error) -> string => match (problem) {
+        error.Error.Custom(detail) => detail.code(),
+        _ => "",
+    };
+
+    let assert_code = func(code: string, outcome: result.Result<string>) {
+        test.assert_equal_string(code, failure_code(test.assert_err<string>(outcome)));
+    };
+
     export let test_rsa_thumbprint_rfc7638 = func {
-        test.assert_equal_string(RsaThumbprint, acme.rsa_thumbprint(RsaModulus, "AQAB"));
+        test.assert_equal_string(RsaThumbprint, test.assert_ok<string>(acme.rsa_thumbprint(RsaModulus, "AQAB")));
     };
 
     // Generated with python3 -I: base64.urlsafe_b64encode(hashlib.sha256(('{"crv":"P-256","kty":"EC","x":"%s",
     // "y":"%s"}' % (x, y)).encode()).digest()).rstrip(b"=") for the x and y below.
     export let test_ec_thumbprint = func {
-        test.assert_equal_string("oKIywvGUpTVTyxMQ3bwIIeQUudfr_CkLMjCE19ECD-U", acme.ec_thumbprint("P-256",
-            "f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEU", "x_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5a0"));
+        test.assert_equal_string("oKIywvGUpTVTyxMQ3bwIIeQUudfr_CkLMjCE19ECD-U", test.assert_ok<string>(acme.ec_thumbprint("P-256",
+            "f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEU", "x_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5a0")));
+    };
+
+    // SRV-14: the members are validated, so text cannot shape the hashed JSON (the audit's collision pair), and
+    // RSA integers are minimal and EC coordinates have the curve's length.
+    export let test_thumbprints_refuse_unvalidated_members = func {
+        assert_code("acme.key", acme.ec_thumbprint("P-256", "X\",\"y\":\"Y", "Z"));
+        assert_code("acme.key", acme.ec_thumbprint("P-256", "X", "Y\",\"y\":\"Z"));
+        assert_code("acme.key", acme.ec_thumbprint("P-256\"", X, Y));
+        assert_code("acme.key", acme.ec_thumbprint("P-192", X, Y));
+        assert_code("acme.key", acme.ec_thumbprint("P-256", "", Y));
+        assert_code("acme.key", acme.ec_thumbprint("P-256", X + "=", Y));
+        assert_code("acme.key", acme.ec_thumbprint("P-256", X31, Y));
+        assert_code("acme.key", acme.ec_thumbprint("P-384", X, Y));
+        test.assert_ok<string>(acme.ec_thumbprint("P-384", X384, Y384));
+        test.assert_ok<string>(acme.ec_thumbprint("P-521", X521, Y521));
+        assert_code("acme.key", acme.rsa_thumbprint(RsaModulus, ""));
+        assert_code("acme.key", acme.rsa_thumbprint(RsaModulus, "AQAB=="));
+        assert_code("acme.key", acme.rsa_thumbprint(RsaModulus, "AQAB\",\"x\":\"1"));
+        // [0, 1, 0, 1] and a modulus with a leading zero octet.
+        assert_code("acme.key", acme.rsa_thumbprint(RsaModulus, "AAEAAQ"));
+        assert_code("acme.key", acme.rsa_thumbprint("AA" + RsaModulus, "AQAB"));
+        assert_code("acme.key", acme.rsa_thumbprint(base64.encode_url_unpadded(rsa_modulus(true)), "AQAB"));
     };
 
     export let test_key_authorization_and_http01 = func {
         last ka = test.assert_ok<string>(acme.key_authorization(Token, RsaThumbprint));
         test.assert_equal_string(Token + "." + RsaThumbprint, ka);
         last client = new acme.AcmeClient("https://ca.example/directory", RsaThumbprint);
-        test.assert_equal_string(ka, test.assert_ok<string>(client.key_authorization_for(Token)));
         test.assert_equal_string("AcmeClient(https://ca.example/directory)", client.to_string());
         test.assert_equal_string("/.well-known/acme-challenge/" + Token, test.assert_ok<string>(acme.http01_path(Token)));
     };
@@ -47,7 +79,7 @@ let AcmeTests = module (
     // list(bytes([4, 32]) + hashlib.sha256(ka.encode()).digest()).
     export let test_dns01_and_tls_alpn01 = func {
         last ka = test.assert_ok<string>(acme.key_authorization(Token, RsaThumbprint));
-        test.assert_equal_string("_acme-challenge.www.example.org", acme.dns01_record_name("www.example.org"));
+        test.assert_equal_string("_acme-challenge.www.example.org", test.assert_ok<string>(acme.dns01_record_name("www.example.org")));
         test.assert_equal_string("ZTRx1Ckl1-tM05o5zaizTTA0yUy5AGereMgSNWC6Ll8", acme.dns01_txt_value(ka));
         last expected: uint8[list] = new([4, 32, 101, 52, 113, 212, 41, 37, 215, 235, 76, 211, 154, 57, 205, 168, 179,
             77, 48, 52, 201, 76, 185, 0, 103, 171, 120, 200, 18, 53, 96, 186, 46, 95]);
@@ -61,6 +93,24 @@ let AcmeTests = module (
         test.assert_equal_string("acme-tls/1", acme.AcmeTlsAlpn);
     };
 
+    // SRV-15: RFC 8555 section 8.4 puts the record of a wildcard identifier at the base domain, and the name
+    // must be a host name.
+    export let test_dns01_record_name_strips_wildcard_and_validates = func {
+        test.assert_equal_string("_acme-challenge.example.com", test.assert_ok<string>(acme.dns01_record_name("*.example.com")));
+        test.assert_equal_string("_acme-challenge.Example.COM", test.assert_ok<string>(acme.dns01_record_name("Example.COM")));
+        last long_label = strings.repeat("a", 300);
+        last label_60 = strings.repeat("b", 60);
+        for (let bad in ["", "*.", "*", "a..b", ".example.com", "example.com.", "ex ample.com", "-a.example.com",
+            "a-.example.com", "_x.example.com", "*.*.example.com", "a.*.example.com", "example.com\n", "x\"y.com"]) {
+            assert_code("acme.identifier", acme.dns01_record_name(bad));
+        }
+        assert_code("acme.identifier", acme.dns01_record_name(long_label + ".example.com"));
+        assert_code("acme.identifier", acme.dns01_record_name("*." + long_label));
+        assert_code("acme.identifier", acme.dns01_record_name(strings.repeat(long_label + ".", 1000) + "com"));
+        // 4 labels of 60 bytes and "com": 247 bytes, a host name, but the record name would have 263.
+        assert_code("acme.identifier", acme.dns01_record_name(strings.repeat(label_60 + ".", 4) + "com"));
+    };
+
     export let test_challenge_type_names = func {
         test.assert_equal_string("http-01", acme.type_name(acme.ChallengeType.Http01));
         test.assert_equal_string("dns-01", acme.type_name(acme.ChallengeType.Dns01));
@@ -69,12 +119,7 @@ let AcmeTests = module (
 
     export let test_tokens_must_be_base64url = func {
         for (let bad in ["", "a.b", "a+b", "a/b", "abc="]) {
-            last failure = test.assert_err<string>(acme.key_authorization(bad, RsaThumbprint));
-            last code = match (failure) {
-                error.Error.Custom(detail) => detail.code(),
-                _ => "",
-            };
-            test.assert_equal_string("acme.token", code);
+            assert_code("acme.token", acme.key_authorization(bad, RsaThumbprint));
         }
         test.assert_err<string>(acme.http01_path("../etc"));
     };
@@ -83,6 +128,13 @@ let AcmeTests = module (
     const X: string = "axfR8uEsQkf4vOblY6RA8ncDfYEt6zOg9KE5RdiYwpY";
     const Y: string = "T-NC4v4af5uO5-tKfA-eFivOM1drMV7Oy7ZAaDe_UfU";
     const AccountJwk: string = "{\"kty\":\"EC\",\"crv\":\"P-256\",\"x\":\"" + X + "\",\"y\":\"" + Y + "\"}";
+    // Generated with python3 -I: base64.urlsafe_b64encode(bytes([1] * n)).rstrip(b"=") for n = 31, 48 and 66,
+    // and bytes([2] * n) for n = 48 and 66.
+    const X31: string = "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQ";
+    const X384: string = "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEB";
+    const Y384: string = "AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIC";
+    const X521: string = "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEB";
+    const Y521: string = "AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIC";
 
     let signing_key = func -> ecdsa.EcPrivateKey {
         last scalar: uint8[list] = new;
@@ -97,6 +149,8 @@ let AcmeTests = module (
         last signer = new ecdsa.EcdsaSigner(signing_key(), algorithm.Algorithm.Sha256);
         return result.Result<uint8[list]>.Ok(signer.sign_raw(input));
     };
+
+    let account_thumbprint = func -> string => test.assert_ok<string>(acme.ec_thumbprint("P-256", X, Y));
 
     let member = func(object: (string, json.JsonValue)[list], name: string) -> string {
         match (json.member(object, name)) {
@@ -141,11 +195,37 @@ let AcmeTests = module (
         return result.Result<http.Response>.Ok(new http.Response(status, headers, strings.to_bytes(body)));
     };
 
+    let directory = func -> result.Result<http.Response> => response(200, "", "", "{\"newNonce\":\"" + Origin
+        + "/nonce\",\"newAccount\":\"" + Origin + "/account\",\"newOrder\":\"" + Origin + "/order\"}");
+
+    let identifiers_json = func(names: string[list]) -> string {
+        let text = "[";
+        for (let i in 0 .. names.length) {
+            text += (if (i == 0) "" else ",") + "{\"type\":\"dns\",\"value\":\"" + names[i] + "\"}";
+        }
+        return text + "]";
+    };
+
+    let order_json = func(status: string, names: string[list], authorizations: string[list]) -> string {
+        let urls = "[";
+        for (let i in 0 .. authorizations.length) {
+            urls += (if (i == 0) "" else ",") + "\"" + Origin + authorizations[i] + "\"";
+        }
+        return "{\"status\":\"" + status + "\",\"identifiers\":" + identifiers_json(names) + ",\"authorizations\":"
+            + urls + "],\"finalize\":\"" + Origin + "/finalize/1\",\"certificate\":\"" + Origin + "/cert/1\"}";
+    };
+
+    let authorization_json = func(name: string, wildcard: bool, challenge: string, token: string) -> string =>
+        "{\"identifier\":{\"type\":\"dns\",\"value\":\"" + name + "\"},\"status\":\"pending\",\"wildcard\":"
+        + wildcard.to_string() + ",\"challenges\":[{\"type\":\"http-01\",\"url\":\"" + Origin + challenge
+        + "\",\"token\":\"" + token + "\",\"status\":\"pending\"}]}";
+
+    // The CA of the signed end-to-end test: it checks every JWS with the account key.
     let TestAuthority = class implements http.Transport (
         let calls: int = 0;
         let nonce: string = "bm9uY2Uw";
         export let down: bool = false;
-        export let wrong_chain: bool = false;
+        export let order_status: string = "pending";
 
         export let fetch = func(request: http.ClientRequest) -> result.Result<http.Response> {
             calls++;
@@ -154,8 +234,7 @@ let AcmeTests = module (
             }
             if (request.method == "GET") {
                 test.assert_equal_string(Origin + "/directory", request.url);
-                return response(200, "", "", "{\"newNonce\":\"" + Origin + "/nonce\",\"newAccount\":\""
-                    + Origin + "/account\",\"newOrder\":\"" + Origin + "/order\"}");
+                return directory();
             }
             if (request.method == "HEAD") {
                 test.assert_equal_string(Origin + "/nonce", request.url);
@@ -184,50 +263,621 @@ let AcmeTests = module (
                 return response(201, "/account/1", nonce, "{}");
             }
             test.assert_equal_string(Origin + "/account/1", member(header, "kid"));
+            last order = order_json(order_status, new(["example.test"]), new(["/authz/1"]));
             if (request.url == (Origin + "/order")) {
                 test.assert(body.contains("example.test"));
-                return response(201, "/order/1", nonce, "{}");
+                return response(201, "/order/1", nonce, order);
+            }
+            if (request.url == (Origin + "/authz/1")) {
+                test.assert_equal_string("", body);
+                return response(200, "", nonce, authorization_json("example.test", false, "/challenge/1", Token));
             }
             if (request.url == (Origin + "/challenge/1")) {
                 test.assert_equal_string("{}", body);
+                order_status = "ready";
                 return response(200, "", nonce, "{\"status\":\"processing\"}");
             }
             if (request.url == (Origin + "/order/1")) {
                 test.assert_equal_string("", body);
-                return response(200, "", nonce, "{\"finalize\":\"" + Origin + "/finalize/1\"}");
+                return response(200, "", nonce, order);
             }
             if (request.url == (Origin + "/finalize/1")) {
                 test.assert_equal_string(vectors.Csr, member(fields(body), "csr"));
+                order_status = "valid";
                 return response(200, "", nonce, "{\"status\":\"valid\"}");
             }
             test.assert_equal_string(Origin + "/cert/1", request.url);
             test.assert_equal_string("", body);
-            return response(200, "", nonce, if (wrong_chain) "unexpected text" else vectors.Leaf);
+            return response(200, "", nonce, SingleNameLeaf + Intermediate);
         };
     );
-
-    let failure_code = func(problem: error.Error) -> string => match (problem) {
-        error.Error.Custom(detail) => detail.code(),
-        _ => "",
-    };
 
     export let test_signed_account_order_challenge_finalize_and_download = func {
         last authority = new TestAuthority();
         last signer = new acme.AccountSigner("ES256", AccountJwk, signing);
-        last client = new acme.AcmeClient(Origin + "/directory", acme.ec_thumbprint("P-256", X, Y), authority, signer);
+        last client = new acme.AcmeClient(Origin + "/directory", account_thumbprint(), authority, signer);
         test.assert_equal_string(Origin + "/account/1", test.assert_ok<string>(client.register_account(new, true)));
         last order = test.assert_ok<string>(client.new_order(new(["example.test"])));
         test.assert_equal_string(Origin + "/order/1", order);
+        test.assert_ok<string>(client.fetch_authorization(Origin + "/authz/1"));
+        test.assert_equal_string(test.assert_ok<string>(acme.key_authorization(Token, account_thumbprint())),
+            test.assert_ok<string>(client.key_authorization_for(Token)));
         test.assert_equal_string("{\"status\":\"processing\"}", test.assert_ok<string>(client.respond_to_challenge(Origin + "/challenge/1")));
         last csr = test.assert_ok<uint8[list]>(base64.decode_url_unpadded(vectors.Csr));
         test.assert_equal_string("{\"status\":\"valid\"}", test.assert_ok<string>(client.finalize(order, csr)));
-        test.assert(test.assert_ok<string>(client.download_certificate(Origin + "/cert/1")).contains("BEGIN CERTIFICATE"));
-        authority.wrong_chain = true;
-        test.assert_equal_string("acme.certificate", failure_code(test.assert_err<string>(client.download_certificate(Origin + "/cert/1"))));
-        test.assert_equal_string("acme.order", failure_code(test.assert_err<string>(client.new_order(new))));
-        test.assert_equal_string("acme.url", failure_code(test.assert_err<string>(client.respond_to_challenge("http://127.0.0.1/"))));
-        test.assert_equal_string("acme.csr", failure_code(test.assert_err<string>(client.finalize(order, new))));
+        test.assert_equal_string(SingleNameLeaf + Intermediate, test.assert_ok<string>(client.download_certificate(order)));
+        assert_code("acme.order", client.new_order(new));
+        assert_code("acme.url", client.fetch_resource("http://127.0.0.1/"));
+        assert_code("acme.csr", client.finalize(order, new));
         authority.down = true;
-        test.assert_equal_string("test.timeout", failure_code(test.assert_err<string>(client.register_account(new, true))));
+        assert_code("test.timeout", client.register_account(new, true));
     };
+
+    // A fake CA that answers each POST URL from a table and does not check signatures, for the client's checks
+    // of what the CA returns.
+    let Route = class (
+        export last url: string;
+        export last status: int;
+        export last location: string;
+        export last body: string;
+        export let raw: uint8[list] = new;
+
+        export let init = func(path: string, code: int, where: string, text: string) {
+            url = Origin + path;
+            status = code;
+            location = where;
+            body = text;
+        };
+    );
+
+    let ScriptedAuthority = class implements http.Transport (
+        let routes: Route[list] = new;
+        export let seen: string[list] = new;
+
+        export let route = func(path: string, status: int, location: string, body: string) {
+            last kept: Route[list] = new;
+            for (let known in routes) {
+                if (known.url != Origin + path) {
+                    kept.append(known);
+                }
+            }
+            kept.append(new Route(path, status, location, body));
+            routes = kept;
+        };
+
+        export let route_bytes = func(path: string, status: int, location: string, bytes: uint8[list]) {
+            route(path, status, location, "");
+            routes[routes.length - 1].raw = bytes;
+        };
+
+        export let posts = func(path: string) -> int {
+            let count = 0;
+            for (let url in seen) {
+                if (url == Origin + path) {
+                    count++;
+                }
+            }
+            return count;
+        };
+
+        export let fetch = func(request: http.ClientRequest) -> result.Result<http.Response> {
+            if (request.method == "GET") {
+                return directory();
+            }
+            if (request.method == "HEAD") {
+                return response(200, "", "bm9uY2U", "");
+            }
+            seen.append(request.url);
+            for (let known in routes) {
+                if (known.url == request.url && known.raw.length != 0) {
+                    last headers = new http.Headers();
+                    headers.add("Replay-Nonce", "bm9uY2U");
+                    if (known.location != "") {
+                        headers.add("Location", Origin + known.location);
+                    }
+                    return result.Result<http.Response>.Ok(new http.Response(known.status, headers, known.raw));
+                }
+                if (known.url == request.url) {
+                    return response(known.status, known.location, "bm9uY2U", known.body);
+                }
+            }
+            return response(404, "", "bm9uY2U", "{}");
+        };
+    );
+
+    let two_names = func -> string[list] => new(["example.test", "www.example.test"]);
+
+    let two_authorizations = func -> string[list] => new(["/authz/1", "/authz/2"]);
+
+    // An order for example.test and www.example.test, pending until the test says otherwise.
+    let ordered_authority = func -> ScriptedAuthority {
+        last ca = new ScriptedAuthority();
+        ca.route("/order", 201, "/order/1", order_json("pending", two_names(), two_authorizations()));
+        ca.route("/order/1", 200, "", order_json("pending", two_names(), two_authorizations()));
+        ca.route("/authz/1", 200, "", authorization_json("example.test", false, "/chall/1", "tok1"));
+        ca.route("/authz/2", 200, "", authorization_json("WWW.example.test", false, "/chall/2", "tok2"));
+        ca.route("/chall/1", 200, "", "{\"status\":\"processing\"}");
+        ca.route("/chall/2", 200, "", "{\"status\":\"processing\"}");
+        ca.route("/finalize/1", 200, "", "{\"status\":\"processing\"}");
+        ca.route("/cert/1", 200, "", Leaf + Intermediate + Root);
+        return ca;
+    };
+
+    let fixed_signer = func(alg: string, key: string, length: int) -> acme.AccountSigner {
+        return new acme.AccountSigner(alg, key, new func(input: uint8[list]) -> result.Result<uint8[list]> {
+            last out: uint8[list] = new;
+            for (let i in 0 .. length) {
+                out.append(1);
+            }
+            return result.Result<uint8[list]>.Ok(out);
+        });
+    };
+
+    let stub_client = func(ca: ScriptedAuthority) -> acme.AcmeClient => new acme.AcmeClient(Origin + "/directory",
+        account_thumbprint(), ca, fixed_signer("ES256", AccountJwk, 64), Origin + "/account/1");
+
+    let csr_bytes = func -> uint8[list] => test.assert_ok<uint8[list]>(base64.decode_url_unpadded(vectors.Csr));
+
+    // SRV-13: the order the server creates must hold exactly the requested identifiers; a requested name
+    // must be a host name.
+    export let test_new_order_compares_identifiers = func {
+        last wrong: string[list][list] = new([new(["other.example"]), new(["example.test"]), new(["example.test",
+            "www.example.test", "evil.test"]), new(["example.test", "example.test"]), new(["example.test", "*.www.example.test"])]);
+        for (let names in wrong) {
+            last ca = ordered_authority();
+            ca.route("/order", 201, "/order/1", order_json("pending", names, two_authorizations()));
+            assert_code("acme.order", stub_client(ca).new_order(two_names()));
+        }
+        last ca = ordered_authority();
+        ca.route("/order", 201, "/order/1", "{\"status\":\"pending\",\"identifiers\":[{\"type\":\"ip\",\"value\":"
+            + "\"example.test\"},{\"type\":\"dns\",\"value\":\"www.example.test\"}],\"authorizations\":[]}");
+        assert_code("acme.order", stub_client(ca).new_order(two_names()));
+        ca.route("/order", 201, "/order/1", "{\"status\":\"pending\",\"identifiers\":" + identifiers_json(two_names())
+            + ",\"authorizations\":[\"https://elsewhere.example/authz/1\"]}");
+        assert_code("acme.url", stub_client(ca).new_order(two_names()));
+        // A 1 MiB order body of junk is refused promptly.
+        ca.route("/order", 201, "/order/1", strings.repeat("junk line\n", 104857));
+        assert_code("acme.order", stub_client(ca).new_order(two_names()));
+        ca.route_bytes("/order", 201, "/order/1", new([123, 255, 125]));
+        assert_code("acme.response", stub_client(ca).new_order(two_names()));
+        // ASCII case is ignored.
+        ca.route("/order", 201, "/order/1", order_json("pending", new(["WWW.Example.Test", "example.TEST"]), two_authorizations()));
+        test.assert_equal_string(Origin + "/order/1", test.assert_ok<string>(stub_client(ca).new_order(two_names())));
+        // Requested names are checked before anything is sent.
+        last fresh = ordered_authority();
+        last client = stub_client(fresh);
+        last long_label = strings.repeat("a", 300);
+        last refused: string[list][list] = new([new([long_label + ".example.test"]), new([""]), new(["example.test."]),
+            new(["a\"b.test"]), new(["example.test", "EXAMPLE.test"])]);
+        for (let bad in refused) {
+            assert_code("acme.order", client.new_order(bad));
+        }
+        test.assert_equal<int>(0, fresh.seen.length);
+    };
+
+    // SRV-13: finalize requires an order this client placed whose status is ready.
+    export let test_finalize_requires_a_ready_order = func {
+        last ca = ordered_authority();
+        last client = stub_client(ca);
+        assert_code("acme.order", client.finalize(Origin + "/order/1", csr_bytes()));
+        last order = test.assert_ok<string>(client.new_order(two_names()));
+        for (let status in ["pending", "processing", "valid", "invalid"]) {
+            ca.route("/order/1", 200, "", order_json(status, two_names(), two_authorizations()));
+            assert_code("acme.order", client.finalize(order, csr_bytes()));
+        }
+        ca.route("/order/1", 200, "", order_json("ready", new(["example.test"]), two_authorizations()));
+        assert_code("acme.order", client.finalize(order, csr_bytes()));
+        test.assert_equal<int>(0, ca.posts("/finalize/1"));
+        ca.route("/order/1", 200, "", order_json("ready", two_names(), two_authorizations()));
+        test.assert_ok<string>(client.finalize(order, csr_bytes()));
+        test.assert_equal<int>(1, ca.posts("/finalize/1"));
+        // The answer to finalize is lost, but the server accepted the request: the order turns valid and the
+        // certificate can still be downloaded.
+        last lost = ordered_authority();
+        last retrying = stub_client(lost);
+        test.assert_ok<string>(retrying.new_order(two_names()));
+        lost.route("/order/1", 200, "", order_json("ready", two_names(), two_authorizations()));
+        lost.route("/finalize/1", 504, "", "{}");
+        assert_code("acme.response", retrying.finalize(order, csr_bytes()));
+        lost.route("/order/1", 200, "", order_json("valid", two_names(), two_authorizations()));
+        test.assert_equal_string(Leaf + Intermediate + Root, test.assert_ok<string>(retrying.download_certificate(order)));
+    };
+
+    // SRV-13: an authorization must be listed by an order this client placed and be for one of its identifiers.
+    export let test_authorizations_belong_to_the_order = func {
+        last ca = ordered_authority();
+        last client = stub_client(ca);
+        assert_code("acme.authorization", client.fetch_authorization(Origin + "/authz/1"));
+        test.assert_ok<string>(client.new_order(two_names()));
+        assert_code("acme.authorization", client.fetch_authorization(Origin + "/authz/3"));
+        test.assert_equal<int>(0, ca.posts("/authz/3"));
+        ca.route("/authz/1", 200, "", authorization_json("evil.test", false, "/chall/1", "tok1"));
+        assert_code("acme.authorization", client.fetch_authorization(Origin + "/authz/1"));
+        // A wildcard authorization stands for "*.example.test", which the order does not hold.
+        ca.route("/authz/1", 200, "", authorization_json("example.test", true, "/chall/1", "tok1"));
+        assert_code("acme.authorization", client.fetch_authorization(Origin + "/authz/1"));
+        ca.route("/authz/1", 200, "", "{\"identifier\":{\"type\":\"dns\",\"value\":\"example.test\"},\"challenges\":"
+            + "[{\"type\":\"http-01\",\"url\":\"https://elsewhere.example/chall/1\",\"token\":\"tok1\"}]}");
+        assert_code("acme.url", client.fetch_authorization(Origin + "/authz/1"));
+        ca.route("/authz/1", 200, "", authorization_json("example.test", false, "/chall/1", "../x"));
+        assert_code("acme.token", client.fetch_authorization(Origin + "/authz/1"));
+        assert_code("acme.challenge", client.key_authorization_for("tok1"));
+        ca.route("/authz/1", 200, "", authorization_json("example.test", false, "/chall/1", "tok1"));
+        test.assert_ok<string>(client.fetch_authorization(Origin + "/authz/1"));
+        test.assert_ok<string>(client.fetch_authorization(Origin + "/authz/2"));
+    };
+
+    // Challenge material and challenge responses only for challenges of an order this client placed.
+    export let test_challenges_only_for_own_orders = func {
+        last ca = ordered_authority();
+        last client = stub_client(ca);
+        assert_code("acme.challenge", client.respond_to_challenge(Origin + "/chall/1"));
+        assert_code("acme.challenge", client.key_authorization_for("tok1"));
+        test.assert_ok<string>(client.new_order(two_names()));
+        assert_code("acme.challenge", client.respond_to_challenge(Origin + "/chall/1"));
+        assert_code("acme.challenge", client.key_authorization_for("tok1"));
+        test.assert_equal<int>(0, ca.posts("/chall/1"));
+        test.assert_ok<string>(client.fetch_authorization(Origin + "/authz/1"));
+        test.assert_equal_string(test.assert_ok<string>(acme.key_authorization("tok1", account_thumbprint())),
+            test.assert_ok<string>(client.key_authorization_for("tok1")));
+        test.assert_ok<string>(client.respond_to_challenge(Origin + "/chall/1"));
+        assert_code("acme.challenge", client.key_authorization_for("tok2"));
+        assert_code("acme.challenge", client.respond_to_challenge(Origin + "/chall/2"));
+        // The server may return the same order again for the same names; what the client learned is kept. The
+        // same URL for other names is refused.
+        test.assert_equal_string(Origin + "/order/1", test.assert_ok<string>(client.new_order(new(["WWW.example.test", "example.test"]))));
+        test.assert_ok<string>(client.key_authorization_for("tok1"));
+        ca.route("/order", 201, "/order/1", order_json("pending", new(["other.test"]), new(["/authz/1"])));
+        assert_code("acme.order", client.new_order(new(["other.test"])));
+        // Another client object knows none of this client's orders.
+        assert_code("acme.challenge", stub_client(ca).key_authorization_for("tok1"));
+    };
+
+    // A client with a finalized order for example.test and www.example.test whose status is valid.
+    let finalized = func(ca: ScriptedAuthority) -> acme.AcmeClient {
+        last client = stub_client(ca);
+        test.assert_ok<string>(client.new_order(two_names()));
+        ca.route("/order/1", 200, "", order_json("ready", two_names(), two_authorizations()));
+        test.assert_ok<string>(client.finalize(Origin + "/order/1", csr_bytes()));
+        ca.route("/order/1", 200, "", order_json("valid", two_names(), two_authorizations()));
+        return client;
+    };
+
+    // SRV-7: the leaf carries the request's key and exactly the order's names, each certificate is issued and
+    // signed by the next, and only the certificate blocks come back.
+    export let test_download_checks_the_chain = func {
+        last ca = ordered_authority();
+        last client = finalized(ca);
+        last order = Origin + "/order/1";
+        test.assert_equal_string(Leaf + Intermediate + Root, test.assert_ok<string>(client.download_certificate(order)));
+        ca.route("/cert/1", 200, "", "junk before\n" + Leaf + "between\n" + Intermediate + "-----BEGIN PRIVATE KEY-----\n"
+            + "AAAA\n-----END PRIVATE KEY-----\ntrailing junk\n");
+        test.assert_equal_string(Leaf + Intermediate, test.assert_ok<string>(client.download_certificate(order)));
+        ca.route("/cert/1", 200, "", Leaf);
+        test.assert_equal_string(Leaf, test.assert_ok<string>(client.download_certificate(order)));
+        // An RSA-2048 intermediate under a P-384 root.
+        ca.route("/cert/1", 200, "", RsaIssuedLeaf + RsaIntermediate + P384Root);
+        test.assert_equal_string(RsaIssuedLeaf + RsaIntermediate + P384Root, test.assert_ok<string>(client.download_certificate(order)));
+        ca.route("/cert/1", 200, "", RsaIssuedLeaf + RsaIntermediate + Root);
+        assert_code("acme.certificate", client.download_certificate(order));
+        // Bodies that are not UTF-8: bytes 0xff and a bare DER certificate.
+        ca.route_bytes("/cert/1", 200, "", new([255, 254, 10, 255]));
+        assert_code("acme.response", client.download_certificate(order));
+        ca.route_bytes("/cert/1", 200, "", test.assert_ok<uint8[list]>(base64.decode_url_unpadded(vectors.Csr)));
+        assert_code("acme.response", client.download_certificate(order));
+        for (let chain in [OtherKeyLeaf + Intermediate, ExtraNameLeaf + Intermediate, MissingNameLeaf + Intermediate,
+            CaLeaf + Intermediate, IpNameLeaf + Intermediate, vectors.Leaf,
+            "junk before\n" + vectors.Root + "trailing junk\n", Leaf + Root + Intermediate, Leaf + Impostor,
+            Intermediate + Leaf, Leaf + Intermediate + Intermediate, Leaf + vectors.Root, "no certificate", "",
+            "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n", strings.repeat(Leaf, 1000),
+            strings.repeat("junk line\n", 104857)]) {
+            ca.route("/cert/1", 200, "", chain);
+            assert_code("acme.certificate", client.download_certificate(order));
+        }
+    };
+
+    export let test_download_needs_a_finalized_valid_order = func {
+        last ca = ordered_authority();
+        last client = stub_client(ca);
+        assert_code("acme.order", client.download_certificate(Origin + "/order/1"));
+        test.assert_ok<string>(client.new_order(two_names()));
+        assert_code("acme.order", client.download_certificate(Origin + "/order/1"));
+        last ready = finalized(ordered_authority());
+        test.assert_equal<int>(0, ca.posts("/cert/1"));
+        ca.route("/order/1", 200, "", order_json("processing", two_names(), two_authorizations()));
+        assert_code("acme.order", client.download_certificate(Origin + "/order/1"));
+        test.assert_ok<string>(ready.download_certificate(Origin + "/order/1"));
+    };
+
+    // A wildcard order: the authorization names the base domain with wildcard true (RFC 8555 section 7.1.4),
+    // and the leaf names "*.example.test".
+    export let test_wildcard_order = func {
+        last ca = new ScriptedAuthority();
+        last names: string[list] = new(["*.example.test"]);
+        ca.route("/order", 201, "/order/1", order_json("pending", names, new(["/authz/1"])));
+        ca.route("/authz/1", 200, "", authorization_json("example.test", true, "/chall/1", "tok1"));
+        ca.route("/order/1", 200, "", order_json("ready", names, new(["/authz/1"])));
+        ca.route("/finalize/1", 200, "", "{}");
+        ca.route("/cert/1", 200, "", WildcardLeaf + Intermediate);
+        last client = stub_client(ca);
+        test.assert_ok<string>(client.new_order(names));
+        test.assert_ok<string>(client.fetch_authorization(Origin + "/authz/1"));
+        test.assert_ok<string>(client.key_authorization_for("tok1"));
+        test.assert_ok<string>(client.finalize(Origin + "/order/1", csr_bytes()));
+        ca.route("/order/1", 200, "", order_json("valid", names, new(["/authz/1"])));
+        test.assert_equal_string(WildcardLeaf + Intermediate, test.assert_ok<string>(client.download_certificate(Origin + "/order/1")));
+        ca.route("/cert/1", 200, "", Leaf + Intermediate);
+        assert_code("acme.certificate", client.download_certificate(Origin + "/order/1"));
+    };
+
+    // The thumbprint of an RSA JWK computed by hand, so a client can be built for a key the library refuses.
+    let rsa_jwk_thumbprint = func(n: string) -> string =>
+        base64.encode_url_unpadded(sha256.of(strings.to_bytes("{\"e\":\"AQAB\",\"kty\":\"RSA\",\"n\":\"" + n + "\"}")));
+
+    let rsa_modulus = func(leading_zero: bool) -> uint8[list] {
+        last bytes: uint8[list] = new;
+        if (leading_zero) {
+            bytes.append(0);
+        }
+        for (let i in 0 .. 256) {
+            bytes.append(197);
+        }
+        return bytes;
+    };
+
+    let signer_client = func(ca: ScriptedAuthority, thumbprint: string, signer: acme.AccountSigner) -> acme.AcmeClient =>
+        new acme.AcmeClient(Origin + "/directory", thumbprint, ca, signer, Origin + "/account/1");
+
+    // SRV-16: raw JOSE signatures have the algorithm's length (RFC 7518 section 3.4 and RFC 8017 section 8.2.1)
+    // and RSA members are minimal; a wrong one is refused before anything is sent.
+    export let test_signature_lengths_and_minimal_rsa_members = func {
+        last p384 = "{\"kty\":\"EC\",\"crv\":\"P-384\",\"x\":\"" + X384 + "\",\"y\":\"" + Y384 + "\"}";
+        last p521 = "{\"kty\":\"EC\",\"crv\":\"P-521\",\"x\":\"" + X521 + "\",\"y\":\"" + Y521 + "\"}";
+        last cases: (string, string, int, bool)[list] = new([
+            ("ES256", AccountJwk, 64, true), ("ES256", AccountJwk, 63, false), ("ES256", AccountJwk, 70, false),
+            ("ES256", AccountJwk, 0, false), ("ES384", p384, 96, true), ("ES384", p384, 64, false),
+            ("ES512", p521, 132, true), ("ES512", p521, 131, false)
+        ]);
+        for (let item in cases) {
+            const (alg, key, length, accepted) = item;
+            last ca = ordered_authority();
+            ca.route("/order/1", 200, "", "{}");
+            last jwk_fields = fields(key);
+            last thumbprint = test.assert_ok<string>(acme.ec_thumbprint(member(jwk_fields, "crv"), member(jwk_fields, "x"),
+                member(jwk_fields, "y")));
+            last outcome = signer_client(ca, thumbprint, fixed_signer(alg, key, length)).fetch_resource(Origin + "/order/1");
+            if (accepted) {
+                test.assert_ok<string>(outcome);
+                test.assert_equal<int>(1, ca.seen.length);
+            } else {
+                assert_code("acme.signature", outcome);
+                test.assert_equal<int>(0, ca.seen.length);
+            }
+        }
+        last good_n = base64.encode_url_unpadded(rsa_modulus(false));
+        last zero_n = base64.encode_url_unpadded(rsa_modulus(true));
+        for (let item in [(good_n, 256, true), (good_n, 255, false), (zero_n, 257, false), (zero_n, 256, false)]) {
+            const (n, length, accepted) = item;
+            last ca = ordered_authority();
+            ca.route("/order/1", 200, "", "{}");
+            last key = "{\"kty\":\"RSA\",\"n\":\"" + n + "\",\"e\":\"AQAB\"}";
+            last outcome = signer_client(ca, rsa_jwk_thumbprint(n), fixed_signer("RS256", key, length)).fetch_resource(Origin + "/order/1");
+            if (accepted) {
+                test.assert_ok<string>(outcome);
+            } else {
+                test.assert_equal<int>(0, ca.seen.length);
+                last code = failure_code(test.assert_err<string>(outcome));
+                test.assert(code == "acme.signature" || code == "acme.key");
+                if (n == zero_n) {
+                    test.assert_equal_string("acme.key", code);
+                }
+            }
+        }
+    };
+
+    // The client never follows a redirect and refuses a body above 1 MiB (checked_response); the client reads
+    // no Retry-After. These held before the audit fixes too.
+    export let test_redirects_and_oversized_bodies_are_refused = func {
+        last ca = ordered_authority();
+        last client = stub_client(ca);
+        ca.route("/order/1", 302, "/elsewhere", "{}");
+        assert_code("acme.response", client.fetch_resource(Origin + "/order/1"));
+        ca.route("/order/1", 301, "/elsewhere", "{}");
+        assert_code("acme.response", client.fetch_resource(Origin + "/order/1"));
+        test.assert_equal<int>(0, ca.posts("/elsewhere"));
+        ca.route("/order/1", 200, "", strings.repeat("x", 1048577));
+        assert_code("acme.response", client.fetch_resource(Origin + "/order/1"));
+        ca.route("/order/1", 200, "", strings.repeat("x", 1048576));
+        test.assert_ok<string>(client.fetch_resource(Origin + "/order/1"));
+    };
+
+    // Generated with OpenSSL 3.5 (P-256 keys, SHA-256 signatures, valid 2020-01-01 to 2035-01-01):
+    //   openssl req -new -key root.key -subj /CN=neura-acme-test-root; openssl x509 -req -signkey root.key
+    //     -set_serial 1 with basicConstraints=critical,CA:TRUE and keyUsage=critical,keyCertSign,cRLSign
+    //   Intermediate: CN=neura-acme-test-intermediate, serial 2, signed by the root, the same extensions;
+    //   Impostor: the intermediate's subject with another key, serial 3, signed by the root
+    //   Leaves: openssl x509 -req -in <vectors.Csr as PEM> -CA intermediate with
+    //     basicConstraints=critical,CA:FALSE, keyUsage=critical,digitalSignature and the subjectAltName below
+    //   Leaf: DNS:www.example.test, DNS:Example.TEST; OtherKeyLeaf: the same names for another key;
+    //   ExtraNameLeaf: plus DNS:evil.test; MissingNameLeaf: DNS:example.test only; CaLeaf: CA:TRUE;
+    //   IpNameLeaf: plus IP:127.0.0.1; WildcardLeaf: DNS:*.example.test
+
+    const Root: string = "-----BEGIN CERTIFICATE-----\n"
+        + "MIIBbzCCARWgAwIBAgIBATAKBggqhkjOPQQDAjAfMR0wGwYDVQQDDBRuZXVyYS1h\n"
+        + "Y21lLXRlc3Qtcm9vdDAeFw0yMDAxMDEwMDAwMDBaFw0zNTAxMDEwMDAwMDBaMB8x\n"
+        + "HTAbBgNVBAMMFG5ldXJhLWFjbWUtdGVzdC1yb290MFkwEwYHKoZIzj0CAQYIKoZI\n"
+        + "zj0DAQcDQgAEzvwbgHciNpcoqoPAyIJS0xCTuRo18U0pYqRH4THGzveOyy3ivYRe\n"
+        + "3Ukd+mWYsP/qw2enQuDSzBc1YWvhJy80DKNCMEAwDwYDVR0TAQH/BAUwAwEB/zAO\n"
+        + "BgNVHQ8BAf8EBAMCAQYwHQYDVR0OBBYEFPsbIO+ctCQmRlUepVg8Qz0FS/qtMAoG\n"
+        + "CCqGSM49BAMCA0gAMEUCIQDrLQgMxbsj2Ows4lL96kK/vvbt69fJ9SU4qLFzz+jy\n"
+        + "lgIgbBDyHW2MlP+64SgfTtuxdCfvjCnqOGK0l10f7/Uf3+o=\n"
+        + "-----END CERTIFICATE-----\n";
+
+    const Intermediate: string = "-----BEGIN CERTIFICATE-----\n"
+        + "MIIBmDCCAT6gAwIBAgIBAjAKBggqhkjOPQQDAjAfMR0wGwYDVQQDDBRuZXVyYS1h\n"
+        + "Y21lLXRlc3Qtcm9vdDAeFw0yMDAxMDEwMDAwMDBaFw0zNTAxMDEwMDAwMDBaMCcx\n"
+        + "JTAjBgNVBAMMHG5ldXJhLWFjbWUtdGVzdC1pbnRlcm1lZGlhdGUwWTATBgcqhkjO\n"
+        + "PQIBBggqhkjOPQMBBwNCAAQr99ojUAvNVUX9iJbRyuyiaArTMqfMNw0ZqgA6E4kE\n"
+        + "qhv+JcLg0uwTqtPHpbLzvxCKuIZhTjcGJoHZ5x6H6zHAo2MwYTAPBgNVHRMBAf8E\n"
+        + "BTADAQH/MA4GA1UdDwEB/wQEAwIBBjAdBgNVHQ4EFgQUpMJ/ItYRDnTOFutE+ml1\n"
+        + "Qd/4Ih0wHwYDVR0jBBgwFoAU+xsg75y0JCZGVR6lWDxDPQVL+q0wCgYIKoZIzj0E\n"
+        + "AwIDSAAwRQIhAIWUMRgC3JQZeTV1jT/jFvWRMy+tVtwdX/oDOgFF0ORkAiAKEfow\n"
+        + "mgdxHsnLoykmbr8hu4xAe40K39SorH0NwK6eKg==\n"
+        + "-----END CERTIFICATE-----\n";
+
+    const Impostor: string = "-----BEGIN CERTIFICATE-----\n"
+        + "MIIBmTCCAT6gAwIBAgIBAzAKBggqhkjOPQQDAjAfMR0wGwYDVQQDDBRuZXVyYS1h\n"
+        + "Y21lLXRlc3Qtcm9vdDAeFw0yMDAxMDEwMDAwMDBaFw0zNTAxMDEwMDAwMDBaMCcx\n"
+        + "JTAjBgNVBAMMHG5ldXJhLWFjbWUtdGVzdC1pbnRlcm1lZGlhdGUwWTATBgcqhkjO\n"
+        + "PQIBBggqhkjOPQMBBwNCAASn5B6JoMFhBuKVFjBBcerJ11Lbttx40AZARbQ8WmHY\n"
+        + "yUpVgVFn7sKTw0+zN/Aq1ATFXFEdWrGt+UHzX3OrEUipo2MwYTAPBgNVHRMBAf8E\n"
+        + "BTADAQH/MA4GA1UdDwEB/wQEAwIBBjAdBgNVHQ4EFgQUsSA3sLzmh+PtgfSA/UR/\n"
+        + "itUe7j8wHwYDVR0jBBgwFoAU+xsg75y0JCZGVR6lWDxDPQVL+q0wCgYIKoZIzj0E\n"
+        + "AwIDSQAwRgIhAIj3Tp0AJRkOAAiyTaUkR9UA/RhCYqNWFxxgPtOwOWxyAiEAuXQ7\n"
+        + "Q2u0r8l92bleGTotKNiB/mPCYZ4xnNp7axsCkgc=\n"
+        + "-----END CERTIFICATE-----\n";
+
+    const Leaf: string = "-----BEGIN CERTIFICATE-----\n"
+        + "MIIBxTCCAWqgAwIBAgIBCjAKBggqhkjOPQQDAjAnMSUwIwYDVQQDDBxuZXVyYS1h\n"
+        + "Y21lLXRlc3QtaW50ZXJtZWRpYXRlMB4XDTIwMDEwMTAwMDAwMFoXDTM1MDEwMTAw\n"
+        + "MDAwMFowITEfMB0GA1UEAwwWbmV1cmEtc3BpZmZlLXRlc3QtbGVhZjBZMBMGByqG\n"
+        + "SM49AgEGCCqGSM49AwEHA0IABOcSwXhpDPMfInceqiAuzr3QxcXYoNiB+tVPbR7X\n"
+        + "j6SEDXcRLJ3tsTEzTrzUOknsuV1ehhmg5eIGaaRYqTdUsvGjgYwwgYkwDAYDVR0T\n"
+        + "AQH/BAIwADAOBgNVHQ8BAf8EBAMCB4AwKQYDVR0RBCIwIIIQd3d3LmV4YW1wbGUu\n"
+        + "dGVzdIIMRXhhbXBsZS5URVNUMB0GA1UdDgQWBBTOdZsf0mYiq4udw3wQyLVqHMiT\n"
+        + "3DAfBgNVHSMEGDAWgBSkwn8i1hEOdM4W60T6aXVB3/giHTAKBggqhkjOPQQDAgNJ\n"
+        + "ADBGAiEAvMyaAmC+sUz1mV36In1IK2gEFQN39yLE/dgUh88dCPwCIQCI8aABCZ5f\n"
+        + "VeK1R2SqPeOTtchfvxaNZI/ArJmNsTSP3g==\n"
+        + "-----END CERTIFICATE-----\n";
+
+    const OtherKeyLeaf: string = "-----BEGIN CERTIFICATE-----\n"
+        + "MIIBtDCCAVmgAwIBAgIBCzAKBggqhkjOPQQDAjAnMSUwIwYDVQQDDBxuZXVyYS1h\n"
+        + "Y21lLXRlc3QtaW50ZXJtZWRpYXRlMB4XDTIwMDEwMTAwMDAwMFoXDTM1MDEwMTAw\n"
+        + "MDAwMFowEDEOMAwGA1UEAwwFb3RoZXIwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNC\n"
+        + "AAREeZiDOpmYdOlq26mBXynGGxXwuuwHkOC2qtTVIXcw5/zEvdqMqkmWgfQCkCN7\n"
+        + "DVrClZZneKIEU0jfzOOiAXjPo4GMMIGJMAwGA1UdEwEB/wQCMAAwDgYDVR0PAQH/\n"
+        + "BAQDAgeAMCkGA1UdEQQiMCCCEHd3dy5leGFtcGxlLnRlc3SCDGV4YW1wbGUudGVz\n"
+        + "dDAdBgNVHQ4EFgQUJdQfDyJGRH8pIHI/mT9lQZag3pcwHwYDVR0jBBgwFoAUpMJ/\n"
+        + "ItYRDnTOFutE+ml1Qd/4Ih0wCgYIKoZIzj0EAwIDSQAwRgIhALP0wPOAOP8JWtWa\n"
+        + "yYaFF4hiLy9Cm/1sKcxdI4TSdvIcAiEAlUNDMCq8fGE9f3yyv8vg0uYK42PBiN82\n"
+        + "1bRxC95aDCM=\n"
+        + "-----END CERTIFICATE-----\n";
+
+    const ExtraNameLeaf: string = "-----BEGIN CERTIFICATE-----\n"
+        + "MIIB0DCCAXWgAwIBAgIBDDAKBggqhkjOPQQDAjAnMSUwIwYDVQQDDBxuZXVyYS1h\n"
+        + "Y21lLXRlc3QtaW50ZXJtZWRpYXRlMB4XDTIwMDEwMTAwMDAwMFoXDTM1MDEwMTAw\n"
+        + "MDAwMFowITEfMB0GA1UEAwwWbmV1cmEtc3BpZmZlLXRlc3QtbGVhZjBZMBMGByqG\n"
+        + "SM49AgEGCCqGSM49AwEHA0IABOcSwXhpDPMfInceqiAuzr3QxcXYoNiB+tVPbR7X\n"
+        + "j6SEDXcRLJ3tsTEzTrzUOknsuV1ehhmg5eIGaaRYqTdUsvGjgZcwgZQwDAYDVR0T\n"
+        + "AQH/BAIwADAOBgNVHQ8BAf8EBAMCB4AwNAYDVR0RBC0wK4IQd3d3LmV4YW1wbGUu\n"
+        + "dGVzdIIMZXhhbXBsZS50ZXN0gglldmlsLnRlc3QwHQYDVR0OBBYEFM51mx/SZiKr\n"
+        + "i53DfBDItWocyJPcMB8GA1UdIwQYMBaAFKTCfyLWEQ50zhbrRPppdUHf+CIdMAoG\n"
+        + "CCqGSM49BAMCA0kAMEYCIQDgsiD3+XzV37TbwGpgykdQG+Mu4ZipgVlktK8ghkEp\n"
+        + "bQIhAMb8ULYsyMZcFvAg5FS8J5Comn15a5AIqHdqKQnZ4SXT\n"
+        + "-----END CERTIFICATE-----\n";
+
+    const MissingNameLeaf: string = "-----BEGIN CERTIFICATE-----\n"
+        + "MIIBsDCCAVagAwIBAgIBDTAKBggqhkjOPQQDAjAnMSUwIwYDVQQDDBxuZXVyYS1h\n"
+        + "Y21lLXRlc3QtaW50ZXJtZWRpYXRlMB4XDTIwMDEwMTAwMDAwMFoXDTM1MDEwMTAw\n"
+        + "MDAwMFowITEfMB0GA1UEAwwWbmV1cmEtc3BpZmZlLXRlc3QtbGVhZjBZMBMGByqG\n"
+        + "SM49AgEGCCqGSM49AwEHA0IABOcSwXhpDPMfInceqiAuzr3QxcXYoNiB+tVPbR7X\n"
+        + "j6SEDXcRLJ3tsTEzTrzUOknsuV1ehhmg5eIGaaRYqTdUsvGjeTB3MAwGA1UdEwEB\n"
+        + "/wQCMAAwDgYDVR0PAQH/BAQDAgeAMBcGA1UdEQQQMA6CDGV4YW1wbGUudGVzdDAd\n"
+        + "BgNVHQ4EFgQUznWbH9JmIquLncN8EMi1ahzIk9wwHwYDVR0jBBgwFoAUpMJ/ItYR\n"
+        + "DnTOFutE+ml1Qd/4Ih0wCgYIKoZIzj0EAwIDSAAwRQIgfbR0O4iMR5LlexVINKmD\n"
+        + "1fIAx/Cm/awM6ZC8LgBH95MCIQDVG/ZPUaOzy5HotTS3NWpuOf/Rj2I0dbUw8BaO\n"
+        + "Pu6ZMw==\n"
+        + "-----END CERTIFICATE-----\n";
+
+    const CaLeaf: string = "-----BEGIN CERTIFICATE-----\n"
+        + "MIIByDCCAW2gAwIBAgIBDjAKBggqhkjOPQQDAjAnMSUwIwYDVQQDDBxuZXVyYS1h\n"
+        + "Y21lLXRlc3QtaW50ZXJtZWRpYXRlMB4XDTIwMDEwMTAwMDAwMFoXDTM1MDEwMTAw\n"
+        + "MDAwMFowITEfMB0GA1UEAwwWbmV1cmEtc3BpZmZlLXRlc3QtbGVhZjBZMBMGByqG\n"
+        + "SM49AgEGCCqGSM49AwEHA0IABOcSwXhpDPMfInceqiAuzr3QxcXYoNiB+tVPbR7X\n"
+        + "j6SEDXcRLJ3tsTEzTrzUOknsuV1ehhmg5eIGaaRYqTdUsvGjgY8wgYwwDwYDVR0T\n"
+        + "AQH/BAUwAwEB/zAOBgNVHQ8BAf8EBAMCB4AwKQYDVR0RBCIwIIIQd3d3LmV4YW1w\n"
+        + "bGUudGVzdIIMZXhhbXBsZS50ZXN0MB0GA1UdDgQWBBTOdZsf0mYiq4udw3wQyLVq\n"
+        + "HMiT3DAfBgNVHSMEGDAWgBSkwn8i1hEOdM4W60T6aXVB3/giHTAKBggqhkjOPQQD\n"
+        + "AgNJADBGAiEA3wKI2zRE5D6pg+Ic15OOknxYoJYXtc8F4N7GVIHg058CIQDJou+u\n"
+        + "sNBL4m++9Cv5aOoImQXE3FYZXnFtpJkfXP1WFA==\n"
+        + "-----END CERTIFICATE-----\n";
+
+    const IpNameLeaf: string = "-----BEGIN CERTIFICATE-----\n"
+        + "MIIByjCCAXCgAwIBAgIBDzAKBggqhkjOPQQDAjAnMSUwIwYDVQQDDBxuZXVyYS1h\n"
+        + "Y21lLXRlc3QtaW50ZXJtZWRpYXRlMB4XDTIwMDEwMTAwMDAwMFoXDTM1MDEwMTAw\n"
+        + "MDAwMFowITEfMB0GA1UEAwwWbmV1cmEtc3BpZmZlLXRlc3QtbGVhZjBZMBMGByqG\n"
+        + "SM49AgEGCCqGSM49AwEHA0IABOcSwXhpDPMfInceqiAuzr3QxcXYoNiB+tVPbR7X\n"
+        + "j6SEDXcRLJ3tsTEzTrzUOknsuV1ehhmg5eIGaaRYqTdUsvGjgZIwgY8wDAYDVR0T\n"
+        + "AQH/BAIwADAOBgNVHQ8BAf8EBAMCB4AwLwYDVR0RBCgwJoIQd3d3LmV4YW1wbGUu\n"
+        + "dGVzdIIMZXhhbXBsZS50ZXN0hwR/AAABMB0GA1UdDgQWBBTOdZsf0mYiq4udw3wQ\n"
+        + "yLVqHMiT3DAfBgNVHSMEGDAWgBSkwn8i1hEOdM4W60T6aXVB3/giHTAKBggqhkjO\n"
+        + "PQQDAgNIADBFAiEA8rfY2usQdf6sQNQPDBh06BHbCIlzyWfndc9fMM1V5J0CIFNh\n"
+        + "ytth6OC4kzZjLiYhY+tHW/7X/VmA5LoKDE1sKuRh\n"
+        + "-----END CERTIFICATE-----\n";
+
+    const WildcardLeaf: string = "-----BEGIN CERTIFICATE-----\n"
+        + "MIIBsTCCAVigAwIBAgIBEDAKBggqhkjOPQQDAjAnMSUwIwYDVQQDDBxuZXVyYS1h\n"
+        + "Y21lLXRlc3QtaW50ZXJtZWRpYXRlMB4XDTIwMDEwMTAwMDAwMFoXDTM1MDEwMTAw\n"
+        + "MDAwMFowITEfMB0GA1UEAwwWbmV1cmEtc3BpZmZlLXRlc3QtbGVhZjBZMBMGByqG\n"
+        + "SM49AgEGCCqGSM49AwEHA0IABOcSwXhpDPMfInceqiAuzr3QxcXYoNiB+tVPbR7X\n"
+        + "j6SEDXcRLJ3tsTEzTrzUOknsuV1ehhmg5eIGaaRYqTdUsvGjezB5MAwGA1UdEwEB\n"
+        + "/wQCMAAwDgYDVR0PAQH/BAQDAgeAMBkGA1UdEQQSMBCCDiouZXhhbXBsZS50ZXN0\n"
+        + "MB0GA1UdDgQWBBTOdZsf0mYiq4udw3wQyLVqHMiT3DAfBgNVHSMEGDAWgBSkwn8i\n"
+        + "1hEOdM4W60T6aXVB3/giHTAKBggqhkjOPQQDAgNHADBEAiBSRQOkBfKdllD6LUBT\n"
+        + "BqA7Vwx+a5GTmdHLgnPp7n/OigIgINp9SQ+tM1I6MN1zirNxJ+tTHbUs76/zLSLa\n"
+        + "jTJqhQw=\n"
+        + "-----END CERTIFICATE-----\n";
+
+    // Generated with OpenSSL 3.5 as above: P384Root (CN=neura-acme-test-p384-root, serial 4, ecdsa-with-SHA384),
+    // RsaIntermediate (an RSA-2048 key, CN=neura-acme-test-rsa-intermediate, serial 5, signed by P384Root), and
+    // RsaIssuedLeaf (the names of Leaf, serial 17, sha256WithRSAEncryption by RsaIntermediate).
+    const RsaIssuedLeaf: string = "-----BEGIN CERTIFICATE-----\n"
+        + "MIICiTCCAXGgAwIBAgIBETANBgkqhkiG9w0BAQsFADArMSkwJwYDVQQDDCBuZXVy\n"
+        + "YS1hY21lLXRlc3QtcnNhLWludGVybWVkaWF0ZTAeFw0yMDAxMDEwMDAwMDBaFw0z\n"
+        + "NTAxMDEwMDAwMDBaMCExHzAdBgNVBAMMFm5ldXJhLXNwaWZmZS10ZXN0LWxlYWYw\n"
+        + "WTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAATnEsF4aQzzHyJ3HqogLs690MXF2KDY\n"
+        + "gfrVT20e14+khA13ESyd7bExM0681DpJ7LldXoYZoOXiBmmkWKk3VLLxo4GMMIGJ\n"
+        + "MAwGA1UdEwEB/wQCMAAwDgYDVR0PAQH/BAQDAgeAMCkGA1UdEQQiMCCCEHd3dy5l\n"
+        + "eGFtcGxlLnRlc3SCDEV4YW1wbGUuVEVTVDAdBgNVHQ4EFgQUznWbH9JmIquLncN8\n"
+        + "EMi1ahzIk9wwHwYDVR0jBBgwFoAUG19lIXZasMyAj4LaXwUfWGo8j3YwDQYJKoZI\n"
+        + "hvcNAQELBQADggEBAIgC8CRF6rY3L+QV0ulx+GSFKnrpev8EJg8sugAdmJH4xHaz\n"
+        + "z6O91p/KN+EDnARmiNlqsah1FBIqWWvMuPpVzIqCEczzJFfOUIj1sTLNO46nu25G\n"
+        + "slWWLjJbkR2wCdVvAlke41rSbIowo1vc2sapQmVOmiJ/TRZb0Pt6QP6g4SLuImEl\n"
+        + "/GWlcUDM5nKZsD/BYlFZwGD1Xnl06vYEIjUuMuBfgPUtgvjnCNy/fm+NPqlU44Is\n"
+        + "XwnTxezGLahrIqUzfsz7e4a6/bAJGtXMyH6Sy7ZYW+rqOl9ldCya/NPiR8L2SeL8\n"
+        + "pVXgqjyiEGJvPbdKvTHua2scg5Xqz/9q10e1yk8=\n"
+        + "-----END CERTIFICATE-----\n";
+
+    const RsaIntermediate: string = "-----BEGIN CERTIFICATE-----\n"
+        + "MIICjTCCAhKgAwIBAgIBBTAKBggqhkjOPQQDAzAkMSIwIAYDVQQDDBluZXVyYS1h\n"
+        + "Y21lLXRlc3QtcDM4NC1yb290MB4XDTIwMDEwMTAwMDAwMFoXDTM1MDEwMTAwMDAw\n"
+        + "MFowKzEpMCcGA1UEAwwgbmV1cmEtYWNtZS10ZXN0LXJzYS1pbnRlcm1lZGlhdGUw\n"
+        + "ggEiMA0GCSqGSIb3DQEBAQUAA4IBDwAwggEKAoIBAQCrqG8NzesHSq5k3RLNJ7WN\n"
+        + "G8MKKqW1ntfL8ryOtwzN0pI8rrlS748KgnPCzPUnDS7rfIdH5Qmy55dHobEEd5zu\n"
+        + "JEwuCuqQV//YZMTsa9Wta/8EHE6Q1+/B2n+6xh9PbUVVGomkn5Duh+pCuETzAF3i\n"
+        + "TYN9v1Pl/lFwYzyokIIPGoIwAsC7jrQ3BoGEulGIck0TFnS+/mqI+V3ubzOUOAPH\n"
+        + "B4TLaGp8HsQxT90DgrHTYtPmea1O7TGP4lC4G7bvfLogCUoPn1TCkuqhSTWT34wp\n"
+        + "uqMojTYUi4R03dGm/6KhH/ZQpfr3EdPN65fdakxztVzsK+wmsLsmtHOSO0L138BJ\n"
+        + "AgMBAAGjYzBhMA8GA1UdEwEB/wQFMAMBAf8wDgYDVR0PAQH/BAQDAgEGMB0GA1Ud\n"
+        + "DgQWBBQbX2UhdlqwzICPgtpfBR9YajyPdjAfBgNVHSMEGDAWgBQBGCsRsCWuKqjE\n"
+        + "aEH/sAdSILBVgjAKBggqhkjOPQQDAwNpADBmAjEA4tRV4ePpaeVJw3FoQV84+Q9+\n"
+        + "FSv+jhKNxsKj/U3867cZzJhLll6M5DoONDGzpuVoAjEApU+1kbKkM7kBniPtXssB\n"
+        + "YSFZBeZr+Nd8VPpknoJr2Z4xykEYzP0qffU0aDn+UHX3\n"
+        + "-----END CERTIFICATE-----\n";
+
+    const P384Root: string = "-----BEGIN CERTIFICATE-----\n"
+        + "MIIBtjCCATygAwIBAgIBBDAKBggqhkjOPQQDAzAkMSIwIAYDVQQDDBluZXVyYS1h\n"
+        + "Y21lLXRlc3QtcDM4NC1yb290MB4XDTIwMDEwMTAwMDAwMFoXDTM1MDEwMTAwMDAw\n"
+        + "MFowJDEiMCAGA1UEAwwZbmV1cmEtYWNtZS10ZXN0LXAzODQtcm9vdDB2MBAGByqG\n"
+        + "SM49AgEGBSuBBAAiA2IABKYkj0pI6b4G+LXw7MyNXttIvPigQVGuaVoSKXBpo546\n"
+        + "ADiPQpGvbendauUc1MvETJG1if9pBG0qzWEndmWYq9foAODhqtnAjpGB1iheieVw\n"
+        + "C0FRYmNbtqB4y2fz5kIW+6NCMEAwDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8E\n"
+        + "BAMCAQYwHQYDVR0OBBYEFAEYKxGwJa4qqMRoQf+wB1IgsFWCMAoGCCqGSM49BAMD\n"
+        + "A2gAMGUCMQCp5uWpH45F7E3VHvjjxufUCJkuOsLq3vpm5NFz5goP1rbtukMlV3YI\n"
+        + "GDgB3pi6gPMCMHQykFLntDe0PiKV8qg2y9abHJqsCYQL79hcloriYayphf4YAMK8\n"
+        + "FOsMDUpbEcCZVQ==\n"
+        + "-----END CERTIFICATE-----\n";
+
+    // The leaf of the one-name order of the signed test.
+    const SingleNameLeaf: string = MissingNameLeaf;
 );

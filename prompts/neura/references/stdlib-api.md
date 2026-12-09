@@ -11098,11 +11098,11 @@ export const MaxRecord: int = 65536
 export let ChallengeType = enum (Http01, Dns01, TlsAlpn01)
 export const AcmeTlsAlpn: string = "acme-tls/1"
 .Pure export let type_name = func(challenge: ChallengeType) -> string
-.NoDiscard export let rsa_thumbprint = func(modulus: string, exponent: string) -> string
-.NoDiscard export let ec_thumbprint = func(curve: string, x: string, y: string) -> string
+.NoDiscard export let rsa_thumbprint = func(modulus: string, exponent: string) -> Result<string>
+.NoDiscard export let ec_thumbprint = func(curve: string, x: string, y: string) -> Result<string>
 .NoDiscard export let key_authorization = func(token: string, thumbprint: string) -> Result<string>
 .NoDiscard export let http01_path = func(token: string) -> Result<string>
-.Pure export let dns01_record_name = func(domain: string) -> string
+.NoDiscard export let dns01_record_name = func(domain: string) -> Result<string>
 .NoDiscard export let dns01_txt_value = func(key_authorization: string) -> string
 .NoDiscard export let tls_alpn01_extension_value = func(key_authorization: string) -> uint8[list]
 .[Final, Since("0.3.1")] export let HttpsTransport = class implements http.Transport (
@@ -11113,6 +11113,18 @@ export const AcmeTlsAlpn: string = "acme-tls/1"
   export last public_jwk: string
   export last sign: func(uint8[list]) -> Result<uint8[list]>
   export let init = func(alg: string, jwk: string, sign_input: func(uint8[list]) -> Result<uint8[list]>)
+.[Final, NotThreadSafe] let OrderState = class (
+  export last url: string
+  export last names: string[list]
+  export last authorizations: string[list]
+  export let challenge_urls: string[list] = new
+  export let tokens: string[list] = new
+  export let request_key: uint8[list] = new
+  export let init = func(location: string, requested: string[list], authorization_urls: string[list])
+.[Final, NotThreadSafe] let AccountKey = class (
+  export last members: (string, json.JsonValue)[list]
+  export last signature_length: int
+  export let init = func(fields: (string, json.JsonValue)[list], length: int)
 .[Final, NotThreadSafe] export let AcmeClient = class (
   export last directory_url: string
   export last account_thumbprint: string
@@ -11121,9 +11133,10 @@ export const AcmeTlsAlpn: string = "acme-tls/1"
   .NoDiscard export let register_account = func(contacts: string[list], terms_agreed: bool) -> Result<string>
   .NoDiscard export let new_order = func(domains: string[list]) -> Result<string>
   .[NoDiscard, Since("0.3.1")] export let fetch_resource = func(url: string) -> Result<string>
+  .[NoDiscard, Since("0.3.1")] export let fetch_authorization = func(authorization_url: string) -> Result<string>
   .NoDiscard export let respond_to_challenge = func(challenge_url: string) -> Result<string>
   .NoDiscard export let finalize = func(order_url: string, csr_der: uint8[list]) -> Result<string>
-  .NoDiscard export let download_certificate = func(certificate_url: string) -> Result<string>
+  .NoDiscard export let download_certificate = func(order_url: string) -> Result<string>
   export override let to_string = func -> string
 ```
 

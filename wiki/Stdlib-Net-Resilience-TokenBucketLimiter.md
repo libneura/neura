@@ -18,23 +18,23 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **TokenBucketLimiter** · [`export const DefaultMaxKeys: int = 65536`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/token-bucket-limiter.nra#L26)
+- **TokenBucketLimiter** · [`export const DefaultMaxKeys: int = 65536`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/token-bucket-limiter.nra#L27)
   The most buckets a limiter keeps unless it is given another bound. Since 0.3.1.
-- **TokenBucketLimiter** · [`export let TokenBucketLimiter = class implements limiters.RateLimiter`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/token-bucket-limiter.nra#L62)
+- **TokenBucketLimiter** · [`export let TokenBucketLimiter = class implements limiters.RateLimiter`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/token-bucket-limiter.nra#L63)
   One token bucket per key. Tagged `.Final`, `.NotThreadSafe`.
-- **TokenBucketLimiter.TokenBucketLimiter** · [`export last max_keys: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/token-bucket-limiter.nra#L73)
+- **TokenBucketLimiter.TokenBucketLimiter** · [`export last max_keys: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/token-bucket-limiter.nra#L74)
   The most buckets kept. Since 0.3.1.
-- **TokenBucketLimiter.TokenBucketLimiter** · [`export let init = func(size: int, refill: int, refill_period: durations.Duration, source: Clock)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/token-bucket-limiter.nra#L84)
+- **TokenBucketLimiter.TokenBucketLimiter** · [`export let init = func(size: int, refill: int, refill_period: durations.Duration, source: Clock)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/token-bucket-limiter.nra#L85)
   A limiter whose buckets hold `size` tokens and gain `refill` tokens per `refill_period`, keeping at most `most` buckets (`DefaultMaxKeys` when omitted). The bucket arguments are checked as for `TokenBucket`; `most` below 1 traps with "invalid argument: max keys".
-- **TokenBucketLimiter.TokenBucketLimiter** · [`export let try_acquire = func(key: string, permits: int) -> Result<limiters.RateDecision>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/token-bucket-limiter.nra#L105)
+- **TokenBucketLimiter.TokenBucketLimiter** · [`export let try_acquire = func(key: string, permits: int) -> Result<limiters.RateDecision>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/token-bucket-limiter.nra#L106)
   Takes `permits` tokens from the key's bucket. Err only when the clock fails.
-- **TokenBucketLimiter.TokenBucketLimiter** · [`export let size = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/token-bucket-limiter.nra#L130)
+- **TokenBucketLimiter.TokenBucketLimiter** · [`export let size = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/token-bucket-limiter.nra#L131)
   The number of keys with a bucket.
-- **TokenBucketLimiter.TokenBucketLimiter** · [`export let forget = func(key: string) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/token-bucket-limiter.nra#L133)
+- **TokenBucketLimiter.TokenBucketLimiter** · [`export let forget = func(key: string) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/token-bucket-limiter.nra#L134)
   Drops the bucket of `key`; its next request starts full. Returns whether it had one.
-- **TokenBucketLimiter.TokenBucketLimiter** · [`export let clear = func`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/token-bucket-limiter.nra#L146)
+- **TokenBucketLimiter.TokenBucketLimiter** · [`export let clear = func`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/token-bucket-limiter.nra#L147)
   Drops every bucket.
-- **TokenBucketLimiter.TokenBucketLimiter** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/token-bucket-limiter.nra#L152)
+- **TokenBucketLimiter.TokenBucketLimiter** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/token-bucket-limiter.nra#L153)
   Text such as "TokenBucketLimiter(capacity 10, 2 keys)".
 <!-- END SOURCE API -->
 

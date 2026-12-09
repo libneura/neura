@@ -298,6 +298,7 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 - Under `--allow-fs=` path prefixes on Linux, macOS and other POSIX systems, a file service, a TLS, DTLS or DoQ credential file and `Fs.remove_tree` resolve the path once and then use what they resolved: they walk from the directory above the prefix with `openat` without following links, so a component replaced by a link after the check fails with `CapabilityDenied`. `Fs.remove_tree` removes a tree through directory descriptors with the new service `neura.fs.remove_tree` and never descends into a link; its error now reads `remove tree failed` with the path given. Windows still checks a path and then uses it. [NVM](docs/runtime/NVM.md)
 - `Std.Log.Logger` writes control characters, DEL, U+2028 and U+2029 in a logger name or message as `\uXXXX`, so a record stays one line. [Standard library](docs/lang/Stdlib.md)
 - `neura.app.log` refuses a field named `time_ms`, `level`, `request_id`, `message` or `truncated` with `InvalidInput`. [Server host](docs/runtime/ServerHost.md)
+- A PostgreSQL data exception (SQLSTATE class 22) is reported as `invalid data value` with its SQLSTATE and column, without the value. A `sslmode` weaker than `verify-full` is accepted only when the URL itself names only loopback hosts or socket directories and no `service`. [SQL](docs/runtime/Sql.md)
 
 ### Known limitations
 

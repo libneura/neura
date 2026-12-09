@@ -19,6 +19,7 @@
 #include "nvm/trace_file.hpp"
 #ifdef NEURA_HAS_SQL
 #include "sql/sql_engine.hpp"
+#include "sql/sql_providers.hpp"
 #endif
 
 #include <algorithm>
@@ -1859,6 +1860,64 @@ private:
 };
 
 } // namespace
+
+// A PostgreSQL data exception (class 22) quotes the value that failed in its
+// message; the error the program sees names the SQLSTATE and the column, and
+// not the value. Checked at the classification, without a server.
+NEURA_TEST(host, sql_postgres_data_exceptions_hide_the_value) {
+    const auto classify = [](std::string state, std::string message, std::string column = "") {
+        return sql::classify_postgres_error({std::move(state), std::move(message), "", std::move(column)});
+    };
+    for (const auto* state : {"22P02", "22007", "22003", "22001", "22008", "22023"}) {
+        const auto status = classify(state, "invalid input syntax for type uuid: \"secret-value\"");
+        check_equal(status.code, host_error::invalid_input, std::string(state) + " is InvalidInput");
+        check_equal(status.detail, "invalid data value (SQLSTATE " + std::string(state) + ")",
+                    std::string(state) + " names no value");
+    }
+    const auto named = classify("22001", "value too long for type character varying(3): \"secret\"", "code");
+    check_equal(named.detail, std::string("invalid data value for column code (SQLSTATE 22001)"), "with the column");
+    // The other classes keep their detail.
+    check_equal(sql::classify_postgres_error({"23505", "duplicate key", "users_email_key", ""}).detail,
+                std::string("users_email_key"), "a constraint's name");
+    check_equal(classify("42P01", "relation \"t\" does not exist").detail,
+                std::string("relation \"t\" does not exist"), "an undefined table");
+    check_equal(classify("40001", "could not serialize").code, host_error::serialization, "serialization");
+}
+
+// A PostgreSQL mode weaker than verify-full is accepted only when the URL
+// itself names only loopback hosts or socket directories: with no host, or
+// with a service, libpq would take the host from the environment or a
+// service file, which may be remote.
+NEURA_TEST(host, sql_postgres_weaker_tls_needs_a_named_loopback_host) {
+    if (!sql::postgres_available()) {
+        std::cout << "  (no PostgreSQL provider in this build: the URL check is not compiled)\n";
+        return;
+    }
+    const auto check_url = [](const std::string& url) {
+        sql::PoolConfig config;
+        config.name = "main";
+        config.url = url;
+        return sql::check_postgres_url(config);
+    };
+    for (const std::string url : {"postgresql://u@127.0.0.1/db?sslmode=disable", "postgresql://u@localhost/db?sslmode=require",
+                                  "postgresql://u@[::1]:5433/db?sslmode=prefer",
+                                  "postgresql://u@%2Fvar%2Frun%2Fpostgresql/db?sslmode=disable",
+                                  "host=/tmp dbname=db sslmode=disable", "host=localhost,127.0.0.1 dbname=db sslmode=allow",
+                                  "hostaddr=127.0.0.1 dbname=db sslmode=disable", "postgresql://u@db.example.com/db",
+                                  "postgresql:///db", "service=main", "service=main sslmode=verify-full"}) {
+        const auto status = check_url(url);
+        check(status.ok(), url + " is accepted: " + status.detail);
+    }
+    for (const std::string url : {"postgresql:///db?sslmode=disable", "postgresql://u@/db?sslmode=disable",
+                                  "dbname=db sslmode=disable", "postgresql://u@db.example.com/db?sslmode=require",
+                                  "host=localhost, dbname=db sslmode=disable", "host=localhost,db.example.com sslmode=disable",
+                                  "hostaddr=10.0.0.1 sslmode=disable", "host=localhost hostaddr=10.0.0.1 sslmode=disable",
+                                  "host=localhost service=main sslmode=disable",
+                                  "postgresql://u@localhost/db?service=main&sslmode=disable"}) {
+        const auto status = check_url(url);
+        check_equal(status.code, host_error::invalid_input, url + " is refused");
+    }
+}
 
 // A pooled SQLite connection reaches no file but its pool's database, so the
 // sql group grants nothing the fs capability withholds. Each refusal is

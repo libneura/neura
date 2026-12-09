@@ -51,7 +51,7 @@ A server image gets its pool from `context.sql_pool("main")`, which fails when t
 
 The host checks every setting before it starts and lists every problem: an unknown setting, a pool with settings and no URL, a URL it cannot parse, a password in a URL, an SQLite pool with a password. It then opens one connection of each pool and checks its migrations; a pool that does not connect fails the start.
 
-PostgreSQL connects with `sslmode=verify-full` unless the URL names another mode, which the host accepts only when every host of the URL is a loopback address (`localhost`, `127.0.0.1`, `::1`) or a Unix socket directory. Name the certificate authority with `sslrootcert=<file>` in the URL, for example `sslrootcert=/etc/ssl/certs/ca-certificates.crt` for a server whose certificate a public authority signed. Without it libpq reads `~/.postgresql/root.crt` of the user who runs the host, and `sslrootcert=system` would read the trust store of the statically linked OpenSSL's build prefix, not the system's.
+PostgreSQL connects with `sslmode=verify-full` unless the URL names another mode, which the host accepts only when the URL itself names its hosts (`host` or `hostaddr`) and every one is a loopback address (`localhost`, `127.0.0.1`, `::1`) or a Unix socket directory, and names no `service`. A URL without a host, or with an empty entry in its host list, is refused with a weaker mode, because libpq would then take the host from `PGHOST`, `PGHOSTADDR` or a service file, which may name a remote server. Name the certificate authority with `sslrootcert=<file>` in the URL, for example `sslrootcert=/etc/ssl/certs/ca-certificates.crt` for a server whose certificate a public authority signed. Without it libpq reads `~/.postgresql/root.crt` of the user who runs the host, and `sslrootcert=system` would read the trust store of the statically linked OpenSSL's build prefix, not the system's.
 
 `neura run` and `neura test` take `--sql-pool <name>=<url>`, `--sql-pool <name>.migrations=<directory>` (applied before the program starts) and `--sql-pool <name>.password_env=<variable>`, and grant the `sql` group with them. Their pools have no deadline. A run through the [runtime service](Service) (`--runtime=auto` or `required`) does not carry pools to its worker, so `--sql-pool` with either is refused with status 1.
 
@@ -113,7 +113,7 @@ PostgreSQL parameters are sent with their types: `Int` as `int8`, `Float` as `fl
 
 ## Errors
 
-Every failure is an `Error.Custom` whose detail is an `SqlError`: its `kind`, the `action` that failed, and the database's `detail` (a constraint, column or type name, or its message; never row values). `kind_of(error)` reads the kind, through `Context` errors too, and `code()` is `sql.` and the kind in lower case with underscores, such as `sql.constraint_violation`.
+Every failure is an `Error.Custom` whose detail is an `SqlError`: its `kind`, the `action` that failed, and the database's `detail` (a constraint, column or type name, or its message; never row values). A PostgreSQL data exception (SQLSTATE class 22, such as `22P02` for text that is not a valid `uuid`) quotes the value in its message, so its detail is a fixed text with the SQLSTATE and, when the server names it, the column: `invalid data value for column code (SQLSTATE 22001)`. `kind_of(error)` reads the kind, through `Context` errors too, and `code()` is `sql.` and the kind in lower case with underscores, such as `sql.constraint_violation`.
 
 | Kind | When |
 | --- | --- |

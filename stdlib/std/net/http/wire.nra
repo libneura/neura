@@ -563,6 +563,11 @@ export let Wire = module (
     /// (item 2); Chunked when chunked is the final transfer coding and UntilClose for other codings (item 4,
     /// Transfer-Encoding overriding Content-Length, item 3); Length for a valid Content-Length, 400 for an invalid
     /// one (items 5, 6); UntilClose otherwise (item 8).
+    ///
+    /// `Length(n)` is the length the peer declared, anything up to the int64 range, and this function sets no
+    /// limit on it. A caller that reads the body checks `n` against its own size limit (such as
+    /// `Limits.max_body_bytes`) before it reads, and bounds a Chunked or UntilClose body by the bytes it has
+    /// received; it neither allocates `n` bytes nor waits for them on the peer's word.
     .NoDiscard
     export let response_body_length = func(head: ResponseHead, request_method: string) -> Result<BodyFraming> {
         if (request_method == "HEAD" || http_status.has_no_content(head.status)) {
@@ -583,7 +588,8 @@ export let Wire = module (
     };
 
     /// @brief The value of the Content-Length fields: 1*DIGIT, or a list of equal such values (RFC 9112
-    /// section 6.3 item 5). 400 when absent, empty, not digits, differing, or above the int64 range.
+    /// section 6.3 item 5). 400 when absent, empty, not digits, differing, or above the int64 range. The value is
+    /// the peer's claim, not a limit: see `response_body_length` for what a caller checks before reading.
     .NoDiscard
     export let content_length = func(fields: http_headers.Headers) -> Result<int64> {
         last values = fields.list_elements("Content-Length");

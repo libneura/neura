@@ -6111,10 +6111,12 @@ IrNode Lowering::for_loop(const Statement& stmt, Context& context) {
     auto result = node(IrOp::Block, stmt.span);
     for (const auto& init : stmt.initializer) {
         if (init.kind != StmtKind::Binding && init.kind != StmtKind::Assignment &&
-            init.kind != StmtKind::MultipleAssignment && init.kind != StmtKind::Expression)
+            init.kind != StmtKind::MultipleAssignment && init.kind != StmtKind::Expression &&
+            !(init.kind == StmtKind::Destructure && init.listed_names))
             throw Diagnostic(init.span, "a for loop initializer must be a binding, an assignment, or an expression")
                 .with_code("E0432");
-        result.body.push_back(statement(init, context));
+        if (init.kind == StmtKind::Destructure) destructure(result.body, init, context);
+        else result.body.push_back(statement(init, context));
     }
     auto loop = node(IrOp::Loop, stmt.span);
     if (stmt.expressions.empty()) {

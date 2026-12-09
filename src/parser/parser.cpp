@@ -2014,10 +2014,11 @@ private:
                 result.type = type();
                 check_record_type(result);
             }
-            // A declaration of several names is a statement of a block or a
-            // file without modifiers or tags (CoreLanguage.md, Multiple
-            // declarations); a member, a modified declaration and a loop's
-            // or an `if`'s initializer declare one name.
+            // A declaration of several names is a statement of a block, a
+            // file, a `for` initializer or an `if` initializer, without
+            // modifiers or tags (CoreLanguage.md, Multiple declarations);
+            // those reach multiple_declaration before this. A member and a
+            // modified declaration declare one name.
             if (at(",")) {
                 const auto why = owner ? std::string("a member declares one name")
                                  : !modifiers.empty() ? "a declaration with '" + modifiers.front().word +
@@ -2026,8 +2027,8 @@ private:
                 throw Diagnostic(current().span, "a declaration of several names is not allowed here")
                     .with_code("E0202").label(why)
                     .help(owner ? "declare each member in a declaration of its own"
-                                : "declare each name on its own, or write 'let a, b = x, y;' as a statement "
-                                  "of a block or a file");
+                                : "declare each name on its own, or write 'let a, b = x, y;' without "
+                                  "modifiers");
             }
         }
 
@@ -3523,7 +3524,13 @@ private:
             cursor_ = start;
         }
         result.kind = Statement::Kind::For;
-        if (at_declaration()) {
+        if (at_multiple_declaration()) {
+            const auto start = cursor_;
+            Statement binding{};
+            multiple_declaration(binding);
+            binding.span = span_from(start);
+            result.initializer.push_back(std::move(binding));
+        } else if (at_declaration()) {
             const auto start = cursor_;
             Statement binding{};
             binding.kind = Statement::Kind::Binding;

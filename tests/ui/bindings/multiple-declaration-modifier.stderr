@@ -4,6 +4,6 @@ error[E0202]: a declaration of several names is not allowed here
 2 | export let x, y = 1, 2;
   |             ^ a declaration with 'export' declares one name
   |
-  = help: declare each name on its own, or write 'let a, b = x, y;' as a statement of a block or a file
+  = help: declare each name on its own, or write 'let a, b = x, y;' without modifiers
 
 For more information about this error, try `neura explain E0202`.

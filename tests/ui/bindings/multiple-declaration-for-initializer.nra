@@ -1,5 +1,8 @@
-// A `for` initializer declares one name (E0202).
-let f = func() {
+// A `for` initializer may declare several names, as a block may.
+let f = func() -> int {
+    let steps = 0;
     for (let i, j = 0, 9; i < j; i, j = i + 1, j - 1) {
+        steps = steps + 1;
     }
+    return steps;
 };

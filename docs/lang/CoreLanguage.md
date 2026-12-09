@@ -134,7 +134,7 @@ A `last` instance field follows the same rules within each `init`; [Object lifec
 
 ### Multiple declarations
 
-One `let`, `const`, or `last` declaration can declare several names: `let a, b = x, y;`. It is a statement of a block or a file; a class or module member, a declaration with modifiers or tags, and the initializer of a `for` loop declare one name each (`E0202`, and `E0909` for tags).
+One `let`, `const`, or `last` declaration can declare several names: `let a, b = x, y;`. It is a statement of a block or a file, or the initializer of an `if` or a `for` loop: `for (let i, j = 0, n - 1; i < j; i, j = i + 1, j - 1) { }`. A class or module member and a declaration with modifiers or tags declare one name each (`E0202`, and `E0909` for tags).
 
 ```text
 multiple-declaration := ("let" | "const" | "last") group ("," group)* ["=" value ("," value)*] ";"

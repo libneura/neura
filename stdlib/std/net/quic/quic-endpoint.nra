@@ -18,7 +18,15 @@ import * from Std.Core.Unit;
 /// stack can honour (`QuicConnection.check_limits`). A server configuration with a client CA file requires and
 /// verifies a client certificate (mutual TLS); the idle timeout and maximum datagram size are requested from
 /// every client as transport parameters. One `accept` may be pending at a time; a second fails at
-/// once with `quic.busy`. Closing the endpoint closes the connections it accepted, since they share its port;
+/// once with `quic.busy`.
+///
+/// The endpoint takes clients' handshakes whether or not an `accept` is pending, and holds at most 64 that have
+/// not been accepted, at most 8 of them from one source (an IPv4 address, or the /64 prefix of an IPv6 address).
+/// A client whose source already has 8 is refused with an immediate close, so its `connect` fails at once and it
+/// may try again; further clients wait in the QUIC stack's own queue. A handshake that has not finished within
+/// the TLS configuration's handshake timeout from when the endpoint took it, or within 30 seconds when that
+/// timeout is zero, is freed, so clients that start a handshake and fall silent cannot keep others out. A
+/// finished handshake waits for an `accept` without a deadline. Closing the endpoint closes the connections it accepted, since they share its port;
 /// afterwards their operations fail with `IoErrorKind.Closed`.
 /// @see [Std.Net.Quic.QuicEndpoint](https://github.com/libneura/neura/wiki/Stdlib-Net-Quic-QuicEndpoint)
 .Since("0.3.0")
@@ -108,9 +116,9 @@ export let QuicEndpoint = module (
         check_limits(config)?;
         last text = address.to_string();
         last settings = config.tls_config;
-        return match (host.listen(address.host_text(), address.port, settings.certificate_file, settings.key_file,
-            settings.alpn(), support.timeout_nanos(config.idle_timeout), config.max_datagram_size as int,
-            settings.client_ca_file)) {
+        return match (host.listen_bounded(address.host_text(), address.port, settings.certificate_file,
+            settings.key_file, settings.alpn(), support.timeout_nanos(config.idle_timeout),
+            config.max_datagram_size as int, settings.client_ca_file, support.timeout_nanos(settings.handshake_timeout))) {
             host.EndpointOutcome.Ok(opened) => Result<QuicEndpoint>.Ok(endpoint_of(opened, address,
                 support.timeout_nanos(settings.handshake_timeout), support.timeout_nanos(config.read_timeout))),
             host.EndpointOutcome.Error(code) => Result<QuicEndpoint>.Err(host.error_of(code, "QUIC bind failed", text)),

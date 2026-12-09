@@ -2813,10 +2813,11 @@ if(BUILD_TESTING AND NEURA_SDK)
         # QUIC handles shared between tasks: the provider
         # through the driver, then a program recorded and replayed.
         add_executable(neura_quic_provider_tests tests/host-standalone/quic-provider.cpp)
-        target_link_libraries(neura_quic_provider_tests PRIVATE neura_nvm)
+        # neura_openssl: the test's own silent QUIC clients.
+        target_link_libraries(neura_quic_provider_tests PRIVATE neura_nvm neura_openssl)
         neura_target_defaults(neura_quic_provider_tests)
         add_test(NAME host-quic-provider COMMAND neura_quic_provider_tests "${NEURA_SERVER_TEST_OPENSSL}")
-        set_tests_properties(host-quic-provider PROPERTIES TIMEOUT 60)
+        set_tests_properties(host-quic-provider PROPERTIES TIMEOUT 120)
         add_test(NAME stdlib-net-quic-loopback COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib/net-quic/quic-loopback.py"
             --neura "$<TARGET_FILE:neura>" --openssl "${NEURA_SERVER_TEST_OPENSSL}")

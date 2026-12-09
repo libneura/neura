@@ -51,6 +51,14 @@ export let HostCalls = module (
         idle_timeout_nanos: int64, max_payload: int, client_ca_file: string) -> EndpointOutcome
         host("neura.net.quic.listen", 1);
 
+    /// @brief As `listen`, with the handshake timeout of each connection the endpoint holds (zero: 30 seconds): a
+    /// handshake not finished that long after the endpoint took it is freed. The endpoint holds at most 64
+    /// handshakes, at most 8 from one source (an IPv4 address or an IPv6 /64), and refuses a client whose source has
+    /// 8.
+    export let listen_bounded = func(host: string, port: int, certificate: string, key: string, alpn: string[list],
+        idle_timeout_nanos: int64, max_payload: int, client_ca_file: string, handshake_timeout_nanos: int64)
+        -> EndpointOutcome host("neura.net.quic.listen", 2);
+
     /// @brief Waits for a connection; zero waits without limit.
     export let accept = func(endpoint: int64, timeout_nanos: int64) -> ConnectionOutcome
         host("neura.net.quic.accept", 1);

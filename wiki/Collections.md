@@ -16,7 +16,7 @@ Arrays and lists are built-in, homogeneous collections. An array type adds the s
 
 Read array suffixes from left to right: each `[]` wraps the type to its left. Nested collections are collections of collections, not necessarily rectangular matrices. Each inner collection has its own length; rows can have different lengths.
 
-`List` is a built-in type name, as `string` is: `List<T>` written without a qualifier is always the built-in list, whatever the file declares. A program may declare its own `List`, and reaches it qualified, as `Shapes.List<T>`. `List` takes exactly one type argument, its element type (`E0417` otherwise), and the element cannot be a primitive reference (`E0428`). A built-in list is not an instance of an interface: where a `Std.Collections` interface such as `ListView<T>` is expected, adopt it without copying with `ArrayList.wrap(list)`. Messages, `typeof` and reflection names write the type as `List<T>`, and the debugger writes `List<T>` with the element type the image names (a class element shows as `List<tuple>` or `List<object>`). The suffix spelling `T[list]` of 0.3.0 is retired: it is [E0297](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0297.md), and `neura check --fix` writes `List<T>`.
+`List` is a [built-in type name](Types#built-in-type-names), as `string` is: `List<T>` is always the built-in list, and no class, record, interface, tagged union, type alias, type parameter or import of a type in any scope may be named `List` ([E0589](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0589.md)). A C struct named `List` is imported as `List_`. `List` takes exactly one type argument, its element type (`E0417` otherwise), and the element cannot be a primitive reference (`E0428`). A built-in list is not an instance of an interface: where a `Std.Collections` interface such as `ListView<T>` is expected, adopt it without copying with `ArrayList.wrap(list)`. Messages, `typeof` and reflection names write the type as `List<T>`, and the debugger writes `List<T>` with the element type the image names (a class element shows as `List<tuple>` or `List<object>`). The suffix spelling `T[list]` of 0.3.0 is retired: it is [E0297](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0297.md), and `neura check --fix` writes `List<T>`. Written as a type, the suffix is reported with the file's syntax errors, all at once, and the file's name and type errors wait until none remains; inside `typeof(...)`, where the parser reads `int[list]` as an index, it is reported only when the checking of names and types reaches it, which another error in the file can prevent.
 
 ## Construction and length
 
@@ -117,7 +117,25 @@ The same loop visits any value that implements `Std.Collections.Iterable<T>`, ca
 - **Mutation during iteration.** Adding or removing a key while an iterator or a for-each loop walks the collection, through any alias, makes its next step fail with `collection modified during iteration` (an explicit program failure, trap reason 3, where the built-in list's loop traps with reason 5). Setting the value of a present key is not a structural change.
 - **Growth and limits.** The table doubles as entries arrive and never shrinks on its own; a table that would pass 2^30 slots traps with `invalid argument: capacity`.
 - **Keys.** `create<K, V>()` compares keys with `equals` and hashes them with `hash_code`; `with_keys(hash, same)` takes the two operations as function values.
-- **Adversarial keys.** The hash is not seeded: the same keys always build the same table, which is what makes iteration order and step counts reproducible. A lookup is expected constant time with well-distributed hashes and linear in the number of entries in the worst case, and a peer that chooses the keys can choose them to collide. A program that hashes keys a peer chooses uses `TreeMap` or `TreeSet`, whose operations are logarithmic in the worst case and whose iteration is in key order. `Map` and `Set` have no seeded form.
+- **Adversarial keys.** `create` does not seed the hash: the same keys always build the same table, so step counts are reproducible. A lookup is expected constant time with well-distributed hashes and linear in the number of entries in the worst case, and a peer that chooses the keys can choose them to collide. The seeded form is `with_keys(keyed_hash, same)`, where `keyed_hash` hashes a key under a secret: a keyed cryptographic hash such as `Std.Crypto.Hash.Blake3.keyed_hash` under a 32-byte secret from `SecureRandom`, as below. A peer that does not know the secret cannot choose keys that collide. It costs a keyed hash, a cryptographic function run in neuron circuits, on every insertion, lookup and removal, many times the steps of `hash_code`; the program has to write each key as bytes and keep the secret; and step counts then vary with the secret from run to run. Iteration order does not depend on hash values in either form, only on the order of insertion, so a seeded table iterates as an unseeded one does. Where that cost is too high, `TreeMap` and `TreeSet` are logarithmic in the worst case without a secret, and iterate in key order.
+
+<!-- example: check -->
+```neura
+import Std.Collections.Map as map;
+import Std.Core.String as strings;
+import Std.Crypto.Hash.Blake3 as blake3;
+
+// A map of string keys seeded with a 32-byte secret, such as
+// SecureRandom's fill_bytes(32).
+let seeded = func(secret: List<uint8>) -> map.Map<string, int> {
+    let hash = new func(key: string) -> uint32 {
+        let digest = blake3.keyed_hash(secret, strings.get_bytes(key), 4);
+        return (digest[0] as uint32) | ((digest[1] as uint32) << 8) | ((digest[2] as uint32) << 16) |
+            ((digest[3] as uint32) << 24);
+    };
+    return map.with_keys<string, int>(hash, func(a: string, b: string) -> bool => a == b);
+};
+```
 
 ## FrozenList
 

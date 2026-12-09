@@ -2155,6 +2155,92 @@ NEURA_TEST(nir, class_hooks_are_written_with_their_minor_version) {
     check_equal(static_cast<int>(plain[6]), expected_minor(unhooked, 10), "a program without hooks keeps its version");
 }
 
+// A hook needs a class, so a written program with hooks is 1.21; a file
+// that carries a hook attribute and names no class type (a function of the
+// range program marked as a hook of its module) still reaches the hooks
+// refusal of an older version.
+NEURA_TEST(nir, a_hook_attribute_needs_the_hooks_minor_version_without_class_types) {
+    auto hooked = lower_files({backend_dir(environment) / "nir-versions" / "range.nra"});
+    const auto function = std::ranges::find_if(hooked.symbols, [](const IrSymbol& item) {
+        return item.kind == SymbolKind::Function && item.owner != no_symbol;
+    });
+    check(function != hooked.symbols.end(), "the range program has a function");
+    if (function == hooked.symbols.end()) return;
+    set_attribute(*function, AttributeId::HookOf,
+                  attribute_list({attribute_symbol(function->owner), attribute_unsigned(0)}));
+    auto bytes_without_classes = write_nir(hooked);
+    check_equal(static_cast<int>(bytes_without_classes[6]), expected_minor(hooked, nir_hooks_minor),
+                "a hook attribute without a class type is written with the hooks minor version");
+    bytes_without_classes[6] = static_cast<std::uint8_t>(nir_hooks_minor - 1);
+    expect_nir_error(bytes_without_classes,
+                     "class hooks require NeuraIR format 1." + std::to_string(nir_hooks_minor));
+}
+
+// Every type in `program` that NeuraIR 1.21 makes never absent, replaced
+// by int64: a forged file that keeps an older feature and names no class.
+void erase_class_types(IrType& type) {
+    if (type.kind == TypeKind::Any || (type.kind == TypeKind::Object && !type.name.starts_with('&'))) {
+        type = IrType{TypeKind::Integer, "int64", no_symbol, {}};
+        return;
+    }
+    for (auto& argument : type.arguments) erase_class_types(argument);
+}
+
+void erase_class_types(IrAttributeValue& value) {
+    erase_class_types(value.type);
+    for (auto& item : value.items) erase_class_types(item);
+}
+
+void erase_class_types(std::vector<IrNode>& nodes) {
+    for (auto& node : nodes) {
+        erase_class_types(node.type);
+        for (auto& argument : node.type_arguments) erase_class_types(argument);
+        for (auto* region : {&node.operands, &node.body, &node.alternative}) erase_class_types(*region);
+    }
+}
+
+void erase_class_types(IrProgram& program) {
+    for (auto& item : program.symbols) {
+        erase_class_types(item.type);
+        if (item.bound) erase_class_types(*item.bound);
+        for (auto* types : {&item.payload_types, &item.interfaces, &item.additional_bounds})
+            for (auto& type : *types) erase_class_types(type);
+        if (item.host_binding) erase_class_types(item.host_binding->success);
+        for (auto& attribute : item.attributes) erase_class_types(attribute.value);
+    }
+    for (auto& body : program.bodies) erase_class_types(body.instructions);
+    for (auto& instance : program.instances)
+        for (auto& argument : instance.arguments) erase_class_types(argument);
+    for (auto& constant : program.static_constants) {
+        std::vector<IrNode> value{constant.value};
+        erase_class_types(value);
+        constant.value = value.front();
+    }
+    for (auto& [_, type] : program.pointer_pointees) erase_class_types(type);
+    program.nil_bindings.clear();
+    program.nil_results.clear();
+    program.non_nil_uses.clear();
+}
+
+// A postfix `?` is a return inside a scoped value, and the library file of
+// Optional it links names error classes, so a written program is 1.21. With
+// the class types erased and only the program's own bodies kept, the file
+// keeps the scoped return and reaches that refusal of an older version.
+NEURA_TEST(nir, a_scoped_return_needs_the_any_minor_version_without_class_types) {
+    auto program = lower_files({backend_dir(environment) / "nir-versions" / "scoped-return.nra"});
+    auto bytes = write_nir(program);
+    check_equal(static_cast<int>(bytes[6]), static_cast<int>(nir_non_null_minor), "the linked library makes the file 1.21");
+    erase_class_types(program);
+    std::erase_if(program.bodies, [&](const IrBody& body) {
+        return body.owner >= program.symbols.size() || program.symbols[body.owner].owner != 0;
+    });
+    auto forged = write_nir(program);
+    check(forged[6] >= nir_any_minor && forged[6] < nir_non_null_minor,
+          "without class types the file keeps the scoped return's version, 1." + std::to_string(forged[6]));
+    forged[6] = static_cast<std::uint8_t>(nir_any_minor - 1);
+    expect_nir_error(forged, "a return inside a scoped value requires NeuraIR format 1." + std::to_string(nir_any_minor));
+}
+
 // Gap 11 and the check of an artifact's library files (docs/lang/Tooling.md,
 // E0707). Lowering attaches static.implements to a primitive's companion
 // function only when a program asks whether the primitive conforms to a

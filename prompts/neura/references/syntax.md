@@ -1,6 +1,6 @@
 # Neura syntax and semantics
 
-The complete language as of Neura 0.2.0, in the order you need it. The specification is [docs/lang/](https://github.com/Kayyo321/neura/tree/main/docs/lang); this page condenses it and adds what the compiler actually reports.
+The complete language as of Neura 0.2.0, in the order you need it. The specification is [docs/lang/](https://github.com/libneura/neura/tree/main/docs/lang); this page condenses it and adds what the compiler actually reports.
 
 ## Contents
 

@@ -30,7 +30,7 @@ import Std.Net.Core.Ipv6Addr as v6;
 /// path must end with a NUL inside its 108 bytes and be UTF-8. A version 1 IPv6 address must be hexadecimal
 /// groups: a zone (`%`) or an embedded dotted IPv4 tail is rejected, and `encode` writes the groups itself
 /// (RFC 5952 compression, never the `::ffff:a.b.c.d` form).
-/// @see [Std.Net.Mesh.ProxyProtocol](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Mesh-ProxyProtocol)
+/// @see [Std.Net.Mesh.ProxyProtocol](https://github.com/libneura/neura/wiki/Stdlib-Net-Mesh-ProxyProtocol)
 .Since("0.3.0")
 export let ProxyProtocol = module (
     /// @brief `PP2_TYPE_ALPN` (0x01): the application protocol, as in the TLS ALPN extension.

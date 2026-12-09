@@ -7,7 +7,7 @@ import Std.Collections.Iterator as iterators;
 ///
 /// A negative step counts down while the value is greater than `end`. Positions and sizes are computed in
 /// int64, so no intermediate overflows.
-/// @see [Std.Core.IntRange](https://github.com/Kayyo321/neura/wiki/Stdlib-Core-IntRange)
+/// @see [Std.Core.IntRange](https://github.com/libneura/neura/wiki/Stdlib-Core-IntRange)
 .Since("0.1.0")
 export let IntRange = module (
     /// @brief An immutable half-open arithmetic progression with a nonzero stride.

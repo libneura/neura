@@ -3,7 +3,7 @@ import Std.Reflect.Internal.Model as model;
 /// @brief Member descriptors (docs/design/Reflect030.md, The packages): fields, variants, properties, methods,
 /// parameters and constructors, with their visibility and flags. A member's position is its index in its type's
 /// descriptor; `Std.Reflect.Dynamic.Variant` reads, writes and calls members by that index.
-/// @see [Std.Reflect.Member.Members](https://github.com/Kayyo321/neura/wiki/Stdlib-Reflect-Member-Members)
+/// @see [Std.Reflect.Member.Members](https://github.com/libneura/neura/wiki/Stdlib-Reflect-Member-Members)
 .Since("0.3.0")
 export let Members = module (
     /// @brief A field of a class or record.

@@ -6,7 +6,7 @@ import Std.Core.Optional as optional;
 /// `percentile(p)` sorts a copy of the samples and returns the sample of rank `ceil(p * n / 100)` (1-based), the
 /// nearest-rank definition, so p95 of 20 samples is the 19th smallest and p100 the largest. `HedgingFilter` uses it
 /// to choose its hedge delay.
-/// @see [Std.Net.Resilience.LatencyWindow](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Resilience-LatencyWindow)
+/// @see [Std.Net.Resilience.LatencyWindow](https://github.com/libneura/neura/wiki/Stdlib-Net-Resilience-LatencyWindow)
 .Since("0.3.0")
 export let LatencyWindow = module (
     /// @brief The last `capacity` latencies.

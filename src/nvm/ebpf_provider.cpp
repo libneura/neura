@@ -1,7 +1,9 @@
 // The eBPF provider: neura.net.ebpf.* over bpf(2) on Linux (B5-DESIGN.md,
 // RULINGS-24). Every call needs the ebpf and net groups. Programs and maps
 // are IDs of their own table, never descriptors; a program remembers its
-// attachments, and neura.net.ebpf.close detaches them before closing it.
+// attachments, and neura.net.ebpf.close detaches them before closing it. A
+// map closes through neura.net.ebpf.map_close, and not while a program is
+// attached to it.
 // Elsewhere each service answers Unsupported after the capability check.
 
 #include "provider_internal.hpp"
@@ -15,6 +17,8 @@
 #ifdef __linux__
 #include <fcntl.h>
 #include <linux/bpf.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
 #include <sys/syscall.h>
 #include <unistd.h>
 #endif
@@ -44,6 +48,33 @@ long bpf(int command, bpf_attr& attr) {
 }
 
 HostCompletion errno_failure() { return fail(host_error::from_errno(errno)); }
+
+#ifndef IPPROTO_MPTCP
+#define IPPROTO_MPTCP 262
+#endif
+
+int socket_option(int descriptor, int name) {
+    int value = -1;
+    socklen_t size = sizeof value;
+    return ::getsockopt(descriptor, SOL_SOCKET, name, &value, &size) == 0 ? value : -1;
+}
+
+// What Std.Net.Mesh.Ebpf.map_update_socket passes: a TcpSocket's ID, which
+// names a TCP or MPTCP stream over IPv4 or IPv6 that TcpSocket.connect or
+// TcpServer.accept opened and its task holds (never one a listener handed
+// off and no task has adopted yet).
+bool tcp_socket_value(const StandardServices::Tables& tables, std::int64_t id) {
+    const auto socket = tables.sockets.find(id);
+    if (socket == tables.sockets.end() || socket->second.raw || socket->second.listener ||
+        socket->second.datagram || socket->second.pipe || tables.unadopted.contains({0, id})) {
+        return false;
+    }
+    const int descriptor = static_cast<int>(socket->second.descriptor);
+    const int domain = socket_option(descriptor, SO_DOMAIN);
+    const int protocol = socket_option(descriptor, SO_PROTOCOL);
+    return (domain == AF_INET || domain == AF_INET6) && socket_option(descriptor, SO_TYPE) == SOCK_STREAM &&
+           (protocol == IPPROTO_TCP || protocol == IPPROTO_MPTCP);
+}
 
 // The program type and expected attach type of attach point 0 SockOps, 1
 // SkMsg, 2 SkLookup.
@@ -101,6 +132,7 @@ void add_ebpf_services(const Adder& add, StandardServices::Tables& tables, const
     const auto attach_signature = ebpf_signature("prog_attach", {int64(), int32(), text(), int64()}, void_type());
     const auto update_signature = ebpf_signature("map_update", {int64(), byte_list(), int64()}, void_type());
     const auto close_signature = ebpf_signature("close", {int64()}, void_type());
+    const auto map_close_signature = ebpf_signature("map_close", {int64()}, void_type());
 
 #ifndef __linux__
     (void)table;
@@ -108,7 +140,7 @@ void add_ebpf_services(const Adder& add, StandardServices::Tables& tables, const
         return allowed() ? fail(host_error::unsupported) : denied();
     };
     for (const auto* signature : {&load_signature, &map_signature, &attach_signature, &update_signature,
-                                  &close_signature}) {
+                                  &close_signature, &map_close_signature}) {
         add(*signature, unsupported);
     }
 #else
@@ -206,6 +238,7 @@ void add_ebpf_services(const Adder& add, StandardServices::Tables& tables, const
             if (map == nullptr) return fail(host_error::invalid_input);
             attachment.descriptor = map->descriptor;
             attachment.owned = false;
+            attachment.map = as_int64(request.arguments.at(3));
         } else {
             if (path.empty() || path.find('\0') != std::string::npos) return fail(host_error::invalid_input);
             const int opened = ::open(path.c_str(), O_RDONLY | O_CLOEXEC | (target == 0 ? O_DIRECTORY : 0));
@@ -239,17 +272,17 @@ void add_ebpf_services(const Adder& add, StandardServices::Tables& tables, const
         return HostCompletion::ok();
     });
 
-    // The socket ID names a connected TCP stream of the socket table.
+    // The socket ID names a TcpSocket's stream (tcp_socket_value).
     add(update_signature, [=](const HostRequest& request) {
         if (!allowed()) return denied();
         const auto* map = find(request.arguments.at(0), false);
         const auto& key = request.arguments.at(1).bytes;
-        const auto socket = table->sockets.find(as_int64(request.arguments.at(2)));
-        if (map == nullptr || key.size() != static_cast<std::size_t>(map->key_size) || socket == table->sockets.end() ||
-            socket->second.raw || socket->second.listener || socket->second.datagram || socket->second.pipe) {
+        const auto socket_id = as_int64(request.arguments.at(2));
+        if (map == nullptr || key.size() != static_cast<std::size_t>(map->key_size) ||
+            !tcp_socket_value(*table, socket_id)) {
             return fail(host_error::invalid_input);
         }
-        const auto value = static_cast<std::uint32_t>(socket->second.descriptor);
+        const auto value = static_cast<std::uint32_t>(table->sockets.at(socket_id).descriptor);
         bpf_attr attr{};
         attr.map_fd = static_cast<std::uint32_t>(map->descriptor);
         attr.key = reinterpret_cast<std::uint64_t>(key.data());
@@ -259,11 +292,28 @@ void add_ebpf_services(const Adder& add, StandardServices::Tables& tables, const
         return HostCompletion::ok();
     });
 
+    // A program: detaches it, then closes it.
     add(close_signature, [=](const HostRequest& request) {
         if (!allowed()) return denied();
         const auto found = table->ebpf.find(as_int64(request.arguments.at(0)));
-        if (found == table->ebpf.end()) return fail(host_error::invalid_input);
+        if (found == table->ebpf.end() || !found->second.program) return fail(host_error::invalid_input);
         release(found->second);
+        table->ebpf.erase(found);
+        return HostCompletion::ok();
+    });
+
+    // A map that no program is attached to: Busy while one is, since the
+    // program's detach names the map's descriptor.
+    add(map_close_signature, [=](const HostRequest& request) {
+        if (!allowed()) return denied();
+        const auto id = as_int64(request.arguments.at(0));
+        const auto found = table->ebpf.find(id);
+        if (found == table->ebpf.end() || found->second.program) return fail(host_error::invalid_input);
+        for (const auto& entry : table->ebpf) {
+            if (std::ranges::any_of(entry.second.attachments, [id](const Object::Attachment& a) { return a.map == id; }))
+                return fail(host_error::busy);
+        }
+        ::close(found->second.descriptor);
         table->ebpf.erase(found);
         return HostCompletion::ok();
     });

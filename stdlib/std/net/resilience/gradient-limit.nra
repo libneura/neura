@@ -19,7 +19,7 @@ import Std.Math.Math as maths;
 ///
 /// Netflix's version also re-probes `rtt_noload` after a randomized number of samples; this one re-probes only
 /// when `reset_rtt_noload` is called, so its behavior is deterministic.
-/// @see [Std.Net.Resilience.GradientLimit](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Resilience-GradientLimit)
+/// @see [Std.Net.Resilience.GradientLimit](https://github.com/libneura/neura/wiki/Stdlib-Net-Resilience-GradientLimit)
 .Since("0.3.0")
 export let GradientLimit = module (
     /// @brief A gradient adaptive limit.

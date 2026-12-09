@@ -10,7 +10,7 @@ import Std.Core.Result as result;
 import Std.Time.ZoneOffset as zone_offset;
 
 /// @brief A date and a time of day without an offset (Stdlib.md section 12.1).
-/// @see [Std.Time.LocalDateTime](https://github.com/Kayyo321/neura/wiki/Stdlib-Time-LocalDateTime)
+/// @see [Std.Time.LocalDateTime](https://github.com/libneura/neura/wiki/Stdlib-Time-LocalDateTime)
 .Since("0.1.0")
 export let LocalDateTime = module (
     /// @brief An immutable local date and time without an associated UTC offset.

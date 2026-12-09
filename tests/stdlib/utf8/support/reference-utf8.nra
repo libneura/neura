@@ -10,7 +10,7 @@ import Std.Text.Strings as strings;
 /// surrogates, nothing above U+10FFFF.
 ///
 /// Encoding and decoding share Std.Text.Strings, so an error here is the error Strings.from_bytes reports.
-/// @see [Std.Encoding.Utf8](https://github.com/Kayyo321/neura/wiki/Stdlib-Encoding-Utf8)
+/// @see [Std.Encoding.Utf8](https://github.com/libneura/neura/wiki/Stdlib-Encoding-Utf8)
 export let ReferenceUtf8 = module (
     /// @brief A copy of the string's bytes.
     export let encode = func(s: string) -> uint8[list] => strings.to_bytes(s);

@@ -5,7 +5,7 @@ import Std.Time.SystemClock as system_clock;
 
 /// @brief A one-shot timer on the monotonic clock (Concurrency.md section 9). Its wait is selectable, which is
 /// how a select gives up on its other arms after a time.
-/// @see [Std.Concurrent.Timer](https://github.com/Kayyo321/neura/wiki/Stdlib-Concurrent-Timer)
+/// @see [Std.Concurrent.Timer](https://github.com/libneura/neura/wiki/Stdlib-Concurrent-Timer)
 .Since("0.1.0")
 export let Timer = module (
     /// @brief What a wait reports.

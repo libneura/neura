@@ -35,7 +35,7 @@ import Std.Text.Strings as strings;
 /// must preserve the signed request URL, verify the peer and reject redirects. The account signer holds the public JWK and signs JWS inputs;
 /// private key storage and HTTPS trust are chosen by the caller. Automatic polling and provisioning the
 /// challenge response are the caller's responsibility.
-/// @see [Std.Net.Tls.Acme](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Tls-Acme)
+/// @see [Std.Net.Tls.Acme](https://github.com/libneura/neura/wiki/Stdlib-Net-Tls-Acme)
 .Since("0.3.0")
 export let Acme = module (
     /// @brief The challenge types of RFC 8555 section 8 and RFC 8737.

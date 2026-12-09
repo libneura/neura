@@ -14,7 +14,7 @@ import * from Std.Core.Unit;
 /// leading space survives too. An event type or identifier containing CR or LF, an identifier containing
 /// U+0000, and a negative reconnection time are rejected with a Custom error of code `sse.emit`, because the
 /// parser could not read them back. Lines end with LF.
-/// @see [Std.Net.Realtime.Sse.Emitter](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Realtime-Sse-Emitter)
+/// @see [Std.Net.Realtime.Sse.Emitter](https://github.com/libneura/neura/wiki/Stdlib-Net-Realtime-Sse-Emitter)
 .Since("0.3.0")
 export let Emitter = module (
     /// @brief The error code of an event that cannot be written.

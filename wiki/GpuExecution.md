@@ -1,9 +1,9 @@
 <!-- Generated from docs/lang/GpuExecution.md by scripts/generate-wiki.py. Edit that file, not this one. -->
 # GPU execution of neuron graphs
 
-[Wiki home](https://github.com/Kayyo321/neura/wiki) · [Language overview](https://github.com/Kayyo321/neura/wiki/Overview) · [Feature status and open decisions](https://github.com/Kayyo321/neura/wiki/Status)
+[Wiki home](https://github.com/libneura/neura/wiki) · [Language overview](https://github.com/libneura/neura/wiki/Overview) · [Feature status and open decisions](https://github.com/libneura/neura/wiki/Status)
 
-This page specifies how `neura run` and `neura test` evaluate neuron graphs on a GPU, how many executions are advanced together so that a GPU has enough work to be worth using, and how an automatic mode decides, by speed alone, whether to use a GPU at all and for which graphs. The NVM exposes graph devices and fleets to embedders. The CLI defaults to automatic placement and can also select explicit Vulkan or CPU-only execution. The [NVM specification](NVM) and [NVR format](NVR) remain the execution contracts. The reasons for the design are in the [design notes](https://github.com/Kayyo321/neura/blob/main/docs/design/GpuExecution.md).
+This page specifies how `neura run` and `neura test` evaluate neuron graphs on a GPU, how many executions are advanced together so that a GPU has enough work to be worth using, and how an automatic mode decides, by speed alone, whether to use a GPU at all and for which graphs. The NVM exposes graph devices and fleets to embedders. The CLI defaults to automatic placement and can also select explicit Vulkan or CPU-only execution. The [NVM specification](NVM) and [NVR format](NVR) remain the execution contracts. The reasons for the design are in the [design notes](https://github.com/libneura/neura/blob/main/docs/design/GpuExecution.md).
 
 ## 1. How to read this specification
 
@@ -100,7 +100,7 @@ Each row is the median of nine paired wall-time samples after warming each mode,
 
 ### 4.4 Reproducing the measurements
 
-Use the [release measurement harness](https://github.com/Kayyo321/neura/blob/main/tests/benchmarks/gpu-release.py) for the single-execution and test timings, and the [Collatz harness](https://github.com/Kayyo321/neura/blob/main/tests/benchmarks/gpu-collatz.py) for the argument-list workload. Run on an idle machine with access to the discrete Vulkan device.
+Use the [release measurement harness](https://github.com/libneura/neura/blob/main/tests/benchmarks/gpu-release.py) for the single-execution and test timings, and the [Collatz harness](https://github.com/libneura/neura/blob/main/tests/benchmarks/gpu-collatz.py) for the argument-list workload. Run on an idle machine with access to the discrete Vulkan device.
 
 ```sh
 env -u DISPLAY -u WAYLAND_DISPLAY taskset -c 7 python3 tests/benchmarks/gpu-release.py --neura build-gpu/neura --samples 9
@@ -151,7 +151,7 @@ The integer circuit suite passed on the RTX 5080 and the integrated Radeon. On b
 
 ### 4.8 Design measurements
 
-The constants of section 11 were chosen from measurements with prototypes on the same host, taken on 2026-11-10 and recorded in [revision 9325d45 of this page](https://github.com/Kayyo321/neura/blob/9325d45cedddb806185f8fce196ddc4179c767c4/docs/lang/GpuExecution.md#4-measurements-behind-the-design). They are observations on one machine, not guarantees for other hardware. The facts the later sections rely on:
+The constants of section 11 were chosen from measurements with prototypes on the same host, taken on 2026-11-10 and recorded in [revision 9325d45 of this page](https://github.com/libneura/neura/blob/9325d45cedddb806185f8fce196ddc4179c767c4/docs/lang/GpuExecution.md#4-measurements-behind-the-design). They are observations on one machine, not guarantees for other hardware. The facts the later sections rely on:
 
 - A dispatch costs almost the same for one request as for several hundred, then grows in proportion to the requests it holds. On the discrete GPU the device overtakes the CPU between about 25 and 550 requests per dispatch, depending on the graph, and ends 4 to 29 times faster per request. A single request is 22 to 309 times slower than the CPU.
 - The five-parameter model of section 11.2, fitted by the probes of section 11.6, gave these parameters (microseconds):
@@ -944,7 +944,7 @@ Retirement is a rejection, not a failure: the device is not marked failed, `fail
 
 **Why it cannot change a result.** Placement only chooses which evaluator computes a job (section 11.8), and every declined job is computed by the reference evaluator whose result a device must equal (section 5.1). Retiring a device declines jobs that placement would, at worst, have sent to it, so a retired device can differ from an active one in wall time and in the `gpu:` line, and in nothing else.
 
-**What it depends on.** The index of the call that retires the device is a function of the sequence of calls and of which jobs placement selects. Placement uses the calibrated models and the correction, which come from measured time, so the retirement call index depends on the machine and on the run. This differs from the opening decision of section 11.5, which is a deterministic function of the image and the jobs. (Rationale: [design notes](https://github.com/Kayyo321/neura/blob/main/docs/design/GpuExecution.md).)
+**What it depends on.** The index of the call that retires the device is a function of the sequence of calls and of which jobs placement selects. Placement uses the calibrated models and the correction, which come from measured time, so the retirement call index depends on the machine and on the run. This differs from the opening decision of section 11.5, which is a deterministic function of the image and the jobs. (Rationale: [design notes](https://github.com/libneura/neura/blob/main/docs/design/GpuExecution.md).)
 
 ### 11.11 What auto mode chooses for the programs measured
 

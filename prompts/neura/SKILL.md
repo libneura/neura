@@ -211,6 +211,6 @@ neura explain E0441                    # what an error code means, with a fixed 
 2. Write the file in the modern style above, then run `neura check file.nra`. Fix the **first** error and check again: after parsing, the compiler stops at the first error. For machine-readable output use `--error-format=json` (see [errors-and-diagnostics.md](references/errors-and-diagnostics.md#diagnostics-for-agents---error-format)); `neura explain <CODE>` explains any code, and `neura check --fix` applies the fixes that are certain.
 3. Treat warnings as work: `W0003` means a result was dropped, `W0001` a deprecated use with its replacement named.
 4. For behavior, build and run: `neura build file.nra -o file.nvr && neura run file.nvr`. For library code, write tests with `Std.Test` and run `neura test`.
-5. When a construct is not documented here or in the references, assume it does not exist and check with the compiler rather than inventing it. `neura tags` lists every tag and its status. [Status](https://github.com/Kayyo321/neura/blob/main/docs/lang/Status.md) lists open language decisions.
+5. When a construct is not documented here or in the references, assume it does not exist and check with the compiler rather than inventing it. `neura tags` lists every tag and its status. [Status](https://github.com/libneura/neura/blob/main/docs/lang/Status.md) lists open language decisions.
 
-The language specification lives in the repository's [docs/lang/](https://github.com/Kayyo321/neura/tree/main/docs/lang) and is authoritative when it and this skill disagree.
+The language specification lives in the repository's [docs/lang/](https://github.com/libneura/neura/tree/main/docs/lang) and is authoritative when it and this skill disagree.

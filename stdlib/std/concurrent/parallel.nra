@@ -1,7 +1,7 @@
 /// @brief Multicore computation over isolated work (Concurrency.md section 12). A map means what calling the
 /// worker on each item in index order would return; more workers may change only wall time and peak process
 /// memory.
-/// @see [Std.Concurrent.Parallel](https://github.com/Kayyo321/neura/wiki/Stdlib-Concurrent-Parallel)
+/// @see [Std.Concurrent.Parallel](https://github.com/libneura/neura/wiki/Stdlib-Concurrent-Parallel)
 .Since("0.1.0")
 export let Parallel = module (
     // ItemLimits keeps identity equality: an `equals(other: class)` reads `other`, which can run any class's

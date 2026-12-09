@@ -11,7 +11,7 @@ import * from Std.Crypto.StreamingDigest;
 /// of PATH and PROOF; verification follows the algorithms of RFC 9162, sections 2.1.3.2 and 2.1.4.2, and
 /// compares hashes with ConstantTime.ct_eq. Every root is recomputed from the stored leaf hashes, so a root or
 /// proof costs time proportional to the tree size.
-/// @see [Std.Crypto.Hash.MerkleTree](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Hash-MerkleTree)
+/// @see [Std.Crypto.Hash.MerkleTree](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Hash-MerkleTree)
 .Since("0.3.0")
 export let MerkleTree = module (
     let digest_of = func<H: StreamingDigest<H>>(prefix: uint8, a: uint8[list], b: uint8[list]) -> uint8[list] {

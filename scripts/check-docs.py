@@ -31,7 +31,7 @@ import unicodedata
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-REPOSITORY = "Kayyo321/neura"
+REPOSITORY = "libneura/neura"
 DEFAULT_BRANCH = "main"
 WIKI_DIRECTORY = "wiki"
 

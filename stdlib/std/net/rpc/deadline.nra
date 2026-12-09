@@ -15,7 +15,7 @@ import Std.Net.Rpc.Timeout as timeouts;
 /// A server takes the deadline of an incoming call with `of_request` when the call arrives; the filter around an
 /// outgoing channel then sends each downstream call `min(own timeout, remaining)`. The clock is injected, so a
 /// `Std.Time.FixedClock` makes the behavior deterministic.
-/// @see [Std.Net.Rpc.Deadline](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Rpc-Deadline)
+/// @see [Std.Net.Rpc.Deadline](https://github.com/libneura/neura/wiki/Stdlib-Net-Rpc-Deadline)
 .Since("0.3.0")
 export let Deadline = module (
     /// @brief A deadline as a monotonic reading of a clock.

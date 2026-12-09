@@ -17,7 +17,7 @@ import * from Std.Core.Unit;
 /// Waiting: `connect`, `read` and `write` of `Std.Net.TcpStream` overlap, so in a program with tasks an exchange
 /// waits in its own task while other tasks run, and cancelling the task's scope ends a waiting exchange with
 /// Cancelled. Name resolution inside `connect` is not used (the address is numeric).
-/// @see [Std.Net.Dns.TcpDnsTransport](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Dns-TcpDnsTransport)
+/// @see [Std.Net.Dns.TcpDnsTransport](https://github.com/libneura/neura/wiki/Stdlib-Net-Dns-TcpDnsTransport)
 .Since("0.3.0")
 export let TcpDnsTransport = module (
     /// @brief The DNS port.

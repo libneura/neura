@@ -35,7 +35,7 @@ import Std.Net.Rpc.GrpcWeb as web;
 /// connections, each in a task of its own, is `Std.Net.Rpc.GrpcServer`'s. A call's `grpc-timeout` is its deadline
 /// on both ends: every wait of the call ends when it passes. This module has no scheduler operation, so a program that only makes calls may use
 /// native bindings. HTTP/3 returns a typed `Unsupported`.
-/// @see [Std.Net.Rpc.Grpc](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Rpc-Grpc)
+/// @see [Std.Net.Rpc.Grpc](https://github.com/libneura/neura/wiki/Stdlib-Net-Rpc-Grpc)
 .Since("0.3.0")
 export let Grpc = module (
     /// @brief The HTTP version a host transport would use.

@@ -2,7 +2,7 @@ import Std.Concurrent.Channel as channels;
 
 /// @brief A counting semaphore that tasks may share (Concurrency.md section 8). It bounds how many tasks do
 /// something at once.
-/// @see [Std.Concurrent.Semaphore](https://github.com/Kayyo321/neura/wiki/Stdlib-Concurrent-Semaphore)
+/// @see [Std.Concurrent.Semaphore](https://github.com/libneura/neura/wiki/Stdlib-Concurrent-Semaphore)
 .Since("0.1.0")
 export let Semaphore = module (
     /// @brief What an acquire reports.

@@ -18,7 +18,7 @@ import Std.Time.SystemClock as system_clock;
 /// the library sends and receives them through the caller's stream and owns that stream after starting a
 /// handshake. The net capability is required, and explicit credentials require the fs capability. A nonzero
 /// handshake timeout also uses the clock capability.
-/// @see [Std.Net.Tls.Handshake](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Tls-Handshake)
+/// @see [Std.Net.Tls.Handshake](https://github.com/libneura/neura/wiki/Stdlib-Net-Tls-Handshake)
 .Since("0.3.0")
 export let Handshake = module (
     let IdOutcome = enum (Ok(int64), Error(uint32));

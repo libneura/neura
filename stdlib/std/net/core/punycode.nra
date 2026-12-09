@@ -10,7 +10,7 @@ import Std.Text.Strings as strings;
 /// hostile input fails with OutOfRange instead of overflowing. The encoder writes lowercase digits and does
 /// not produce the optional mixed-case annotation (appendix A); the decoder accepts digits in either case and
 /// copies basic code points as they are.
-/// @see [Std.Net.Core.Punycode](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Core-Punycode)
+/// @see [Std.Net.Core.Punycode](https://github.com/libneura/neura/wiki/Stdlib-Net-Core-Punycode)
 .Since("0.3.0")
 export let Punycode = module (
     const Base: int64 = 36;

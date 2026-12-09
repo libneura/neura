@@ -11,7 +11,7 @@ import Std.Core.Optional as optional;
 /// `max(size(), 7)` removed entries can remain reachable pending compaction.
 /// Iterators and member callbacks detect structural changes and trap with
 /// `collection modified during iteration`.
-/// @see [Std.Collections.IntMap](https://github.com/Kayyo321/neura/wiki/Stdlib-Collections-IntMap)
+/// @see [Std.Collections.IntMap](https://github.com/libneura/neura/wiki/Stdlib-Collections-IntMap)
 .Since("0.1.0")
 export let IntMap = module (
     /// @brief A private token type that restricts construction to module factories.

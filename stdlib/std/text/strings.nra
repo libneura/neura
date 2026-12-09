@@ -18,7 +18,7 @@ import Std.Internal.Kernels.Text as text_kernels;
 /// (docs/runtime/Kernels.md), which keep the results and traps of the Neura code they replaced; that code is the
 /// oracle of tests/stdlib/strings/kernel-oracle.nra. The other members compare candidates with slice and ==,
 /// build results from slices where they can, and build new text in one uint8 list converted once.
-/// @see [Std.Text.Strings](https://github.com/Kayyo321/neura/wiki/Stdlib-Text-Strings)
+/// @see [Std.Text.Strings](https://github.com/libneura/neura/wiki/Stdlib-Text-Strings)
 .Since("0.1.0")
 export let Strings = module (
     /// @brief Constant time.

@@ -5,7 +5,7 @@ import * from Std.Core.Optional;
 
 /// @brief The one representation of a fallible outcome (Stdlib.md section 6.2). An operation with no value
 /// returns Result<Unit>.
-/// @see [Std.Core.Result](https://github.com/Kayyo321/neura/wiki/Stdlib-Core-Result)
+/// @see [Std.Core.Result](https://github.com/libneura/neura/wiki/Stdlib-Core-Result)
 .Since("0.1.0")
 export let Result = module (
     /// @brief Represents a successful payload (Ok) or an expected failure (Err).

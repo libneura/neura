@@ -1013,6 +1013,14 @@ class DesktopServiceError extends Error {
     }
 }
 
+// The open window a service names by its handle: a number this host never handed out, or one whose window is
+// closed, is InvalidInput ("unknown window").
+function openWindow(windows, handle) {
+    const entry = windows.get(handle);
+    if (!entry || entry.window.isDestroyed()) throw new DesktopServiceError(DesktopStatus.InvalidInput, 'unknown window');
+    return entry.window;
+}
+
 async function answerHostCall(queue, services, body, log) {
     const cursor = new BodyCursor(body);
     const id = cursor.u32();
@@ -1200,12 +1208,7 @@ async function runDesktopApplication(configuration, {
         router.close();
         queue.drained().then(() => child.close());
     };
-    const windowOf = cursor => {
-        const handle = cursor.u32();
-        const entry = windows.get(handle);
-        if (!entry || entry.window.isDestroyed()) throw new DesktopServiceError(DesktopStatus.InvalidInput, 'unknown window');
-        return entry.window;
-    };
+    const windowOf = cursor => openWindow(windows, cursor.u32());
     const clipboard = () => clipboardOverride ?? require('electron').clipboard;
     const handleOf = window => {
         for (const [handle, entry] of windows) if (entry.window === window) return handle;
@@ -1592,5 +1595,5 @@ if (require.main === module) bootstrapDesktopPackage();
 module.exports = {
     launchDesktopShell, registerDesktopScheme, verifyWebBundle, NativeChildChannel, NativeFrameKind,
     runDesktopApplication, loadDesktopPackage, parseRegistry, desktopLimits, BridgeRouter, FrameQueue,
-    DesktopStatus, EventKind,
+    DesktopStatus, EventKind, openWindow,
 };

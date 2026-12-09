@@ -22,7 +22,7 @@ import * from Std.Core.Unit;
 /// is 1 through 65535; a CONNECT-IP target is `*`, a host, or an address with an optional `/length` of at most
 /// 32 (IPv4, no colon) or 128 (IPv6); ipproto is `*` or 0 through 255. That host bits beyond a prefix length
 /// are zero is not checked. The pseudo-header fields are not `Headers` entries (`:` is not a token character).
-/// @see [Std.Net.Http.Masque](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Http-Masque)
+/// @see [Std.Net.Http.Masque](https://github.com/libneura/neura/wiki/Stdlib-Net-Http-Masque)
 .Since("0.3.0")
 export let Masque = module (
     /// @brief The upgrade token of UDP proxying (RFC 9298 section 3).

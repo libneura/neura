@@ -25,7 +25,7 @@ import Std.Crypto.Internal.Words as words;
 /// then checks the cofactorless equation [S]B = R + [k]A by computing [S]B - [k]A and comparing its encoding
 /// with R's bytes. The scalar multiplications are branch-free in source; the runtime does not guarantee
 /// constant time.
-/// @see [Std.Crypto.Asymmetric.Ed448](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Asymmetric-Ed448)
+/// @see [Std.Crypto.Asymmetric.Ed448](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Asymmetric-Ed448)
 .Since("0.3.0")
 export let Ed448 = module (
     /// @brief An Ed448 public key: the 57-byte encoding of A. Equal keys have equal bytes. The point is

@@ -99,15 +99,14 @@ def main():
     parser.add_argument('--server-neura', type=Path, help='builds the server image (default: --neura)')
     parser.add_argument('--server-source', type=Path, default=ROOT / 'examples/server/hello-server.nra')
     parser.add_argument('--wasm', default=ROOT / 'build/wasm-runtime', type=Path)
-    parser.add_argument('--browser', action='append', default=[], help='chromium or firefox executable')
-    parser.add_argument('--require-all-browsers', action='store_true',
-                        help='fail, instead of leaving it out, when a --browser is not found')
+    host_check.add_browser_arguments(parser)
     args = parser.parse_args()
     server_neura = (args.server_neura or args.neura).resolve()
     server_host = server_neura.parent / ('neura-server-host.exe' if os.name == 'nt' else 'neura-server-host')
-    browsers = [browser for browser in args.browser if shutil.which(browser)]
-    if args.require_all_browsers and len(browsers) != len(args.browser):
-        print(f'FAIL browsers not found: {[b for b in args.browser if b not in browsers]}', file=sys.stderr)
+    try:
+        browsers = host_check.found_browsers(args)
+    except host_check.BrowsersMissing as error:
+        print(f'FAIL {error}', file=sys.stderr)
         return 1
     missing = [what for what, present in (
         (f'{args.wasm}/nvm.wasm (the wasm-runtime preset)', (args.wasm / 'nvm.wasm').exists()),

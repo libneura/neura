@@ -5,7 +5,7 @@
 /// is complemented at the end. RFC 3720 prints the result as the four bytes sent on the wire, least significant
 /// byte first: the CRC of 32 zero bytes is printed `aa 36 91 8a`, which is the value 0x8A9136AA here. The loop is
 /// bitwise (eight steps a byte, no table), which is enough for headers of a few hundred bytes.
-/// @see [Std.Net.Mesh.Crc32c](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Mesh-Crc32c)
+/// @see [Std.Net.Mesh.Crc32c](https://github.com/libneura/neura/wiki/Stdlib-Net-Mesh-Crc32c)
 .Since("0.3.0")
 export let Crc32c = module (
     /// @brief The reflected polynomial 0x82F63B78 (`python3 -I -c "print(0x82F63B78)"` prints 2197175160).

@@ -2,11 +2,11 @@
 # publishes this file as install.ps1, so one PowerShell command installs
 # Neura:
 #
-#   irm https://github.com/Kayyo321/neura/releases/latest/download/install.ps1 | iex
+#   irm https://github.com/libneura/neura/releases/latest/download/install.ps1 | iex
 #
 # Options go through a script block:
 #
-#   & ([scriptblock]::Create((irm https://github.com/Kayyo321/neura/releases/latest/download/install.ps1))) -Components runtime
+#   & ([scriptblock]::Create((irm https://github.com/libneura/neura/releases/latest/download/install.ps1))) -Components runtime
 #
 #   -Components SET   sdk (the default), runtime, or sdk,service
 #   -Version VERSION  install this version, such as 0.3.0 or 0.3.0-rc.1, in
@@ -52,7 +52,7 @@ function Install-Neura {
 
     Set-StrictMode -Version 2
     $ErrorActionPreference = 'Stop'
-    $repository = 'Kayyo321/neura'
+    $repository = 'libneura/neura'
 
     if ($Help) {
         Write-Output @'
@@ -117,7 +117,7 @@ NEURA_INSTALL_ROOT sets where Neura is copied (default %LOCALAPPDATA%\Neura).
     if (-not $architecture) { $architecture = $env:PROCESSOR_ARCHITECTURE }
     switch ($architecture) {
         'AMD64' { $triple = 'x86_64-windows-msvc' }
-        'ARM64' { Stop-Install 'Neura has no release for Windows on Arm64; see https://github.com/Kayyo321/neura/blob/main/docs/Install.md#supported-platforms' }
+        'ARM64' { Stop-Install 'Neura has no release for Windows on Arm64; see https://github.com/libneura/neura/blob/main/docs/Install.md#supported-platforms' }
         default { Stop-Install "Neura has no release for the processor $architecture" }
     }
     $build = [Environment]::OSVersion.Version.Build

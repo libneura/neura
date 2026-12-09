@@ -4,7 +4,7 @@ import * from Std.Core.Result;
 ///
 /// A service answers each request with a result. Filters (`Std.Net.Filter`) wrap a service to add retries,
 /// authentication, tracing, rate limits, and the other policies of `Std.Net.Resilience` and `Std.Net.Mesh`.
-/// @see [Std.Net.Service](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Service)
+/// @see [Std.Net.Service](https://github.com/libneura/neura/wiki/Stdlib-Net-Service)
 .Since("0.3.0")
 export let Service = module (
     /// @brief Answers a request of type `Req` with a response of type `Resp` or an error.

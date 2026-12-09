@@ -12,7 +12,7 @@ import * from Std.Core.Result;
 /// retries over a stream transport. Implementations: `TcpDnsTransport` (RFC 1035 section 4.2.2, real),
 /// `UdpDnsTransport` (needs `neura.net.udp.*`), `DohTransport` (RFC 8484 over `Std.Net.Http.Client`),
 /// `DotTransport` (RFC 7858) and `DoqTransport` (RFC 9250).
-/// @see [Std.Net.Dns.DnsTransport](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Dns-DnsTransport)
+/// @see [Std.Net.Dns.DnsTransport](https://github.com/libneura/neura/wiki/Stdlib-Net-Dns-DnsTransport)
 .Since("0.3.0")
 export let DnsTransport = module (
     /// @brief Sends a query and returns the response.

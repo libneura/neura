@@ -26,7 +26,7 @@ import * from Std.Core.Unit;
 ///
 /// Files are paths to PEM files the host reads; they are not opened here. The CA file of a client replaces the
 /// system trust store; empty means the system store. A client certificate makes the connection mutual TLS.
-/// @see [Std.Net.Tls.TlsConfig](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Tls-TlsConfig)
+/// @see [Std.Net.Tls.TlsConfig](https://github.com/libneura/neura/wiki/Stdlib-Net-Tls-TlsConfig)
 .Since("0.3.0")
 export let TlsConfig = module (
     /// @brief A TLS protocol version.

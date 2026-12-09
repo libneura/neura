@@ -7,7 +7,7 @@ import Std.Core.Result as result;
 
 /// @brief A time of day, stored as nanoseconds since midnight (Stdlib.md section 12.1). There are no leap
 /// seconds.
-/// @see [Std.Time.LocalTime](https://github.com/Kayyo321/neura/wiki/Stdlib-Time-LocalTime)
+/// @see [Std.Time.LocalTime](https://github.com/libneura/neura/wiki/Stdlib-Time-LocalTime)
 .Since("0.1.0")
 export let LocalTime = module (
     /// @brief An immutable wall-clock time within a 24-hour day.

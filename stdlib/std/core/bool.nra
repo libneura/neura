@@ -3,7 +3,7 @@ import * from Std.Core.Ordering;
 import * from Std.Core.Result;
 
 /// @brief Companion functions for bool (Stdlib.md section 7.4).
-/// @see [Std.Core.Bool](https://github.com/Kayyo321/neura/wiki/Stdlib-Core-Bool)
+/// @see [Std.Core.Bool](https://github.com/libneura/neura/wiki/Stdlib-Core-Bool)
 .Since("0.1.0")
 export let Bool = module implements Ordered<bool>, Parseable<bool> (
     /// @brief 1 for true, 0 for false.

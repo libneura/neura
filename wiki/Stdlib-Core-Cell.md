@@ -2,7 +2,7 @@
 
 [Standard library index](Stdlib) · [Standard library specification](Stdlib-Design) · [Language status](Status)
 
-Import this module as `Std.Core.Cell`. Its [source](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/cell.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
+Import this module as `Std.Core.Cell`. Its [source](https://github.com/libneura/neura/blob/main/stdlib/std/core/cell.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
 
 ## API and shared contracts
 
@@ -17,15 +17,15 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Cell** · [`export let Cell = class<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/cell.nra#L8)
+- **Cell** · [`export let Cell = class<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/cell.nra#L8)
   A mutable slot shared by holders of the same Cell reference. Tagged `.Final`. Since 0.1.0.
-- **Cell.Cell** · [`export let value: T`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/cell.nra#L10)
+- **Cell.Cell** · [`export let value: T`](https://github.com/libneura/neura/blob/main/stdlib/std/core/cell.nra#L10)
   The value currently stored in the shared slot.
-- **Cell.Cell** · [`export let init = func(initial: T)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/cell.nra#L13)
+- **Cell.Cell** · [`export let init = func(initial: T)`](https://github.com/libneura/neura/blob/main/stdlib/std/core/cell.nra#L13)
   Initializes the slot with the supplied value.
-- **Cell.Cell** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/cell.nra#L18)
+- **Cell.Cell** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/cell.nra#L18)
   Names the cell and shows its current value.
-- **Cell** · [`export let of = func<T>(value: T) -> Cell<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/cell.nra#L22)
+- **Cell** · [`export let of = func<T>(value: T) -> Cell<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/cell.nra#L22)
   Creates a new, independent cell containing the value.
 <!-- END SOURCE API -->
 
@@ -50,7 +50,7 @@ The following sections are taken from the [standard library specification](Stdli
 | `Cell<T>` | A class with one mutable field `value`, and the module function `of<T>(value)`. It exists so that closures, which capture by value, can share mutable state. | Yes |
 | `IntRange` | An immutable class with the get-only fields `start` (inclusive), `end` (exclusive), and `step` (nonzero). Module functions `of(start, end)` and `stepped(start, end, step)`; a zero step traps. A negative step counts down while the value is greater than `end`. Members `size()`, `is_empty()`, `contains(value)`, `get(index)`, `to_list()`, and `iterator()`; it implements `Iterable<int>`, so `for (let i in range)` visits the values in order. `size` and iteration are computed in `int64` so that no intermediate overflows. | Yes |
 
-The [`Std.Core.Pointer` module](https://github.com/Kayyo321/neura/blob/main/docs/lang/Neura0.3.1.md#stdcorepointer) gives a `Cell<T>` a managed mutable view and a read-only view for deeply immutable values. `ListPointer<T>` provides bounded, mutable views over arrays and lists. The views keep their storage reachable and do not expose addresses. `SharedPointer<T>` shares a target between owner claims that end with `release` or `close`, and `WeakPointer<T>` upgrades until the target expires. `SoftPointer<T>` keeps a target available as a cache after its last owner claim ends, until it is cleared or the runtime drops it at the heap limit. `AtomicPointer<T>` replaces a shared immutable target atomically, and `LockedPointer<T>` guards state that tasks reach one at a time. `UniquePointer<T>` is the one owner of its target: the compiler checks that a moved owner is not used again, that a callback does not keep the target it is lent, and that a `with_read` callback does not change it; a borrow of an owner in a field is checked when it runs.
+The [`Std.Core.Pointer` module](https://github.com/libneura/neura/blob/main/docs/lang/Neura0.3.1.md#stdcorepointer) gives a `Cell<T>` a managed mutable view and a read-only view for deeply immutable values. `ListPointer<T>` provides bounded, mutable views over arrays and lists. The views keep their storage reachable and do not expose addresses. `SharedPointer<T>` shares a target between owner claims that end with `release` or `close`, and `WeakPointer<T>` upgrades until the target expires. `SoftPointer<T>` keeps a target available as a cache after its last owner claim ends, until it is cleared or the runtime drops it at the heap limit. `AtomicPointer<T>` replaces a shared immutable target atomically, and `LockedPointer<T>` guards state that tasks reach one at a time. `UniquePointer<T>` is the one owner of its target: the compiler checks that a moved owner is not used again, that a callback does not keep the target it is lent, and that a `with_read` callback does not change it; a borrow of an owner in a field is checked when it runs.
 
 `Pair`, `Entry`, and `Boxed` do not exist: a pair is the native tuple `(A, B)` (`partition` returns `(ArrayList<T>, ArrayList<T>)`, `divide_and_remainder` returns `(BigInteger, BigInteger)`, `enumerate` yields `(int, T)`, and `zip` yields `(T, U)`), and a map entry is the tuple `(K, V)`. No API on this page takes an `Object`.
 

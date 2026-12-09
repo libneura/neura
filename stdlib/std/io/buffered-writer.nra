@@ -7,7 +7,7 @@ import * from Std.Core.Unit;
 /// The bound write method is itself a byte sink. Bytes pass on when the buffer would overflow and on flush; a
 /// write of at least the capacity goes straight to the sink after the buffer. It never closes anything. When
 /// the sink fails, the buffered bytes are discarded and the error is returned.
-/// @see [Std.Io.BufferedWriter](https://github.com/Kayyo321/neura/wiki/Stdlib-Io-BufferedWriter)
+/// @see [Std.Io.BufferedWriter](https://github.com/libneura/neura/wiki/Stdlib-Io-BufferedWriter)
 .Since("0.1.0")
 export let BufferedWriter = module (
     /// @brief The default buffer capacity in bytes.

@@ -6,7 +6,7 @@ import Std.Reflect.Internal.Model as model;
 /// `handler.invoke` with a `MethodCallContext`, and the result is unpacked to the method's result type. The
 /// compiler synthesizes one proxy class per interface the program proxies; a proxy's dynamic type is `class`.
 /// An interface with a property, a static requirement, or a generic or variadic method cannot be proxied (E1300).
-/// @see [Std.Reflect.Proxy.DynamicProxy](https://github.com/Kayyo321/neura/wiki/Stdlib-Reflect-Proxy-DynamicProxy)
+/// @see [Std.Reflect.Proxy.DynamicProxy](https://github.com/libneura/neura/wiki/Stdlib-Reflect-Proxy-DynamicProxy)
 .Since("0.3.0")
 export let DynamicProxy = module (
     /// @brief The handler a proxy forwards to.

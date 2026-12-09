@@ -18,7 +18,7 @@ import * from Std.Core.Result;
 /// `to_string` follows RFC 5952 section 4: lowercase hex, no leading zeros in a group, the longest run of two
 /// or more zero groups shortened to `::` (the first such run on a tie), a single zero group written `0`, and
 /// (section 5) an IPv4-mapped address written `::ffff:a.b.c.d`.
-/// @see [Std.Net.Core.Ipv6Addr](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Core-Ipv6Addr)
+/// @see [Std.Net.Core.Ipv6Addr](https://github.com/libneura/neura/wiki/Stdlib-Net-Core-Ipv6Addr)
 .Since("0.3.0")
 export let Ipv6Addr = module (
     /// @brief An IPv6 address and zone, ordered by the unsigned 128-bit value and then by the zone's bytes.

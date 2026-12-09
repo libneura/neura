@@ -16,6 +16,9 @@
 #include "nvm/providers.hpp"
 #include "nvm/trace.hpp"
 #include "nvm/trace_file.hpp"
+#ifdef NEURA_HAS_SQL
+#include "sql/sql_engine.hpp"
+#endif
 
 #include <algorithm>
 #include <array>
@@ -258,6 +261,7 @@ NEURA_TEST(host, ungranted_groups_return_capability_denied) {
     denied("neura.net.ebpf.prog_attach", {i64(1), i32(1), text(""), i64(2)});
     denied("neura.net.ebpf.map_update", {i64(1), bytes("abcd"), i64(1)});
     denied("neura.net.ebpf.close", {i64(1)});
+    denied("neura.net.ebpf.map_close", {i64(1)});
     denied("neura.net.unix.seqpacket.listen", {text("x")});
     denied("neura.net.unix.seqpacket.connect", {text("x")});
     denied("neura.net.unix.seqpacket.receive", {i64(1), i32(8), i64(0)});
@@ -1245,7 +1249,7 @@ NEURA_TEST(host, ebpf_services_check_their_groups) {
     expect_error(host.call("neura.net.ebpf.close", {loaded.value.elements.at(1)}), host_error::invalid_input,
                  "a closed ID is gone");
     host.services.end_run();
-    expect_error(host.call("neura.net.ebpf.close", {map.value}), host_error::invalid_input,
+    expect_error(host.call("neura.net.ebpf.map_close", {map.value}), host_error::invalid_input,
                  "the run's end closed the map");
 #endif
 }
@@ -1495,6 +1499,217 @@ NEURA_TEST(raw_socket, generic_network_calls_reject_raw_ids) {
                  "generic address cannot use a raw ID");
     expect_ok(host.call("neura.net.raw.local_address", {raw.value}), "raw local address");
     expect_ok(host.call("neura.net.close", {raw.value}), "close with the raw capability");
+}
+
+// The eBPF services check that a handle is one of this run's and of the
+// stated kind: a program where a program is wanted (prog_attach, close), a
+// map where a map is (map_update, map_close), and for map_update a TCP stream
+// as a TcpSocket holds one. Std.Net.Mesh.Ebpf builds its LoadedProgram and
+// LoadedMap from any number, so these checks are what keeps a made-up handle
+// from reaching the kernel. A map is not closed while a program is attached
+// to it. A map and a program exist only with CAP_BPF; without it the cases
+// that need one are skipped and said so (the tier 2 eBPF job runs them).
+NEURA_TEST(host, ebpf_services_check_the_kind_of_the_handle) {
+    auto capabilities = everything();
+    capabilities.ebpf = true;
+    Host host(capabilities);
+    const auto [listener, client, server] = connected(host);
+    const auto udp = host.call("neura.net.udp.bind", {text("127.0.0.1"), i32(0)});
+    expect_ok(udp, "udp bind");
+    const auto unknown = i64(999'999);
+#ifdef __linux__
+    expect_error(host.call("neura.net.ebpf.map_update", {unknown, bytes(std::string(4, '\0')), i64(server)}),
+                 host_error::invalid_input, "map_update on an unknown map");
+    expect_error(host.call("neura.net.ebpf.prog_attach", {unknown, i32(1), text(""), unknown}),
+                 host_error::invalid_input, "attach of an unknown program");
+    expect_error(host.call("neura.net.ebpf.close", {unknown}), host_error::invalid_input, "close of an unknown handle");
+    expect_error(host.call("neura.net.ebpf.map_close", {unknown}), host_error::invalid_input,
+                 "map_close of an unknown handle");
+    const auto map = host.call("neura.net.ebpf.map_create", {i32(0), text("socks"), i32(4), i32(4)});
+    if (!map.success) {
+        std::cout << "  (no CAP_BPF: the cases over a real map and program are skipped)\n";
+        return;
+    }
+    const auto key = bytes(std::string(4, '\0'));
+    expect_ok(host.call("neura.net.ebpf.map_update", {map.value, key, i64(client)}), "map_update with a TCP stream");
+    TemporaryDirectory directory("ebpf-kinds");
+    const auto unix_path = (directory.path() / "s.sock").string();
+    const auto unix_listener = host.call("neura.net.unix.listen", {text(unix_path)});
+    const auto unix_client = host.call("neura.net.unix.connect", {text(unix_path)});
+    const auto packet_path = (directory.path() / "p.sock").string();
+    const auto packet_listener = host.call("neura.net.unix.seqpacket.listen", {text(packet_path)});
+    const auto packet_client = host.call("neura.net.unix.seqpacket.connect", {text(packet_path)});
+    const auto pipe = host.call("neura.net.pipe", {});
+    for (const auto* opened : {&unix_listener, &unix_client, &packet_listener, &packet_client, &pipe}) {
+        expect_ok(*opened, "open a socket of another kind");
+    }
+    // An accepted connection handed off to another task and not adopted yet.
+    expect_ok(host.call("neura.net.handoff.detach", {i32(0), i64(server), i64(listener)}), "detach");
+    for (const auto& [kind, id] : std::vector<std::pair<std::string, HostValue>>{
+             {"a listener", i64(listener)},
+             {"a UDP socket", udp.value},
+             {"a Unix stream", unix_client.value},
+             {"a Unix listener", unix_listener.value},
+             {"a sequenced-packet socket", packet_client.value},
+             {"a pipe end", pipe.value.elements.at(0)},
+             {"a connection handed off and not adopted", i64(server)},
+             {"an unknown number", unknown}}) {
+        expect_error(host.call("neura.net.ebpf.map_update", {map.value, key, id}), host_error::invalid_input,
+                     "map_update with " + kind);
+    }
+    expect_error(host.call("neura.net.ebpf.prog_attach", {map.value, i32(1), text(""), map.value}),
+                 host_error::invalid_input, "a map's handle as a program");
+    expect_error(host.call("neura.net.ebpf.close", {map.value}), host_error::invalid_input,
+                 "close of a map's handle");
+    // r0 = 1; exit: a program the verifier accepts as sock_ops and as sk_msg (SK_PASS).
+    const std::string code("\xb7\0\0\0\x01\0\0\0\x95\0\0\0\0\0\0\0", 16);
+    const auto loaded = host.call("neura.net.ebpf.prog_load", {i32(0), text("ops"), text("GPL"), bytes(code)});
+    expect_ok(loaded, "load a program");
+    const auto program = loaded.value.elements.at(1);
+    expect_error(host.call("neura.net.ebpf.map_update", {program, key, i64(client)}), host_error::invalid_input,
+                 "a program's handle as a map");
+    expect_error(host.call("neura.net.ebpf.map_close", {program}), host_error::invalid_input,
+                 "map_close of a program's handle");
+    expect_ok(host.call("neura.net.ebpf.close", {program}), "close the program");
+    // A map with a program attached stays open: the program's detach names it.
+    const auto message = host.call("neura.net.ebpf.prog_load", {i32(1), text("msg"), text("GPL"), bytes(code)});
+    expect_ok(message, "load an SkMsg program");
+    const auto verdict = message.value.elements.at(1);
+    expect_ok(host.call("neura.net.ebpf.prog_attach", {verdict, i32(1), text(""), map.value}), "attach to the map");
+    expect_error(host.call("neura.net.ebpf.map_close", {map.value}), host_error::busy,
+                 "map_close while a program is attached");
+    expect_ok(host.call("neura.net.ebpf.close", {verdict}), "detach and close the SkMsg program");
+    expect_ok(host.call("neura.net.ebpf.map_close", {map.value}), "close the map");
+    expect_error(host.call("neura.net.ebpf.map_close", {map.value}), host_error::invalid_input, "a closed map");
+#else
+    (void)listener;
+    expect_error(host.call("neura.net.ebpf.map_update", {unknown, bytes(std::string(4, '\0')), i64(server)}),
+                 host_error::unsupported, "eBPF is Linux only");
+#endif
+}
+
+#ifdef NEURA_HAS_SQL
+// The SQL services name a connection by the lease number neura.sql.acquire
+// handed out in this session: any other number (one never handed out, one
+// released, a cursor's) is InvalidInput, "unknown connection handle", for
+// every service that takes a lease. Only Pool.acquire makes a
+// Std.Data.Sql.Connection, so a program reaches these refusals only through
+// the host interface.
+NEURA_TEST(host, sql_services_refuse_a_lease_they_did_not_hand_out) {
+    sql::Engine engine({sql::parse_pool_option("main=sqlite::memory:")});
+    sql::Session session(engine);
+    const auto number = [](std::int64_t value) { return HostValue{static_cast<std::uint64_t>(value), {}, {}}; };
+    const std::vector<HostValue> no_values{HostValue{}, HostValue{}, HostValue{}, HostValue{}};
+    const auto statement = [&](std::int64_t lease, std::string text_value) {
+        std::vector<HostValue> arguments{number(lease), text(std::move(text_value))};
+        arguments.insert(arguments.end(), no_values.begin(), no_values.end());
+        return arguments;
+    };
+    const auto refused = [&](const nvm::SqlAnswer& answer, const std::string& what) {
+        expect_error(answer.completion, host_error::invalid_input, what);
+        check_equal(answer.detail, std::string("unknown connection handle"), what + " names the lease");
+    };
+    const auto acquired = session.call(nvm::SqlOperation::Acquire, {text("main"), number(0)});
+    check(acquired.completion.success, "acquire a lease: " + acquired.detail);
+    const auto lease = static_cast<std::int64_t>(acquired.completion.value.bits);
+    const auto cursor = session.call(nvm::SqlOperation::OpenCursor, statement(lease, "SELECT 1"));
+    check(cursor.completion.success, "open a cursor: " + cursor.detail);
+    const auto cursor_id = static_cast<std::int64_t>(cursor.completion.value.elements.at(0).bits);
+    check(session.call(nvm::SqlOperation::CloseCursor, {number(cursor_id)}).completion.success, "close it");
+    for (const auto& [what, forged] : std::vector<std::pair<std::string, std::int64_t>>{
+             {"a lease never handed out", 987'654'321}, {"a negative number", -1}, {"a cursor's number", cursor_id}}) {
+        if (forged == lease) continue;
+        refused(session.call(nvm::SqlOperation::Execute, statement(forged, "SELECT 1")), "execute on " + what);
+        refused(session.call(nvm::SqlOperation::Begin, {number(forged)}), "begin on " + what);
+        refused(session.call(nvm::SqlOperation::Commit, {number(forged)}), "commit on " + what);
+        refused(session.call(nvm::SqlOperation::Release, {number(forged)}), "release of " + what);
+    }
+    check(session.call(nvm::SqlOperation::Execute, statement(lease, "SELECT 1")).completion.success,
+          "the real lease still runs a statement");
+    check(session.call(nvm::SqlOperation::Release, {number(lease)}).completion.success, "release the lease");
+    refused(session.call(nvm::SqlOperation::Execute, statement(lease, "SELECT 1")), "execute on a released lease");
+    refused(session.call(nvm::SqlOperation::Release, {number(lease)}), "a second release");
+}
+#endif
+
+// The TCP services check the kind of the socket they are given: a stream
+// service takes a TCP, Unix stream or sequenced-packet stream, accept a
+// listener. Any other ID is invalid_input, in the immediate and the pending
+// forms. close is shared by every kind.
+NEURA_TEST(host, tcp_services_check_the_kind_of_the_socket) {
+    Host host(everything());
+    const auto [listener, client, server] = connected(host);
+    const auto udp = host.call("neura.net.udp.bind", {text("127.0.0.1"), i32(0)});
+    expect_ok(udp, "udp bind");
+    TemporaryDirectory directory("kinds");
+    const auto datagram = host.call("neura.net.unix.datagram", {text((directory.path() / "d.sock").string())});
+    expect_ok(datagram, "unix datagram");
+    const auto unix_path = (directory.path() / "s.sock").string();
+    const auto unix_listener = host.call("neura.net.unix.listen", {text(unix_path)});
+    const auto unix_client = host.call("neura.net.unix.connect", {text(unix_path)});
+    expect_ok(unix_client, "unix connect");
+    const auto closed = host.call("neura.net.connect", {text("127.0.0.1"),
+                                                        host.call("neura.net.local_port", {i64(listener)}).value,
+                                                        i64(2'000'000'000)});
+    expect_ok(closed, "a connection to close");
+    expect_ok(host.call("neura.net.close", {closed.value}), "close it");
+
+    std::vector<std::pair<std::string, HostValue>> not_streams = {
+        {"a UDP socket", udp.value},     {"a Unix datagram socket", datagram.value},
+        {"a TCP listener", i64(listener)}, {"a Unix listener", unix_listener.value},
+        {"a closed ID", closed.value},   {"an unknown ID", i64(999'999)},
+    };
+#ifdef __linux__
+    const auto pipe = host.call("neura.net.pipe", {});
+    expect_ok(pipe, "pipe");
+    not_streams.emplace_back("a pipe's read end", pipe.value.elements.at(0));
+    not_streams.emplace_back("a pipe's write end", pipe.value.elements.at(1));
+#endif
+    auto* pending_read = host.registry.find("neura.net.read", 2);
+    auto* pending_write = host.registry.find("neura.net.write", 3);
+    auto* pending_accept = host.registry.find("neura.net.accept", 3);
+    check(pending_read && pending_read->overlapping() && pending_write && pending_write->overlapping() &&
+              pending_accept && pending_accept->overlapping(),
+          "read 2, write 3 and accept 3 have pending forms");
+    const auto refused_at_start = [&](auto* service, const std::vector<HostValue>& arguments,
+                                      const std::string& what) {
+        auto started = service->begin(nvm::HostRequest{0, 0, arguments});
+        const auto* done = std::get_if<HostCompletion>(&started);
+        check(done != nullptr, what + " answers at once");
+        if (done) expect_error(*done, host_error::invalid_input, what);
+    };
+    for (const auto& [kind, id] : not_streams) {
+        expect_error(host.call("neura.net.read", {id, i32(8), i64(1'000'000)}), host_error::invalid_input,
+                     "read of " + kind);
+        expect_error(host.call("neura.net.write", {id, bytes("x")}), host_error::invalid_input, "write to " + kind);
+        refused_at_start(pending_read, {id, i32(8), i64(0)}, "pending read of " + kind);
+        refused_at_start(pending_write, {id, bytes("x")}, "pending write to " + kind);
+    }
+    for (const auto& [kind, id] : std::vector<std::pair<std::string, HostValue>>{
+             {"a TCP stream", i64(server)}, {"a UDP socket", udp.value}, {"a Unix datagram socket", datagram.value},
+             {"a Unix stream", unix_client.value}, {"a closed ID", closed.value}, {"an unknown ID", i64(999'999)}}) {
+        expect_error(host.call("neura.net.accept", {id}), host_error::invalid_input, "accept on " + kind);
+        refused_at_start(pending_accept, {id}, "pending accept on " + kind);
+    }
+#ifdef __linux__
+    expect_error(host.call("neura.net.local_port", {pipe.value.elements.at(0)}), host_error::invalid_input,
+                 "the port of a pipe end");
+#endif
+    // The kinds the library drives through them still work: a Unix stream
+    // reads and writes, and close takes every kind.
+    const auto unix_server = host.call("neura.net.accept", {unix_listener.value});
+    expect_ok(unix_server, "unix accept");
+    check_equal(as_i32(host.call("neura.net.write", {unix_client.value, bytes("unix")}).value), 4, "unix write");
+    check_equal(host.call("neura.net.read", {unix_server.value, i32(8), i64(2'000'000'000)}).value.bytes,
+                std::string("unix"), "unix read");
+    expect_ok(host.call("neura.net.local_port", {udp.value}), "the port of a UDP socket");
+    expect_ok(host.call("neura.net.close", {udp.value}), "close a UDP socket");
+    expect_ok(host.call("neura.net.close", {datagram.value}), "close a Unix datagram socket");
+#ifdef __linux__
+    expect_ok(host.call("neura.net.close", {pipe.value.elements.at(0)}), "close a pipe end");
+#endif
+    expect_error(host.call("neura.net.close", {closed.value}), host_error::invalid_input, "close a closed ID");
+    expect_error(host.call("neura.net.close", {i64(999'999)}), host_error::invalid_input, "close an unknown ID");
 }
 
 NEURA_TEST(host, socket_extensions_reject_bad_requests) {

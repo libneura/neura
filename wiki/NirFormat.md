@@ -1,9 +1,9 @@
 <!-- Generated from docs/NirFormat.md by scripts/generate-wiki.py. Edit that file, not this one. -->
 # NeuraIR file format
 
-[Wiki home](https://github.com/Kayyo321/neura/wiki) · [Language overview](https://github.com/Kayyo321/neura/wiki/Overview) · [Feature status and open decisions](https://github.com/Kayyo321/neura/wiki/Status)
+[Wiki home](https://github.com/libneura/neura/wiki) · [Language overview](https://github.com/libneura/neura/wiki/Overview) · [Feature status and open decisions](https://github.com/libneura/neura/wiki/Status)
 
-A `.nir` file holds a NeuraIR program as lowered, before optimization. `neura emit-ir <file.nra>... -o <file.nir>` writes one, and `neura build <file.nir> -o <file.nvr>` builds from it with the same verification, optimization, and conversion as a build from source. Source can also [import modules from it](Modules#prebuilt-neurair-modules). The reader and writer are in [`src/neura-ir/nir_format.cpp`](https://github.com/Kayyo321/neura/blob/main/src/neura-ir/nir_format.cpp).
+A `.nir` file holds a NeuraIR program as lowered, before optimization. `neura emit-ir <file.nra>... -o <file.nir>` writes one, and `neura build <file.nir> -o <file.nvr>` builds from it with the same verification, optimization, and conversion as a build from source. Source can also [import modules from it](Modules#prebuilt-neurair-modules). The reader and writer are in [`src/neura-ir/nir_format.cpp`](https://github.com/libneura/neura/blob/main/src/neura-ir/nir_format.cpp).
 
 The file records every field of the in-memory program: symbols with their kinds, names, owners, inheritance and override links, types, parameters, generics, bounds, flags, and attributes, plus every body with its regions, operands, symbol references, literal text, type arguments, and source spans. A file that is written and then read yields a program equal to the original in every field. As a result, a build from `.nir` produces the same image bytes as a build from source. The human-readable listing printed by `neura emit-ir` without `-o` is a separate interface.
 
@@ -64,13 +64,13 @@ storing the type's field values. This function may store to static constants
 owned by the same scope. Earlier NIR files retain their encoded startup
 order when built.
 
-The tags follow the declaration order of the enumerations in [`src/neura-ir/ir.hpp`](https://github.com/Kayyo321/neura/blob/main/src/neura-ir/ir.hpp):
+The tags follow the declaration order of the enumerations in [`src/neura-ir/ir.hpp`](https://github.com/libneura/neura/blob/main/src/neura-ir/ir.hpp):
 
 | Enumeration | Tags |
 | --- | --- |
 | Type kind | 0 void, 1 bool, 2 string, 3 integer, 4 float, 5 array, 6 list, 7 object, 8 type parameter, 9 module, 10 enum, 11 callable, 12 tuple (1.2), 13 any (1.12) |
 | Symbol kind | 0 file, 1 module, 2 class, 3 alias, 4 import, 5 field, 6 function, 7 parameter, 8 local, 9 global, 10 type parameter, 11 enum, 12 variant, 13 interface (1.3), 14 law (1.16) |
-| Operation | 0 initialize, 1 store, 2 load, 3 reference, 4 receiver, 5 field, 6 index, 7 collection, 8 integer, 9 float, 10 string, 11 boolean, 12 unary, 13 binary, 14 short circuit, 15 call, 16 virtual call, 17 external call, 18 base initialize, 19 allocate, 20 length, 21 append, 22 remove at, 23 return, 24 block, 25 branch, 26 loop, 27 break, 28 continue, 29 destroy, 30 discard. In 1.1, 31 convert, 32 collection version, 33 fail. In 1.2, 34 tuple, 35 project, 36 enum construct, 37 enum tag, 38 enum project, 39 comparison chain, 40 scoped value, 41 select value. In 1.3, 42 make closure, 43 call closure, 44 text length, 45 text byte at, 46 text slice, 47 text from UTF-8, 48 text equal, 49 reinterpret float, 50 trap message, 51 nil, 52 class hash, 53 class text, 54 class is, 55 class cast, 56 value equals, 57 value hash, 58 value text. In 1.4, 59 repeat collection. In 1.7, 60 reference place. In 1.9, 61 task scope, 62 spawn, 63 scheduler call. Ordinals 64 and 65 are reserved for in-memory class hook events. In 1.12, 66 any pack, 67 any tag, 68 any unpack. In 1.13, 69 conformance call. In 1.14, 70 cleanup, 71 pending, 72 yield. In 1.15, 73 concat text, 74 type of. Ordinal 75 is reserved for the in-memory `reflect` operation, which exists only inside specialization ([reflection](https://github.com/Kayyo321/neura/blob/main/docs/design/Reflect030.md#lowering)) and is never written. In 1.17, 76 retain Cell storage. In 1.18, 77 retain object storage. In 1.19, 78 register soft cell. |
+| Operation | 0 initialize, 1 store, 2 load, 3 reference, 4 receiver, 5 field, 6 index, 7 collection, 8 integer, 9 float, 10 string, 11 boolean, 12 unary, 13 binary, 14 short circuit, 15 call, 16 virtual call, 17 external call, 18 base initialize, 19 allocate, 20 length, 21 append, 22 remove at, 23 return, 24 block, 25 branch, 26 loop, 27 break, 28 continue, 29 destroy, 30 discard. In 1.1, 31 convert, 32 collection version, 33 fail. In 1.2, 34 tuple, 35 project, 36 enum construct, 37 enum tag, 38 enum project, 39 comparison chain, 40 scoped value, 41 select value. In 1.3, 42 make closure, 43 call closure, 44 text length, 45 text byte at, 46 text slice, 47 text from UTF-8, 48 text equal, 49 reinterpret float, 50 trap message, 51 nil, 52 class hash, 53 class text, 54 class is, 55 class cast, 56 value equals, 57 value hash, 58 value text. In 1.4, 59 repeat collection. In 1.7, 60 reference place. In 1.9, 61 task scope, 62 spawn, 63 scheduler call. Ordinals 64 and 65 are reserved for in-memory class hook events. In 1.12, 66 any pack, 67 any tag, 68 any unpack. In 1.13, 69 conformance call. In 1.14, 70 cleanup, 71 pending, 72 yield. In 1.15, 73 concat text, 74 type of. Ordinal 75 is reserved for the in-memory `reflect` operation, which exists only inside specialization ([reflection](https://github.com/libneura/neura/blob/main/docs/design/Reflect030.md#lowering)) and is never written. In 1.17, 76 retain Cell storage. In 1.18, 77 retain object storage. In 1.19, 78 register soft cell. |
 
 Adding an operation, symbol kind, or type kind changes these tables and requires a new format version. Region order is evaluation order. A short-circuit node keeps its right operand in `body`. A branch keeps its arms in `body` and `alternative`. A loop keeps its condition as its operand, its statements in `body`, and, in 1.1, its latch in `alternative`: statements that run after the body and on `continue`, before the condition. A convert node changes its operand to the node's type. A collection-version node reads a list's structural version as `uint64`. A fail statement ends the run with the failure its text names; the value `iteration` is a list modified during for-each. Version 1.17 also permits `view-bounds` and `stale-list-view` in the trusted pointer library.
 
@@ -106,7 +106,7 @@ Version 1.10 adds two things that the features of Neura 0.2.0 need to keep in Ne
 
 #### Symbol attributes
 
-An attribute is a registered fact about one declaration: a `u16` identifier and a payload. [`src/neura-ir/attributes.def`](https://github.com/Kayyo321/neura/blob/main/src/neura-ir/attributes.def) is the registry, and [`src/neura-ir/attributes.hpp`](https://github.com/Kayyo321/neura/blob/main/src/neura-ir/attributes.hpp) is the API that attaches, finds, and checks attributes. A symbol keeps its attributes in the order they were attached, and the file keeps that order.
+An attribute is a registered fact about one declaration: a `u16` identifier and a payload. [`src/neura-ir/attributes.def`](https://github.com/libneura/neura/blob/main/src/neura-ir/attributes.def) is the registry, and [`src/neura-ir/attributes.hpp`](https://github.com/libneura/neura/blob/main/src/neura-ir/attributes.hpp) is the API that attaches, finds, and checks attributes. A symbol keeps its attributes in the order they were attached, and the file keeps that order.
 
 Bit 5 (`0x20`) of a symbol's linkage flag marks the attributes. They follow the overload and singleton references as a `vector<Attribute>` with at least one element.
 
@@ -205,13 +205,13 @@ A file is written as 1.10 only when a symbol has an attribute or a body contains
 
 ### Revision 1.11: class hooks
 
-Version 1.11 adds nothing to the encoding. It marks a module that declares a [class hook clause](https://github.com/Kayyo321/neura/blob/main/docs/design/Hooks030.md#class-hook-clauses): a class with `hook.get` or `hook.set` (identifiers 15 and 16) and its hidden hook function with `hook.of` (identifier 17). The hidden function is a static function of the class, named `$class_get` with the parameters `instance` and `$policy`, or `$class_set` with `value`, `instance` and `$policy`; `instance` and `value` have the class's type, `$policy` is a `uint32`, and the result has the class's type. The events at which a clause runs are not stored: they depend on every class of the linked program, and the build derives them after specialization, so a library needs no rebuild when an importer adds a hooked subclass.
+Version 1.11 adds nothing to the encoding. It marks a module that declares a [class hook clause](https://github.com/libneura/neura/blob/main/docs/design/Hooks030.md#class-hook-clauses): a class with `hook.get` or `hook.set` (identifiers 15 and 16) and its hidden hook function with `hook.of` (identifier 17). The hidden function is a static function of the class, named `$class_get` with the parameters `instance` and `$policy`, or `$class_set` with `value`, `instance` and `$policy`; `instance` and `value` have the class's type, `$policy` is a `uint32`, and the result has the class's type. The events at which a clause runs are not stored: they depend on every class of the linked program, and the build derives them after specialization, so a library needs no rebuild when an importer adds a hooked subclass.
 
 A file is written as 1.11 only when a symbol carries one of the three attributes; every other program keeps its version and its bytes. A 1.10 reader rejects a 1.11 file as newer than it reads. In a file that declares an earlier version, the reader rejects the attributes with `class hooks require NeuraIR format 1.11`. Specialization gives each instance of a generic class its own copy of the class's hook functions.
 
 ### Revision 1.12: matching
 
-Version 1.12 belongs to the matching milestone of Neura 0.3.0 ([its design note](https://github.com/Kayyo321/neura/blob/main/docs/design/Matching030.md)). A writer emits it only for a program that uses what it adds.
+Version 1.12 belongs to the matching milestone of Neura 0.3.0 ([its design note](https://github.com/libneura/neura/blob/main/docs/design/Matching030.md)). A writer emits it only for a program that uses what it adds.
 
 A `return` may appear among the statements of a scoped value, at any depth, and leaves the function from there: the postfix `?` lowers to a scoped value that saves its operand, returns `Err` of the error when the tag says `Err`, and yields the payload of `Ok`. The rest of the enclosing expression is not evaluated. `break` and `continue` still cannot leave a scoped value. A reader of an older version rejects such a return; a file of version 1.10 or lower that contains one is rejected with "a return inside a scoped value requires NeuraIR format 1.12".
 
@@ -244,7 +244,7 @@ A conformance call requires 1.13. The writer also selects 1.13 when exported typ
 
 ### Revision 1.14: cleanup and generators
 
-Version 1.14 belongs to the lifetime milestone of Neura 0.3.0 ([its design note](https://github.com/Kayyo321/neura/blob/main/docs/design/Lifetime030.md)). A writer emits it only for a program that uses what it adds.
+Version 1.14 belongs to the lifetime milestone of Neura 0.3.0 ([its design note](https://github.com/libneura/neura/blob/main/docs/design/Lifetime030.md)). A writer emits it only for a program that uses what it adds.
 
 Operation 70, `cleanup`, is a statement that stands directly in a block of a function body: the body of a function, a block, a branch, a loop or a task scope, but not a scoped value. From where it stands to the end of its block it is registered, and every exit from the block, by falling off its end, `return`, `break`, `continue` or a return out of a scoped value, runs the lists of the registered cleanups of every block it leaves, innermost block first and, within a block, last registered first, before the block's task scope waits for its tasks. A cleanup's body is the list that every exit runs; its alternative, when it is not empty, is the list that a return runs instead. Neither list contains a `cleanup`, `break` or `continue` that leaves it. A `return` inside a list is a return of the function that leaves the remaining blocks: the cleanups registered outside the list's own run with it, and the cleanups of the list's block that are still registered run as on a return. A return list exists only in a function that returns a value.
 
@@ -256,7 +256,7 @@ A file is written as 1.14 only when a node is one of these operations or a symbo
 
 ### Revision 1.15: expression operations
 
-Version 1.15 adds the operations of [the 0.3.0 expression features](https://github.com/Kayyo321/neura/blob/main/docs/design/Expressions030.md).
+Version 1.15 adds the operations of [the 0.3.0 expression features](https://github.com/libneura/neura/blob/main/docs/design/Expressions030.md).
 
 | Operation | Region | Fields |
 | --- | --- | --- |
@@ -276,7 +276,7 @@ The reader checks structure and leaves semantics to the [NeuraIR verifier](IrOpt
 - a symbol or file reference out of range, or an absent reference where one is required
 - type or node nesting deeper than 1,024 levels, which bounds the recursion of the reader and of the passes that walk the program afterward
 
-The reader counts one level for each list of nodes, and for each type, law term, law proof and attribute value, inside another: a body's nodes and a symbol's types, attributes and law items start at level 0, and a node's type, operands, body, alternative and type arguments are one level below the list that holds the node. The writer counts the same levels from the same constant and refuses a program that nests deeper, with [E0811](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0811.md), so it never writes a file that this reader refuses. Lowering accepts deeper programs (its limit is 6,144 levels; see [Limits](CoreLanguage#limits)); such a program builds from source but cannot be saved as `.nir`.
+The reader counts one level for each list of nodes, and for each type, law term, law proof and attribute value, inside another: a body's nodes and a symbol's types, attributes and law items start at level 0, and a node's type, operands, body, alternative and type arguments are one level below the list that holds the node. The writer counts the same levels from the same constant and refuses a program that nests deeper, with [E0811](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0811.md), so it never writes a file that this reader refuses. Lowering accepts deeper programs (its limit is 6,144 levels; see [Limits](CoreLanguage#limits)); such a program builds from source but cannot be saved as `.nir`.
 
 Paths in spans are recorded as the compiler saw them. They identify source locations for diagnostics and source maps. A standalone artifact build does not read those files. Source linking uses the recorded project file identities to detect repeated dependencies and compares embedded standard library definitions with the configured installation.
 
@@ -284,7 +284,7 @@ Paths in spans are recorded as the compiler saw them. They identify source locat
 
 A program with [laws](Laws) writes symbol kind 14 and a `LAW2` table after the optional `PNAM` table. It uses the same body and operation encoding as 1.15. A program without laws still uses the earliest version that can encode it.
 
-The table starts with the four ASCII bytes `LAW2` followed by a nonempty counted vector of law records. The reader rejects the prerelease `LAWS` table because it may encode quantifiers in a different order from the source. Recompile those artifacts from source. The term and proof tags follow the declaration order of [the typed record definitions](https://github.com/Kayyo321/neura/blob/main/src/neura-ir/law_records.inc).
+The table starts with the four ASCII bytes `LAW2` followed by a nonempty counted vector of law records. The reader rejects the prerelease `LAWS` table because it may encode quantifiers in a different order from the source. Recompile those artifacts from source. The term and proof tags follow the declaration order of [the typed record definitions](https://github.com/libneura/neura/blob/main/src/neura-ir/law_records.inc).
 
 | Record | Fields in order |
 | --- | --- |

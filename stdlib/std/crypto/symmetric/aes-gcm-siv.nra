@@ -15,7 +15,7 @@ import Std.Crypto.Internal.Words as words;
 /// Each nonce derives fresh message keys, and the tag (a POLYVAL of the data and plaintext) is the counter of
 /// the encryption. A repeated nonce reveals only whether two messages with the same associated data were
 /// equal; it does not break confidentiality or authenticity as it does for GCM.
-/// @see [Std.Crypto.Symmetric.AesGcmSiv](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Symmetric-AesGcmSiv)
+/// @see [Std.Crypto.Symmetric.AesGcmSiv](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Symmetric-AesGcmSiv)
 .Since("0.3.0")
 export let AesGcmSiv = module (
     /// @brief AEAD_AES_128_GCM_SIV or AEAD_AES_256_GCM_SIV, chosen by the key length (16 or 32 bytes).

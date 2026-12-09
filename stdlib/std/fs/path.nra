@@ -13,7 +13,7 @@ import * from Std.Core.Ordering;
 /// A leading `//` collapses like any repeated separator, so a UNC root such as `//server/share` is not modelled.
 /// Equality, hash, ordering (by UTF-8 bytes), and text use the normalized text; roots compare by their bytes, so
 /// `C:/` and `c:/` are different roots.
-/// @see [Std.Fs.Path](https://github.com/Kayyo321/neura/wiki/Stdlib-Fs-Path)
+/// @see [Std.Fs.Path](https://github.com/libneura/neura/wiki/Stdlib-Fs-Path)
 .Since("0.1.0")
 export let Path = module (
     /// @brief An immutable normalized path with lexical operations independent of the filesystem.

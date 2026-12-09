@@ -6,7 +6,7 @@ import * from Std.Core.Result;
 ///
 /// Format: IEEE 754 binary64, 52 fraction bits and 11 exponent bits. Bit-level operations use the exact
 /// encoding (N1); text conversion follows section 7.5.
-/// @see [Std.Core.Float64](https://github.com/Kayyo321/neura/wiki/Stdlib-Core-Float64)
+/// @see [Std.Core.Float64](https://github.com/libneura/neura/wiki/Stdlib-Core-Float64)
 .Since("0.1.0")
 export let Float64 = module implements Additive<float64>, Multiplicative<float64>, Parseable<float64> (
     /// @brief The largest finite value.

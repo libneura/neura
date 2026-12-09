@@ -1,7 +1,7 @@
 <!-- Generated from docs/lang/Numbers.md by scripts/generate-wiki.py. Edit that file, not this one. -->
 # Numbers
 
-[Wiki home](https://github.com/Kayyo321/neura/wiki) · [Language overview](https://github.com/Kayyo321/neura/wiki/Overview) · [Feature status and open decisions](https://github.com/Kayyo321/neura/wiki/Status)
+[Wiki home](https://github.com/libneura/neura/wiki) · [Language overview](https://github.com/libneura/neura/wiki/Overview) · [Feature status and open decisions](https://github.com/libneura/neura/wiki/Status)
 
 This page specifies Neura's integer and floating-point types: their representation, literals, arithmetic, comparisons, conversions, and failures. The compiler, the optimizer's constant folding, the neuron circuits, and NVM implement these rules, and the [release checklist](Release) lists the tests that check each one.
 
@@ -42,12 +42,12 @@ let unit = 1f32;
 A suffix names a width, so `s32` is `int32` and therefore also `int`. No suffix means the names `int`, `byte`, or `float` by themselves.
 
 - A suffixed literal has its suffix's type whatever the context expects. `let small: uint8 = 1u32;` is a type error, and in `1 + 2u8` the unsuffixed `1` takes `uint8` from the other operand.
-- An integer suffix applies to a literal written with integer digits only. On a literal with a fraction or an exponent it is [E0107](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0107.md).
+- An integer suffix applies to a literal written with integer digits only. On a literal with a fraction or an exponent it is [E0107](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0107.md).
 - A float suffix applies to a float literal and to a literal written with integer digits only, so `1f32` is the `float32` value 1.
-- A suffix that is not in the table is [E0105](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0105.md).
+- A suffix that is not in the table is [E0105](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0105.md).
 - The range and rounding rules above still apply: `300u8` and `-1u32` are out of range, and a float literal is rounded once into its suffix's format.
 
-`'` is ignored when the compiler reads the value, so `120'000'000` is 120000000. A separator sits between two digits of the same part of the number: the integer part, the fraction, or the exponent. A separator that starts or ends a part, repeats (`1''0`), or touches `.`, `e`, a sign, or the suffix is [E0106](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0106.md).
+`'` is ignored when the compiler reads the value, so `120'000'000` is 120000000. A separator sits between two digits of the same part of the number: the integer part, the fraction, or the exponent. A separator that starts or ends a part, repeats (`1''0`), or touches `.`, `e`, a sign, or the suffix is [E0106](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0106.md).
 
 A literal with no suffix keeps the contextual typing described above.
 

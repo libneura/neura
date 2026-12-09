@@ -7,7 +7,7 @@
 /// initial value of all ones, and a final exclusive-or with all ones.
 ///
 /// The check value of the ASCII text 123456789 is 0xCBF43926.
-/// @see [Std.Digest.Crc32](https://github.com/Kayyo321/neura/wiki/Stdlib-Digest-Crc32)
+/// @see [Std.Digest.Crc32](https://github.com/libneura/neura/wiki/Stdlib-Digest-Crc32)
 export let ReferenceCrc32 = module (
     /// @brief 0xEDB88320 and 0xFFFFFFFF.
     const Polynomial: uint32 = 3988292384;

@@ -1,9 +1,9 @@
 <!-- Generated from docs/apps/Projects.md by scripts/generate-wiki.py. Edit that file, not this one. -->
 # Projects and bundles
 
-[Wiki home](https://github.com/Kayyo321/neura/wiki) · [Language overview](https://github.com/Kayyo321/neura/wiki/Overview) · [Feature status and open decisions](https://github.com/Kayyo321/neura/wiki/Status)
+[Wiki home](https://github.com/libneura/neura/wiki) · [Language overview](https://github.com/libneura/neura/wiki/Overview) · [Feature status and open decisions](https://github.com/libneura/neura/wiki/Status)
 
-This page is the reference for Neura projects as implemented in 0.3.0: the manifest `neura.toml`, the lock `neura.lock`, the bundle each target builds to, and the commands that build, run, create, serve and package a project. The [project design](https://github.com/Kayyo321/neura/blob/main/docs/design/Projects030.md) keeps the full rules, the rows not implemented yet, and the reasons.
+This page is the reference for Neura projects as implemented in 0.3.0: the manifest `neura.toml`, the lock `neura.lock`, the bundle each target builds to, and the commands that build, run, create, serve and package a project. The [project design](https://github.com/libneura/neura/blob/main/docs/design/Projects030.md) keeps the full rules, the rows not implemented yet, and the reasons.
 
 A directory is a project when it holds `neura.toml`. Without one, every command behaves as in 0.2: a single-file `neura build app.nra -o app.nvr` is a single-file build even in a project directory.
 
@@ -13,7 +13,7 @@ A directory is a project when it holds `neura.toml`. Without one, every command 
 
 ## Packages and entries
 
-A package is a source directory, `root`, with optional `assets` directories and `depends`. Modules follow files as everywhere in Neura, and the import root of a package is its root's parent: the package with `root = "ui"` holds the module `Ui.Main` in `ui/main.nra` and `Ui.Parts.List` in `ui/parts/list.nra`. A target's `entry` names a program module (`module:program.Entry` with `main`) of the target's package; a name with no file there is [E1024](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E1024.md).
+A package is a source directory, `root`, with optional `assets` directories and `depends`. Modules follow files as everywhere in Neura, and the import root of a package is its root's parent: the package with `root = "ui"` holds the module `Ui.Main` in `ui/main.nra` and `Ui.Parts.List` in `ui/parts/list.nra`. A target's `entry` names a program module (`module:program.Entry` with `main`) of the target's package; a name with no file there is [E1024](https://github.com/libneura/neura/blob/main/docs/diagnostics/E1024.md).
 
 ```toml
 schema = 1
@@ -51,13 +51,13 @@ migrations = "server/migrations"
 migrate = "on_start"
 ```
 
-The compiler is given the import roots of the target's package and of the packages it depends on. Because sibling packages share a parent, the build first follows the imports from the entry through the project's packages: an import of a module whose package is not the importer's own, not `Std` and not in its `depends` closure is [E1030](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E1030.md) at the import. This keeps server code out of a web bundle when `ui` does not depend on `server`.
+The compiler is given the import roots of the target's package and of the packages it depends on. Because sibling packages share a parent, the build first follows the imports from the entry through the project's packages: an import of a module whose package is not the importer's own, not `Std` and not in its `depends` closure is [E1030](https://github.com/libneura/neura/blob/main/docs/diagnostics/E1030.md) at the import. This keeps server code out of a web bundle when `ui` does not depend on `server`.
 
 `neura check` of a file inside a project, without `-I`, finds the nearest `neura.toml` above the file, checks the file with its package's import roots, and applies the same import rule.
 
 ## The lock
 
-`neura.lock` records the language version, each external dependency's digest and the components each target resolves to: `browser-runtime` for a web target, `server-host` and each provider for a server target, `desktop-engine` and each provider for a desktop target. `neura build` compares it with the project and changes nothing; a missing lock or a difference is [E1022](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E1022.md), and `neura build --update-lock` writes it. In 0.3.0 a component's version is the SDK's version (the desktop engine's is 45.3.3), and its digest is the SHA-256 of its kind, name and version (`neura-component-v1`), because target components carry no installed metadata yet; the files a bundle holds are pinned by the bundle itself. A lock therefore names the SDK it was written with: after an SDK update, `neura build` reports `E1022` until `neura build --update-lock` records the new versions. For this reason `examples/apps/stock` is committed without its lock.
+`neura.lock` records the language version, each external dependency's digest and the components each target resolves to: `browser-runtime` for a web target, `server-host` and each provider for a server target, `desktop-engine` and each provider for a desktop target. `neura build` compares it with the project and changes nothing; a missing lock or a difference is [E1022](https://github.com/libneura/neura/blob/main/docs/diagnostics/E1022.md), and `neura build --update-lock` writes it. In 0.3.0 a component's version is the SDK's version (the desktop engine's is 45.3.3), and its digest is the SHA-256 of its kind, name and version (`neura-component-v1`), because target components carry no installed metadata yet; the files a bundle holds are pinned by the bundle itself. A lock therefore names the SDK it was written with: after an SDK update, `neura build` reports `E1022` until `neura build --update-lock` records the new versions. For this reason `examples/apps/stock` is committed without its lock.
 
 ## Building a target
 
@@ -69,7 +69,7 @@ neura build --target desktop --out /tmp/desktop
 
 `neura build` takes a project when it has `--project`, or `--target` without `--native` (where `--target` names a native triple). The bundle is written to `dist/<target>` of the project, or to `--out`. `--update-lock`, `--no-optimize` and `--no-lift-hints` apply; `--web-runtime <directory>` names the browser runtime. `--source-map` is refused for a project in 0.3.0. The image is compiled without a source map, with the source named relative to the project, so the same sources, manifest, lock and components give the same bundle bytes from any directory.
 
-After compiling a web or server target, the build reads the image's host imports (a desktop target's native child is not checked). A service whose capability group the target does not list, or that its kind cannot have, is [E1027](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E1027.md) at the `entry`: a web target that reaches `neura.fs.*`, or a server that serves requests without listing `app`. The console, clock, entropy and process exit services are always available. A provider the SDK does not define or install is [E1031](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E1031.md). A file over `W-1` (64 MiB unless the target sets it) is [E1029](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E1029.md).
+After compiling a web or server target, the build reads the image's host imports (a desktop target's native child is not checked). A service whose capability group the target does not list, or that its kind cannot have, is [E1027](https://github.com/libneura/neura/blob/main/docs/diagnostics/E1027.md) at the `entry`: a web target that reaches `neura.fs.*`, or a server that serves requests without listing `app`. The console, clock, entropy and process exit services are always available. A provider the SDK does not define or install is [E1031](https://github.com/libneura/neura/blob/main/docs/diagnostics/E1031.md). A file over `W-1` (64 MiB unless the target sets it) is [E1029](https://github.com/libneura/neura/blob/main/docs/diagnostics/E1029.md).
 
 | Kind | Bundle |
 | --- | --- |
@@ -96,7 +96,7 @@ neura run dist/server -- --sql-pool main=sqlite:counter.db --config greeting=hi
 neura run dist/desktop
 ```
 
-`neura run <directory>` verifies the bundle before anything runs: every file of the directory is listed and matches its size and digest, `bundle.json` is canonical, the schema and language are known, and every `requires` axis has the host's version. An extra, missing or changed file is refused with [E1029](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E1029.md) naming it, an unsupported interface with [E1031](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E1031.md) naming the axis and both versions, and a bundle built by `neura dev` with `E1029`.
+`neura run <directory>` verifies the bundle before anything runs: every file of the directory is listed and matches its size and digest, `bundle.json` is canonical, the schema and language are known, and every `requires` axis has the host's version. An extra, missing or changed file is refused with [E1029](https://github.com/libneura/neura/blob/main/docs/diagnostics/E1029.md) naming it, an unsupported interface with [E1031](https://github.com/libneura/neura/blob/main/docs/diagnostics/E1031.md) naming the axis and both versions, and a bundle built by `neura dev` with `E1029`.
 
 A server bundle then runs under `neura-server-host`, beside `neura-run` or on `PATH`, in the foreground: it listens on the manifest's `listen` (127.0.0.1:8080 without one) unless the arguments after `--` give `--listen`, `--tls-listen` or `--no-http`; each pool's migrations and `migrate` mode are passed as configuration, and the `fs`, `net`, `http_client` and `env` groups as the host's `--allow-*` options; `http_client` carries the bundle's `origins.connect` list when the bundle requires `http_client_origins`. The pools' URLs and the rest of the configuration are the operator's, given after `--`. The operator can withdraw a scoped grant with `--deny-http-client` but cannot widen it: `--allow-http-client` in either form after `--` is refused before the host starts, since a plain one would lift the list and a listed one would add to it.
 

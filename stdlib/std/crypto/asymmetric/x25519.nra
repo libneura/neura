@@ -20,7 +20,7 @@ import Std.Crypto.Internal.Words as words;
 /// never use it as a key by mistake. Any 32 bytes are a public key: the top bit is ignored and values at or
 /// above p are reduced, as the RFC requires. The ladder is branch-free in source; the runtime does not
 /// guarantee constant time.
-/// @see [Std.Crypto.Asymmetric.X25519](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Asymmetric-X25519)
+/// @see [Std.Crypto.Asymmetric.X25519](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Asymmetric-X25519)
 .Since("0.3.0")
 export let X25519 = module (
     /// @brief The X25519 key-agreement primitive, for the policy and for `PrivateKey<X25519>`.

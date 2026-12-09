@@ -13,7 +13,7 @@ import Std.Math.Internal.FloatRounding as rounding;
 /// fields. No operation changes a list after a BigInteger owns it, so results share limb lists freely. Every
 /// intermediate is a uint64 by the limb row of Stdlib.md section 7.2. A magnitude above 2^26 limbs traps with
 /// `invalid argument: magnitude too large`.
-/// @see [Std.Math.BigInteger](https://github.com/Kayyo321/neura/wiki/Stdlib-Math-BigInteger)
+/// @see [Std.Math.BigInteger](https://github.com/libneura/neura/wiki/Stdlib-Math-BigInteger)
 .Since("0.1.0")
 export let BigInteger = module (
     /// @brief The maximum number of limbs in a magnitude.

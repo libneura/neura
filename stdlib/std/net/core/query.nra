@@ -16,7 +16,7 @@ import * from Std.Core.Result;
 /// The tree view reads keys of the form `a[b][c]` as a path (`a`, `b`, `c`): a convention of PHP, Rails and
 /// the `qs` package, not of any RFC. An empty segment `[]` appends a child named by its index (`0`, `1`, ...).
 /// A key whose brackets do not close in order (`a[b`, `a]b`, `[a]`) is a single plain name.
-/// @see [Std.Net.Core.Query](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Core-Query)
+/// @see [Std.Net.Core.Query](https://github.com/libneura/neura/wiki/Stdlib-Net-Core-Query)
 .Since("0.3.0")
 export let Query = module (
     /// @brief How `+` is read and how text is encoded. Rfc3986: `+` is a literal plus and is written `%2B`, a

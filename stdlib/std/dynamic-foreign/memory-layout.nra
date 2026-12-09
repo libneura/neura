@@ -3,7 +3,7 @@
 ///
 /// Sizes and alignments are in bytes. A struct places each member at the next offset aligned for it and pads its
 /// size to a multiple of its alignment, as C does; explicit padding members may add more space.
-/// @see [Std.DynamicForeign.MemoryLayout](https://github.com/Kayyo321/neura/wiki/Stdlib-DynamicForeign-MemoryLayout)
+/// @see [Std.DynamicForeign.MemoryLayout](https://github.com/libneura/neura/wiki/Stdlib-DynamicForeign-MemoryLayout)
 .Since("0.1.0")
 export let MemoryLayout = module (
     /// @brief The Neura type that carries a scalar value. Address carries a MemorySegment.

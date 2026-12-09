@@ -1,6 +1,6 @@
 /// @brief The days of the week in ISO order (Stdlib.md section 12.1). The ordinal (`as int`) is 0 for Monday
 /// through 6 for Sunday; epoch day 0, 1970-01-01, is a Thursday.
-/// @see [Std.Time.DayOfWeek](https://github.com/Kayyo321/neura/wiki/Stdlib-Time-DayOfWeek)
+/// @see [Std.Time.DayOfWeek](https://github.com/libneura/neura/wiki/Stdlib-Time-DayOfWeek)
 .Since("0.1.0")
 export let DayOfWeek = module (
     /// @brief The seven weekdays in ISO order, with Monday at ordinal zero.

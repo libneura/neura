@@ -15,7 +15,7 @@ import Std.Text.Strings as strings;
 /// A `TraceState` is immutable: `put` and `remove` return a new state. `put` moves the key to the front, as the
 /// spec requires of a modified key, and drops the right-most member when the list would exceed 32. Several
 /// `tracestate` fields are combined with commas (RFC 9110 section 5.3) before parsing.
-/// @see [Std.Net.Mesh.TraceState](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Mesh-TraceState)
+/// @see [Std.Net.Mesh.TraceState](https://github.com/libneura/neura/wiki/Stdlib-Net-Mesh-TraceState)
 .Since("0.3.0")
 export let TraceState = module (
     /// @brief The most list-members a `tracestate` may hold.

@@ -19,7 +19,7 @@ import * from Std.Time.Duration;
 /// MIN_CWND * MSS)); persistent congestion is treated as the congestion timeout of section 2.4.2 and sets the
 /// window to 1 MSS. An ECN-CE congestion event is handled like a loss. TARGET is at most 100 ms (section 2.5).
 /// The window does not grow while the sender is application-limited.
-/// @see [Std.Net.Quic.Ledbat](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Quic-Ledbat)
+/// @see [Std.Net.Quic.Ledbat](https://github.com/libneura/neura/wiki/Stdlib-Net-Quic-Ledbat)
 .Since("0.3.0")
 export let Ledbat = module (
     /// @brief CURRENT_FILTER: the delay samples the MIN filter keeps.

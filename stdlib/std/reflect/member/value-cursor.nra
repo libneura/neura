@@ -3,7 +3,7 @@ import Std.Reflect.Internal.Model as model;
 /// @brief Cursors over a value's structure (docs/design/Reflect030.md, The packages): a root value and a path of
 /// member indexes (a field of a class, an element of a collection or tuple, a payload of an enum). Neura has no
 /// raw pointers, so a cursor reads and writes through the checked operations of `Std.Reflect.Dynamic`.
-/// @see [Std.Reflect.Member.ValueCursor](https://github.com/Kayyo321/neura/wiki/Stdlib-Reflect-Member-ValueCursor)
+/// @see [Std.Reflect.Member.ValueCursor](https://github.com/libneura/neura/wiki/Stdlib-Reflect-Member-ValueCursor)
 .Since("0.3.0")
 export let ValueCursor = module (
     /// @brief A read-only position in a value.

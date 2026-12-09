@@ -1,6 +1,6 @@
 /// @brief What reflection keeps of a class (docs/design/Reflect030.md, The descriptor model). A class chooses by
 /// implementing one marker interface; a class with neither is `Full`. Value types are always `Full`.
-/// @see [Std.Reflect.Core.ReflectPolicy](https://github.com/Kayyo321/neura/wiki/Stdlib-Reflect-Core-ReflectPolicy)
+/// @see [Std.Reflect.Core.ReflectPolicy](https://github.com/libneura/neura/wiki/Stdlib-Reflect-Core-ReflectPolicy)
 .Since("0.3.0")
 export let ReflectPolicy = module (
     /// @brief Keep only the kind, names, identity and layout; dynamic access traps.

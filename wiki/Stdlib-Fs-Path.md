@@ -2,7 +2,7 @@
 
 [Standard library index](Stdlib) · [Standard library specification](Stdlib-Design) · [Language status](Status)
 
-Import this module as `Std.Fs.Path`. Its [source](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/path.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
+Import this module as `Std.Fs.Path`. Its [source](https://github.com/libneura/neura/blob/main/stdlib/std/fs/path.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
 
 ## API and shared contracts
 
@@ -17,39 +17,39 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Path** · [`export let Path = class implements Comparable<Path>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/path.nra#L21)
+- **Path** · [`export let Path = class implements Comparable<Path>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/path.nra#L21)
   An immutable normalized path with lexical operations independent of the filesystem. Tagged `.Final`, `.Immutable`, `.ThreadSafe`.
-- **Path.Path** · [`export last is_absolute: bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/path.nra#L28)
+- **Path.Path** · [`export last is_absolute: bool`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/path.nra#L28)
   Whether the path starts at a root: its text starts with `/` or with a drive root such as `C:/`. Read-only. Since 0.2.0.
-- **Path.Path** · [`export let init = func(raw: string)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/path.nra#L31)
+- **Path.Path** · [`export let init = func(raw: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/path.nra#L31)
   Normalizes `raw`; Path.of is the usual spelling.
-- **Path.Path** · [`export let join = func(other: string) -> Path`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/path.nra#L39)
+- **Path.Path** · [`export let join = func(other: string) -> Path`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/path.nra#L39)
   This path followed by the components of `other`; an absolute `other` (starting with `/` or a drive root) replaces it. Tagged `.Pure`.
-- **Path.Path** · [`export let parent = func -> Path`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/path.nra#L52)
+- **Path.Path** · [`export let parent = func -> Path`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/path.nra#L52)
   The path without its last component, or nil for a root, `.`, and a single relative component. Tagged `.Pure`.
-- **Path.Path** · [`export let file_name = func -> optional.Optional<string>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/path.nra#L66)
+- **Path.Path** · [`export let file_name = func -> optional.Optional<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/path.nra#L66)
   The last component; None for a root, `.`, and a path ending in `..`. Tagged `.Pure`.
-- **Path.Path** · [`export let stem = func -> optional.Optional<string>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/path.nra#L76)
+- **Path.Path** · [`export let stem = func -> optional.Optional<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/path.nra#L76)
   The file name without its extension. Tagged `.Pure`.
-- **Path.Path** · [`export let extension = func -> optional.Optional<string>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/path.nra#L86)
+- **Path.Path** · [`export let extension = func -> optional.Optional<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/path.nra#L86)
   The text after the last `.` of the file name, when that dot is not the name's first character. Tagged `.Pure`.
-- **Path.Path** · [`export let components = func -> string[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/path.nra#L104)
+- **Path.Path** · [`export let components = func -> string[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/path.nra#L104)
   The components in order, starting with the root ("/", or a drive root such as "C:/") for an absolute path. The path `.` has none. Tagged `.Pure`.
-- **Path.Path** · [`export let resolve_lexically = func -> Path`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/path.nra#L117)
+- **Path.Path** · [`export let resolve_lexically = func -> Path`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/path.nra#L117)
   Removes each `..` together with the component before it, without consulting the file system. `..` directly below a root is removed; leading `..` of a relative path are kept. Tagged `.Pure`.
-- **Path.Path** · [`export let starts_with = func(other: Path) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/path.nra#L136)
+- **Path.Path** · [`export let starts_with = func(other: Path) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/path.nra#L136)
   True when both paths have the same root, or both are relative, and every component of `other` begins this path. Tagged `.Pure`.
-- **Path.Path** · [`export let relative_to = func(base: Path) -> Path`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/path.nra#L160)
+- **Path.Path** · [`export let relative_to = func(base: Path) -> Path`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/path.nra#L160)
   A relative path that joined to `base` names this path, or nil when the two do not have the same root (one is absolute and the other relative, or their roots differ, as `C:/` and `D:/` or `/` do) or when `base` has a `..` component after the common part. Tagged `.Pure`.
-- **Path.Path** · [`export let compare_to = func(other: Path) -> Ordering`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/path.nra#L190)
+- **Path.Path** · [`export let compare_to = func(other: Path) -> Ordering`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/path.nra#L190)
   Orders paths lexicographically by their normalized UTF-8 bytes. Tagged `.Pure`.
-- **Path.Path** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/path.nra#L194)
+- **Path.Path** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/path.nra#L194)
   Tests equality of the normalized path text. Reading the argument can run its class hook.
-- **Path.Path** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/path.nra#L203)
+- **Path.Path** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/path.nra#L203)
   Hashes the normalized path text. Tagged `.Pure`.
-- **Path.Path** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/path.nra#L207)
+- **Path.Path** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/path.nra#L207)
   Returns the normalized path text. Tagged `.Pure`.
-- **Path** · [`export let of = func(text: string) -> Path`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/path.nra#L212)
+- **Path** · [`export let of = func(text: string) -> Path`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/path.nra#L212)
   Constructs a path and normalizes its separators and dot components. Tagged `.Pure`, `.ThreadSafe`.
 <!-- END SOURCE API -->
 

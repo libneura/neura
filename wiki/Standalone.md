@@ -1,7 +1,7 @@
 <!-- Generated from docs/lang/Standalone.md by scripts/generate-wiki.py. Edit that file, not this one. -->
 # Native executables
 
-[Wiki home](https://github.com/Kayyo321/neura/wiki) · [Language overview](https://github.com/Kayyo321/neura/wiki/Overview) · [Feature status and open decisions](https://github.com/Kayyo321/neura/wiki/Status)
+[Wiki home](https://github.com/libneura/neura/wiki) · [Language overview](https://github.com/libneura/neura/wiki/Overview) · [Feature status and open decisions](https://github.com/libneura/neura/wiki/Status)
 
 `neura build --native` packages an NVR image with a launcher. The executable carries the program and the CPU runtime that executes it, so the file can run on a machine without an installed Neura toolchain. Both launcher flavors are verified on Linux x86-64. The Windows x86-64 SDK provides the default PE launcher, with Windows CI qualification pending. Use an `.exe` output name on Windows.
 
@@ -60,7 +60,7 @@ Because the image is embedded unchanged, everything that inspects images keeps w
 - **Targets.** Linux x86-64 is verified. Windows x86-64 PE qualification is pending. `--target` selects another target when its launcher is installed (section 7.3).
 - **Native library target.** An image whose embedded native library was linked for a different target than the launcher is a build error (section 4.3).
 
-The reasons for these rules are in the [design notes](https://github.com/Kayyo321/neura/blob/main/docs/design/Standalone.md).
+The reasons for these rules are in the [design notes](https://github.com/libneura/neura/blob/main/docs/design/Standalone.md).
 
 ## 4. Command line
 
@@ -281,7 +281,7 @@ An image with C imports carries its linked library in `NATV` ([Foreign interop](
 
 ### 7.1 What a launcher is
 
-A launcher is `src/launcher/main.cpp` linked with `neura_nvm` and `neura_nvr` and nothing from the compiler or decompiler. [CMakeLists.txt](https://github.com/Kayyo321/neura/blob/main/CMakeLists.txt) keeps the NVM free of compiler code for this purpose. Its `main` performs section 6.1 through the same public interfaces `neura run` uses: `nvr::load`, `nvm::bind`, `nvm::run`, `nvm::record`, and `nvm::replay` ([Backend](Backend#running-an-image)). The CLI's `Host` structure and its trap reporting live in a small library, `neura_runner`, that both `neura` and the launcher link, so the two cannot drift apart.
+A launcher is `src/launcher/main.cpp` linked with `neura_nvm` and `neura_nvr` and nothing from the compiler or decompiler. [CMakeLists.txt](https://github.com/libneura/neura/blob/main/CMakeLists.txt) keeps the NVM free of compiler code for this purpose. Its `main` performs section 6.1 through the same public interfaces `neura run` uses: `nvr::load`, `nvm::bind`, `nvm::run`, `nvm::record`, and `nvm::replay` ([Backend](Backend#running-an-image)). The CLI's `Host` structure and its trap reporting live in a small library, `neura_runner`, that both `neura` and the launcher link, so the two cannot drift apart.
 
 ### 7.2 Flavors
 

@@ -4,7 +4,7 @@
 /// (docs/runtime/Kernels.md); sqrt is correctly rounded, and log2, which fdlibm 5.3 lacks, follows e_log10.c and
 /// is exact for powers of two. Every runtime gives bit-identical results, and every NaN result is the canonical
 /// NaN. The Neura port that the kernels replaced is the oracle of tests/stdlib/math/kernel-oracle.nra.
-/// @see [Std.Math.Math](https://github.com/Kayyo321/neura/wiki/Stdlib-Math-Math)
+/// @see [Std.Math.Math](https://github.com/libneura/neura/wiki/Stdlib-Math-Math)
 .Since("0.1.0")
 export let Math = module (
     /// @brief The nearest float64 approximation to pi.

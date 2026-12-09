@@ -16,7 +16,7 @@ import Std.Digest.Sha256 as sha256;
 /// fresh one starts, so a token is remembered for at least one window and at most two. A Bloom filter has false
 /// positives (fresh early data refused, which only costs a round trip) and never false negatives within the
 /// window.
-/// @see [Std.Net.Quic.ReplayFilter](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Quic-ReplayFilter)
+/// @see [Std.Net.Quic.ReplayFilter](https://github.com/libneura/neura/wiki/Stdlib-Net-Quic-ReplayFilter)
 .Since("0.3.0")
 export let ReplayFilter = module (
     /// @brief The double-hashing Bloom filter with two generations.

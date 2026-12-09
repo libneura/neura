@@ -1596,7 +1596,7 @@ Json AnalysisSession::diagnostics_for(const EditorDocument &doc) const {
         if (!d.code().empty()) {
             item["code"] = std::string(d.code());
             item["codeDescription"] =
-                Json{{"href", "https://kayyo321.github.io/neura/docs/diagnostics/" + std::string(d.code()) + ".html"}};
+                Json{{"href", "https://libneura.github.io/neura/docs/diagnostics/" + std::string(d.code()) + ".html"}};
         }
         if (d.code() == "W0001")
             item["tags"] = Json::Array{2};

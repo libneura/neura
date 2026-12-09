@@ -23,7 +23,7 @@ import Std.Text.Strings as strings;
 /// and line ends (400), start-line (400), version (505), method not known (501), field lines in order (400, and
 /// 431 at the field past the limit), Host (400), Transfer-Encoding with HTTP/1.0 or with Content-Length (400),
 /// transfer codings (501, 400), Content-Length (400), Content-Length over the body limit (413).
-/// @see [Std.Net.Http.Wire](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Http-Wire)
+/// @see [Std.Net.Http.Wire](https://github.com/libneura/neura/wiki/Stdlib-Net-Http-Wire)
 .Since("0.3.0")
 export let Wire = module (
     /// @brief How the length of a message body is found (RFC 9112 section 6.3).

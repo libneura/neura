@@ -19,7 +19,7 @@ import Std.Text.Strings as strings;
 /// router's 500 envelope with the request identifier, reported to the router's `on_error` sink; the context's
 /// own `{"error":"internal"}` answer is not reached through this adapter. A request field whose name is not a token or
 /// whose value has a control character is skipped (the host has already refused such requests).
-/// @see [Std.Net.Http.AppHandler](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Http-AppHandler)
+/// @see [Std.Net.Http.AppHandler](https://github.com/libneura/neura/wiki/Stdlib-Net-Http-AppHandler)
 .Since("0.3.0")
 export let AppHandler = module (
     /// @brief The fields the host owns or that apply to one connection only, lowercase.

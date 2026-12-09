@@ -21,7 +21,7 @@ import * from Std.Core.Unit;
 /// send raw deflate data") and as HTTP's `deflate` content coding is (RFC 9110 section 8.4.1.2). Both use
 /// `Std.Encoding.Internal.Deflate`. A decompressed message is bounded by the same maximum as a framed one:
 /// beyond it decompression stops with RESOURCE_EXHAUSTED, and malformed compressed data fails with INTERNAL.
-/// @see [Std.Net.Rpc.Framing](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Rpc-Framing)
+/// @see [Std.Net.Rpc.Framing](https://github.com/libneura/neura/wiki/Stdlib-Net-Rpc-Framing)
 .Since("0.3.0")
 export let Framing = module (
     /// @brief The size of a gRPC message prefix.

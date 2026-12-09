@@ -14,7 +14,7 @@ import Std.Crypto.Internal.Words as words;
 ///
 /// A nonce must never repeat under one key: a repeat reveals the XOR of two plaintexts and lets an attacker
 /// forge tags. Where nonces cannot be guaranteed unique, prefer AesGcmSiv or XChaCha20Poly1305.
-/// @see [Std.Crypto.Symmetric.AesGcm](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Symmetric-AesGcm)
+/// @see [Std.Crypto.Symmetric.AesGcm](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Symmetric-AesGcm)
 .Since("0.3.0")
 export let AesGcm = module (
     /// @brief AES-128-GCM, AES-192-GCM or AES-256-GCM, chosen by the key length.

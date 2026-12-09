@@ -13,7 +13,7 @@ import * from Std.Core.Result;
 /// by slice through a function the caller passes (`write_gather`, `IoSliceList.write_to`), which resumes inside
 /// a slice after a short write. A host vectored write would take the same list in one call; it is recorded
 /// as a runtime need (`neura.net.write_vectored`). There is no scatter read (`readv`) API.
-/// @see [Std.Net.Core.IoSlice](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Core-IoSlice)
+/// @see [Std.Net.Core.IoSlice](https://github.com/libneura/neura/wiki/Stdlib-Net-Core-IoSlice)
 .Since("0.3.0")
 export let IoSlice = module (
     /// @brief A read-only window over a backing byte list.

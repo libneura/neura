@@ -3,7 +3,7 @@ import * from Std.Collections.Set;
 
 /// @brief A set ordered by its comparator (TreeSet). Positions are by the
 /// comparator, never by equals.
-/// @see [Std.Collections.SortedSet](https://github.com/Kayyo321/neura/wiki/Stdlib-Collections-SortedSet)
+/// @see [Std.Collections.SortedSet](https://github.com/libneura/neura/wiki/Stdlib-Collections-SortedSet)
 .Since("0.1.0")
 export let SortedSet = module (
     /// @brief Read-only element navigation and range queries in comparator order.

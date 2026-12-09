@@ -14,7 +14,7 @@ import Std.Crypto.Internal.Words as words;
 /// A discharge binds to the final root signature before use. Locations are unauthenticated routing hints.
 /// Verification authenticates the entire discharge tree before passing any predicate to the supplied
 /// checker. Signature comparison is branch-free in source; the runtime does not guarantee constant time.
-/// @see [Std.Crypto.Token.Macaroon](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Macaroon)
+/// @see [Std.Crypto.Token.Macaroon](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Macaroon)
 .Since("0.3.0")
 export let Macaroon = module (
     const MaxFieldLength = 32767;
@@ -24,12 +24,12 @@ export let Macaroon = module (
     const MaxVerifyCaveats = 4096;
 
     /// @brief The supported binary wire encodings.
-    /// @see [Std.Crypto.Token.Macaroon](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Macaroon)
+    /// @see [Std.Crypto.Token.Macaroon](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Macaroon)
     .Since("0.3.0")
     export let WireFormat = enum (V1, V2);
 
     /// @brief An immutable bearer token. Treat its serialization as a credential.
-    /// @see [Std.Crypto.Token.Macaroon](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Macaroon)
+    /// @see [Std.Crypto.Token.Macaroon](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Macaroon)
     .[Final, Since("0.3.0")]
     export let Macaroon = class (
         last location_hint: uint8[list];
@@ -47,41 +47,41 @@ export let Macaroon = module (
         };
 
         /// @brief A copy of the unauthenticated location hint.
-        /// @see [Std.Crypto.Token.Macaroon](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Macaroon)
+        /// @see [Std.Crypto.Token.Macaroon](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Macaroon)
         .[NoDiscard, Since("0.3.0")]
         export let location = func -> uint8[list] => words.copy(location_hint);
 
         /// @brief A copy of the token identifier.
-        /// @see [Std.Crypto.Token.Macaroon](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Macaroon)
+        /// @see [Std.Crypto.Token.Macaroon](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Macaroon)
         .[NoDiscard, Since("0.3.0")]
         export let identifier = func -> uint8[list] => words.copy(id);
 
         /// @brief The number of attached caveats.
-        /// @see [Std.Crypto.Token.Macaroon](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Macaroon)
+        /// @see [Std.Crypto.Token.Macaroon](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Macaroon)
         .[NoDiscard, Since("0.3.0")]
         export let caveat_count = func -> int => caveats.length;
 
         /// @brief A copy of the caveat identifier, which is the predicate for a first-party caveat.
         /// An index outside the caveat list traps with invalid argument.
-        /// @see [Std.Crypto.Token.Macaroon](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Macaroon)
+        /// @see [Std.Crypto.Token.Macaroon](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Macaroon)
         .[NoDiscard, Since("0.3.0")]
         export let caveat_identifier = func(index: int) -> uint8[list] => words.copy(caveat_at(index).id);
 
         /// @brief A copy of the third-party location hint, empty when absent.
         /// An index outside the caveat list traps with invalid argument.
-        /// @see [Std.Crypto.Token.Macaroon](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Macaroon)
+        /// @see [Std.Crypto.Token.Macaroon](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Macaroon)
         .[NoDiscard, Since("0.3.0")]
         export let caveat_location = func(index: int) -> uint8[list] => words.copy(caveat_at(index).location);
 
         /// @brief Whether the caveat must be discharged before use.
         /// An index outside the caveat list traps with invalid argument.
-        /// @see [Std.Crypto.Token.Macaroon](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Macaroon)
+        /// @see [Std.Crypto.Token.Macaroon](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Macaroon)
         .[NoDiscard, Since("0.3.0")]
         export let needs_discharge = func(index: int) -> bool => caveat_at(index).vid.length != 0;
 
         /// @brief Attenuates the token with one first-party predicate. The source token is unchanged.
         /// An empty predicate, an oversized field or too many caveats traps with invalid argument.
-        /// @see [Std.Crypto.Token.Macaroon](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Macaroon)
+        /// @see [Std.Crypto.Token.Macaroon](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Macaroon)
         .[NoDiscard, Since("0.3.0")]
         export let add_first_party = func(predicate: uint8[list]) -> Macaroon {
             check_caveat(caveats.length, predicate);
@@ -90,7 +90,7 @@ export let Macaroon = module (
 
         /// @brief Attenuates with a third-party caveat and a fresh 24-byte OS nonce. Entropy failures are returned.
         /// Choose an unpredictable caveat key and pass it directly to the third party by a secure channel.
-        /// @see [Std.Crypto.Token.Macaroon](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Macaroon)
+        /// @see [Std.Crypto.Token.Macaroon](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Macaroon)
         .[NoDiscard, Since("0.3.0")]
         export let add_third_party = func(location: uint8[list], identifier: uint8[list], caveat_key: uint8[list])
             -> Result<Macaroon> {
@@ -101,7 +101,7 @@ export let Macaroon = module (
 
         /// @brief Attenuates with one third-party caveat using a caller-supplied 24-byte nonce. Use a fresh nonce
         /// every time. An invalid length or too many caveats traps with invalid argument.
-        /// @see [Std.Crypto.Token.Macaroon](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Macaroon)
+        /// @see [Std.Crypto.Token.Macaroon](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Macaroon)
         .[NoDiscard, Since("0.3.0")]
         export let add_third_party_with_nonce = func(location: uint8[list], identifier: uint8[list],
             caveat_key: uint8[list], nonce: uint8[list]) -> Macaroon {
@@ -131,7 +131,7 @@ export let Macaroon = module (
 
         /// @brief Binds a discharge to this root token. Bind only after adding every caveat; bind all discharges,
         /// including nested ones, to the same final root.
-        /// @see [Std.Crypto.Token.Macaroon](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Macaroon)
+        /// @see [Std.Crypto.Token.Macaroon](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Macaroon)
         .[NoDiscard, Since("0.3.0")]
         export let bind = func(discharge: Macaroon) -> Macaroon =>
             new(discharge.location_hint, discharge.id, discharge.caveats, bind_signatures(signature, discharge.signature));
@@ -140,7 +140,7 @@ export let Macaroon = module (
         /// accept every authenticated first-party predicate. A missing discharge, multiple discharges for one
         /// identifier or a cyclic discharge chain fails closed.
         /// The bounds are 256 supplied discharges, depth 32 and 4096 visited caveats.
-        /// @see [Std.Crypto.Token.Macaroon](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Macaroon)
+        /// @see [Std.Crypto.Token.Macaroon](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Macaroon)
         .[NoDiscard, Since("0.3.0")]
         export let verify = func(root_key: uint8[list], discharges: Macaroon[list], check: func(uint8[list]) -> bool)
             -> bool {
@@ -162,13 +162,13 @@ export let Macaroon = module (
 
         /// @brief The compact v2 binary wire format as unpadded base64url.
         /// Pass a format explicitly to serialize as libmacaroons v1.
-        /// @see [Std.Crypto.Token.Macaroon](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Macaroon)
+        /// @see [Std.Crypto.Token.Macaroon](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Macaroon)
         .[NoDiscard, Since("0.3.0")]
         export let serialize = func -> string => serialize(WireFormat.V2)
             or func(format: WireFormat) -> string => jose.encode(serialize_binary(format));
 
         /// @brief The binary v1 or v2 wire bytes before base64url encoding.
-        /// @see [Std.Crypto.Token.Macaroon](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Macaroon)
+        /// @see [Std.Crypto.Token.Macaroon](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Macaroon)
         .[NoDiscard, Since("0.3.0")]
         export let serialize_binary = func(format: WireFormat) -> uint8[list] {
             if (format == WireFormat.V1) {
@@ -178,7 +178,7 @@ export let Macaroon = module (
         };
 
         /// @brief Whether the tokens have the same wire fields and signature.
-        /// @see [Std.Crypto.Token.Macaroon](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Macaroon)
+        /// @see [Std.Crypto.Token.Macaroon](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Macaroon)
         .Since("0.3.0")
         export override let equals = func(other: class) -> bool {
             if (other !is Macaroon) {
@@ -189,12 +189,12 @@ export let Macaroon = module (
         };
 
         /// @brief The hash of the canonical v2 encoding.
-        /// @see [Std.Crypto.Token.Macaroon](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Macaroon)
+        /// @see [Std.Crypto.Token.Macaroon](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Macaroon)
         .Since("0.3.0")
         export override let hash_code = func -> uint32 => serialize().hash_code();
 
         /// @brief A fixed placeholder for the bearer credential.
-        /// @see [Std.Crypto.Token.Macaroon](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Macaroon)
+        /// @see [Std.Crypto.Token.Macaroon](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Macaroon)
         .Since("0.3.0")
         export override let to_string = func -> string => "Macaroon(<redacted>)";
 
@@ -295,7 +295,7 @@ export let Macaroon = module (
 
     /// @brief Issues a root macaroon or a discharge with the given identifier and root key. The root key and
     /// identifier must be nonempty and each wire field must be at most 32767 bytes.
-    /// @see [Std.Crypto.Token.Macaroon](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Macaroon)
+    /// @see [Std.Crypto.Token.Macaroon](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Macaroon)
     .[NoDiscard, Since("0.3.0")]
     export let create = func(location: uint8[list], root_key: uint8[list], identifier: uint8[list]) -> Macaroon {
         check_field(location);
@@ -311,13 +311,13 @@ export let Macaroon = module (
 
     /// @brief Parses base64url binary v1 or v2. Decode does not authorize the token.
     /// Invalid or noncanonical framing returns crypto.token.
-    /// @see [Std.Crypto.Token.Macaroon](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Macaroon)
+    /// @see [Std.Crypto.Token.Macaroon](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Macaroon)
     .[NoDiscard, Since("0.3.0")]
     export let parse = func(token: string) -> Result<Macaroon> =>
         parse_binary(jose.decode(token, "crypto.token", "invalid macaroon base64url")?);
 
     /// @brief Parses binary v1 or v2 wire bytes. Malformed input returns crypto.token.
-    /// @see [Std.Crypto.Token.Macaroon](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Macaroon)
+    /// @see [Std.Crypto.Token.Macaroon](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Macaroon)
     .[NoDiscard, Since("0.3.0")]
     export let parse_binary = func(bytes: uint8[list]) -> Result<Macaroon> {
         if (bytes.length == 0) {

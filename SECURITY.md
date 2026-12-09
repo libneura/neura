@@ -2,11 +2,11 @@
 
 ## Supported versions
 
-Security fixes are made on the `main` branch and issued in a new release. Only the most recent [release](https://github.com/Kayyo321/neura/releases) receives fixes.
+Security fixes are made on the `main` branch and issued in a new release. Only the most recent [release](https://github.com/libneura/neura/releases) receives fixes.
 
 ## Report a vulnerability
 
-Neura handles security reports in the open. Report a suspected vulnerability by opening a [security report](https://github.com/Kayyo321/neura/issues/new?template=security-report.yml) in the issue tracker. The report, the discussion, and the fix are public from the start. The project has no private reporting channel.
+Neura handles security reports in the open. Report a suspected vulnerability by opening a [security report](https://github.com/libneura/neura/issues/new?template=security-report.yml) in the issue tracker. The report, the discussion, and the fix are public from the start. The project has no private reporting channel.
 
 Include what a maintainer needs to reproduce the problem:
 
@@ -35,5 +35,5 @@ These are outside the policy, and are ordinary bug reports when they are defects
 - Anything native code does after `--allow-native` is granted. [Native code runs outside Neura's guarantees](docs/lang/ForeignInterop.md#safety-and-determinism): it can read and write the runner's memory and end the process.
 - What a program does with a capability it was granted, such as deleting files under `--allow-fs`.
 - A program that runs until it reaches a configured limit, or a compilation that is slow for a large input.
-- A crash, a wrong result, or a rejected valid program with no memory-safety or capability consequence. Report these with the [bug report](https://github.com/Kayyo321/neura/issues/new?template=bug-report.yml) form.
+- A crash, a wrong result, or a rejected valid program with no memory-safety or capability consequence. Report these with the [bug report](https://github.com/libneura/neura/issues/new?template=bug-report.yml) form.
 - Vulnerabilities in the system libclang, libffi, or the C++ toolchain. Report those to their projects; report here if Neura's use of them is at fault.

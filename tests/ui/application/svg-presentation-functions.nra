@@ -1,0 +1,2 @@
+// A presentation value may call the colour, transform, filter and math functions of its list.
+let view = html() { <svg viewBox="0 0 10 10"><rect width="10" height="10" fill="color-mix(in srgb, rgb(1 2 3), currentColor)" transform="translate(1px) rotate(calc(2deg * 3))"></rect></svg> };

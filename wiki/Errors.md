@@ -1,7 +1,7 @@
 <!-- Generated from docs/lang/Errors.md by scripts/generate-wiki.py. Edit that file, not this one. -->
 # Errors and failure handling
 
-[Wiki home](https://github.com/Kayyo321/neura/wiki) · [Language overview](https://github.com/Kayyo321/neura/wiki/Overview) · [Feature status and open decisions](https://github.com/Kayyo321/neura/wiki/Status)
+[Wiki home](https://github.com/libneura/neura/wiki) · [Language overview](https://github.com/libneura/neura/wiki/Overview) · [Feature status and open decisions](https://github.com/libneura/neura/wiki/Status)
 
 Neura distinguishes expected failures, which a program handles, from runtime failures, which end the run.
 
@@ -24,9 +24,9 @@ let check = func(words: string[], limit: int) -> Parse {
 
 ### Propagation with `?`
 
-Propagation is explicit, and never implicit ([design](https://github.com/Kayyo321/neura/blob/main/docs/design/Matching030.md), implemented, proposed). `operand?` takes a `Std.Core.Result<T>`, evaluated once: `Ok(v)` gives `v`, and `Err(e)` returns `Err(e)`, the same error value, from the innermost enclosing function or lambda, as an ordinary `return`: task scopes are joined and regions released first. That function's result type is a `Result`, written or given by a lambda's expected type, and never inferred from a body that contains `?` ([E0497](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0497.md)). `?` applies only to a `Result` ([E0496](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0496.md)); convert an `Optional` with `to_result(error)` first. A trap stays a trap.
+Propagation is explicit, and never implicit ([design](https://github.com/libneura/neura/blob/main/docs/design/Matching030.md), implemented, proposed). `operand?` takes a `Std.Core.Result<T>`, evaluated once: `Ok(v)` gives `v`, and `Err(e)` returns `Err(e)`, the same error value, from the innermost enclosing function or lambda, as an ordinary `return`: task scopes are joined and regions released first. That function's result type is a `Result`, written or given by a lambda's expected type, and never inferred from a body that contains `?` ([E0497](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0497.md)). `?` applies only to a `Result` ([E0496](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0496.md)); convert an `Optional` with `to_result(error)` first. A trap stays a trap.
 
-A `?` is decided by the token after it: one that can begin an expression makes it the retired conditional operator's ([E0278](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0278.md)), as it was, `.` is [E0232](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0232.md), and anything else makes it propagation. `r?.name` is [optional access](CoreLanguage#optional-access-and-coalescing); read a member of the success value with `(r?).name`, and subtract with `(r?) - 1`.
+A `?` is decided by the token after it: one that can begin an expression makes it the retired conditional operator's ([E0278](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0278.md)), as it was, `.` is [E0232](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0232.md), and anything else makes it propagation. `r?.name` is [optional access](CoreLanguage#optional-access-and-coalescing); read a member of the success value with `(r?).name`, and subtract with `(r?) - 1`.
 
 <!-- example: check -->
 ```neura
@@ -83,4 +83,4 @@ A run that waits for a timer, a deadline, or a host request is waiting and not d
 **Limits.** A program that would have more live tasks than `--max-tasks` (65,536 by default), buffer more than `--max-queued-messages` values (1,048,576) in channels, or have more than `--max-pending-requests` (4,096) overlapping host requests in flight ends with status 137 at the operation that would exceed the limit, before it changes any state: `trap: task limit exceeded: spawning another task (task 0) ...`. The memory that tasks, scopes, channels, timers, and guards use also counts toward `--max-heap-cells`. A request counts toward the pending-request limit while its task is parked on it, as during a socket read or a sleep.
 
 
-For the intended use cases, see [errors.nra](https://github.com/Kayyo321/neura/blob/main/examples/guide/errors.nra). Its commented pseudocode illustrates a file-read failure and invalid input; file input belongs to the standard library.
+For the intended use cases, see [errors.nra](https://github.com/libneura/neura/blob/main/examples/guide/errors.nra). Its commented pseudocode illustrates a file-read failure and invalid input; file input belongs to the standard library.

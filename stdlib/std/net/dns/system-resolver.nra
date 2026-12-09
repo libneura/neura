@@ -7,7 +7,7 @@ import * from Std.Core.Result;
 /// The host call is a private binding with exactly the signature of `Std.Net.Internal.Sockets.resolve`; this
 /// module parses the address texts it returns and checks the family. The service blocks every task while it
 /// waits, which is why `StubResolver` exists.
-/// @see [Std.Net.Dns.SystemResolver](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Dns-SystemResolver)
+/// @see [Std.Net.Dns.SystemResolver](https://github.com/libneura/neura/wiki/Stdlib-Net-Dns-SystemResolver)
 .Since("0.3.0")
 export let SystemResolver = module (
     /// @brief Any family.

@@ -24,7 +24,7 @@ import * from Std.Core.Unit;
 /// An accepted stream names its peer, as the host's accept reported it (version 3 of its service): its text, in
 /// `to_string` and in error messages, is the peer's `address:port`, an IPv6 address in brackets, and an
 /// `AcceptedConnection`'s `label` is the same text.
-/// @see [Std.Net.TcpListener](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-TcpListener)
+/// @see [Std.Net.TcpListener](https://github.com/libneura/neura/wiki/Stdlib-Net-TcpListener)
 .Since("0.1.0")
 export let TcpListener = module (
     /// @brief Represents a host success with an identifier or position, or an unsigned host error code.
@@ -46,6 +46,7 @@ export let TcpListener = module (
     let close_socket = func(socket: int64) -> DoneOutcome host("neura.net.close", 1);
 
     /// @brief Owns a listening socket and retains its port after close.
+    /// Made by `bind` of this module; its constructor is internal.
     .[Final, NoDiscard(reason: "a listener must be closed"), NotThreadSafe]
     export let TcpListener = class implements Closeable (
         /// @brief Holds the provider handle and the context used in error messages.
@@ -72,6 +73,7 @@ export let TcpListener = module (
             };
 
         /// @brief Use bind; the handle comes from the library.
+        .Internal
         export let init = func(opened: socket.Handle, bound_port: int) {
             handle = opened;
             local_port = bound_port;
@@ -125,22 +127,22 @@ export let TcpListener = module (
         };
 
         /// @brief The provider's socket ID while the listener is open, for `Std.Net.TcpPending`; -1 once closed.
-        .Hidden
+        .[Hidden, Internal]
         export let started_socket = func -> int64 => if (open_now) handle.id else 0 - 1;
 
         /// @brief An accept on a closed listener, as `accept` returns it; for `Std.Net.TcpPending`.
-        .Hidden
+        .[Hidden, Internal]
         export let accept_closed = func -> Result<TcpStream> =>
             Result<TcpStream>.Err(bytes.closed("listener", handle.address));
 
         /// @brief The stream an accept answered, as `accept` returns it; for `Std.Net.TcpPending`.
-        .Hidden
+        .[Hidden, Internal]
         export let accept_answered = func(accepted: (int64, string, int)) -> Result<TcpStream> =>
             Result<TcpStream>.Ok(new TcpStream(peer_handle(accepted)));
 
         /// @brief The error of a failed accept, as `accept` returns it; for `Std.Net.TcpPending`. Code 1 is the
         /// provider's answer to an accept whose listener the program closed while it was pending: Closed.
-        .Hidden
+        .[Hidden, Internal]
         export let accept_failed = func(code: uint32) -> Result<TcpStream> => if (code == 1) accept_closed()
             else Result<TcpStream>.Err(host_error.io(code, "accept failed", handle.address));
     );

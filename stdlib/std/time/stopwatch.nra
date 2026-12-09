@@ -5,7 +5,7 @@ import * from Std.Core.Unit;
 
 /// @brief Measures elapsed time with a Clock's monotonic reading (Stdlib.md section 12.1). Time accumulates
 /// across start and stop pairs until reset.
-/// @see [Std.Time.Stopwatch](https://github.com/Kayyo321/neura/wiki/Stdlib-Time-Stopwatch)
+/// @see [Std.Time.Stopwatch](https://github.com/libneura/neura/wiki/Stdlib-Time-Stopwatch)
 .Since("0.1.0")
 export let Stopwatch = module (
     /// @brief A clock-backed accumulator for one or more elapsed intervals.

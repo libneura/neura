@@ -12,7 +12,7 @@ import * from Std.Core.Result;
 /// and are never fragmented (section 5.5). `Frame.payload` is always the unmasked payload. Decoding failures are
 /// `CloseStatus.ProtocolFailure` errors: 1002 for a malformed or forbidden frame and 1009 for a frame above the
 /// size limit.
-/// @see [Std.Net.Realtime.Ws.Frame](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Realtime-Ws-Frame)
+/// @see [Std.Net.Realtime.Ws.Frame](https://github.com/libneura/neura/wiki/Stdlib-Net-Realtime-Ws-Frame)
 .Since("0.3.0")
 export let Frame = module (
     /// @brief Opcode 0: a continuation frame.

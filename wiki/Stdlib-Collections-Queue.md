@@ -2,7 +2,7 @@
 
 [Standard library index](Stdlib) · [Standard library specification](Stdlib-Design) · [Language status](Status)
 
-Import this module as `Std.Collections.Queue`. Its [source](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/queue.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
+Import this module as `Std.Collections.Queue`. Its [source](https://github.com/libneura/neura/blob/main/stdlib/std/collections/queue.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
 
 ## API and shared contracts
 
@@ -17,7 +17,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Queue** · [`export let Queue = interface<T>:Collection<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/queue.nra#L10)
+- **Queue** · [`export let Queue = interface<T>:Collection<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/queue.nra#L10)
   A collection with a defined insertion and removal order.
 <!-- END SOURCE API -->
 

@@ -95,15 +95,26 @@ let CacheTests = module (
 
     // RFC 2308 section 5: the negative TTL is the smaller of the SOA record's TTL and its MINIMUM.
     export let test_negative_ttl_soa_minimum_versus_soa_ttl = func {
-        test.assert_equal<int64>(300, caches.negative_ttl(soa(3600, 300)));
-        test.assert_equal<int64>(60, caches.negative_ttl(soa(60, 300)));
-        test.assert_equal<int64>(-1, caches.negative_ttl(new));
+        last gone = name_of("gone.example.com");
+        test.assert_equal<int64>(300, caches.negative_ttl(gone, soa(3600, 300)));
+        test.assert_equal<int64>(60, caches.negative_ttl(gone, soa(60, 300)));
+        test.assert_equal<int64>(-1, caches.negative_ttl(gone, new));
+        // The SOA's owner must be the name or an ancestor of it.
+        test.assert_equal<int64>(300, caches.negative_ttl(name_of("example.com"), soa(3600, 300)));
+        test.assert_equal<int64>(-1, caches.negative_ttl(name_of("www.bank.example"), soa(3600, 300)));
+        test.assert_equal<int64>(-1, caches.negative_ttl(name_of("notexample.com"), soa(3600, 300)));
+        // A MINIMUM with the top bit set counts as 0 (RFC 2181 section 8).
+        test.assert_equal<int64>(0, caches.negative_ttl(gone, soa(3600, 2147483648)));
         last time = clock();
         last cache = new caches.DnsCache(time);
         test.assert_equal<int64>(300, cache.put_negative(question("gone.example.com", messages.TypeA), true,
             soa(3600, 300)));
         test.assert_equal<int64>(60, cache.put_negative(question("empty.example.com", messages.TypeMx), false,
             soa(60, 300)));
+        // An SOA of another zone stores nothing.
+        test.assert_equal<int64>(-1, cache.put_negative(question("www.bank.example", messages.TypeA), true,
+            soa(3600, 300)));
+        test.assert(is_miss(cache.get(question("www.bank.example", messages.TypeA))));
         // The cap on negative TTLs.
         last capped = new caches.DnsCache(time, 16, 0, 86400, 120);
         test.assert_equal<int64>(120, capped.put_negative(question("x.example.com", messages.TypeA), true,

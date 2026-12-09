@@ -297,6 +297,7 @@ stdlib-crypto-core
 stdlib-crypto-core-generic-lock
 stdlib-crypto-core-lock
 stdlib-crypto-enclave
+stdlib-crypto-fuzz
 stdlib-crypto-hash
 stdlib-crypto-hybrid
 stdlib-crypto-kdf
@@ -353,6 +354,7 @@ stdlib-net
 stdlib-net-contracts
 stdlib-net-core
 stdlib-net-dns
+stdlib-net-dns-deadline
 stdlib-net-fuzz
 stdlib-net-fuzz-grpc
 stdlib-net-fuzz-h2
@@ -388,6 +390,7 @@ stdlib-priority-queue
 stdlib-process
 stdlib-program
 stdlib-random
+stdlib-random-prediction
 stdlib-reflect
 stdlib-reflect-codec
 stdlib-reflect-core

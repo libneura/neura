@@ -75,6 +75,17 @@ let BiscuitTests = module (
             "can_read($x) <- right($x, \"read\"); allow if can_read(\"file3\");"))));
     };
 
+    export let test_tokens_altered_without_their_keys_are_refused = func {
+        last root = key();
+        last rows = vectors.forged;
+        for (let i = 0; i < rows.length; i += 3) {
+            last e = test.assert_err(biscuit.verify(decode(rows[i + 1]), root));
+            test.assert_with(code_of(e) == rows[i + 2], rows[i] + ": " + e.to_string());
+            last denied = test.assert_err(biscuit.authorize(decode(rows[i + 1]), root, "allow if true;"));
+            test.assert_with(code_of(denied) == rows[i + 2], rows[i] + ": " + denied.to_string());
+        }
+    };
+
     export let test_rule_closure_and_ordered_policies = func {
         last root = key();
         last token = decode(vectors.tagged[0]);

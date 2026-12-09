@@ -18,7 +18,10 @@
 #include <fcntl.h>
 #include <linux/bpf.h>
 #include <netinet/in.h>
+#include <linux/magic.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/statfs.h>
 #include <sys/syscall.h>
 #include <unistd.h>
 #endif
@@ -120,9 +123,80 @@ void release(Object& object) {
 
 } // namespace
 
-void add_ebpf_services(const Adder& add, StandardServices::Tables& tables, const Capabilities& capabilities) {
+std::optional<std::uint32_t> ebpf_attachment_refusal(const StandardServices::Tables::EbpfObject& program,
+                                                     const StandardServices::Tables::EbpfObject::Attachment& candidate) {
+    if (program.attachments.size() >= max_ebpf_attachments) return host_error::other;
+    for (const auto& held : program.attachments) {
+        const bool same = candidate.map != 0 ? held.map == candidate.map
+                                             : held.map == 0 && held.device == candidate.device &&
+                                                   held.inode == candidate.inode;
+        if (same) return host_error::already_exists;
+    }
+    return std::nullopt;
+}
+
+EbpfTarget open_ebpf_target(const Capabilities& capabilities, const std::vector<ResolvedPath>& prefixes,
+                            const std::string& path, std::int32_t target) {
+    EbpfTarget opened;
+#ifndef __linux__
+    (void)capabilities, (void)prefixes, (void)path, (void)target;
+    opened.error = host_error::unsupported;
+#else
+    if (path.empty() || path.find('\0') != std::string::npos || (target != 0 && target != 2)) {
+        opened.error = host_error::invalid_input;
+        return opened;
+    }
+    // The one check of the path, before any system call uses it. A namespace
+    // file under /proc/<pid>/ns is a link whose text (net:[inode]) names no
+    // path and which only the kernel follows: there the link's own place is
+    // checked, and only in procfs, where a program cannot make or replace a
+    // link. Any other path is checked after following its final link.
+    GrantedPath granted;
+    if (target == 2) {
+        const auto link = granted_path(capabilities, prefixes, path, false);
+        const auto slash = link.path.rfind('/');
+        struct statfs parent {};
+        if (link.error == 0 && slash != std::string::npos && slash > 0 &&
+            ::statfs(link.path.substr(0, slash).c_str(), &parent) == 0 && parent.f_type == PROC_SUPER_MAGIC) {
+            granted = link;
+        } else {
+            granted = granted_path(capabilities, prefixes, path, true);
+        }
+    } else {
+        granted = granted_path(capabilities, prefixes, path, true);
+    }
+    if (granted.error != 0) {
+        opened.error = granted.error;
+        return opened;
+    }
+    const int descriptor =
+        ::open(granted.path.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK | O_NOCTTY | (target == 0 ? O_DIRECTORY : 0));
+    if (descriptor < 0) {
+        opened.error = host_error::from_errno(errno);
+        return opened;
+    }
+    struct stat status {};
+    struct statfs system {};
+    const bool read = ::fstat(descriptor, &status) == 0 && ::fstatfs(descriptor, &system) == 0;
+    const bool suits = read && (target == 0 ? S_ISDIR(status.st_mode) && system.f_type == CGROUP2_SUPER_MAGIC
+                                            : system.f_type == NSFS_MAGIC);
+    if (!suits) {
+        ::close(descriptor);
+        opened.error = host_error::invalid_input;
+        return opened;
+    }
+    opened.descriptor = descriptor;
+    opened.device = static_cast<std::uint64_t>(status.st_dev);
+    opened.inode = static_cast<std::uint64_t>(status.st_ino);
+#endif
+    return opened;
+}
+
+void add_ebpf_services(const Adder& add, StandardServices::Tables& tables, const Capabilities& capabilities,
+                       const std::vector<ResolvedPath>& prefixes_in) {
     auto* table = &tables;
     const auto* granted = &capabilities;
+    const auto* prefixes = &prefixes_in;
     // The group also needs the network group, as raw sockets do.
     const auto allowed = [granted] { return granted->ebpf && granted->net; };
 
@@ -135,7 +209,7 @@ void add_ebpf_services(const Adder& add, StandardServices::Tables& tables, const
     const auto map_close_signature = ebpf_signature("map_close", {int64()}, void_type());
 
 #ifndef __linux__
-    (void)table;
+    (void)table, (void)prefixes;
     const FunctionService::Handler unsupported = [=](const HostRequest&) {
         return allowed() ? fail(host_error::unsupported) : denied();
     };
@@ -239,11 +313,17 @@ void add_ebpf_services(const Adder& add, StandardServices::Tables& tables, const
             attachment.descriptor = map->descriptor;
             attachment.owned = false;
             attachment.map = as_int64(request.arguments.at(3));
+            if (const auto refusal = ebpf_attachment_refusal(*program, attachment)) return fail(*refusal);
         } else {
-            if (path.empty() || path.find('\0') != std::string::npos) return fail(host_error::invalid_input);
-            const int opened = ::open(path.c_str(), O_RDONLY | O_CLOEXEC | (target == 0 ? O_DIRECTORY : 0));
-            if (opened < 0) return errno_failure();
-            attachment.descriptor = opened;
+            const auto opened = open_ebpf_target(*granted, *prefixes, path, target);
+            if (opened.error != 0) return fail(opened.error);
+            attachment.descriptor = opened.descriptor;
+            attachment.device = opened.device;
+            attachment.inode = opened.inode;
+            if (const auto refusal = ebpf_attachment_refusal(*program, attachment)) {
+                ::close(opened.descriptor);
+                return fail(*refusal);
+            }
         }
         bpf_attr attr{};
         long result;

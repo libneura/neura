@@ -14,7 +14,8 @@ export let Argon2 = module (
     /// @brief The cost parameters of an Argon2id hash.
     .[Final, Immutable, Since("0.3.0")]
     export let Argon2Params = class (
-        /// @brief Memory in KiB (m), at least 8 per lane.
+        /// @brief Memory in KiB (m), at least 8 per lane and below 16 GiB (16,777,216 KiB), the most one list of
+        /// words holds.
         export last memory_kib: int;
         /// @brief Passes over memory (t), at least 1.
         export last iterations: int;
@@ -28,7 +29,7 @@ export let Argon2 = module (
             if (lanes < 1 || lanes > 16777215) {
                 trap_with_message("invalid argument: Argon2 parallelism");
             }
-            if (memory < 8 * lanes) {
+            if (memory < 8 * lanes || memory > 16777215) {
                 trap_with_message("invalid argument: Argon2 memory");
             }
             if (passes < 1) {

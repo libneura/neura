@@ -6,6 +6,8 @@ import * from Std.Net.Core.SocketAddr;
 import Std.Net.TcpStream as tcp;
 import Std.Net.Dns.DnsTransport as transports;
 import * from Std.Core.Unit;
+import * from Std.Time.Clock;
+import Std.Time.SystemClock as system_clock;
 
 /// @brief DNS over TCP (RFC 1035 section 4.2.2): each message is preceded by its length as two bytes, most
 /// significant first. Real, over the base runtime's `Std.Net.TcpStream`.
@@ -16,7 +18,9 @@ import * from Std.Core.Unit;
 ///
 /// Waiting: `connect`, `read` and `write` of `Std.Net.TcpStream` overlap, so in a program with tasks an exchange
 /// waits in its own task while other tasks run, and cancelling the task's scope ends a waiting exchange with
-/// Cancelled. Name resolution inside `connect` is not used (the address is numeric).
+/// Cancelled. Name resolution inside `connect` is not used (the address is numeric). The timeout bounds the whole
+/// exchange (`DnsTransport.ExchangeDeadline`): the connect, the write and every read wait only for what remains of
+/// it, so a server that sends its answer a byte at a time cannot extend the wait.
 /// @see [Std.Net.Dns.TcpDnsTransport](https://github.com/libneura/neura/wiki/Stdlib-Net-Dns-TcpDnsTransport)
 .Since("0.3.0")
 export let TcpDnsTransport = module (
@@ -28,13 +32,22 @@ export let TcpDnsTransport = module (
     export let TcpDnsTransport = class implements transports.DnsTransport (
         /// @brief The server.
         export last server: SocketAddr;
-        /// @brief The longest the connection and each read may take (zero: no limit).
+        /// @brief The longest an exchange may take, connecting included (zero: no limit).
         export last timeout: durations.Duration;
+        /// @brief The clock the timeout is measured on.
+        last clock: Clock;
 
-        /// @brief A transport to `address` with a timeout.
+        /// @brief A transport to `address` with a timeout, measured on the system clock.
         export let init = func(address: SocketAddr, limit: durations.Duration) {
             server = address;
             timeout = limit;
+            clock = new system_clock.SystemClock();
+        }
+        /// @brief As the other form, measuring the timeout on `time`.
+        or func(address: SocketAddr, limit: durations.Duration, time: Clock) {
+            server = address;
+            timeout = limit;
+            clock = time;
         };
 
         /// @brief A stream transport.
@@ -42,9 +55,18 @@ export let TcpDnsTransport = module (
 
         /// @brief Connects, sends the framed query, reads the framed response and closes.
         export let exchange = func(query: messages.Message) -> Result<messages.Message> {
-            last stream = tcp.connect(server.host_text(), server.port, timeout)?;
-            stream.read_timeout = timeout;
-            last outcome = exchange_on(stream.read, stream.write, query);
+            last deadline = new transports.ExchangeDeadline(timeout, clock);
+            last label = server.to_string();
+            last stream = tcp.connect(server.host_text(), server.port, deadline.next_wait_duration(label)?)?;
+            last read = func(max: int) -> Result<uint8[list]> {
+                stream.read_timeout = deadline.next_wait_duration(label)?;
+                return stream.read(max);
+            };
+            last write = func(bytes: uint8[list]) -> Result<Unit> {
+                stream.set_write_timeout(deadline.next_wait_duration(label)?);
+                return stream.write(bytes);
+            };
+            last outcome = exchange_on(read, write, query);
             last closed = stream.close();
             return match (closed) {
                 Result.Err(problem) => match (outcome) {

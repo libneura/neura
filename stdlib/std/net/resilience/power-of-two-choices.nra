@@ -1,13 +1,17 @@
 import Std.Time.Duration as durations;
 import Std.Core.Error as errors;
 import Std.Net.Resilience.LoadBalancer as balancers;
-import Std.Random.Random as randoms;
+import * from Std.Random.RandomSource;
 import * from Std.Core.Result;
 import * from Std.Core.Unit;
 
 /// @brief A load balancer by the power of two random choices (M. Mitzenmacher, "The Power of Two Choices in
 /// Randomized Load Balancing", IEEE TPDS 12(10), 2001): pick two distinct endpoints at random and use the one with
 /// fewer pending requests.
+///
+/// The draws show in which endpoint each request reaches, which others can observe: a generator that also gives values
+/// a peer must not predict, such as DNS query IDs or WebSocket masks, must be `SecureRandom.create()`, or give this
+/// one a generator of its own. A seeded `Random` makes the choices predictable; use it in tests.
 ///
 /// With `n` endpoints the first is `a = next_int_below(n)` and the second `b = next_int_below(n - 1)`, plus one when
 /// `b >= a`, so the two are distinct and uniform; both draws come from the injected generator. A tie goes to `a`.
@@ -23,10 +27,10 @@ export let PowerOfTwoChoices = module (
         /// @brief Pending requests per endpoint.
         last waiting: int[list] = new;
         /// @brief The random source.
-        last random: randoms.Random;
+        last random: RandomSource;
 
         /// @brief A balancer over a copy of `targets` drawing from `source`.
-        export let init = func(targets: Endpoint[list], source: randoms.Random) {
+        export let init = func(targets: Endpoint[list], source: RandomSource) {
             for (let i = 0; i < targets.length; i++) {
                 endpoints.append(targets[i]);
                 waiting.append(0);
@@ -76,6 +80,6 @@ export let PowerOfTwoChoices = module (
 
     /// @brief A P2C balancer over a copy of `endpoints`.
     .NoDiscard
-    export let of = func<Endpoint>(endpoints: Endpoint[list], random: randoms.Random) -> PowerOfTwoChoices<Endpoint> =>
+    export let of = func<Endpoint>(endpoints: Endpoint[list], random: RandomSource) -> PowerOfTwoChoices<Endpoint> =>
         new PowerOfTwoChoices<Endpoint>(endpoints, random);
 );

@@ -281,6 +281,7 @@ export let GrpcServer = module (
     };
 
     /// @brief The typed Unsupported of HTTP/3, which waits for `Std.Net.Http.H3`'s server.
+    /// @stub needs the HTTP/3 client and server of Std.Net.Http.H3
     let unsupported_http3 = func(where: string) -> errors.Error => errors.Error.Io {
         kind: errors.IoErrorKind.Unsupported, message: "gRPC over HTTP/3 is not available in this release", path: where };
 );

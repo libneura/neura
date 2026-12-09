@@ -1,7 +1,7 @@
 import Std.Net.Realtime.Ws.CloseStatus as close_status;
 import Std.Core.Hash as hashing;
 import * from Std.Core.Optional;
-import * from Std.Random.Random;
+import * from Std.Random.RandomSource;
 import * from Std.Core.Result;
 
 /// @brief The WebSocket frame codec (RFC 6455 section 5.2): encoding, and an incremental decoder over byte chunks.
@@ -189,8 +189,12 @@ export let Frame = module (
 
     /// @brief Encodes a frame as `role` must send it: a client masks with 4 fresh bytes from `random`, a server
     /// does not mask.
+    ///
+    /// RFC 6455 section 5.3 requires masking keys from a strong source of entropy that an intermediary cannot predict:
+    /// pass `SecureRandom.create()` in production. A seeded `Random`, or one from `Random.from_entropy`, makes the
+    /// keys predictable; use it only in tests.
     .NoDiscard
-    export let encode_as = func(role: Role, frame: Frame, random: Random) -> Result<uint8[list]> => match (role) {
+    export let encode_as = func(role: Role, frame: Frame, random: RandomSource) -> Result<uint8[list]> => match (role) {
         Role.Client => encode(frame, Optional<uint8[list]>.Some(random.fill_bytes(4))),
         Role.Server => encode(frame, Optional<uint8[list]>.None),
     };

@@ -204,6 +204,7 @@ export let HealthServer = module (
     };
 
     /// @brief The `Watch` handler of this release.
+    /// @stub a watch would hold the connection's other calls while it runs, since a connection serves its calls in turn
     let watch_unavailable = func(stream: grpc.ServerStream) -> Result<Unit> =>
         Result<Unit>.Err(statuses.error(statuses.Code.Unimplemented, health.WatchUnavailable));
 );

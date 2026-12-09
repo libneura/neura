@@ -367,6 +367,7 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 - `Resilience.GcraLimiter` treats arrival times read from its store as untrusted: one past `now + tau + T`, which no granted request leaves, reads as that bound, and the arithmetic saturates, so a value such as the largest int64 in a shared store no longer traps the limiter or makes it ask for a wait of years.
 - `Dns.SrvLookup.order_targets` sums SRV weights in 64 bits and picks each target in logarithmic time: a DNS-over-HTTPS answer of more than 32,768 records of weight 65,535 trapped, and every answer with many records or priorities took quadratic time. A trap repeated from the cache until the TTL ran out.
 - `Dns.DnsCache` refuses TTL clamps above `MaxTtl` (2^32 - 1 seconds) with "invalid argument: cache", since a larger minimum overflowed when an answer was stored; its hit, miss and eviction counts stop at the largest int, and `StubResolver`'s rotation counter wraps instead of overflowing.
+- The native TCP connect (both platforms) and the Windows read clamp `now + timeout` at the steady clock's last point: a timeout near the int64 range overflowed, which is undefined behaviour in C++ and could put the deadline in the past.
 
 ### Known limitations
 

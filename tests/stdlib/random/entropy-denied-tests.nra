@@ -3,7 +3,7 @@ import Std.Core.Error as error;
 import Std.Random.Random as randoms;
 import Std.Test as test;
 
-// With --deny-entropy, from_entropy fails with CapabilityDenied.
+// With --deny-entropy, from_entropy and secure fail with CapabilityDenied.
 let EntropyDeniedTests = module (
     export let test_from_entropy_is_denied = func() -> void {
         let failure = test.assert_err<randoms.Random>(randoms.from_entropy());
@@ -12,6 +12,19 @@ let EntropyDeniedTests = module (
             error.Error.Io { kind, message: _, path } => {
                 test.assert(kind == error.IoErrorKind.CapabilityDenied);
                 test.assert_equal_string("", path);
+            },
+            _ => {
+                test.fail("expected an Io error");
+            },
+        }
+    };
+
+    // secure() fails with CapabilityDenied too; it never falls back to a non-cryptographic generator.
+    export let test_secure_is_denied = func() -> void {
+        let failure = test.assert_err<randoms.Random>(randoms.secure());
+        match (failure) {
+            error.Error.Io { kind, message: _, path: _ } => {
+                test.assert(kind == error.IoErrorKind.CapabilityDenied);
             },
             _ => {
                 test.fail("expected an Io error");

@@ -189,6 +189,10 @@ export let Frame = module (
 
     /// @brief Encodes a frame as `role` must send it: a client masks with 4 fresh bytes from `random`, a server
     /// does not mask.
+    ///
+    /// RFC 6455 section 5.3 requires masking keys from a strong source of entropy that an intermediary cannot
+    /// predict: pass `Random.secure()` in production. A seeded generator, or one from `from_entropy`, makes the
+    /// keys predictable; use it only in tests.
     .NoDiscard
     export let encode_as = func(role: Role, frame: Frame, random: Random) -> Result<uint8[list]> => match (role) {
         Role.Client => encode(frame, Optional<uint8[list]>.Some(random.fill_bytes(4))),

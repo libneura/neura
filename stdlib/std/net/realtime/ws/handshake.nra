@@ -255,8 +255,8 @@ export let Handshake = module (
 
     /// @brief A fresh Sec-WebSocket-Key: 16 bytes from `random`, base64 encoded (RFC 6455 section 4.1).
     ///
-    /// RFC 6455 asks for a randomly selected nonce; pass a Random seeded from entropy in production and a
-    /// seeded one in tests.
+    /// RFC 6455 asks for a randomly selected nonce: pass `Random.secure()` in production. A seeded generator, or
+    /// one from `from_entropy`, makes the key predictable; use it only in tests.
     .NoDiscard
     export let generate_key = func(random: Random) -> string => base64.encode(random.fill_bytes(16));
 

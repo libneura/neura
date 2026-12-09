@@ -15,8 +15,9 @@ import * from Std.Net.Service;
 /// request it calls `TraceContext.extract`, then `next_hop` with the injected random source, then `inject`, and
 /// calls the next service with the result. A request without a valid `traceparent` starts a new trace, sampled
 /// when `sample_new` is set; this is the "restart" the spec recommends and it drops any `tracestate`. The span id
-/// is drawn from the injected `Std.Random.Random`, so tests are deterministic; use `Random.from_entropy()` in
-/// production. The filter records the context it sent last, for the application's own spans and logs.
+/// is drawn from the injected `Std.Random.Random`, so tests are deterministic; use `Random.secure()` in production.
+/// A seeded generator, or one from `from_entropy`, makes the IDs, and the generator's other output, predictable to
+/// the peers that receive them. The filter records the context it sent last, for the application's own spans and logs.
 /// @see [Std.Net.Mesh.TracePropagationFilter](https://github.com/libneura/neura/wiki/Stdlib-Net-Mesh-TracePropagationFilter)
 .Since("0.3.0")
 export let TracePropagationFilter = module (

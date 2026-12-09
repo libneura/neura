@@ -32,7 +32,9 @@ import * from Std.Core.Unit;
 /// connection: the endpoint sends a close frame with the matching status (1002, 1007, 1009), closes the
 /// transport, and `receive` returns the `ProtocolFailure`. The end of the byte stream without a close frame is a
 /// failure with status 1006, which is never sent. `send` fragments a message into frames of at most
-/// `max_fragment_size` bytes; frames a client sends are masked with fresh keys from the `Random`. `close` sends
+/// `max_fragment_size` bytes; frames a client sends are masked with fresh keys from the `Random`, which must be
+/// `Random.secure()` in production (RFC 6455 section 5.3: a key an intermediary can predict defeats the masking;
+/// a seeded generator, or one from `from_entropy`, makes every key predictable, so use one only in tests). `close` sends
 /// a close frame with status 1000, reads until the peer's close frame arrives (discarding data), and closes the
 /// transport.
 ///

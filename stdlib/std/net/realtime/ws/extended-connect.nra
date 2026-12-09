@@ -12,6 +12,9 @@ import Std.Net.Realtime.Ws.WebSocket as ws;
 /// @brief Bootstrapping WebSockets with the extended CONNECT method over HTTP/2 (RFC 8441) and HTTP/3
 /// (RFC 9220).
 ///
+/// The `Random` each function takes masks the frames the client sends: pass `Random.secure()` in production; a
+/// seeded generator makes the masking keys predictable (see `WebSocket`).
+///
 /// The request is `:method CONNECT` with `:protocol websocket`, `:scheme` (`https` for wss, `http` for ws),
 /// `:path` and `:authority`, plus `sec-websocket-version: 13` and the optional `sec-websocket-protocol`,
 /// `sec-websocket-extensions` and `origin`; Connection, Upgrade, Host, Sec-WebSocket-Key and

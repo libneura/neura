@@ -3,6 +3,10 @@ import Std.Random.Random as randoms;
 
 /// @brief Exponential backoff with optional jitter, drawn from an injected random source.
 ///
+/// A peer sees when each retry arrives, so with jitter it sees output of the generator: pass `Random.secure()` in
+/// production when that generator also draws values a peer must not predict, or give the backoff a generator of
+/// its own. A seeded generator makes the delays predictable; use it in tests.
+///
 /// For attempt `n` (the first retry is attempt 1) the ceiling is `c = min(cap, base * 2^(n - 1))` nanoseconds. With
 /// `u = next_float64()` uniform in [0, 1) from the injected generator, the delay is (following "Exponential Backoff
 /// And Jitter", Marc Brooker, AWS Architecture Blog, 2015):

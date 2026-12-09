@@ -82,6 +82,10 @@ export let Uuid = module (
 
     /// @brief A version 4 identifier from 16 bytes of random.fill_bytes, with the version bits set to 0100 and
     /// the variant bits to 10.
+    ///
+    /// Pass `Random.secure()` for an identifier others must not guess or predict (RFC 9562 section 6.9); a seeded
+    /// generator, or one from `from_entropy`, makes it predictable from the seed or from other output of the same
+    /// generator.
     .ThreadSafe
     export let random = func(source: Random) -> Uuid {
         last bytes = source.fill_bytes(16);

@@ -13,7 +13,8 @@ import Std.Net.Mesh.TraceState as states;
 /// for HTTP). An invalid `traceparent` leaves the context without a parent and, as the spec requires, `tracestate`
 /// is then not parsed at all. An invalid `tracestate` or `baggage` is dropped without affecting the other headers.
 /// `next_hop` continues the trace with a new span id from an injected random source, or starts a new trace when
-/// there is no parent. `inject` writes the headers back through `with_header(request, name, value)`, which must
+/// there is no parent. The IDs reach peers: pass `Random.secure()` in production; a seeded generator makes them,
+/// and the generator's other output, predictable (see `TraceParent.start`). `inject` writes the headers back through `with_header(request, name, value)`, which must
 /// replace any earlier field of that name and return the request to send; an empty value means "remove the field",
 /// so a stale `tracestate` or an invalid `baggage` the request arrived with is not passed on.
 /// @see [Std.Net.Mesh.TraceContext](https://github.com/libneura/neura/wiki/Stdlib-Net-Mesh-TraceContext)

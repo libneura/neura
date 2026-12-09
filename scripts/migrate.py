@@ -950,7 +950,8 @@ def main() -> int:
     if category.late:
         late, what = category.late
         for path in library + programs:
-            text = (ROOT / path).read_text(encoding="utf-8")
+            # A test may hold bytes that are not UTF-8 on purpose.
+            text = (ROOT / path).read_bytes().decode("utf-8", "surrogateescape")
             found = re.search(late, text)
             # A dry run edits nothing, and a check whose rounds reach no
             # error of another code also fixes the late form.

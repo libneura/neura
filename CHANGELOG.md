@@ -198,6 +198,7 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 - A TLS 1.2 peer that offers only CBC, RSA key exchange or other non-AEAD suites can no longer connect to or be reached by the TLS and DTLS providers or the native HTTP fetch, and a peer's renegotiation request is answered with a no_renegotiation alert, after which a peer that requires renegotiation ends the connection; see Security.
 - A QUIC `connect` with a ticket whose ALPN protocol is not offered runs a full handshake instead of failing with `InvalidInput`; see Security.
 - `Std.Net.Quic.QuicConfig.create` refuses, with the typed `Unsupported` that `connect` and `bind` gave before, every setting the pinned QUIC stack cannot honour: a `max_datagram_frame_size` above 0, `early_data`, a congestion controller other than `NewReno`, stream limits other than 100 and kernel TLS offload. `new_controller` therefore gives NewReno; `Cubic` and `Ledbat` are made directly.
+- `QuicConnection.open` on a connection that has ended fails with `quic.connection_closed` and the peer's code instead of `quic.busy`, and a `quic.connection_closed` for a transport error from 0x100 through 0x1ff names its TLS alert; see Security.
 
 ### Removed
 
@@ -323,6 +324,7 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 - A certificate whose validity date before 2050 is a GeneralizedTime, or from 2050 is not one, is a `Parse` error, as RFC 5280, section 4.1.2.5 requires.
 - `Std.Crypto.Pki.Oid` decodes an OBJECT IDENTIFIER in time linear in its length: a subidentifier has at most `MaxArcLength` (20) bytes and an OID at most `MaxArcs` (128) arcs; longer input is a `Parse` error.
 - `Std.Crypto.Pki.CrLite.parse` refuses a filter layer with no hash function or more than `MaxHashCount` (32).
+- A QUIC client whose server refuses it after the client's TLS 1.3 handshake has completed, such as a server that requires a client certificate the client did not present, learns of the refusal: `QuicConnection.open` fails with `quic.connection_closed`, whose message names the transport error and its TLS alert (`transport error 372 (TLS alert 116: certificate_required)`), instead of `quic.busy`, and `connect` fails with `ConnectionReset` when the refusal has already arrived. `neura.net.quic.open_stream` answers 17 (`Busy`) only at the peer's stream limit: version 1 answers 11 (`ConnectionReset`) for a connection that ended, and the new version 2 the ending and code a read reports.
 
 ### Known limitations
 

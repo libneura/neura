@@ -514,7 +514,42 @@ int main(int argc, char** argv) {
         const auto refused_accept = f.start("accept", {number(endpoint), number(seconds)});
         const auto anonymous = connect_with(30 * seconds, "", "");
         expect_code(f.take(refused_accept), host_error::timed_out, "accept of a client without a certificate");
-        static_cast<void>(f.take(anonymous));
+        // TLS 1.3 lets the client complete before the server checks its
+        // certificate. Once the server's refusal arrives, opening a stream
+        // reports the closed connection with its transport code, 0x100 plus
+        // the TLS alert (certificate_required, 116), never Busy.
+        const auto anonymous_answer = f.take(anonymous);
+        if (anonymous_answer.success) {
+            const auto refused_client = first_int(anonymous_answer);
+            HostCompletion opened_after = f.now("open_stream@2", {number(refused_client), scalar(1)});
+            for (int tries = 0; opened_after.success && as_int32(opened_after.value.elements.at(1)) == 0 && tries < 200;
+                 ++tries) {
+                static_cast<void>(f.wakeups(10));
+                opened_after = f.now("open_stream@2", {number(refused_client), scalar(1)});
+            }
+            if (!opened_after.success || as_int64(opened_after.value.elements.at(0)) != -1 ||
+                as_int32(opened_after.value.elements.at(1)) != 3 ||
+                as_int64(opened_after.value.elements.at(2)) != 0x100 + 116) {
+                std::cerr << "open_stream v2 after the refusal: success=" << opened_after.success;
+                if (opened_after.success) {
+                    std::cerr << " stream=" << as_int64(opened_after.value.elements.at(0))
+                              << " ending=" << as_int32(opened_after.value.elements.at(1))
+                              << " code=" << as_int64(opened_after.value.elements.at(2));
+                } else {
+                    std::cerr << " error=" << opened_after.value.bits;
+                }
+                std::cerr << '\n';
+                return 1;
+            }
+            expect_code(f.now("open_stream", {number(refused_client), scalar(1)}), host_error::connection_reset,
+                        "open_stream v1 on a connection the server refused");
+            assert(f.now("close", {number(refused_client), number(0), text(""), number(seconds / 10)}).success);
+        } else {
+            std::cout << "  (the refusal reached the client's connect: error " << anonymous_answer.value.bits << ")\n";
+            assert(anonymous_answer.value.bits == host_error::connection_reset);
+        }
+        std::cout << "PASS a client the server refused for want of a certificate sees the closed connection and its "
+                     "TLS alert, not Busy\n";
         // With one that chains to the client CA, it is accepted.
         const auto accepting = f.start("accept", {number(endpoint), number(10 * seconds)});
         const auto mutual = connect_with(300'000'000, client_cert, client_key);

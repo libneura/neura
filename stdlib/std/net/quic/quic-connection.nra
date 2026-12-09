@@ -99,13 +99,14 @@ export let QuicConnection = module (
         export let timeout = func -> Duration => of_nanos(timeout_nanos);
 
         /// @brief Opens a stream of this side, bidirectional or send-only, without waiting. Fails with
-        /// `quic.busy` at the peer's stream limit.
+        /// `quic.busy` at the peer's stream limit, and with `quic.connection_closed` once the connection has ended, as
+        /// a read does: a server that refused this client's certificate after the client's handshake completed is
+        /// reported here with its TLS alert.
         .[NoDiscard, Since("0.3.1")]
         export let open = func(bidirectional: bool) -> Result<QuicStream> {
-            return match (host.open_stream(id, bidirectional)) {
-                host.StreamOutcome.Ok(stream) => Result<QuicStream>.Ok(new QuicStream(host.Seal.Library, id, stream, true,
-                    timeout_nanos, label)),
-                host.StreamOutcome.Error(code) => Result<QuicStream>.Err(
+            return match (host.open_stream_or_ending(id, bidirectional)) {
+                host.OpenedOutcome.Ok(opened) => opened_stream(opened),
+                host.OpenedOutcome.Error(code) => Result<QuicStream>.Err(
                     host.error_of(code, "QUIC stream open failed", label)),
             };
         };
@@ -211,6 +212,12 @@ export let QuicConnection = module (
                 host.AcceptedOutcome.Error(code) => Result<QuicStream>.Err(
                     host.error_of(code, "QUIC stream accept failed", label)),
             };
+        };
+
+        let opened_stream = func(opened: (int64, int, int64)) -> Result<QuicStream> {
+            let (stream, ending, code) = opened;
+            return if (ending != 0) Result<QuicStream>.Err(host.connection_ended(ending, code))
+                else Result<QuicStream>.Ok(new QuicStream(host.Seal.Library, id, stream, true, timeout_nanos, label));
         };
 
         let accepted_stream = func(accepted: (int64, bool)) -> QuicStream {

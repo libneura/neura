@@ -32,6 +32,9 @@ export let HostCalls = module (
     export let TicketOutcome = enum (Ok((bool, uint8[list], int64, int64, string)), Error(uint32));
     /// @brief A stream ID, or a host error code.
     export let StreamOutcome = enum (Ok(int64), Error(uint32));
+    /// @brief A stream ID with ending 0 and code -1, or stream -1 with how the connection ended (2 application
+    /// close, 3 transport close) and its code; or a host error code.
+    export let OpenedOutcome = enum (Ok((int64, int, int64)), Error(uint32));
     /// @brief An accepted stream ID and whether it is bidirectional, or a host error code.
     export let AcceptedOutcome = enum (Ok((int64, bool)), Error(uint32));
     /// @brief Bytes read (empty at FIN), how the peer ended the stream or connection (0 not, 1 stream reset,
@@ -62,9 +65,15 @@ export let HostCalls = module (
     /// before the server's ticket arrived.
     export let session_ticket = func(connection: int64) -> TicketOutcome host("neura.net.quic.session_ticket", 1);
 
-    /// @brief Opens a stream of this side without waiting; `quic.busy` at the peer's stream limit.
+    /// @brief Opens a stream of this side without waiting; `quic.busy` at the peer's stream limit, and
+    /// `ConnectionReset` on a connection that ended (`TimedOut` after its idle timeout).
     export let open_stream = func(connection: int64, bidirectional: bool) -> StreamOutcome
         host("neura.net.quic.open_stream", 1);
+
+    /// @brief As `open_stream`, but a connection that ended answers stream -1 with its ending and code, as a read
+    /// reports them.
+    export let open_stream_or_ending = func(connection: int64, bidirectional: bool) -> OpenedOutcome
+        host("neura.net.quic.open_stream", 2);
 
     /// @brief Waits for a stream the peer opens.
     export let accept_stream = func(connection: int64, timeout_nanos: int64) -> AcceptedOutcome
@@ -90,6 +99,46 @@ export let HostCalls = module (
     /// connections at once. Every ID of the closed objects is refused from the start.
     export let close = func(id: int64, code: int64, reason: string, timeout_nanos: int64) -> CloseOutcome
         host("neura.net.quic.close", 1);
+
+    /// @brief The `quic.connection_closed` error of a connection that ended with `ending` (2 the peer's application
+    /// close, 3 a transport close) and its code. A transport code from 0x100 through 0x1ff is a TLS alert (RFC 9001
+    /// section 4.8), which the message names, such as a server's refusal of a client without a certificate.
+    .Pure
+    export let connection_ended = func(ending: int, code: int64) -> errors.Error {
+        if (ending == 2) {
+            return errors.custom("quic.connection_closed", "the peer closed the connection with application error "
+                + code.to_string());
+        }
+        let text = "the connection closed with transport error " + code.to_string();
+        if (code >= 256 && code < 512) {
+            text = text + " (TLS alert " + (code - 256).to_string() + alert_name(code - 256) + ")";
+        }
+        return errors.custom("quic.connection_closed", text);
+    };
+
+    /// @brief The name of a TLS alert a handshake refusal carries, after ": ", or nothing for another one.
+    .Pure
+    let alert_name = func(alert: int64) -> string {
+        if (alert == 40) {
+            return ": handshake_failure";
+        }
+        if (alert == 42) {
+            return ": bad_certificate";
+        }
+        if (alert == 45) {
+            return ": certificate_expired";
+        }
+        if (alert == 46) {
+            return ": certificate_unknown";
+        }
+        if (alert == 48) {
+            return ": unknown_ca";
+        }
+        if (alert == 116) {
+            return ": certificate_required";
+        }
+        return if (alert == 120) ": no_application_protocol" else "";
+    };
 
     /// @brief The error of a failed QUIC host call: `Closed` for an ID the provider no longer holds,
     /// `quic.busy` for a second pending operation in one direction, and the shared mapping otherwise.

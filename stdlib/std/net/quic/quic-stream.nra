@@ -140,8 +140,7 @@ export let QuicStream = module (
                 return errors.custom("quic.stream_reset", "the peer reset stream " + id.to_string()
                     + " with application error " + code.to_string());
             }
-            return errors.custom("quic.connection_closed", (if (ending == 2) "the peer closed the connection with "
-                + "application error " else "the connection closed with transport error ") + code.to_string());
+            return host.connection_ended(ending, code);
         };
 
         /// @brief The provider's connection ID, for `Std.Net.Quic.QuicPending`.

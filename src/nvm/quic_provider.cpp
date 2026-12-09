@@ -523,6 +523,22 @@ std::uint32_t failure_of(SSL* connection) {
     return host_error::connection_reset;
 }
 
+// How a connection that OpenSSL reports terminating or terminated ended, as
+// ending_of reports it; nothing while it is open. A server that refuses a
+// client's certificate does so after a TLS 1.3 client has completed its own
+// handshake, so a client learns of the refusal only here, as a transport
+// close whose code is 0x100 plus the TLS alert (RFC 9001 section 4.8).
+std::optional<std::pair<Ending, std::int64_t>> closed_ending(SSL* connection) {
+    SSL_CONN_CLOSE_INFO info{};
+    if (!connection || SSL_get_conn_close_info(connection, &info, sizeof info) != 1) return std::nullopt;
+    if ((info.flags & SSL_CONN_CLOSE_FLAG_LOCAL) != 0 && info.error_code == OSSL_QUIC_LOCAL_ERR_IDLE_TIMEOUT) {
+        return std::pair{Ending::IdleTimeout, std::int64_t{-1}};
+    }
+    const bool transport = (info.flags & SSL_CONN_CLOSE_FLAG_TRANSPORT) != 0;
+    return std::pair{transport ? Ending::TransportClosed : Ending::PeerClosed,
+                     static_cast<std::int64_t>(info.error_code)};
+}
+
 // How a stream or connection ended, from the peer's side, as [kind, code].
 std::pair<Ending, std::int64_t> ending_of(SSL* connection, SSL* stream, bool reading) {
     const int state = reading ? SSL_get_stream_read_state(stream) : SSL_get_stream_write_state(stream);
@@ -532,16 +548,8 @@ std::pair<Ending, std::int64_t> ending_of(SSL* connection, SSL* stream, bool rea
                                   : SSL_get_stream_write_error_code(stream, &code);
         return {Ending::StreamReset, known == 1 ? static_cast<std::int64_t>(code) : -1};
     }
-    SSL_CONN_CLOSE_INFO info{};
-    if (SSL_get_conn_close_info(connection, &info, sizeof info) == 1) {
-        // The idle timer ended the connection here: reported as TimedOut.
-        if ((info.flags & SSL_CONN_CLOSE_FLAG_LOCAL) != 0 && info.error_code == OSSL_QUIC_LOCAL_ERR_IDLE_TIMEOUT) {
-            return {Ending::IdleTimeout, -1};
-        }
-        const bool transport = (info.flags & SSL_CONN_CLOSE_FLAG_TRANSPORT) != 0;
-        return {transport ? Ending::TransportClosed : Ending::PeerClosed, static_cast<std::int64_t>(info.error_code)};
-    }
-    return {Ending::None, -1};
+    // The idle timer ending the connection here is reported as TimedOut.
+    return closed_ending(connection).value_or(std::pair{Ending::None, std::int64_t{-1}});
 }
 
 HostValue ending_value(HostValue first, Ending ending, std::int64_t code) {
@@ -864,8 +872,14 @@ public:
                 connection->reset();
                 return fail(code);
             }
+            // A TLS 1.3 client completes before the server has checked its
+            // certificate, and OpenSSL 4.1 does not expose the handshake's
+            // confirmation (HANDSHAKE_DONE). A refusal already processed is
+            // reported here; a later one reaches the next operation
+            // (closed_ending).
+            static_cast<void>(SSL_handle_events(ssl));
             (*connection)->alpn = selected_alpn(ssl);
-            if ((*connection)->alpn.empty()) {
+            if ((*connection)->alpn.empty() || closed_ending(ssl)) {
                 connection->reset();
                 return fail(host_error::connection_reset);
             }
@@ -880,18 +894,33 @@ public:
         return pending_of(operation, request.now, timeout);
     }
 
-    HostCompletion open_stream(const HostRequest& request) {
+    // Opens a stream. Busy (17) only at a limit: the peer's stream limit.
+    // On a connection that ended, version 1 answers 11 (ConnectionReset), or
+    // 12 (TimedOut) after the idle timeout; version 2 answers stream -1 with
+    // the ending and code a read would report ([stream, ending, code]).
+    HostCompletion open_stream(const HostRequest& request, bool version2) {
         if (!granted_->net) return denied();
         auto* connection = state_->objects.find<Connection>(as_int64(request.arguments.at(0)));
         if (!connection) return fail(host_error::not_found);
         const bool bidirectional = as_bool(request.arguments.at(1));
         auto* ssl = connection->ssl->ssl;
         static_cast<void>(SSL_handle_events(ssl));
+        const auto opened = [version2](std::int64_t number, Ending ending, std::int64_t code) {
+            if (!version2) return HostCompletion::ok(int64_value(number));
+            return HostCompletion::ok(ending_value(int64_value(number), ending, code));
+        };
         SSL* stream = SSL_new_stream(ssl, SSL_STREAM_FLAG_NO_BLOCK | (bidirectional ? 0 : SSL_STREAM_FLAG_UNI));
-        if (!stream) return fail(host_error::busy); // The peer's stream limit, or a closed connection.
+        if (!stream) {
+            // A connection that ended, or else the peer's stream limit.
+            const auto ended = closed_ending(ssl);
+            if (!ended) return fail(host_error::busy);
+            if (ended->first == Ending::IdleTimeout) return fail(host_error::timed_out);
+            if (!version2) return fail(host_error::connection_reset);
+            return opened(-1, ended->first, ended->second);
+        }
         const auto number = SSL_get_stream_id(stream);
         connection->streams[number].ssl = std::make_unique<Ssl>(stream);
-        return HostCompletion::ok(int64_value(static_cast<std::int64_t>(number)));
+        return opened(static_cast<std::int64_t>(number), Ending::None, -1);
     }
 
     // The newest resumable session of a client connection, serialized for a
@@ -1326,6 +1355,8 @@ void add_quic_services(const QuicAdder& add, const QuicOverlapAdder& overlap, St
                                              connection_result);
     const auto ticket_signature = signature("neura.net.quic.session_ticket", {int64()}, ticket_result);
     const auto open_signature = signature("neura.net.quic.open_stream", {int64(), boolean()}, int64());
+    const HostSignature open_ending_signature{"neura.net.quic.open_stream", 2, {int64(), boolean()},
+                                              tuple({int64(), int32(), int64()}), uint32()};
     const auto accept_stream_signature = signature("neura.net.quic.accept_stream", {int64(), int64()}, stream_result);
     const auto read_signature = signature("neura.net.quic.stream_read", {int64(), int64(), int32(), int64()},
                                           read_result);
@@ -1339,8 +1370,10 @@ void add_quic_services(const QuicAdder& add, const QuicOverlapAdder& overlap, St
     auto services = std::make_shared<Services>(capabilities, prefixes, state);
     BackgroundWork* background = state.get();
     add(listen_signature, [services](const HostRequest& request) { return services->listen(request); }, background);
-    add(open_signature, [services](const HostRequest& request) { return services->open_stream(request); },
+    add(open_signature, [services](const HostRequest& request) { return services->open_stream(request, false); },
         background);
+    add(open_ending_signature,
+        [services](const HostRequest& request) { return services->open_stream(request, true); }, background);
     add(ticket_signature, [services](const HostRequest& request) { return services->session_ticket(request); },
         background);
     const auto waiting = [&](HostSignature service,
@@ -1369,6 +1402,7 @@ void add_quic_services(const QuicAdder& add, const QuicOverlapAdder& overlap, St
         -> std::variant<HostCompletion, PendingOperation> { return unsupported(request); };
     add(listen_signature, unsupported, nullptr);
     add(open_signature, unsupported, nullptr);
+    add(open_ending_signature, unsupported, nullptr);
     add(ticket_signature, unsupported, nullptr);
     for (auto service : {accept_signature, connect_signature, accept_stream_signature, read_signature,
                          fill_signature, write_signature, close_signature}) {

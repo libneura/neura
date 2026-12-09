@@ -40,8 +40,10 @@ replays it with every capability denied, and checks the trace:
    that trusts another CA or expects another server name gets
    PermissionDenied and the server accepts nothing; a server that requires a
    client certificate accepts no connection from a client without one (whose
-   own handshake may complete first) and no stream from it reaches the
-   server, while a client with a certificate from that CA is served.
+   own handshake may complete first: its next operation then fails with
+   quic.connection_closed naming TLS alert 116, certificate_required, never
+   quic.busy) and no stream from it reaches the server, while a client with a
+   certificate from that CA is served.
 """
 
 import argparse
@@ -316,9 +318,15 @@ def peer_verification(neura, openssl, root, cert, key):
     assert lines[2:6] == ["untrusted CA: refused, PermissionDenied", "  server: no connection, TimedOut",
                           "wrong server name: refused, PermissionDenied", "  server: no connection, TimedOut"], out
     # TLS 1.3 lets the client finish before the server checks its (missing)
-    # certificate, so the client may see its connection fail only afterwards;
-    # what matters is that the server never accepts it and nothing is served.
-    assert lines[6].startswith("no client certificate: ") and "reply 2 bytes" not in lines[6], out
+    # certificate, so the client may see its connection fail only afterwards:
+    # its connect, or else its next operation, fails with the closed
+    # connection and the server's alert certificate_required (116, transport
+    # code 0x100 + 116), never quic.busy. The server never accepts it and
+    # nothing is served.
+    closed = ("quic.connection_closed: the connection closed with transport error 372 "
+              "(TLS alert 116: certificate_required)")
+    assert re.fullmatch(r"no client certificate: (refused, ConnectionReset|connected, (open|write|reply) <"
+                        + re.escape(closed) + ">)", lines[6]), out
     assert lines[7] == "  server: no connection, TimedOut", out
     assert lines[8:10] == ["client certificate from the CA: connected, reply 2 bytes",
                            "  server: stream read 2 bytes"], out

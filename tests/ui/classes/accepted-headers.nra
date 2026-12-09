@@ -1,6 +1,9 @@
 // Class headers (Types.md, Class headers): each component declares a field
 // and a parameter of the one constructor; the body is optional; 'implements'
 // follows the header; a component is 'last' unless written 'let'.
+// class_headers.py runs it and compares its output with the '.expected' file.
+import Std.Io.Console as console;
+import Std.Program as program;
 let Named = interface (
     let name = func -> string;
 );
@@ -34,16 +37,27 @@ let Body = class (
 );
 
 // A default that holds a string with ';' keeps the group a header.
-let Page = class (note: string = "a; b");
+let Page = class (export note: string = "a; b");
 
-const use = func {
-    let p = new Point(1, 2);
-    let s = new Session(7);
-    s.rename("ada");
-    let b = new Box<int>(3);
-    let a = new Account(12);
-    a.deposit(5);
-    let n = p.x + p.y + b.value;
-    let m = a.balance + s.id;
-    let page = new Page();
-};
+// The body's field initializers run after the components are stored.
+let Range = class (export low: int, let high: int = 10) (
+    export let width: int = high - low;
+    export last label: string = $"{low}..{high}";
+);
+
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let p = new Point(1, 2);
+        let s = new Session(7);
+        s.rename("ada");
+        let b = new Box<int>(3);
+        let a = new Account(12);
+        a.deposit(5);
+        let n = p.x + p.y + b.value;
+        let m = a.balance + s.id;
+        let page = new Page();
+        let r = new Range(3);
+        console.print_line($"{n} {m} {s.name()} {page.note} {r.width} {r.label}");
+        return program.ExitCode.Ok;
+    };
+);

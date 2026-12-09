@@ -14,13 +14,18 @@ programs generated here:
     with a diagnostic and status 1, never a crash or a hang;
   * thousands of components, of members and of nested classes: the time
     grows linearly (the time at 4n over the time at n stays below 8), and
-    E0296 in a file of thousands of retired shorthands.
+    E0296 in a file of thousands of retired shorthands;
+  * the fix of docs/diagnostics/E0296.md's example is the page's next
+    example;
+  * tests/ui/classes/accepted-headers.nra, accepted-const-let.nra and
+    accepted-open-let.nra build and run, and print their '.expected' text.
 
 Usage: class_headers.py <neura>
 """
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -139,8 +144,42 @@ for name, make, n in (("components", components, 2000), ("members", members, 200
     if small > 0.05 and large / small > 8:
         failures.append(f"{name}: {4 * n} took {large / small:.1f} times as long as {n}")
 
+# The fix that docs/diagnostics/E0296.md shows is the fix the tool writes:
+# the page's first E0296 example, fixed, is the 'check' example after it.
+ROOT = Path(__file__).resolve().parents[2]
+page = (ROOT / "docs" / "diagnostics" / "E0296.md").read_text(encoding="utf-8")
+blocks = re.findall(r"<!-- example: ([^>]*?) -->\n```neura\n(.*?)```", page, re.S)
+retired = next((i for i, (kind, _) in enumerate(blocks) if kind == "error: E0296"), None)
+if retired is None or retired + 1 >= len(blocks) or blocks[retired + 1][0] != "check":
+    failures.append("E0296.md: no 'error: E0296' example followed by a 'check' example")
+else:
+    with tempfile.TemporaryDirectory() as scratch:
+        path = Path(scratch) / "page.nra"
+        path.write_text(blocks[retired][1], encoding="utf-8")
+        subprocess.run([str(NEURA), "check", "--fix", str(path)], capture_output=True, text=True, timeout=120)
+        if path.read_text(encoding="utf-8") != blocks[retired + 1][1]:
+            failures.append("E0296.md: the fix writes " + repr(path.read_text(encoding="utf-8")) +
+                            ", not the page's example")
+
+# The accepted programs of tests/ui/classes run, and print what their
+# '.expected' files hold.
+RUNS = ("accepted-headers", "accepted-const-let", "accepted-open-let")
+for name in RUNS:
+    source = ROOT / "tests" / "ui" / "classes" / f"{name}.nra"
+    with tempfile.TemporaryDirectory() as scratch:
+        image = Path(scratch) / f"{name}.nvr"
+        built = subprocess.run([str(NEURA), "build", str(source), "-o", str(image)], capture_output=True, text=True,
+                               timeout=300)
+        if built.returncode != 0:
+            failures.append(f"{name}: does not build: {built.stderr[:300]}")
+            continue
+        ran = subprocess.run([str(NEURA), "run", str(image)], capture_output=True, text=True, timeout=120)
+        expected = source.with_suffix(".expected").read_text(encoding="utf-8")
+        if ran.returncode != 0 or ran.stdout != expected:
+            failures.append(f"{name}: status {ran.returncode}, printed {ran.stdout!r}, expected {expected!r}")
+
 if failures:
     for failure in failures:
         print("FAIL", failure)
     sys.exit(1)
-print(f"class headers: {len(CASES)} readings, {len(cuts)} cuts, 4 scales")
+print(f"class headers: {len(CASES)} readings, {len(cuts)} cuts, 4 scales, the E0296 page, {len(RUNS)} runs")

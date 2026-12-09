@@ -1,6 +1,10 @@
 // 'const' and 'let' on classes and methods: 'let' leaves a method open,
 // 'override let' keeps it open, 'override const' closes it, and a class
 // declared 'const' is still used through the interfaces it implements.
+// class_headers.py runs it and compares its output with the '.expected' file.
+import Std.Io.Console as console;
+import Std.Program as program;
+
 let Named = interface (
     let name = func -> string;
 );
@@ -31,4 +35,15 @@ let Base = module (
 
 let Derived = module : Base (
     export override let greet = func -> string => "hi";
+);
+
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let named: Named = new Fixed();
+        let shape: Shape = new Tile();
+        console.print_line(named.name() + " " + shape.name() + " " + shape.corners().to_string() + " " +
+                           shape.sides().to_string());
+        console.print_line(Base.greet() + " " + Derived.greet() + " " + Derived.name());
+        return program.ExitCode.Ok;
+    };
 );

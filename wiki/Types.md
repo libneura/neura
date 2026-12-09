@@ -233,15 +233,39 @@ let origin = new Point(0, 0);
 
 | Rule | Detail |
 | --- | --- |
-| A component is a field. | `[export] [let] name: type [= default]`, preceded by tags and a documentation comment as a member is. It is `last` unless written `let`, and unexported unless written `export`, as any member is. Any other word before the name is [E0202](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0202.md). |
-| The header declares the one constructor. | It is the constructor that stores each parameter in its field, in order, before the field initializers of the body run. It is exported: it can be called wherever the class can be named, so an unexported class with a header is constructed only where the class is visible. A class that needs a narrower constructor writes an explicit `init` instead of a header. |
+| A component is a field. | `[export] [let] name: type [= default]`, preceded by tags and a documentation comment as a member is. It is `last` unless written `let`, and unexported unless written `export`, as any member is. Any other word before the name, such as `const`, `static` or `last` (`last a: int` and `export last a: int` alike), is [E0202](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0202.md). A component is not named `last`, a keyword, `init`, which is the constructor, or `instance`, which the constructor's parameter of that name would hide ([E0311](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0311.md)). |
+| The header declares the one constructor. | It is exported: it can be called wherever the class can be named. It is `const` in a `const` class. A class that needs a narrower constructor writes an explicit `init` instead of a header. |
+| The components are stored before the body's field initializers run. | `new` evaluates its arguments, and the defaults of the components it does not give, left to right; the constructor stores the components in order; then the field initializers of the body run, in the order they are declared. |
 | A class with a header has no other `init`. | A second `init` is [E0302](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0302.md). |
 | A class with a base has no header. | Its constructor is an explicit `init` that calls `super.init(...)` first ([E0202](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0202.md)). |
 | A default is a literal constant. | As for a function's parameter, a default names no binding and no other component in this revision ([E0485](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0485.md)). It is evaluated at the call. |
 
-After `class` and its generics, the first `(` group is a header exactly when it begins as a component does, with any tags, then `export` or `let` or neither, then a name, and has no `;` at its top level; otherwise it is the body. So `class ()` is an empty body, and `class (let x: int = 1)` is a header with one `let` component. A `;` inside a string, an island or a nested block is not at the top level. A body whose members all end with `;` is never read as a header. Neither is a group that begins with the `|` of a hook clause, the `static scope` of a startup block, or a word no component takes, such as `override`, `const` or the `let.` of an accessor, so an unfinished member such as `class (override let f = func => 1)` is reported as a body's missing `;`.
+After `class` and its generics, the first `(` group is a header exactly when it begins as a component does, with any tags, then `export` or `let` or neither, then a name, and has no `;` at its top level; otherwise it is the body. So `class ()` is an empty body, and `class (let x: int = 1)` is a header with one `let` component. A `;` inside a string, an island or a nested block is not at the top level. A body whose members all end with `;` is never read as a header. Neither is a group that begins with the `|` of a hook clause, the `static scope` of a startup block, or a word no component takes, such as `override`, `const` or the `let.` of an accessor, so an unfinished member such as `class (override let f = func => 1)` is reported as a body's missing `;`. Such words followed by a name and `:`, as in `class (const x: int)`, or a keyword followed by `:`, begin a header, whose component is reported as above.
 
-A header is the short form for the plain case: its constructor has the class's visibility, carries no tags and calls no base constructor. A class whose constructor needs a tag, such as `.Internal`, `.Deprecated` or `.Experimental`, or that has a base writes `init`. A tag before `class` is the class's and a tag on a component is its field's, so a header has no position for its constructor's tags; and a header has no place for the base constructor's arguments.
+A field initializer of the body may read the components and the body's fields declared before it; reading a field declared after it is [E0306](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0306.md). A method that a field initializer calls runs on the partly built instance, and reading a field that is not stored yet traps (reason: `read of an uninitialized field`). The order differs from a class with an explicit `init`, whose field initializers run before the body of `init` ([Object lifecycle](ObjectLifecycle#construction)): a header class whose field initializers read its components has no twin with an explicit `init` and the same initializers. It is the class whose `init` stores the components and then gives each of those fields its value.
+
+<!-- example: run -->
+```neura
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Range = class (export low: int, export high: int) (
+    export let width: int = high - low;
+);
+
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        console.print_line(new Range(3, 10).width.to_string());
+        return program.ExitCode.Ok;
+    };
+);
+```
+
+```text
+7
+```
+
+A header is the short form for the plain case: its constructor can be called wherever the class can be named, carries no tags and calls no base constructor. A class whose constructor needs a tag, such as `.Internal`, `.Deprecated` or `.Experimental`, or that has a base writes `init`. A tag before `class` is the class's and a tag on a component is its field's, so a header has no position for its constructor's tags; and a header has no place for the base constructor's arguments.
 
 <!-- example: check -->
 ```neura
@@ -258,7 +282,7 @@ let Derived = class : Base (
 );
 ```
 
-The constructor shorthand `init = func(x, y: int) => set;` is retired ([E0296](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0296.md)). `neura check --fix` writes the header in its place, or the explicit `init` with one assignment per parameter where a header would change the class: a base, a tagged constructor, a constructor that is not exported, fields in another order or with an initializer, an accessor or tag of their own, or a comment the rewrite would move. The explicit `init` keeps the constructor's tags and, in a class with a base, calls `super.init()` first. The fix never widens or narrows who can construct the class.
+The constructor shorthand `init = func(x, y: int) => set;` is retired ([E0296](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0296.md)). `neura check --fix` writes the header in its place, or the explicit `init` with one assignment per parameter where a header would change the class: a base, a tagged constructor, a constructor that is not exported, fields in another order or with an initializer, an accessor or tag of their own, or a comment the rewrite would move. The explicit `init` keeps the constructor's tags and, in a class with a base, calls `super.init()` first. A shorthand without parameters stores nothing: the fix removes it, and the class has the constructor of a class without `init`. The fix never widens or narrows who can construct the class.
 
 ### Class inheritance
 

@@ -1,7 +1,12 @@
 // A `>` written straight before `=` would join them into `>=`: the fix
-// writes a space after it there, and only there.
+// writes a space after it there, and only there. A space written before
+// `[list]` goes with it.
 let first: List<int> = new;
 
 let second: List<List<int>> = new;
 
 let third: List<int> = new;
+
+let spaced: List<class> = new;
+
+let twice: List<List<int>> = new;

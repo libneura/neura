@@ -552,7 +552,8 @@ private:
     // The retired `T[list]` (Collections.md, Lists), with `element` the
     // token that begins the element type and `suffixes` the `[` and `]` of
     // each `[list]`. A `>` written before `=` with nothing between would
-    // join them into `>=`, so the fix writes a space there.
+    // join them into `>=`, so the fix writes a space there, and a space
+    // before a `[list]` goes with it.
     void retired_list_suffix(std::size_t element, const std::vector<std::pair<std::size_t, std::size_t>>& suffixes) {
         const auto& first = tokens_[suffixes.front().first].span;
         const auto& last = tokens_[suffixes.back().second].span;
@@ -567,6 +568,15 @@ private:
         std::vector<DiagnosticEdit> edits{{opening, prefix}};
         for (const auto& [open, close] : suffixes) {
             auto suffix = tokens_[open].span;
+            // A gap of one or two bytes after the token before `[` is
+            // whitespace, since no comment is that short: `class [list]`
+            // becomes `List<class>`, not `List<class >`.
+            const auto& before = tokens_[open - 1].span;
+            const auto gap = suffix.offset - (before.offset + before.length);
+            if (gap > 0 && gap <= 2 && before.line == suffix.line) {
+                suffix.offset -= gap;
+                suffix.column -= gap;
+            }
             suffix.length = tokens_[close].span.offset + tokens_[close].span.length - suffix.offset;
             std::string text = ">";
             if (close == suffixes.back().second && close + 1 < tokens_.size()) {

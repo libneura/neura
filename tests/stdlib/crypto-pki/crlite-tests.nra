@@ -151,5 +151,22 @@ let CrliteTests = module (
             zero[header + k] = 0;
         }
         let _ = test.assert_err(crlite.parse(zero));
+        // A layer's hash count (little-endian at header + 5) is 1 to MaxHashCount; more is refused before any
+        // lookup can spend work on it.
+        last counts: int64[] = [0, 33, 100000, 4294967295];
+        for (let count in counts) {
+            let hashes = der.copy_range(good, 0, good.length);
+            for (let k = 0; k < 4; k++) {
+                hashes[header + 5 + k] = ((count >> (8 * k)) & 255) as uint8;
+            }
+            last e = test.assert_err(crlite.parse(hashes));
+            test.assert_with(e.to_string().contains("1 to 32 hash functions"), e.to_string());
+        }
+        let most = der.copy_range(good, 0, good.length);
+        most[header + 5] = crlite.MaxHashCount as uint8;
+        for (let k = 1; k < 4; k++) {
+            most[header + 5 + k] = 0;
+        }
+        let _ = test.assert_ok(crlite.parse(most));
     };
 );

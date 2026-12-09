@@ -592,6 +592,7 @@ public:
         const auto port = as_int32(args.at(1));
         auto certificate = args.at(2).bytes;
         auto key = args.at(3).bytes;
+        const tls_material::Cleansed scrub_key(key); // Holds the key file's contents once read.
         const auto idle = as_int64(args.at(5));
         const auto payload = as_int32(args.at(6));
         auto client_ca = args.at(7).bytes;
@@ -744,6 +745,7 @@ public:
         const auto payload = as_int32(args.at(7));
         auto client_certificate = args.at(8).bytes;
         auto client_key = args.at(9).bytes;
+        const tls_material::Cleansed scrub_key(client_key); // Holds the key file's contents once read.
         const auto& ticket = args.at(10).bytes;
         if (port < 1 || port > 65535 || timeout < 0 || !usable_text(host) || !usable_text(name) || wire.empty() ||
             client_certificate.empty() != client_key.empty()) {

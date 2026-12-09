@@ -96,6 +96,50 @@ std::string path_text(const fs::path& path) {
     return {bytes.begin(), bytes.end()};
 }
 
+// Key material is overwritten on the way out: the cleansing helpers leave a string empty with its buffer zeroed,
+// the scope guard does so however the scope ends, a growing string's old buffer is zeroed before it is freed, and
+// a key file larger than the read buffer still arrives whole.
+void check_cleansing(const fs::path& directory, const Capabilities& capabilities) {
+    std::string key(64, 'k');
+    const auto* storage = key.data();
+    const auto capacity = key.capacity();
+    tls_material::cleanse(key);
+    assert(key.empty() && key.data() == storage && key.capacity() == capacity);
+    for (std::size_t i = 0; i < 64; ++i) assert(storage[i] == '\0');
+
+    std::string guarded(100, 'g');
+    const auto* held = guarded.data();
+    try {
+        const tls_material::Cleansed scrub(guarded);
+        throw 1; // An error path leaves the scope too.
+    } catch (int) {}
+    assert(guarded.empty());
+    for (std::size_t i = 0; i < 100; ++i) assert(held[i] == '\0');
+
+    char raw[32];
+    std::fill(std::begin(raw), std::end(raw), 'r');
+    { const tls_material::Cleansed scrub(raw, sizeof raw); }
+    for (const char c : raw) assert(c == '\0');
+
+    std::string growing;
+    std::string expected;
+    for (int round = 0; round < 64; ++round) {
+        const std::string chunk(1000, static_cast<char>('a' + round % 26));
+        tls_material::append_cleansing(growing, chunk.data(), chunk.size());
+        expected += chunk;
+    }
+    assert(growing == expected);
+
+    const auto large = directory / "large-key.pem";
+    {
+        std::ofstream stream(large, std::ios::binary);
+        stream << expected;
+        assert(stream.good());
+    }
+    auto path = path_text(large);
+    assert(tls_material::read(capabilities, {}, path) == 0 && path == expected);
+}
+
 int main() {
     const auto root = fs::canonical(fs::temp_directory_path()) / platform::unique_name("neura-tls-material-");
     struct Cleanup {
@@ -119,6 +163,7 @@ int main() {
     const auto prefix = resolve_path(path_text(allowed), true);
     assert(!prefix.error);
     const std::vector<ResolvedPath> prefixes{prefix};
+    check_cleansing(root, capabilities);
 
     // An unrestricted credential read behaves the same without procfs.
 #ifdef __linux__

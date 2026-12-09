@@ -101,6 +101,7 @@ project-dev 102  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 stdlib-big-decimal 95  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 lifetime-programs-generator-resume-deopt 92  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 stdlib-net-quic-loopback 90  # estimate: not yet measured on Windows; registered only with the server components
+stdlib-net-tls-policy 60  # estimate: not yet measured on Windows; registered only with the server components
 stdlib-big-integer 89  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 matching-programs 88  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 stdlib-crypto-hybrid 88  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)

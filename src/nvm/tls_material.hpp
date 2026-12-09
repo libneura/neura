@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <cerrno>
+#include <ctime>
 #include <iterator>
 #ifdef _WIN32
 #include "platform/text.hpp"
@@ -31,9 +32,11 @@
 #endif
 #endif
 #endif
+#include <openssl/crypto.h>
 #include <openssl/err.h>
 #include <openssl/pem.h>
 #include <openssl/ssl.h>
+#include <openssl/x509.h>
 
 namespace neura::nvm::provider::tls_material {
 
@@ -244,6 +247,50 @@ inline platform::native_file open_for_reading(const std::string& candidate, bool
 }
 #endif
 
+// Overwrites `size` bytes that may have held private-key material (OPENSSL_cleanse, which the compiler does not
+// remove).
+inline void cleanse(void* data, std::size_t size) {
+    if (data && size > 0) OPENSSL_cleanse(data, size);
+}
+
+// Overwrites a string that may hold private-key material and leaves it empty.
+inline void cleanse(std::string& text) {
+    cleanse(text.data(), text.size());
+    text.clear();
+}
+
+// Overwrites a buffer when the scope that holds it ends, however it ends: the read buffer, the bytes read and
+// every copy of a key file's contents that the providers keep while they load it.
+class Cleansed {
+public:
+    explicit Cleansed(std::string& text) : text_(&text) {}
+    Cleansed(void* data, std::size_t size) : data_(data), size_(size) {}
+    Cleansed(const Cleansed&) = delete;
+    Cleansed& operator=(const Cleansed&) = delete;
+    ~Cleansed() {
+        if (text_) cleanse(*text_);
+        cleanse(data_, size_);
+    }
+
+private:
+    std::string* text_ = nullptr;
+    void* data_ = nullptr;
+    std::size_t size_ = 0;
+};
+
+// Appends to a string that may hold private-key material. A string that grows frees its old buffer, so the
+// growth is done here: the old buffer is overwritten before it is freed.
+inline void append_cleansing(std::string& text, const char* data, std::size_t size) {
+    if (text.capacity() - text.size() < size) {
+        std::string larger;
+        larger.reserve(std::max(text.capacity() * 2, text.size() + size));
+        larger.append(text);
+        cleanse(text);
+        text = std::move(larger);
+    }
+    text.append(data, size);
+}
+
 inline std::uint32_t read(const Capabilities& capabilities, const std::vector<ResolvedPath>& prefixes,
                           std::string& path) {
     if (path.empty()) return 0;
@@ -344,6 +391,9 @@ inline std::uint32_t read(const Capabilities& capabilities, const std::vector<Re
     constexpr std::size_t limit = 16 * 1024 * 1024;
     std::string bytes;
     std::array<char, 8192> buffer;
+    // The file may be a private key: neither copy outlives this call uncleansed, on any path.
+    const Cleansed scrub_bytes(bytes);
+    const Cleansed scrub_buffer(buffer.data(), buffer.size());
     for (;;) {
         std::error_code error;
         const auto count = platform::read_some(file.get(), buffer.data(), buffer.size(), error);
@@ -356,11 +406,40 @@ inline std::uint32_t read(const Capabilities& capabilities, const std::vector<Re
         }
         if (count == 0) break;
         if (static_cast<std::size_t>(count) > limit - bytes.size()) return host_error::invalid_input;
-        bytes.append(buffer.data(), static_cast<std::size_t>(count));
+        append_cleansing(bytes, buffer.data(), static_cast<std::size_t>(count));
     }
     if (bytes.empty()) return host_error::invalid_input;
-    path = std::move(bytes);
+    path.swap(bytes); // The path text left in `bytes` is overwritten with it.
     return 0;
+}
+
+// Revocation (docs/runtime/NVM.md, "TLS services"): when a trust bundle holds CRLs, every certificate of a
+// peer's chain below the trust anchor whose issuer has a CRL in the bundle is checked against it, and a revoked
+// one fails verification. A certificate whose issuer has no CRL in the bundle is not checked. Nothing is
+// fetched: no CRL distribution points, no OCSP.
+inline int tolerate_missing_crl(int ok, X509_STORE_CTX* context) {
+    if (!ok && X509_STORE_CTX_get_error(context) == X509_V_ERR_UNABLE_TO_GET_CRL) {
+        X509_STORE_CTX_set_error(context, X509_V_OK);
+        return 1;
+    }
+    return ok;
+}
+
+// A CRL is used only when a certificate of the same bundle signed it and it is current now (thisUpdate passed,
+// nextUpdate present and not passed); any other CRL refuses the whole bundle.
+inline bool usable_crl(X509_CRL* crl, const STACK_OF(X509_INFO)* entries) {
+    const auto now = std::time(nullptr);
+    const auto* next = X509_CRL_get0_nextUpdate(crl);
+    const int issued = ASN1_TIME_cmp_time_t(X509_CRL_get0_lastUpdate(crl), now); // -2: unreadable
+    if (issued == -2 || issued > 0 || !next || ASN1_TIME_cmp_time_t(next, now) <= 0) return false;
+    for (int i = 0; i < sk_X509_INFO_num(entries); ++i) {
+        auto* issuer = sk_X509_INFO_value(entries, i)->x509;
+        if (!issuer || X509_NAME_cmp(X509_CRL_get_issuer(crl), X509_get_subject_name(issuer)) != 0) continue;
+        auto* key = X509_get0_pubkey(issuer);
+        if (key && X509_CRL_verify(crl, key) == 1) return true;
+    }
+    ERR_clear_error();
+    return false;
 }
 
 inline bool trust(SSL_CTX* context, const std::string& bytes) {
@@ -379,13 +458,31 @@ inline bool trust(SSL_CTX* context, const std::string& bytes) {
     auto* store = SSL_CTX_get_cert_store(context);
     bool ok = true;
     int certificates = 0;
+    int revocation_lists = 0;
     for (int i = 0; i < sk_X509_INFO_num(entries); ++i) {
         const auto* entry = sk_X509_INFO_value(entries, i);
         if (entry->x509) { ++certificates; ok = X509_STORE_add_cert(store, entry->x509) == 1 && ok; }
-        if (entry->crl) ok = X509_STORE_add_crl(store, entry->crl) == 1 && ok;
+        if (entry->crl) {
+            ++revocation_lists;
+            ok = usable_crl(entry->crl, entries) && X509_STORE_add_crl(store, entry->crl) == 1 && ok;
+        }
     }
     sk_X509_INFO_pop_free(entries, X509_INFO_free);
+    if (ok && revocation_lists > 0) {
+        ok = X509_STORE_set_flags(store, X509_V_FLAG_CRL_CHECK | X509_V_FLAG_CRL_CHECK_ALL) == 1;
+        X509_STORE_set_verify_cb(store, tolerate_missing_crl);
+    }
     return ok && certificates > 0;
+}
+
+// What every TLS and DTLS context of the providers allows (docs/runtime/NVM.md, "TLS services"): no
+// renegotiation, and for TLS 1.2 (and DTLS 1.2) only ECDHE key exchange with an AEAD cipher. TLS 1.3 suites and
+// the security level stay OpenSSL's defaults.
+constexpr const char* tls12_cipher_list = "ECDHE+AESGCM:ECDHE+CHACHA20";
+
+inline bool harden(SSL_CTX* context) {
+    SSL_CTX_set_options(context, SSL_OP_NO_RENEGOTIATION);
+    return SSL_CTX_set_cipher_list(context, tls12_cipher_list) == 1;
 }
 
 inline bool identity(SSL_CTX* context, const std::string& certificate, const std::string& key) {

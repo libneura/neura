@@ -37,6 +37,7 @@
 #include <openssl/err.h>
 #include <openssl/ssl.h>
 #include <openssl/x509v3.h>
+#include "tls_material.hpp"
 #endif
 #ifdef NEURA_NVM_HTTP2
 #include <nghttp2/nghttp2.h>
@@ -511,6 +512,8 @@ class Connection {
                 if (!context_ || !SSL_CTX_set_min_proto_version(context_, TLS1_2_VERSION) ||
                     !SSL_CTX_set_default_verify_paths(context_))
                     reject(host_error::permission_denied);
+                // No renegotiation, and only ECDHE AEAD suites for TLS 1.2, as every TLS context of the providers.
+                if (!tls_material::harden(context_)) reject(host_error::other);
                 SSL_CTX_set_verify(context_, SSL_VERIFY_PEER, nullptr);
                 ssl_ = SSL_new(context_);
                 if (!ssl_ || static_cast<std::uint64_t>(socket_) > INT_MAX ||

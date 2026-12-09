@@ -232,6 +232,9 @@ records-codecs
 records-equivalence
 reflect-boundary
 reflect-json-bridge-check
+server-decoder-fuzz-http1
+server-decoder-fuzz-worker-messages
+server-decoder-fuzz-worker-wire
 server-host
 server-host-h2c
 server-http-connection

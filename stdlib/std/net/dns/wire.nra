@@ -2,7 +2,8 @@ import Std.Core.Error as errors;
 import Std.Net.Dns.Name as names;
 import * from Std.Core.Optional;
 import * from Std.Core.Result;
-import Std.Collections.StringMap as string_maps;
+import Std.Collections.TreeMap as tree_maps;
+import Std.Text.Strings as strings;
 
 /// @brief The DNS wire primitives (RFC 1035 sections 3.1 and 4.1.4): big-endian integers, character-strings and
 /// domain names with message compression.
@@ -179,8 +180,9 @@ export let Wire = module (
     export let WireWriter = class (
         /// @brief The bytes written.
         last out: uint8[list] = new;
-        /// @brief The offset of each name suffix written, by its lowered text.
-        last suffixes: string_maps.StringMap<int> = string_maps.create<int>();
+        /// @brief The offset of each name suffix written, by its lowered text, ordered by that text so that names
+        /// whose hash codes collide cost no more to look up.
+        last suffixes: tree_maps.TreeMap<string, int> = tree_maps.create<string, int>(strings.compare);
 
         /// @brief An empty writer.
         export let init = func {

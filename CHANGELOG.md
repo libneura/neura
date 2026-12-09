@@ -300,6 +300,7 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 - `neura.app.log` refuses a field named `time_ms`, `level`, `request_id`, `message` or `truncated` with `InvalidInput`. [Server host](docs/runtime/ServerHost.md)
 - A PostgreSQL data exception (SQLSTATE class 22) is reported as `invalid data value` with its SQLSTATE and column, without the value. A `sslmode` weaker than `verify-full` is accepted only when the URL itself names only loopback hosts or socket directories and no `service`. [SQL](docs/runtime/Sql.md)
 - A desktop window has one outstanding `next_host_event()`: a call made while one waits is rejected at once. [Desktop](docs/apps/Desktop.md)
+- `Json.parse`'s index of member names, `DnsCache`, the DNS compression table, `TokenBucketLimiter` and `InMemoryRateStore` keep keys in maps ordered by key, so keys that share a hash code cost no more than others. `TokenBucketLimiter` and `InMemoryRateStore` keep at most `DefaultMaxKeys` (65536) keys unless given another bound, the store honours each write's `ttl`, and the limiter drops buckets that have been full for a refill period. [Standard library](docs/lang/Stdlib.md)
 
 ### Known limitations
 

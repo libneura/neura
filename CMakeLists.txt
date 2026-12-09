@@ -2044,6 +2044,11 @@ if(BUILD_TESTING AND NEURA_SDK)
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/fs-race/fs_prefix_race.py" "$<TARGET_FILE:neura>")
         set_tests_properties(fs-prefix-race PROPERTIES TIMEOUT 600)
     endif()
+    # Peer-chosen keys in maps ordered by key: steps do not depend on hash
+    # codes (docs/lang/Stdlib.md, Json, InMemoryRateStore, TokenBucketLimiter).
+    add_test(NAME stdlib-colliding-keys COMMAND "${Python3_EXECUTABLE}" -I
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib-scale/colliding_keys.py" "$<TARGET_FILE:neura>")
+    set_tests_properties(stdlib-colliding-keys PROPERTIES TIMEOUT 600)
     # Std.Reflect (docs/design/Reflect030.md) in every build, from .nir, without
     # names, deterministically, and across a .nir module.
     add_test(NAME reflect-boundary COMMAND "${Python3_EXECUTABLE}"

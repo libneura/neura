@@ -264,6 +264,7 @@ stdlib-character-exhaustive
 stdlib-character-names
 stdlib-clock
 stdlib-collections-to-string
+stdlib-colliding-keys
 stdlib-comparators
 stdlib-concurrent
 stdlib-console

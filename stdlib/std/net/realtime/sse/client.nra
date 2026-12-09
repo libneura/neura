@@ -20,7 +20,8 @@ import * from Std.Core.Unit;
 /// other than `text/event-stream`, fails the connection (an Err, no reconnection); a fetch error, a body read
 /// error, or the end of the body reestablishes the connection after the reconnection time, sending the last
 /// event ID in `Last-Event-ID` when it is not empty. The reconnection time starts at `DefaultReconnectionMillis`
-/// and each valid `retry` field replaces it. Optional exponential backoff doubles the wait after each
+/// and each valid `retry` field replaces it, clamped to `max_retry_millis` (`DefaultMaxRetryMillis`, 5 minutes,
+/// unless set), so a server cannot make the client wait longer than that. Optional exponential backoff doubles the wait after each
 /// consecutive failed attempt up to `max_backoff_millis`, from at least `MinBackoffBaseMillis`; `max_attempts`
 /// bounds the consecutive failed attempts. A failed attempt is a fetch that failed, or a stream that ended or
 /// failed before it gave an event, so a server that answers 200 and closes counts toward both.
@@ -34,6 +35,9 @@ export let Client = module (
     /// @brief The smallest wait backoff starts from, in milliseconds, so that `retry: 0` cannot make it a loop.
     .Since("0.3.1")
     export const MinBackoffBaseMillis: int64 = 100;
+    /// @brief The longest reconnection time a `retry` field sets unless `max_retry_millis` is changed: 5 minutes.
+    .Since("0.3.1")
+    export const DefaultMaxRetryMillis: int64 = 300000;
     /// @brief The media type an event-stream response must have.
     export const EventStreamType: string = "text/event-stream";
 
@@ -139,6 +143,10 @@ export let Client = module (
 
         /// @brief The consecutive failed fetches after which `next` gives up; 0, the default, never gives up.
         export let max_attempts: int = 0;
+        /// @brief The longest reconnection time a `retry` field sets, in milliseconds; a larger value sets this (a
+        /// negative one is taken as 0).
+        .Since("0.3.1")
+        export let max_retry_millis: int64 = DefaultMaxRetryMillis;
         /// @brief The cap of exponential backoff in milliseconds; 0, the default, waits the reconnection time
         /// after every failure.
         export let max_backoff_millis: int64 = 0;
@@ -303,7 +311,8 @@ export let Client = module (
                                     last_event_id = stream.last_event_id;
                                     match (stream.reconnection_time) {
                                         Optional.Some(millis) => {
-                                            reconnection_millis = millis;
+                                            last most = if (max_retry_millis < 0) 0 else max_retry_millis;
+                                            reconnection_millis = if (millis > most) most else millis;
                                         },
                                         Optional.None => {},
                                     }

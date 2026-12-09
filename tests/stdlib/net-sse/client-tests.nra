@@ -234,4 +234,23 @@ let ClientTests = module (
         test.assert_equal<int64>(300, elapsed_millis(clock));
         test.assert_equal<int>(3, source.failures);
     };
+
+    // A `retry` past `max_retry_millis` sets the maximum: 5 minutes unless changed.
+    export let test_retry_is_clamped = func {
+        last server = new FakeServer();
+        server.add(ok(new(["retry: 999999999999\ndata: a\n\n"])));
+        server.add(ok(new(["data: b\n\n"])));
+        last clock = new_clock();
+        last source = client.connect("https://example.test/stream", new bound(server.fetch), clock);
+        test.assert_equal_string("a", next_event(source).data);
+        test.assert_equal<int64>(300000, source.reconnection_millis);
+        test.assert_equal_string("b", next_event(source).data);
+        test.assert_equal<int64>(300000, elapsed_millis(clock));
+        last set = new FakeServer();
+        set.add(ok(new(["retry: 2500\ndata: a\n\n"])));
+        last limited = client.connect("https://example.test/stream", new bound(set.fetch), new_clock());
+        limited.max_retry_millis = 1000;
+        test.assert_equal_string("a", next_event(limited).data);
+        test.assert_equal<int64>(1000, limited.reconnection_millis);
+    };
 );

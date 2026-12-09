@@ -215,6 +215,7 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 - `Metadata.add` with a reserved name such as `grpc-timeout` now fails; set the call's deadline or status through their own APIs.
 - `FlatBuffersWire` charges every `table_at`, `vector_at` and `string_at` against the buffer's budget, even for a field read before: a program that fetches the same field many times can now get a Parse error, and should keep the table, vector or string it got.
 - `Std.Net.Quic.QuicConfig.create` refuses, with the typed `Unsupported` that `connect` and `bind` gave before, every setting the pinned QUIC stack cannot honour: a `max_datagram_frame_size` above 0, `early_data`, a congestion controller other than `NewReno`, stream limits other than 100 and kernel TLS offload. `new_controller` therefore gives NewReno; `Cubic` and `Ledbat` are made directly.
+- `EventSourceClient` uses at most 5 minutes from a `retry` field unless `max_retry_millis` is raised.
 
 ### Removed
 
@@ -358,6 +359,7 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 - A certificate whose validity date before 2050 is a GeneralizedTime, or from 2050 is not one, is a `Parse` error, as RFC 5280, section 4.1.2.5 requires.
 - `Std.Crypto.Pki.Oid` decodes an OBJECT IDENTIFIER in time linear in its length: a subidentifier has at most `MaxArcLength` (20) bytes and an OID at most `MaxArcs` (128) arcs; longer input is a `Parse` error.
 - `Std.Crypto.Pki.CrLite.parse` refuses a filter layer with no hash function or more than `MaxHashCount` (32).
+- `Sse.Client.EventSourceClient` clamps the reconnection time a `retry` field sets to `max_retry_millis` (new, `DefaultMaxRetryMillis` 5 minutes), so a server can no longer make the client wait up to 10^12 ms (about 31.7 years) before reconnecting.
 
 ### Known limitations
 

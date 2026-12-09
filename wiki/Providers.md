@@ -106,10 +106,10 @@ A function program formed while some of its blocks wait for a proof runs those b
 
 | Service | Behavior | Errors |
 | --- | --- | --- |
-| `root.open` | Opens a root on the first element the selector matches | 1: no element; 3: the element is inside, or contains, another root; 4: an invalid selector; 100: `U-9` roots are open |
+| `root.open` | Opens a root on the first element the selector matches | 1: no element; 3: the element is inside, or contains, another root, or is a form or inside one; 4: an invalid selector; 100: `U-9` roots are open |
 | `root.close` | Empties the element, detaches every listener, clears the queue, and answers a waiting `event.next` with an empty batch | 4 |
 | `template` | Checks that the descriptor is JSON with `encoding` 1 and within `U-1` (4,096 nodes), `U-2` (depth 64) and `U-3` (1,024 slots), and returns a handle | 4 |
-| `commit` | Decodes the batch, validates all of it, then applies it; marks `neura:first-commit` once and `neura:commit-end` after each | 4: undecodable or rejected batch, nothing changed; 100: the browser failed while applying, and the root is faulted |
+| `commit` | Decodes the batch, validates all of it, then applies it; marks `neura:first-commit` once and `neura:commit-end` after each | 4: undecodable or rejected batch, every batch while the root is inside a form included, nothing changed; 100: the browser failed while applying, and the root is faulted |
 | `event.next` | Answers at once when events are queued, or waits for the next; at most `maximum` (1 to 65,536) records | 3: another `event.next` is waiting on the root; 4; 15: cancelled |
 | `stats` | Managed nodes (the container excluded), installed listeners, registered templates, queued events | 4 |
 | `focus` | Moves the keyboard focus to the element whose `id` is the text, when the root's element contains it (the root's own element excluded); the browser fires the element's `focus` and `blur` events as for any focus change. Added in 0.3.0 for `ui.FocusHost` | 1: the root holds no such element; 4: an unknown root or an empty `id` |

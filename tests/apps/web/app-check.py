@@ -48,15 +48,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--neura', required=True, type=Path)
     parser.add_argument('--wasm', default=ROOT / 'build/wasm-runtime', type=Path)
-    parser.add_argument('--browser', action='append', default=[], help='chromium or firefox executable')
-    parser.add_argument('--require-all-browsers', action='store_true',
-                        help='fail, instead of leaving it out, when a --browser is not found')
+    host_check.add_browser_arguments(parser)
     parser.add_argument('--only', action='append', default=[],
                         help='run only this journey (app, portfolio, tasks, ...) or "bundle"; repeatable')
     args = parser.parse_args()
-    browsers = [browser for browser in args.browser if shutil.which(browser)]
-    if args.require_all_browsers and len(browsers) != len(args.browser):
-        print(f'FAIL browsers not found: {[b for b in args.browser if b not in browsers]}', file=sys.stderr)
+    try:
+        browsers = host_check.found_browsers(args)
+    except host_check.BrowsersMissing as error:
+        print(f'FAIL {error}', file=sys.stderr)
         return 1
     if not (args.wasm / 'nvm.wasm').exists() or not browsers or not shutil.which('node'):
         print(f'skipped: needs {args.wasm}/nvm.wasm (the wasm-runtime preset) and a browser', file=sys.stderr)

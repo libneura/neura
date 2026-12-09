@@ -1,0 +1,8147 @@
+{
+ "about": [
+  "Attribute writes the template checker and the browser DOM host must decide alike.",
+  "srcset: each value marks with [[ and ]] the candidate URLs that HTML's 'parse a srcset attribute' collects,",
+  "written by hand from that algorithm. Without the markers the value is accepted unless 'accept' is false;",
+  "with any one marked URL replaced by data:x it is refused. The value is set on an img."
+ ],
+ "srcset": [
+  {
+   "value": "[[/a.png]] ((),[[/b.png]]",
+   "note": "'((' is one 'in parens' state; the first ')' ends it, the comma ends the candidate"
+  },
+  {
+   "value": "[[/a.png]] (((x)),[[/b.png]]",
+   "note": "nested '(' do not count; the first ')' ends the parens"
+  },
+  {
+   "value": "[[/a.png]] (,data:x",
+   "note": "a comma inside parens does not end the candidate; the rest is descriptor text"
+  },
+  {
+   "value": "[[/a.png]] )(,data:x",
+   "note": "')' outside parens is descriptor text; the '(' then holds the rest"
+  },
+  {
+   "value": "[[/a.png]] ( data:x",
+   "note": "unbalanced '(' holds the rest of the value"
+  },
+  {
+   "value": "[[/a.png]] ) data:x",
+   "note": "after ')' and whitespace the next text is another descriptor"
+  },
+  {
+   "value": "[[/a.png]] 1x(, data:x",
+   "note": "'(' inside a descriptor opens parens"
+  },
+  {
+   "value": "[[/a.png]] 1x), [[/b.png]]",
+   "note": "')' inside a descriptor is text"
+  },
+  {
+   "value": "[[/a.png]] (1x, 2x) data:x",
+   "note": "a parenthesised comma, then a further descriptor"
+  },
+  {
+   "value": "[[/a.png]] (1x, 2x), [[/b.png]]",
+   "note": "a comma after the parens ends the candidate"
+  },
+  {
+   "value": "[[/a.png]] 100w (max-width: 10px), [[/b.png]] 200w",
+   "note": "a media-query-like descriptor"
+  },
+  {
+   "value": ",,,[[/a.png]]",
+   "note": "leading commas"
+  },
+  {
+   "value": " , ,[[/a.png]] , ,",
+   "note": "leading and trailing commas and spaces"
+  },
+  {
+   "value": "[[/a.png,/b.png]]",
+   "note": "a comma inside a run of non-whitespace is part of the URL"
+  },
+  {
+   "value": "[[/a.png]], [[/b.png]]",
+   "note": "a URL ending with a comma has no descriptors"
+  },
+  {
+   "value": "[[/a.png]],,, [[/b.png]]",
+   "note": "all trailing commas are removed"
+  },
+  {
+   "value": "[[/a.png]] 1x,,,[[/b.png]]",
+   "note": "commas after a candidate are skipped"
+  },
+  {
+   "value": "[[/a.png]] 1x ,[[/b.png]]",
+   "note": "a comma after whitespace after a descriptor ends the candidate"
+  },
+  {
+   "value": "[[/a(b).png]] 1x, [[/c.png]]",
+   "note": "parentheses inside a URL are part of it"
+  },
+  {
+   "value": "[[/a(.png]] 1x, [[/c.png]]",
+   "note": "an unbalanced '(' inside a URL is part of it"
+  },
+  {
+   "value": "[[/a.png]]\t1x,\n[[/b.png]]\f2x",
+   "note": "tab, newline and form feed separate"
+  },
+  {
+   "value": "[[/a.png]]\r\n,[[/b.png]]",
+   "note": "a carriage return separates"
+  },
+  {
+   "value": "[[/a.png]] 1x junk data:x, [[/b.png]] 2x",
+   "note": "trailing junk descriptors"
+  },
+  {
+   "value": "  [[/a.png]]  ",
+   "note": "surrounding whitespace"
+  },
+  {
+   "value": "[[/a.png]] (),[[(,data:x]]",
+   "accept": false,
+   "note": "after '()' a comma ends the candidate; the next URL starts at '('"
+  },
+  {
+   "value": "[[https://e.org/a.png]] 1x, [[/b.png]] 2x, [[/c.png]] 3x",
+   "note": "three candidates"
+  }
+ ],
+ "cases": [
+  {
+   "element": "div",
+   "svg": false,
+   "name": "autofocus",
+   "value": null,
+   "accept": true,
+   "note": "global autofocus",
+   "bare": true
+  },
+  {
+   "element": "div",
+   "svg": false,
+   "name": "class",
+   "value": "1",
+   "accept": true,
+   "note": "global class"
+  },
+  {
+   "element": "div",
+   "svg": false,
+   "name": "dir",
+   "value": "1",
+   "accept": true,
+   "note": "global dir"
+  },
+  {
+   "element": "div",
+   "svg": false,
+   "name": "enterkeyhint",
+   "value": "1",
+   "accept": true,
+   "note": "global enterkeyhint"
+  },
+  {
+   "element": "div",
+   "svg": false,
+   "name": "hidden",
+   "value": null,
+   "accept": true,
+   "note": "global hidden",
+   "bare": true
+  },
+  {
+   "element": "div",
+   "svg": false,
+   "name": "id",
+   "value": "case-div",
+   "accept": true,
+   "note": "global id"
+  },
+  {
+   "element": "div",
+   "svg": false,
+   "name": "inert",
+   "value": null,
+   "accept": true,
+   "note": "global inert",
+   "bare": true
+  },
+  {
+   "element": "div",
+   "svg": false,
+   "name": "inputmode",
+   "value": "1",
+   "accept": true,
+   "note": "global inputmode"
+  },
+  {
+   "element": "div",
+   "svg": false,
+   "name": "lang",
+   "value": "1",
+   "accept": true,
+   "note": "global lang"
+  },
+  {
+   "element": "div",
+   "svg": false,
+   "name": "role",
+   "value": "1",
+   "accept": true,
+   "note": "global role"
+  },
+  {
+   "element": "div",
+   "svg": false,
+   "name": "spellcheck",
+   "value": "1",
+   "accept": true,
+   "note": "global spellcheck"
+  },
+  {
+   "element": "div",
+   "svg": false,
+   "name": "tabindex",
+   "value": "1",
+   "accept": true,
+   "note": "global tabindex"
+  },
+  {
+   "element": "div",
+   "svg": false,
+   "name": "title",
+   "value": "1",
+   "accept": true,
+   "note": "global title"
+  },
+  {
+   "element": "div",
+   "svg": false,
+   "name": "translate",
+   "value": "1",
+   "accept": true,
+   "note": "global translate"
+  },
+  {
+   "element": "div",
+   "svg": false,
+   "name": "aria-x",
+   "value": "1",
+   "accept": true,
+   "note": "prefix aria-"
+  },
+  {
+   "element": "div",
+   "svg": false,
+   "name": "data-x",
+   "value": "1",
+   "accept": true,
+   "note": "prefix data-"
+  },
+  {
+   "element": "a",
+   "svg": false,
+   "name": "download",
+   "value": "1",
+   "accept": true,
+   "note": "a download"
+  },
+  {
+   "element": "a",
+   "svg": false,
+   "name": "href",
+   "value": "/a",
+   "accept": true,
+   "note": "a href"
+  },
+  {
+   "element": "a",
+   "svg": false,
+   "name": "hreflang",
+   "value": "1",
+   "accept": true,
+   "note": "a hreflang"
+  },
+  {
+   "element": "a",
+   "svg": false,
+   "name": "referrerpolicy",
+   "value": "1",
+   "accept": true,
+   "note": "a referrerpolicy"
+  },
+  {
+   "element": "a",
+   "svg": false,
+   "name": "rel",
+   "value": "1",
+   "accept": true,
+   "note": "a rel"
+  },
+  {
+   "element": "a",
+   "svg": false,
+   "name": "target",
+   "value": "1",
+   "accept": true,
+   "note": "a target"
+  },
+  {
+   "element": "a",
+   "svg": false,
+   "name": "type",
+   "value": "1",
+   "accept": true,
+   "note": "a type"
+  },
+  {
+   "element": "audio",
+   "svg": false,
+   "name": "controls",
+   "value": null,
+   "accept": true,
+   "note": "audio controls",
+   "bare": true
+  },
+  {
+   "element": "audio",
+   "svg": false,
+   "name": "crossorigin",
+   "value": "1",
+   "accept": true,
+   "note": "audio crossorigin"
+  },
+  {
+   "element": "audio",
+   "svg": false,
+   "name": "loop",
+   "value": null,
+   "accept": true,
+   "note": "audio loop",
+   "bare": true
+  },
+  {
+   "element": "audio",
+   "svg": false,
+   "name": "muted",
+   "value": null,
+   "accept": true,
+   "note": "audio muted",
+   "bare": true
+  },
+  {
+   "element": "audio",
+   "svg": false,
+   "name": "preload",
+   "value": "1",
+   "accept": true,
+   "note": "audio preload"
+  },
+  {
+   "element": "audio",
+   "svg": false,
+   "name": "src",
+   "value": "/a",
+   "accept": true,
+   "note": "audio src"
+  },
+  {
+   "element": "blockquote",
+   "svg": false,
+   "name": "cite",
+   "value": "/a",
+   "accept": true,
+   "note": "blockquote cite"
+  },
+  {
+   "element": "button",
+   "svg": false,
+   "name": "disabled",
+   "value": null,
+   "accept": true,
+   "note": "button disabled",
+   "bare": true
+  },
+  {
+   "element": "button",
+   "svg": false,
+   "name": "formaction",
+   "value": "/a",
+   "accept": true,
+   "note": "button formaction"
+  },
+  {
+   "element": "button",
+   "svg": false,
+   "name": "formenctype",
+   "value": "1",
+   "accept": true,
+   "note": "button formenctype"
+  },
+  {
+   "element": "button",
+   "svg": false,
+   "name": "formmethod",
+   "value": "1",
+   "accept": true,
+   "note": "button formmethod"
+  },
+  {
+   "element": "button",
+   "svg": false,
+   "name": "formnovalidate",
+   "value": null,
+   "accept": true,
+   "note": "button formnovalidate",
+   "bare": true
+  },
+  {
+   "element": "button",
+   "svg": false,
+   "name": "formtarget",
+   "value": "1",
+   "accept": true,
+   "note": "button formtarget"
+  },
+  {
+   "element": "button",
+   "svg": false,
+   "name": "name",
+   "value": "1",
+   "accept": true,
+   "note": "button name"
+  },
+  {
+   "element": "button",
+   "svg": false,
+   "name": "type",
+   "value": "1",
+   "accept": true,
+   "note": "button type"
+  },
+  {
+   "element": "button",
+   "svg": false,
+   "name": "value",
+   "value": "1",
+   "accept": true,
+   "note": "button value"
+  },
+  {
+   "element": "col",
+   "svg": false,
+   "name": "span",
+   "value": "1",
+   "accept": true,
+   "note": "col span"
+  },
+  {
+   "element": "colgroup",
+   "svg": false,
+   "name": "span",
+   "value": "1",
+   "accept": true,
+   "note": "colgroup span"
+  },
+  {
+   "element": "data",
+   "svg": false,
+   "name": "value",
+   "value": "1",
+   "accept": true,
+   "note": "data value"
+  },
+  {
+   "element": "del",
+   "svg": false,
+   "name": "cite",
+   "value": "/a",
+   "accept": true,
+   "note": "del cite"
+  },
+  {
+   "element": "del",
+   "svg": false,
+   "name": "datetime",
+   "value": "1",
+   "accept": true,
+   "note": "del datetime"
+  },
+  {
+   "element": "details",
+   "svg": false,
+   "name": "name",
+   "value": "1",
+   "accept": true,
+   "note": "details name"
+  },
+  {
+   "element": "details",
+   "svg": false,
+   "name": "open",
+   "value": null,
+   "accept": true,
+   "note": "details open",
+   "bare": true
+  },
+  {
+   "element": "dialog",
+   "svg": false,
+   "name": "open",
+   "value": null,
+   "accept": true,
+   "note": "dialog open",
+   "bare": true
+  },
+  {
+   "element": "fieldset",
+   "svg": false,
+   "name": "disabled",
+   "value": null,
+   "accept": true,
+   "note": "fieldset disabled",
+   "bare": true
+  },
+  {
+   "element": "fieldset",
+   "svg": false,
+   "name": "name",
+   "value": "1",
+   "accept": true,
+   "note": "fieldset name"
+  },
+  {
+   "element": "form",
+   "svg": false,
+   "name": "accept-charset",
+   "value": "1",
+   "accept": true,
+   "note": "form accept-charset"
+  },
+  {
+   "element": "form",
+   "svg": false,
+   "name": "action",
+   "value": "/a",
+   "accept": true,
+   "note": "form action"
+  },
+  {
+   "element": "form",
+   "svg": false,
+   "name": "autocomplete",
+   "value": "1",
+   "accept": true,
+   "note": "form autocomplete"
+  },
+  {
+   "element": "form",
+   "svg": false,
+   "name": "enctype",
+   "value": "1",
+   "accept": true,
+   "note": "form enctype"
+  },
+  {
+   "element": "form",
+   "svg": false,
+   "name": "method",
+   "value": "1",
+   "accept": true,
+   "note": "form method"
+  },
+  {
+   "element": "form",
+   "svg": false,
+   "name": "name",
+   "value": "1",
+   "accept": true,
+   "note": "form name"
+  },
+  {
+   "element": "form",
+   "svg": false,
+   "name": "novalidate",
+   "value": null,
+   "accept": true,
+   "note": "form novalidate",
+   "bare": true
+  },
+  {
+   "element": "form",
+   "svg": false,
+   "name": "rel",
+   "value": "1",
+   "accept": true,
+   "note": "form rel"
+  },
+  {
+   "element": "form",
+   "svg": false,
+   "name": "target",
+   "value": "1",
+   "accept": true,
+   "note": "form target"
+  },
+  {
+   "element": "img",
+   "svg": false,
+   "name": "alt",
+   "value": "1",
+   "accept": true,
+   "note": "img alt"
+  },
+  {
+   "element": "img",
+   "svg": false,
+   "name": "crossorigin",
+   "value": "1",
+   "accept": true,
+   "note": "img crossorigin"
+  },
+  {
+   "element": "img",
+   "svg": false,
+   "name": "decoding",
+   "value": "1",
+   "accept": true,
+   "note": "img decoding"
+  },
+  {
+   "element": "img",
+   "svg": false,
+   "name": "fetchpriority",
+   "value": "1",
+   "accept": true,
+   "note": "img fetchpriority"
+  },
+  {
+   "element": "img",
+   "svg": false,
+   "name": "height",
+   "value": "1",
+   "accept": true,
+   "note": "img height"
+  },
+  {
+   "element": "img",
+   "svg": false,
+   "name": "loading",
+   "value": "1",
+   "accept": true,
+   "note": "img loading"
+  },
+  {
+   "element": "img",
+   "svg": false,
+   "name": "referrerpolicy",
+   "value": "1",
+   "accept": true,
+   "note": "img referrerpolicy"
+  },
+  {
+   "element": "img",
+   "svg": false,
+   "name": "sizes",
+   "value": "1",
+   "accept": true,
+   "note": "img sizes"
+  },
+  {
+   "element": "img",
+   "svg": false,
+   "name": "src",
+   "value": "/a",
+   "accept": true,
+   "note": "img src"
+  },
+  {
+   "element": "img",
+   "svg": false,
+   "name": "srcset",
+   "value": "/a.png 1x",
+   "accept": true,
+   "note": "img srcset"
+  },
+  {
+   "element": "img",
+   "svg": false,
+   "name": "width",
+   "value": "1",
+   "accept": true,
+   "note": "img width"
+  },
+  {
+   "element": "input",
+   "svg": false,
+   "name": "accept",
+   "value": "1",
+   "accept": true,
+   "note": "input accept"
+  },
+  {
+   "element": "input",
+   "svg": false,
+   "name": "alt",
+   "value": "1",
+   "accept": true,
+   "note": "input alt"
+  },
+  {
+   "element": "input",
+   "svg": false,
+   "name": "autocomplete",
+   "value": "1",
+   "accept": true,
+   "note": "input autocomplete"
+  },
+  {
+   "element": "input",
+   "svg": false,
+   "name": "capture",
+   "value": "1",
+   "accept": true,
+   "note": "input capture"
+  },
+  {
+   "element": "input",
+   "svg": false,
+   "name": "checked",
+   "value": null,
+   "accept": true,
+   "note": "input checked",
+   "bare": true
+  },
+  {
+   "element": "input",
+   "svg": false,
+   "name": "dirname",
+   "value": "1",
+   "accept": true,
+   "note": "input dirname"
+  },
+  {
+   "element": "input",
+   "svg": false,
+   "name": "disabled",
+   "value": null,
+   "accept": true,
+   "note": "input disabled",
+   "bare": true
+  },
+  {
+   "element": "input",
+   "svg": false,
+   "name": "formaction",
+   "value": "/a",
+   "accept": true,
+   "note": "input formaction"
+  },
+  {
+   "element": "input",
+   "svg": false,
+   "name": "formenctype",
+   "value": "1",
+   "accept": true,
+   "note": "input formenctype"
+  },
+  {
+   "element": "input",
+   "svg": false,
+   "name": "formmethod",
+   "value": "1",
+   "accept": true,
+   "note": "input formmethod"
+  },
+  {
+   "element": "input",
+   "svg": false,
+   "name": "formnovalidate",
+   "value": null,
+   "accept": true,
+   "note": "input formnovalidate",
+   "bare": true
+  },
+  {
+   "element": "input",
+   "svg": false,
+   "name": "formtarget",
+   "value": "1",
+   "accept": true,
+   "note": "input formtarget"
+  },
+  {
+   "element": "input",
+   "svg": false,
+   "name": "height",
+   "value": "1",
+   "accept": true,
+   "note": "input height"
+  },
+  {
+   "element": "input",
+   "svg": false,
+   "name": "list",
+   "value": "1",
+   "accept": true,
+   "note": "input list"
+  },
+  {
+   "element": "input",
+   "svg": false,
+   "name": "max",
+   "value": "1",
+   "accept": true,
+   "note": "input max"
+  },
+  {
+   "element": "input",
+   "svg": false,
+   "name": "maxlength",
+   "value": "1",
+   "accept": true,
+   "note": "input maxlength"
+  },
+  {
+   "element": "input",
+   "svg": false,
+   "name": "min",
+   "value": "1",
+   "accept": true,
+   "note": "input min"
+  },
+  {
+   "element": "input",
+   "svg": false,
+   "name": "minlength",
+   "value": "1",
+   "accept": true,
+   "note": "input minlength"
+  },
+  {
+   "element": "input",
+   "svg": false,
+   "name": "multiple",
+   "value": null,
+   "accept": true,
+   "note": "input multiple",
+   "bare": true
+  },
+  {
+   "element": "input",
+   "svg": false,
+   "name": "name",
+   "value": "1",
+   "accept": true,
+   "note": "input name"
+  },
+  {
+   "element": "input",
+   "svg": false,
+   "name": "pattern",
+   "value": "1",
+   "accept": true,
+   "note": "input pattern"
+  },
+  {
+   "element": "input",
+   "svg": false,
+   "name": "placeholder",
+   "value": "1",
+   "accept": true,
+   "note": "input placeholder"
+  },
+  {
+   "element": "input",
+   "svg": false,
+   "name": "readonly",
+   "value": null,
+   "accept": true,
+   "note": "input readonly",
+   "bare": true
+  },
+  {
+   "element": "input",
+   "svg": false,
+   "name": "required",
+   "value": null,
+   "accept": true,
+   "note": "input required",
+   "bare": true
+  },
+  {
+   "element": "input",
+   "svg": false,
+   "name": "size",
+   "value": "1",
+   "accept": true,
+   "note": "input size"
+  },
+  {
+   "element": "input",
+   "svg": false,
+   "name": "src",
+   "value": "/a",
+   "accept": true,
+   "note": "input src"
+  },
+  {
+   "element": "input",
+   "svg": false,
+   "name": "step",
+   "value": "1",
+   "accept": true,
+   "note": "input step"
+  },
+  {
+   "element": "input",
+   "svg": false,
+   "name": "type",
+   "value": "1",
+   "accept": true,
+   "note": "input type"
+  },
+  {
+   "element": "input",
+   "svg": false,
+   "name": "value",
+   "value": "1",
+   "accept": true,
+   "note": "input value"
+  },
+  {
+   "element": "input",
+   "svg": false,
+   "name": "width",
+   "value": "1",
+   "accept": true,
+   "note": "input width"
+  },
+  {
+   "element": "ins",
+   "svg": false,
+   "name": "cite",
+   "value": "/a",
+   "accept": true,
+   "note": "ins cite"
+  },
+  {
+   "element": "ins",
+   "svg": false,
+   "name": "datetime",
+   "value": "1",
+   "accept": true,
+   "note": "ins datetime"
+  },
+  {
+   "element": "label",
+   "svg": false,
+   "name": "for",
+   "value": "case-form",
+   "accept": true,
+   "note": "label for"
+  },
+  {
+   "element": "li",
+   "svg": false,
+   "name": "value",
+   "value": "1",
+   "accept": true,
+   "note": "li value"
+  },
+  {
+   "element": "meter",
+   "svg": false,
+   "name": "high",
+   "value": "1",
+   "accept": true,
+   "note": "meter high"
+  },
+  {
+   "element": "meter",
+   "svg": false,
+   "name": "low",
+   "value": "1",
+   "accept": true,
+   "note": "meter low"
+  },
+  {
+   "element": "meter",
+   "svg": false,
+   "name": "max",
+   "value": "1",
+   "accept": true,
+   "note": "meter max"
+  },
+  {
+   "element": "meter",
+   "svg": false,
+   "name": "min",
+   "value": "1",
+   "accept": true,
+   "note": "meter min"
+  },
+  {
+   "element": "meter",
+   "svg": false,
+   "name": "optimum",
+   "value": "1",
+   "accept": true,
+   "note": "meter optimum"
+  },
+  {
+   "element": "meter",
+   "svg": false,
+   "name": "value",
+   "value": "1",
+   "accept": true,
+   "note": "meter value"
+  },
+  {
+   "element": "ol",
+   "svg": false,
+   "name": "reversed",
+   "value": null,
+   "accept": true,
+   "note": "ol reversed",
+   "bare": true
+  },
+  {
+   "element": "ol",
+   "svg": false,
+   "name": "start",
+   "value": "1",
+   "accept": true,
+   "note": "ol start"
+  },
+  {
+   "element": "ol",
+   "svg": false,
+   "name": "type",
+   "value": "1",
+   "accept": true,
+   "note": "ol type"
+  },
+  {
+   "element": "optgroup",
+   "svg": false,
+   "name": "disabled",
+   "value": null,
+   "accept": true,
+   "note": "optgroup disabled",
+   "bare": true
+  },
+  {
+   "element": "optgroup",
+   "svg": false,
+   "name": "label",
+   "value": "1",
+   "accept": true,
+   "note": "optgroup label"
+  },
+  {
+   "element": "option",
+   "svg": false,
+   "name": "disabled",
+   "value": null,
+   "accept": true,
+   "note": "option disabled",
+   "bare": true
+  },
+  {
+   "element": "option",
+   "svg": false,
+   "name": "label",
+   "value": "1",
+   "accept": true,
+   "note": "option label"
+  },
+  {
+   "element": "option",
+   "svg": false,
+   "name": "selected",
+   "value": null,
+   "accept": true,
+   "note": "option selected",
+   "bare": true
+  },
+  {
+   "element": "option",
+   "svg": false,
+   "name": "value",
+   "value": "1",
+   "accept": true,
+   "note": "option value"
+  },
+  {
+   "element": "output",
+   "svg": false,
+   "name": "for",
+   "value": "case-form",
+   "accept": true,
+   "note": "output for"
+  },
+  {
+   "element": "output",
+   "svg": false,
+   "name": "name",
+   "value": "1",
+   "accept": true,
+   "note": "output name"
+  },
+  {
+   "element": "progress",
+   "svg": false,
+   "name": "max",
+   "value": "1",
+   "accept": true,
+   "note": "progress max"
+  },
+  {
+   "element": "progress",
+   "svg": false,
+   "name": "value",
+   "value": "1",
+   "accept": true,
+   "note": "progress value"
+  },
+  {
+   "element": "q",
+   "svg": false,
+   "name": "cite",
+   "value": "/a",
+   "accept": true,
+   "note": "q cite"
+  },
+  {
+   "element": "select",
+   "svg": false,
+   "name": "autocomplete",
+   "value": "1",
+   "accept": true,
+   "note": "select autocomplete"
+  },
+  {
+   "element": "select",
+   "svg": false,
+   "name": "disabled",
+   "value": null,
+   "accept": true,
+   "note": "select disabled",
+   "bare": true
+  },
+  {
+   "element": "select",
+   "svg": false,
+   "name": "multiple",
+   "value": null,
+   "accept": true,
+   "note": "select multiple",
+   "bare": true
+  },
+  {
+   "element": "select",
+   "svg": false,
+   "name": "name",
+   "value": "1",
+   "accept": true,
+   "note": "select name"
+  },
+  {
+   "element": "select",
+   "svg": false,
+   "name": "required",
+   "value": null,
+   "accept": true,
+   "note": "select required",
+   "bare": true
+  },
+  {
+   "element": "select",
+   "svg": false,
+   "name": "size",
+   "value": "1",
+   "accept": true,
+   "note": "select size"
+  },
+  {
+   "element": "source",
+   "svg": false,
+   "name": "height",
+   "value": "1",
+   "accept": true,
+   "note": "source height"
+  },
+  {
+   "element": "source",
+   "svg": false,
+   "name": "media",
+   "value": "1",
+   "accept": true,
+   "note": "source media"
+  },
+  {
+   "element": "source",
+   "svg": false,
+   "name": "sizes",
+   "value": "1",
+   "accept": true,
+   "note": "source sizes"
+  },
+  {
+   "element": "source",
+   "svg": false,
+   "name": "src",
+   "value": "/a",
+   "accept": true,
+   "note": "source src"
+  },
+  {
+   "element": "source",
+   "svg": false,
+   "name": "srcset",
+   "value": "/a.png 1x",
+   "accept": true,
+   "note": "source srcset"
+  },
+  {
+   "element": "source",
+   "svg": false,
+   "name": "type",
+   "value": "1",
+   "accept": true,
+   "note": "source type"
+  },
+  {
+   "element": "source",
+   "svg": false,
+   "name": "width",
+   "value": "1",
+   "accept": true,
+   "note": "source width"
+  },
+  {
+   "element": "td",
+   "svg": false,
+   "name": "colspan",
+   "value": "1",
+   "accept": true,
+   "note": "td colspan"
+  },
+  {
+   "element": "td",
+   "svg": false,
+   "name": "headers",
+   "value": "1",
+   "accept": true,
+   "note": "td headers"
+  },
+  {
+   "element": "td",
+   "svg": false,
+   "name": "rowspan",
+   "value": "1",
+   "accept": true,
+   "note": "td rowspan"
+  },
+  {
+   "element": "textarea",
+   "svg": false,
+   "name": "autocomplete",
+   "value": "1",
+   "accept": true,
+   "note": "textarea autocomplete"
+  },
+  {
+   "element": "textarea",
+   "svg": false,
+   "name": "cols",
+   "value": "1",
+   "accept": true,
+   "note": "textarea cols"
+  },
+  {
+   "element": "textarea",
+   "svg": false,
+   "name": "dirname",
+   "value": "1",
+   "accept": true,
+   "note": "textarea dirname"
+  },
+  {
+   "element": "textarea",
+   "svg": false,
+   "name": "disabled",
+   "value": null,
+   "accept": true,
+   "note": "textarea disabled",
+   "bare": true
+  },
+  {
+   "element": "textarea",
+   "svg": false,
+   "name": "maxlength",
+   "value": "1",
+   "accept": true,
+   "note": "textarea maxlength"
+  },
+  {
+   "element": "textarea",
+   "svg": false,
+   "name": "minlength",
+   "value": "1",
+   "accept": true,
+   "note": "textarea minlength"
+  },
+  {
+   "element": "textarea",
+   "svg": false,
+   "name": "name",
+   "value": "1",
+   "accept": true,
+   "note": "textarea name"
+  },
+  {
+   "element": "textarea",
+   "svg": false,
+   "name": "placeholder",
+   "value": "1",
+   "accept": true,
+   "note": "textarea placeholder"
+  },
+  {
+   "element": "textarea",
+   "svg": false,
+   "name": "readonly",
+   "value": null,
+   "accept": true,
+   "note": "textarea readonly",
+   "bare": true
+  },
+  {
+   "element": "textarea",
+   "svg": false,
+   "name": "required",
+   "value": null,
+   "accept": true,
+   "note": "textarea required",
+   "bare": true
+  },
+  {
+   "element": "textarea",
+   "svg": false,
+   "name": "rows",
+   "value": "1",
+   "accept": true,
+   "note": "textarea rows"
+  },
+  {
+   "element": "textarea",
+   "svg": false,
+   "name": "value",
+   "value": "1",
+   "accept": true,
+   "note": "textarea value"
+  },
+  {
+   "element": "textarea",
+   "svg": false,
+   "name": "wrap",
+   "value": "1",
+   "accept": true,
+   "note": "textarea wrap"
+  },
+  {
+   "element": "th",
+   "svg": false,
+   "name": "abbr",
+   "value": "1",
+   "accept": true,
+   "note": "th abbr"
+  },
+  {
+   "element": "th",
+   "svg": false,
+   "name": "colspan",
+   "value": "1",
+   "accept": true,
+   "note": "th colspan"
+  },
+  {
+   "element": "th",
+   "svg": false,
+   "name": "headers",
+   "value": "1",
+   "accept": true,
+   "note": "th headers"
+  },
+  {
+   "element": "th",
+   "svg": false,
+   "name": "rowspan",
+   "value": "1",
+   "accept": true,
+   "note": "th rowspan"
+  },
+  {
+   "element": "th",
+   "svg": false,
+   "name": "scope",
+   "value": "1",
+   "accept": true,
+   "note": "th scope"
+  },
+  {
+   "element": "time",
+   "svg": false,
+   "name": "datetime",
+   "value": "1",
+   "accept": true,
+   "note": "time datetime"
+  },
+  {
+   "element": "track",
+   "svg": false,
+   "name": "default",
+   "value": null,
+   "accept": true,
+   "note": "track default",
+   "bare": true
+  },
+  {
+   "element": "track",
+   "svg": false,
+   "name": "kind",
+   "value": "1",
+   "accept": true,
+   "note": "track kind"
+  },
+  {
+   "element": "track",
+   "svg": false,
+   "name": "label",
+   "value": "1",
+   "accept": true,
+   "note": "track label"
+  },
+  {
+   "element": "track",
+   "svg": false,
+   "name": "src",
+   "value": "/a",
+   "accept": true,
+   "note": "track src"
+  },
+  {
+   "element": "track",
+   "svg": false,
+   "name": "srclang",
+   "value": "1",
+   "accept": true,
+   "note": "track srclang"
+  },
+  {
+   "element": "video",
+   "svg": false,
+   "name": "controls",
+   "value": null,
+   "accept": true,
+   "note": "video controls",
+   "bare": true
+  },
+  {
+   "element": "video",
+   "svg": false,
+   "name": "crossorigin",
+   "value": "1",
+   "accept": true,
+   "note": "video crossorigin"
+  },
+  {
+   "element": "video",
+   "svg": false,
+   "name": "height",
+   "value": "1",
+   "accept": true,
+   "note": "video height"
+  },
+  {
+   "element": "video",
+   "svg": false,
+   "name": "loop",
+   "value": null,
+   "accept": true,
+   "note": "video loop",
+   "bare": true
+  },
+  {
+   "element": "video",
+   "svg": false,
+   "name": "muted",
+   "value": null,
+   "accept": true,
+   "note": "video muted",
+   "bare": true
+  },
+  {
+   "element": "video",
+   "svg": false,
+   "name": "playsinline",
+   "value": null,
+   "accept": true,
+   "note": "video playsinline",
+   "bare": true
+  },
+  {
+   "element": "video",
+   "svg": false,
+   "name": "poster",
+   "value": "/a",
+   "accept": true,
+   "note": "video poster"
+  },
+  {
+   "element": "video",
+   "svg": false,
+   "name": "preload",
+   "value": "1",
+   "accept": true,
+   "note": "video preload"
+  },
+  {
+   "element": "video",
+   "svg": false,
+   "name": "src",
+   "value": "/a",
+   "accept": true,
+   "note": "video src"
+  },
+  {
+   "element": "video",
+   "svg": false,
+   "name": "width",
+   "value": "1",
+   "accept": true,
+   "note": "video width"
+  },
+  {
+   "element": "circle",
+   "svg": true,
+   "name": "cx",
+   "value": "1",
+   "accept": true,
+   "note": "svg circle cx"
+  },
+  {
+   "element": "circle",
+   "svg": true,
+   "name": "cy",
+   "value": "1",
+   "accept": true,
+   "note": "svg circle cy"
+  },
+  {
+   "element": "circle",
+   "svg": true,
+   "name": "pathLength",
+   "value": "1",
+   "accept": true,
+   "note": "svg circle pathLength"
+  },
+  {
+   "element": "circle",
+   "svg": true,
+   "name": "r",
+   "value": "1",
+   "accept": true,
+   "note": "svg circle r"
+  },
+  {
+   "element": "ellipse",
+   "svg": true,
+   "name": "cx",
+   "value": "1",
+   "accept": true,
+   "note": "svg ellipse cx"
+  },
+  {
+   "element": "ellipse",
+   "svg": true,
+   "name": "cy",
+   "value": "1",
+   "accept": true,
+   "note": "svg ellipse cy"
+  },
+  {
+   "element": "ellipse",
+   "svg": true,
+   "name": "pathLength",
+   "value": "1",
+   "accept": true,
+   "note": "svg ellipse pathLength"
+  },
+  {
+   "element": "ellipse",
+   "svg": true,
+   "name": "rx",
+   "value": "1",
+   "accept": true,
+   "note": "svg ellipse rx"
+  },
+  {
+   "element": "ellipse",
+   "svg": true,
+   "name": "ry",
+   "value": "1",
+   "accept": true,
+   "note": "svg ellipse ry"
+  },
+  {
+   "element": "line",
+   "svg": true,
+   "name": "pathLength",
+   "value": "1",
+   "accept": true,
+   "note": "svg line pathLength"
+  },
+  {
+   "element": "line",
+   "svg": true,
+   "name": "x1",
+   "value": "1",
+   "accept": true,
+   "note": "svg line x1"
+  },
+  {
+   "element": "line",
+   "svg": true,
+   "name": "x2",
+   "value": "1",
+   "accept": true,
+   "note": "svg line x2"
+  },
+  {
+   "element": "line",
+   "svg": true,
+   "name": "y1",
+   "value": "1",
+   "accept": true,
+   "note": "svg line y1"
+  },
+  {
+   "element": "line",
+   "svg": true,
+   "name": "y2",
+   "value": "1",
+   "accept": true,
+   "note": "svg line y2"
+  },
+  {
+   "element": "linearGradient",
+   "svg": true,
+   "name": "href",
+   "value": "/a",
+   "accept": true,
+   "note": "svg linearGradient href"
+  },
+  {
+   "element": "linearGradient",
+   "svg": true,
+   "name": "x1",
+   "value": "1",
+   "accept": true,
+   "note": "svg linearGradient x1"
+  },
+  {
+   "element": "linearGradient",
+   "svg": true,
+   "name": "x2",
+   "value": "1",
+   "accept": true,
+   "note": "svg linearGradient x2"
+  },
+  {
+   "element": "linearGradient",
+   "svg": true,
+   "name": "y1",
+   "value": "1",
+   "accept": true,
+   "note": "svg linearGradient y1"
+  },
+  {
+   "element": "linearGradient",
+   "svg": true,
+   "name": "y2",
+   "value": "1",
+   "accept": true,
+   "note": "svg linearGradient y2"
+  },
+  {
+   "element": "mask",
+   "svg": true,
+   "name": "height",
+   "value": "1",
+   "accept": true,
+   "note": "svg mask height"
+  },
+  {
+   "element": "mask",
+   "svg": true,
+   "name": "width",
+   "value": "1",
+   "accept": true,
+   "note": "svg mask width"
+  },
+  {
+   "element": "mask",
+   "svg": true,
+   "name": "x",
+   "value": "1",
+   "accept": true,
+   "note": "svg mask x"
+  },
+  {
+   "element": "mask",
+   "svg": true,
+   "name": "y",
+   "value": "1",
+   "accept": true,
+   "note": "svg mask y"
+  },
+  {
+   "element": "path",
+   "svg": true,
+   "name": "d",
+   "value": "1",
+   "accept": true,
+   "note": "svg path d"
+  },
+  {
+   "element": "path",
+   "svg": true,
+   "name": "pathLength",
+   "value": "1",
+   "accept": true,
+   "note": "svg path pathLength"
+  },
+  {
+   "element": "polygon",
+   "svg": true,
+   "name": "pathLength",
+   "value": "1",
+   "accept": true,
+   "note": "svg polygon pathLength"
+  },
+  {
+   "element": "polygon",
+   "svg": true,
+   "name": "points",
+   "value": "1",
+   "accept": true,
+   "note": "svg polygon points"
+  },
+  {
+   "element": "polyline",
+   "svg": true,
+   "name": "pathLength",
+   "value": "1",
+   "accept": true,
+   "note": "svg polyline pathLength"
+  },
+  {
+   "element": "polyline",
+   "svg": true,
+   "name": "points",
+   "value": "1",
+   "accept": true,
+   "note": "svg polyline points"
+  },
+  {
+   "element": "radialGradient",
+   "svg": true,
+   "name": "cx",
+   "value": "1",
+   "accept": true,
+   "note": "svg radialGradient cx"
+  },
+  {
+   "element": "radialGradient",
+   "svg": true,
+   "name": "cy",
+   "value": "1",
+   "accept": true,
+   "note": "svg radialGradient cy"
+  },
+  {
+   "element": "radialGradient",
+   "svg": true,
+   "name": "fr",
+   "value": "1",
+   "accept": true,
+   "note": "svg radialGradient fr"
+  },
+  {
+   "element": "radialGradient",
+   "svg": true,
+   "name": "fx",
+   "value": "1",
+   "accept": true,
+   "note": "svg radialGradient fx"
+  },
+  {
+   "element": "radialGradient",
+   "svg": true,
+   "name": "fy",
+   "value": "1",
+   "accept": true,
+   "note": "svg radialGradient fy"
+  },
+  {
+   "element": "radialGradient",
+   "svg": true,
+   "name": "href",
+   "value": "/a",
+   "accept": true,
+   "note": "svg radialGradient href"
+  },
+  {
+   "element": "radialGradient",
+   "svg": true,
+   "name": "r",
+   "value": "1",
+   "accept": true,
+   "note": "svg radialGradient r"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "height",
+   "value": "1",
+   "accept": true,
+   "note": "svg rect height"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "pathLength",
+   "value": "1",
+   "accept": true,
+   "note": "svg rect pathLength"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "rx",
+   "value": "1",
+   "accept": true,
+   "note": "svg rect rx"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "ry",
+   "value": "1",
+   "accept": true,
+   "note": "svg rect ry"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "width",
+   "value": "1",
+   "accept": true,
+   "note": "svg rect width"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "x",
+   "value": "1",
+   "accept": true,
+   "note": "svg rect x"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "y",
+   "value": "1",
+   "accept": true,
+   "note": "svg rect y"
+  },
+  {
+   "element": "stop",
+   "svg": true,
+   "name": "offset",
+   "value": "1",
+   "accept": true,
+   "note": "svg stop offset"
+  },
+  {
+   "element": "stop",
+   "svg": true,
+   "name": "stop-color",
+   "value": "1",
+   "accept": true,
+   "note": "svg stop stop-color"
+  },
+  {
+   "element": "stop",
+   "svg": true,
+   "name": "stop-opacity",
+   "value": "1",
+   "accept": true,
+   "note": "svg stop stop-opacity"
+  },
+  {
+   "element": "svg",
+   "svg": true,
+   "name": "height",
+   "value": "1",
+   "accept": true,
+   "note": "svg svg height"
+  },
+  {
+   "element": "svg",
+   "svg": true,
+   "name": "viewBox",
+   "value": "1",
+   "accept": true,
+   "note": "svg svg viewBox"
+  },
+  {
+   "element": "svg",
+   "svg": true,
+   "name": "width",
+   "value": "1",
+   "accept": true,
+   "note": "svg svg width"
+  },
+  {
+   "element": "svg",
+   "svg": true,
+   "name": "x",
+   "value": "1",
+   "accept": true,
+   "note": "svg svg x"
+  },
+  {
+   "element": "svg",
+   "svg": true,
+   "name": "y",
+   "value": "1",
+   "accept": true,
+   "note": "svg svg y"
+  },
+  {
+   "element": "symbol",
+   "svg": true,
+   "name": "height",
+   "value": "1",
+   "accept": true,
+   "note": "svg symbol height"
+  },
+  {
+   "element": "symbol",
+   "svg": true,
+   "name": "viewBox",
+   "value": "1",
+   "accept": true,
+   "note": "svg symbol viewBox"
+  },
+  {
+   "element": "symbol",
+   "svg": true,
+   "name": "width",
+   "value": "1",
+   "accept": true,
+   "note": "svg symbol width"
+  },
+  {
+   "element": "symbol",
+   "svg": true,
+   "name": "x",
+   "value": "1",
+   "accept": true,
+   "note": "svg symbol x"
+  },
+  {
+   "element": "symbol",
+   "svg": true,
+   "name": "y",
+   "value": "1",
+   "accept": true,
+   "note": "svg symbol y"
+  },
+  {
+   "element": "text",
+   "svg": true,
+   "name": "dx",
+   "value": "1",
+   "accept": true,
+   "note": "svg text dx"
+  },
+  {
+   "element": "text",
+   "svg": true,
+   "name": "dy",
+   "value": "1",
+   "accept": true,
+   "note": "svg text dy"
+  },
+  {
+   "element": "text",
+   "svg": true,
+   "name": "rotate",
+   "value": "1",
+   "accept": true,
+   "note": "svg text rotate"
+  },
+  {
+   "element": "text",
+   "svg": true,
+   "name": "x",
+   "value": "1",
+   "accept": true,
+   "note": "svg text x"
+  },
+  {
+   "element": "text",
+   "svg": true,
+   "name": "y",
+   "value": "1",
+   "accept": true,
+   "note": "svg text y"
+  },
+  {
+   "element": "tspan",
+   "svg": true,
+   "name": "dx",
+   "value": "1",
+   "accept": true,
+   "note": "svg tspan dx"
+  },
+  {
+   "element": "tspan",
+   "svg": true,
+   "name": "dy",
+   "value": "1",
+   "accept": true,
+   "note": "svg tspan dy"
+  },
+  {
+   "element": "tspan",
+   "svg": true,
+   "name": "rotate",
+   "value": "1",
+   "accept": true,
+   "note": "svg tspan rotate"
+  },
+  {
+   "element": "tspan",
+   "svg": true,
+   "name": "x",
+   "value": "1",
+   "accept": true,
+   "note": "svg tspan x"
+  },
+  {
+   "element": "tspan",
+   "svg": true,
+   "name": "y",
+   "value": "1",
+   "accept": true,
+   "note": "svg tspan y"
+  },
+  {
+   "element": "use",
+   "svg": true,
+   "name": "height",
+   "value": "1",
+   "accept": true,
+   "note": "svg use height"
+  },
+  {
+   "element": "use",
+   "svg": true,
+   "name": "href",
+   "value": "/a",
+   "accept": true,
+   "note": "svg use href"
+  },
+  {
+   "element": "use",
+   "svg": true,
+   "name": "width",
+   "value": "1",
+   "accept": true,
+   "note": "svg use width"
+  },
+  {
+   "element": "use",
+   "svg": true,
+   "name": "x",
+   "value": "1",
+   "accept": true,
+   "note": "svg use x"
+  },
+  {
+   "element": "use",
+   "svg": true,
+   "name": "y",
+   "value": "1",
+   "accept": true,
+   "note": "svg use y"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "1",
+   "accept": true,
+   "note": "presentation clip-path"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "color",
+   "value": "1",
+   "accept": true,
+   "note": "presentation color"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "display",
+   "value": "1",
+   "accept": true,
+   "note": "presentation display"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "dominant-baseline",
+   "value": "1",
+   "accept": true,
+   "note": "presentation dominant-baseline"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "1",
+   "accept": true,
+   "note": "presentation fill"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill-opacity",
+   "value": "1",
+   "accept": true,
+   "note": "presentation fill-opacity"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill-rule",
+   "value": "1",
+   "accept": true,
+   "note": "presentation fill-rule"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "font-family",
+   "value": "1",
+   "accept": true,
+   "note": "presentation font-family"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "font-size",
+   "value": "1",
+   "accept": true,
+   "note": "presentation font-size"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "1",
+   "accept": true,
+   "note": "presentation mask"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "opacity",
+   "value": "1",
+   "accept": true,
+   "note": "presentation opacity"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "stroke",
+   "value": "1",
+   "accept": true,
+   "note": "presentation stroke"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "stroke-dasharray",
+   "value": "1",
+   "accept": true,
+   "note": "presentation stroke-dasharray"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "stroke-dashoffset",
+   "value": "1",
+   "accept": true,
+   "note": "presentation stroke-dashoffset"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "stroke-linecap",
+   "value": "1",
+   "accept": true,
+   "note": "presentation stroke-linecap"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "stroke-linejoin",
+   "value": "1",
+   "accept": true,
+   "note": "presentation stroke-linejoin"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "stroke-miterlimit",
+   "value": "1",
+   "accept": true,
+   "note": "presentation stroke-miterlimit"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "stroke-opacity",
+   "value": "1",
+   "accept": true,
+   "note": "presentation stroke-opacity"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "stroke-width",
+   "value": "1",
+   "accept": true,
+   "note": "presentation stroke-width"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "text-anchor",
+   "value": "1",
+   "accept": true,
+   "note": "presentation text-anchor"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "transform",
+   "value": "1",
+   "accept": true,
+   "note": "presentation transform"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "visibility",
+   "value": "1",
+   "accept": true,
+   "note": "presentation visibility"
+  },
+  {
+   "element": "div",
+   "svg": false,
+   "name": "onclick",
+   "value": "x",
+   "accept": false,
+   "note": "refused name: an on* name"
+  },
+  {
+   "element": "div",
+   "svg": false,
+   "name": "style",
+   "value": "color: red",
+   "accept": false,
+   "note": "refused name: style"
+  },
+  {
+   "element": "div",
+   "svg": false,
+   "name": "Title",
+   "value": "x",
+   "accept": false,
+   "note": "refused name: an HTML name with a capital"
+  },
+  {
+   "element": "div",
+   "svg": false,
+   "name": "viewBox",
+   "value": "0 0 1 1",
+   "accept": false,
+   "note": "refused name: a cased SVG name on HTML"
+  },
+  {
+   "element": "div",
+   "svg": false,
+   "name": "xlink:href",
+   "value": "/a",
+   "accept": false,
+   "note": "refused name: a name with a colon"
+  },
+  {
+   "element": "div",
+   "svg": false,
+   "name": "unknown",
+   "value": "x",
+   "accept": false,
+   "note": "refused name: a name in no table"
+  },
+  {
+   "element": "div",
+   "svg": false,
+   "name": "href",
+   "value": "/a",
+   "accept": false,
+   "note": "refused name: another element's name"
+  },
+  {
+   "element": "div",
+   "svg": false,
+   "name": "fill",
+   "value": "red",
+   "accept": false,
+   "note": "refused name: a presentation name on HTML"
+  },
+  {
+   "element": "div",
+   "svg": false,
+   "name": "data-",
+   "value": "x",
+   "accept": false,
+   "note": "refused name: the bare data- prefix"
+  },
+  {
+   "element": "div",
+   "svg": false,
+   "name": "aria-",
+   "value": "x",
+   "accept": false,
+   "note": "refused name: the bare aria- prefix"
+  },
+  {
+   "element": "div",
+   "svg": false,
+   "name": "src",
+   "value": "/a",
+   "accept": false,
+   "note": "refused name: a URL name on the wrong element"
+  },
+  {
+   "element": "input",
+   "svg": false,
+   "name": "srcset",
+   "value": "/a.png",
+   "accept": false,
+   "note": "refused name: srcset off img and source"
+  },
+  {
+   "element": "path",
+   "svg": true,
+   "name": "PathLength",
+   "value": "3",
+   "accept": false,
+   "note": "refused name: an SVG name in the wrong case"
+  },
+  {
+   "element": "path",
+   "svg": true,
+   "name": "pathlength",
+   "value": "3",
+   "accept": false,
+   "note": "refused name: a cased SVG name in lowercase"
+  },
+  {
+   "element": "svg",
+   "svg": true,
+   "name": "viewbox",
+   "value": "0 0 1 1",
+   "accept": false,
+   "note": "refused name: viewBox in lowercase"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "alt",
+   "value": "x",
+   "accept": false,
+   "note": "refused name: an HTML name on SVG"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "onload",
+   "value": "x",
+   "accept": false,
+   "note": "refused name: an on* name on SVG"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "xlink:href",
+   "value": "#a",
+   "accept": false,
+   "note": "refused name: xlink:href"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "style",
+   "value": "fill: red",
+   "accept": false,
+   "note": "refused name: style on SVG"
+  },
+  {
+   "element": "a",
+   "svg": false,
+   "name": "href",
+   "value": "/path",
+   "accept": true,
+   "note": "a href: a path",
+   "group": "url"
+  },
+  {
+   "element": "a",
+   "svg": false,
+   "name": "href",
+   "value": "#frag",
+   "accept": true,
+   "note": "a href: a fragment",
+   "group": "url"
+  },
+  {
+   "element": "a",
+   "svg": false,
+   "name": "href",
+   "value": "/a?q=1#f",
+   "accept": true,
+   "note": "a href: a path with a query",
+   "group": "url"
+  },
+  {
+   "element": "a",
+   "svg": false,
+   "name": "href",
+   "value": "//host.example/a",
+   "accept": true,
+   "note": "a href: a scheme-relative URL",
+   "group": "url"
+  },
+  {
+   "element": "a",
+   "svg": false,
+   "name": "href",
+   "value": "https://e.example/a",
+   "accept": true,
+   "note": "a href: https",
+   "group": "url"
+  },
+  {
+   "element": "a",
+   "svg": false,
+   "name": "href",
+   "value": "HTTP://e.example/a",
+   "accept": true,
+   "note": "a href: http in capitals",
+   "group": "url"
+  },
+  {
+   "element": "a",
+   "svg": false,
+   "name": "href",
+   "value": "mailto:a@e.example",
+   "accept": true,
+   "note": "a href: mailto",
+   "group": "url"
+  },
+  {
+   "element": "a",
+   "svg": false,
+   "name": "href",
+   "value": "tel:+15550100",
+   "accept": true,
+   "note": "a href: tel",
+   "group": "url"
+  },
+  {
+   "element": "a",
+   "svg": false,
+   "name": "href",
+   "value": "javascript:void(0)",
+   "accept": false,
+   "note": "a href: javascript",
+   "group": "url"
+  },
+  {
+   "element": "a",
+   "svg": false,
+   "name": "href",
+   "value": "JaVaScRiPt:void(0)",
+   "accept": false,
+   "note": "a href: javascript in mixed case",
+   "group": "url"
+  },
+  {
+   "element": "a",
+   "svg": false,
+   "name": "href",
+   "value": "data:text/html,x",
+   "accept": false,
+   "note": "a href: data",
+   "group": "url"
+  },
+  {
+   "element": "a",
+   "svg": false,
+   "name": "href",
+   "value": "vbscript:x",
+   "accept": false,
+   "note": "a href: vbscript",
+   "group": "url"
+  },
+  {
+   "element": "a",
+   "svg": false,
+   "name": "href",
+   "value": "blob:https://e.example/x",
+   "accept": false,
+   "note": "a href: blob",
+   "group": "url"
+  },
+  {
+   "element": "a",
+   "svg": false,
+   "name": "href",
+   "value": "file:///etc/passwd",
+   "accept": false,
+   "note": "a href: file",
+   "group": "url"
+  },
+  {
+   "element": "a",
+   "svg": false,
+   "name": "href",
+   "value": " https://e.example/",
+   "accept": false,
+   "note": "a href: a leading space",
+   "group": "url"
+  },
+  {
+   "element": "a",
+   "svg": false,
+   "name": "href",
+   "value": "java\tscript:x",
+   "accept": false,
+   "note": "a href: a tab inside the scheme",
+   "group": "url"
+  },
+  {
+   "element": "a",
+   "svg": false,
+   "name": "href",
+   "value": "\\\\host\\a",
+   "accept": false,
+   "note": "a href: a backslash",
+   "group": "url"
+  },
+  {
+   "element": "audio",
+   "svg": false,
+   "name": "src",
+   "value": "/path",
+   "accept": true,
+   "note": "audio src: a path",
+   "group": "url"
+  },
+  {
+   "element": "audio",
+   "svg": false,
+   "name": "src",
+   "value": "#frag",
+   "accept": true,
+   "note": "audio src: a fragment",
+   "group": "url"
+  },
+  {
+   "element": "audio",
+   "svg": false,
+   "name": "src",
+   "value": "/a?q=1#f",
+   "accept": true,
+   "note": "audio src: a path with a query",
+   "group": "url"
+  },
+  {
+   "element": "audio",
+   "svg": false,
+   "name": "src",
+   "value": "//host.example/a",
+   "accept": true,
+   "note": "audio src: a scheme-relative URL",
+   "group": "url"
+  },
+  {
+   "element": "audio",
+   "svg": false,
+   "name": "src",
+   "value": "https://e.example/a",
+   "accept": true,
+   "note": "audio src: https",
+   "group": "url"
+  },
+  {
+   "element": "audio",
+   "svg": false,
+   "name": "src",
+   "value": "HTTP://e.example/a",
+   "accept": true,
+   "note": "audio src: http in capitals",
+   "group": "url"
+  },
+  {
+   "element": "audio",
+   "svg": false,
+   "name": "src",
+   "value": "mailto:a@e.example",
+   "accept": true,
+   "note": "audio src: mailto",
+   "group": "url"
+  },
+  {
+   "element": "audio",
+   "svg": false,
+   "name": "src",
+   "value": "tel:+15550100",
+   "accept": true,
+   "note": "audio src: tel",
+   "group": "url"
+  },
+  {
+   "element": "audio",
+   "svg": false,
+   "name": "src",
+   "value": "javascript:void(0)",
+   "accept": false,
+   "note": "audio src: javascript",
+   "group": "url"
+  },
+  {
+   "element": "audio",
+   "svg": false,
+   "name": "src",
+   "value": "JaVaScRiPt:void(0)",
+   "accept": false,
+   "note": "audio src: javascript in mixed case",
+   "group": "url"
+  },
+  {
+   "element": "audio",
+   "svg": false,
+   "name": "src",
+   "value": "data:text/html,x",
+   "accept": false,
+   "note": "audio src: data",
+   "group": "url"
+  },
+  {
+   "element": "audio",
+   "svg": false,
+   "name": "src",
+   "value": "vbscript:x",
+   "accept": false,
+   "note": "audio src: vbscript",
+   "group": "url"
+  },
+  {
+   "element": "audio",
+   "svg": false,
+   "name": "src",
+   "value": "blob:https://e.example/x",
+   "accept": false,
+   "note": "audio src: blob",
+   "group": "url"
+  },
+  {
+   "element": "audio",
+   "svg": false,
+   "name": "src",
+   "value": "file:///etc/passwd",
+   "accept": false,
+   "note": "audio src: file",
+   "group": "url"
+  },
+  {
+   "element": "audio",
+   "svg": false,
+   "name": "src",
+   "value": " https://e.example/",
+   "accept": false,
+   "note": "audio src: a leading space",
+   "group": "url"
+  },
+  {
+   "element": "audio",
+   "svg": false,
+   "name": "src",
+   "value": "java\tscript:x",
+   "accept": false,
+   "note": "audio src: a tab inside the scheme",
+   "group": "url"
+  },
+  {
+   "element": "audio",
+   "svg": false,
+   "name": "src",
+   "value": "\\\\host\\a",
+   "accept": false,
+   "note": "audio src: a backslash",
+   "group": "url"
+  },
+  {
+   "element": "blockquote",
+   "svg": false,
+   "name": "cite",
+   "value": "/path",
+   "accept": true,
+   "note": "blockquote cite: a path",
+   "group": "url"
+  },
+  {
+   "element": "blockquote",
+   "svg": false,
+   "name": "cite",
+   "value": "#frag",
+   "accept": true,
+   "note": "blockquote cite: a fragment",
+   "group": "url"
+  },
+  {
+   "element": "blockquote",
+   "svg": false,
+   "name": "cite",
+   "value": "/a?q=1#f",
+   "accept": true,
+   "note": "blockquote cite: a path with a query",
+   "group": "url"
+  },
+  {
+   "element": "blockquote",
+   "svg": false,
+   "name": "cite",
+   "value": "//host.example/a",
+   "accept": true,
+   "note": "blockquote cite: a scheme-relative URL",
+   "group": "url"
+  },
+  {
+   "element": "blockquote",
+   "svg": false,
+   "name": "cite",
+   "value": "https://e.example/a",
+   "accept": true,
+   "note": "blockquote cite: https",
+   "group": "url"
+  },
+  {
+   "element": "blockquote",
+   "svg": false,
+   "name": "cite",
+   "value": "HTTP://e.example/a",
+   "accept": true,
+   "note": "blockquote cite: http in capitals",
+   "group": "url"
+  },
+  {
+   "element": "blockquote",
+   "svg": false,
+   "name": "cite",
+   "value": "mailto:a@e.example",
+   "accept": true,
+   "note": "blockquote cite: mailto",
+   "group": "url"
+  },
+  {
+   "element": "blockquote",
+   "svg": false,
+   "name": "cite",
+   "value": "tel:+15550100",
+   "accept": true,
+   "note": "blockquote cite: tel",
+   "group": "url"
+  },
+  {
+   "element": "blockquote",
+   "svg": false,
+   "name": "cite",
+   "value": "javascript:void(0)",
+   "accept": false,
+   "note": "blockquote cite: javascript",
+   "group": "url"
+  },
+  {
+   "element": "blockquote",
+   "svg": false,
+   "name": "cite",
+   "value": "JaVaScRiPt:void(0)",
+   "accept": false,
+   "note": "blockquote cite: javascript in mixed case",
+   "group": "url"
+  },
+  {
+   "element": "blockquote",
+   "svg": false,
+   "name": "cite",
+   "value": "data:text/html,x",
+   "accept": false,
+   "note": "blockquote cite: data",
+   "group": "url"
+  },
+  {
+   "element": "blockquote",
+   "svg": false,
+   "name": "cite",
+   "value": "vbscript:x",
+   "accept": false,
+   "note": "blockquote cite: vbscript",
+   "group": "url"
+  },
+  {
+   "element": "blockquote",
+   "svg": false,
+   "name": "cite",
+   "value": "blob:https://e.example/x",
+   "accept": false,
+   "note": "blockquote cite: blob",
+   "group": "url"
+  },
+  {
+   "element": "blockquote",
+   "svg": false,
+   "name": "cite",
+   "value": "file:///etc/passwd",
+   "accept": false,
+   "note": "blockquote cite: file",
+   "group": "url"
+  },
+  {
+   "element": "blockquote",
+   "svg": false,
+   "name": "cite",
+   "value": " https://e.example/",
+   "accept": false,
+   "note": "blockquote cite: a leading space",
+   "group": "url"
+  },
+  {
+   "element": "blockquote",
+   "svg": false,
+   "name": "cite",
+   "value": "java\tscript:x",
+   "accept": false,
+   "note": "blockquote cite: a tab inside the scheme",
+   "group": "url"
+  },
+  {
+   "element": "blockquote",
+   "svg": false,
+   "name": "cite",
+   "value": "\\\\host\\a",
+   "accept": false,
+   "note": "blockquote cite: a backslash",
+   "group": "url"
+  },
+  {
+   "element": "button",
+   "svg": false,
+   "name": "formaction",
+   "value": "/path",
+   "accept": true,
+   "note": "button formaction: a path",
+   "group": "url"
+  },
+  {
+   "element": "button",
+   "svg": false,
+   "name": "formaction",
+   "value": "#frag",
+   "accept": true,
+   "note": "button formaction: a fragment",
+   "group": "url"
+  },
+  {
+   "element": "button",
+   "svg": false,
+   "name": "formaction",
+   "value": "/a?q=1#f",
+   "accept": true,
+   "note": "button formaction: a path with a query",
+   "group": "url"
+  },
+  {
+   "element": "button",
+   "svg": false,
+   "name": "formaction",
+   "value": "//host.example/a",
+   "accept": true,
+   "note": "button formaction: a scheme-relative URL",
+   "group": "url"
+  },
+  {
+   "element": "button",
+   "svg": false,
+   "name": "formaction",
+   "value": "https://e.example/a",
+   "accept": true,
+   "note": "button formaction: https",
+   "group": "url"
+  },
+  {
+   "element": "button",
+   "svg": false,
+   "name": "formaction",
+   "value": "HTTP://e.example/a",
+   "accept": true,
+   "note": "button formaction: http in capitals",
+   "group": "url"
+  },
+  {
+   "element": "button",
+   "svg": false,
+   "name": "formaction",
+   "value": "mailto:a@e.example",
+   "accept": true,
+   "note": "button formaction: mailto",
+   "group": "url"
+  },
+  {
+   "element": "button",
+   "svg": false,
+   "name": "formaction",
+   "value": "tel:+15550100",
+   "accept": true,
+   "note": "button formaction: tel",
+   "group": "url"
+  },
+  {
+   "element": "button",
+   "svg": false,
+   "name": "formaction",
+   "value": "javascript:void(0)",
+   "accept": false,
+   "note": "button formaction: javascript",
+   "group": "url"
+  },
+  {
+   "element": "button",
+   "svg": false,
+   "name": "formaction",
+   "value": "JaVaScRiPt:void(0)",
+   "accept": false,
+   "note": "button formaction: javascript in mixed case",
+   "group": "url"
+  },
+  {
+   "element": "button",
+   "svg": false,
+   "name": "formaction",
+   "value": "data:text/html,x",
+   "accept": false,
+   "note": "button formaction: data",
+   "group": "url"
+  },
+  {
+   "element": "button",
+   "svg": false,
+   "name": "formaction",
+   "value": "vbscript:x",
+   "accept": false,
+   "note": "button formaction: vbscript",
+   "group": "url"
+  },
+  {
+   "element": "button",
+   "svg": false,
+   "name": "formaction",
+   "value": "blob:https://e.example/x",
+   "accept": false,
+   "note": "button formaction: blob",
+   "group": "url"
+  },
+  {
+   "element": "button",
+   "svg": false,
+   "name": "formaction",
+   "value": "file:///etc/passwd",
+   "accept": false,
+   "note": "button formaction: file",
+   "group": "url"
+  },
+  {
+   "element": "button",
+   "svg": false,
+   "name": "formaction",
+   "value": " https://e.example/",
+   "accept": false,
+   "note": "button formaction: a leading space",
+   "group": "url"
+  },
+  {
+   "element": "button",
+   "svg": false,
+   "name": "formaction",
+   "value": "java\tscript:x",
+   "accept": false,
+   "note": "button formaction: a tab inside the scheme",
+   "group": "url"
+  },
+  {
+   "element": "button",
+   "svg": false,
+   "name": "formaction",
+   "value": "\\\\host\\a",
+   "accept": false,
+   "note": "button formaction: a backslash",
+   "group": "url"
+  },
+  {
+   "element": "del",
+   "svg": false,
+   "name": "cite",
+   "value": "/path",
+   "accept": true,
+   "note": "del cite: a path",
+   "group": "url"
+  },
+  {
+   "element": "del",
+   "svg": false,
+   "name": "cite",
+   "value": "#frag",
+   "accept": true,
+   "note": "del cite: a fragment",
+   "group": "url"
+  },
+  {
+   "element": "del",
+   "svg": false,
+   "name": "cite",
+   "value": "/a?q=1#f",
+   "accept": true,
+   "note": "del cite: a path with a query",
+   "group": "url"
+  },
+  {
+   "element": "del",
+   "svg": false,
+   "name": "cite",
+   "value": "//host.example/a",
+   "accept": true,
+   "note": "del cite: a scheme-relative URL",
+   "group": "url"
+  },
+  {
+   "element": "del",
+   "svg": false,
+   "name": "cite",
+   "value": "https://e.example/a",
+   "accept": true,
+   "note": "del cite: https",
+   "group": "url"
+  },
+  {
+   "element": "del",
+   "svg": false,
+   "name": "cite",
+   "value": "HTTP://e.example/a",
+   "accept": true,
+   "note": "del cite: http in capitals",
+   "group": "url"
+  },
+  {
+   "element": "del",
+   "svg": false,
+   "name": "cite",
+   "value": "mailto:a@e.example",
+   "accept": true,
+   "note": "del cite: mailto",
+   "group": "url"
+  },
+  {
+   "element": "del",
+   "svg": false,
+   "name": "cite",
+   "value": "tel:+15550100",
+   "accept": true,
+   "note": "del cite: tel",
+   "group": "url"
+  },
+  {
+   "element": "del",
+   "svg": false,
+   "name": "cite",
+   "value": "javascript:void(0)",
+   "accept": false,
+   "note": "del cite: javascript",
+   "group": "url"
+  },
+  {
+   "element": "del",
+   "svg": false,
+   "name": "cite",
+   "value": "JaVaScRiPt:void(0)",
+   "accept": false,
+   "note": "del cite: javascript in mixed case",
+   "group": "url"
+  },
+  {
+   "element": "del",
+   "svg": false,
+   "name": "cite",
+   "value": "data:text/html,x",
+   "accept": false,
+   "note": "del cite: data",
+   "group": "url"
+  },
+  {
+   "element": "del",
+   "svg": false,
+   "name": "cite",
+   "value": "vbscript:x",
+   "accept": false,
+   "note": "del cite: vbscript",
+   "group": "url"
+  },
+  {
+   "element": "del",
+   "svg": false,
+   "name": "cite",
+   "value": "blob:https://e.example/x",
+   "accept": false,
+   "note": "del cite: blob",
+   "group": "url"
+  },
+  {
+   "element": "del",
+   "svg": false,
+   "name": "cite",
+   "value": "file:///etc/passwd",
+   "accept": false,
+   "note": "del cite: file",
+   "group": "url"
+  },
+  {
+   "element": "del",
+   "svg": false,
+   "name": "cite",
+   "value": " https://e.example/",
+   "accept": false,
+   "note": "del cite: a leading space",
+   "group": "url"
+  },
+  {
+   "element": "del",
+   "svg": false,
+   "name": "cite",
+   "value": "java\tscript:x",
+   "accept": false,
+   "note": "del cite: a tab inside the scheme",
+   "group": "url"
+  },
+  {
+   "element": "del",
+   "svg": false,
+   "name": "cite",
+   "value": "\\\\host\\a",
+   "accept": false,
+   "note": "del cite: a backslash",
+   "group": "url"
+  },
+  {
+   "element": "form",
+   "svg": false,
+   "name": "action",
+   "value": "/path",
+   "accept": true,
+   "note": "form action: a path",
+   "group": "url"
+  },
+  {
+   "element": "form",
+   "svg": false,
+   "name": "action",
+   "value": "#frag",
+   "accept": true,
+   "note": "form action: a fragment",
+   "group": "url"
+  },
+  {
+   "element": "form",
+   "svg": false,
+   "name": "action",
+   "value": "/a?q=1#f",
+   "accept": true,
+   "note": "form action: a path with a query",
+   "group": "url"
+  },
+  {
+   "element": "form",
+   "svg": false,
+   "name": "action",
+   "value": "//host.example/a",
+   "accept": true,
+   "note": "form action: a scheme-relative URL",
+   "group": "url"
+  },
+  {
+   "element": "form",
+   "svg": false,
+   "name": "action",
+   "value": "https://e.example/a",
+   "accept": true,
+   "note": "form action: https",
+   "group": "url"
+  },
+  {
+   "element": "form",
+   "svg": false,
+   "name": "action",
+   "value": "HTTP://e.example/a",
+   "accept": true,
+   "note": "form action: http in capitals",
+   "group": "url"
+  },
+  {
+   "element": "form",
+   "svg": false,
+   "name": "action",
+   "value": "mailto:a@e.example",
+   "accept": true,
+   "note": "form action: mailto",
+   "group": "url"
+  },
+  {
+   "element": "form",
+   "svg": false,
+   "name": "action",
+   "value": "tel:+15550100",
+   "accept": true,
+   "note": "form action: tel",
+   "group": "url"
+  },
+  {
+   "element": "form",
+   "svg": false,
+   "name": "action",
+   "value": "javascript:void(0)",
+   "accept": false,
+   "note": "form action: javascript",
+   "group": "url"
+  },
+  {
+   "element": "form",
+   "svg": false,
+   "name": "action",
+   "value": "JaVaScRiPt:void(0)",
+   "accept": false,
+   "note": "form action: javascript in mixed case",
+   "group": "url"
+  },
+  {
+   "element": "form",
+   "svg": false,
+   "name": "action",
+   "value": "data:text/html,x",
+   "accept": false,
+   "note": "form action: data",
+   "group": "url"
+  },
+  {
+   "element": "form",
+   "svg": false,
+   "name": "action",
+   "value": "vbscript:x",
+   "accept": false,
+   "note": "form action: vbscript",
+   "group": "url"
+  },
+  {
+   "element": "form",
+   "svg": false,
+   "name": "action",
+   "value": "blob:https://e.example/x",
+   "accept": false,
+   "note": "form action: blob",
+   "group": "url"
+  },
+  {
+   "element": "form",
+   "svg": false,
+   "name": "action",
+   "value": "file:///etc/passwd",
+   "accept": false,
+   "note": "form action: file",
+   "group": "url"
+  },
+  {
+   "element": "form",
+   "svg": false,
+   "name": "action",
+   "value": " https://e.example/",
+   "accept": false,
+   "note": "form action: a leading space",
+   "group": "url"
+  },
+  {
+   "element": "form",
+   "svg": false,
+   "name": "action",
+   "value": "java\tscript:x",
+   "accept": false,
+   "note": "form action: a tab inside the scheme",
+   "group": "url"
+  },
+  {
+   "element": "form",
+   "svg": false,
+   "name": "action",
+   "value": "\\\\host\\a",
+   "accept": false,
+   "note": "form action: a backslash",
+   "group": "url"
+  },
+  {
+   "element": "img",
+   "svg": false,
+   "name": "src",
+   "value": "/path",
+   "accept": true,
+   "note": "img src: a path",
+   "group": "url"
+  },
+  {
+   "element": "img",
+   "svg": false,
+   "name": "src",
+   "value": "#frag",
+   "accept": true,
+   "note": "img src: a fragment",
+   "group": "url"
+  },
+  {
+   "element": "img",
+   "svg": false,
+   "name": "src",
+   "value": "/a?q=1#f",
+   "accept": true,
+   "note": "img src: a path with a query",
+   "group": "url"
+  },
+  {
+   "element": "img",
+   "svg": false,
+   "name": "src",
+   "value": "//host.example/a",
+   "accept": true,
+   "note": "img src: a scheme-relative URL",
+   "group": "url"
+  },
+  {
+   "element": "img",
+   "svg": false,
+   "name": "src",
+   "value": "https://e.example/a",
+   "accept": true,
+   "note": "img src: https",
+   "group": "url"
+  },
+  {
+   "element": "img",
+   "svg": false,
+   "name": "src",
+   "value": "HTTP://e.example/a",
+   "accept": true,
+   "note": "img src: http in capitals",
+   "group": "url"
+  },
+  {
+   "element": "img",
+   "svg": false,
+   "name": "src",
+   "value": "mailto:a@e.example",
+   "accept": true,
+   "note": "img src: mailto",
+   "group": "url"
+  },
+  {
+   "element": "img",
+   "svg": false,
+   "name": "src",
+   "value": "tel:+15550100",
+   "accept": true,
+   "note": "img src: tel",
+   "group": "url"
+  },
+  {
+   "element": "img",
+   "svg": false,
+   "name": "src",
+   "value": "javascript:void(0)",
+   "accept": false,
+   "note": "img src: javascript",
+   "group": "url"
+  },
+  {
+   "element": "img",
+   "svg": false,
+   "name": "src",
+   "value": "JaVaScRiPt:void(0)",
+   "accept": false,
+   "note": "img src: javascript in mixed case",
+   "group": "url"
+  },
+  {
+   "element": "img",
+   "svg": false,
+   "name": "src",
+   "value": "data:text/html,x",
+   "accept": false,
+   "note": "img src: data",
+   "group": "url"
+  },
+  {
+   "element": "img",
+   "svg": false,
+   "name": "src",
+   "value": "vbscript:x",
+   "accept": false,
+   "note": "img src: vbscript",
+   "group": "url"
+  },
+  {
+   "element": "img",
+   "svg": false,
+   "name": "src",
+   "value": "blob:https://e.example/x",
+   "accept": false,
+   "note": "img src: blob",
+   "group": "url"
+  },
+  {
+   "element": "img",
+   "svg": false,
+   "name": "src",
+   "value": "file:///etc/passwd",
+   "accept": false,
+   "note": "img src: file",
+   "group": "url"
+  },
+  {
+   "element": "img",
+   "svg": false,
+   "name": "src",
+   "value": " https://e.example/",
+   "accept": false,
+   "note": "img src: a leading space",
+   "group": "url"
+  },
+  {
+   "element": "img",
+   "svg": false,
+   "name": "src",
+   "value": "java\tscript:x",
+   "accept": false,
+   "note": "img src: a tab inside the scheme",
+   "group": "url"
+  },
+  {
+   "element": "img",
+   "svg": false,
+   "name": "src",
+   "value": "\\\\host\\a",
+   "accept": false,
+   "note": "img src: a backslash",
+   "group": "url"
+  },
+  {
+   "element": "input",
+   "svg": false,
+   "name": "formaction",
+   "value": "/path",
+   "accept": true,
+   "note": "input formaction: a path",
+   "group": "url"
+  },
+  {
+   "element": "input",
+   "svg": false,
+   "name": "formaction",
+   "value": "#frag",
+   "accept": true,
+   "note": "input formaction: a fragment",
+   "group": "url"
+  },
+  {
+   "element": "input",
+   "svg": false,
+   "name": "formaction",
+   "value": "/a?q=1#f",
+   "accept": true,
+   "note": "input formaction: a path with a query",
+   "group": "url"
+  },
+  {
+   "element": "input",
+   "svg": false,
+   "name": "formaction",
+   "value": "//host.example/a",
+   "accept": true,
+   "note": "input formaction: a scheme-relative URL",
+   "group": "url"
+  },
+  {
+   "element": "input",
+   "svg": false,
+   "name": "formaction",
+   "value": "https://e.example/a",
+   "accept": true,
+   "note": "input formaction: https",
+   "group": "url"
+  },
+  {
+   "element": "input",
+   "svg": false,
+   "name": "formaction",
+   "value": "HTTP://e.example/a",
+   "accept": true,
+   "note": "input formaction: http in capitals",
+   "group": "url"
+  },
+  {
+   "element": "input",
+   "svg": false,
+   "name": "formaction",
+   "value": "mailto:a@e.example",
+   "accept": true,
+   "note": "input formaction: mailto",
+   "group": "url"
+  },
+  {
+   "element": "input",
+   "svg": false,
+   "name": "formaction",
+   "value": "tel:+15550100",
+   "accept": true,
+   "note": "input formaction: tel",
+   "group": "url"
+  },
+  {
+   "element": "input",
+   "svg": false,
+   "name": "formaction",
+   "value": "javascript:void(0)",
+   "accept": false,
+   "note": "input formaction: javascript",
+   "group": "url"
+  },
+  {
+   "element": "input",
+   "svg": false,
+   "name": "formaction",
+   "value": "JaVaScRiPt:void(0)",
+   "accept": false,
+   "note": "input formaction: javascript in mixed case",
+   "group": "url"
+  },
+  {
+   "element": "input",
+   "svg": false,
+   "name": "formaction",
+   "value": "data:text/html,x",
+   "accept": false,
+   "note": "input formaction: data",
+   "group": "url"
+  },
+  {
+   "element": "input",
+   "svg": false,
+   "name": "formaction",
+   "value": "vbscript:x",
+   "accept": false,
+   "note": "input formaction: vbscript",
+   "group": "url"
+  },
+  {
+   "element": "input",
+   "svg": false,
+   "name": "formaction",
+   "value": "blob:https://e.example/x",
+   "accept": false,
+   "note": "input formaction: blob",
+   "group": "url"
+  },
+  {
+   "element": "input",
+   "svg": false,
+   "name": "formaction",
+   "value": "file:///etc/passwd",
+   "accept": false,
+   "note": "input formaction: file",
+   "group": "url"
+  },
+  {
+   "element": "input",
+   "svg": false,
+   "name": "formaction",
+   "value": " https://e.example/",
+   "accept": false,
+   "note": "input formaction: a leading space",
+   "group": "url"
+  },
+  {
+   "element": "input",
+   "svg": false,
+   "name": "formaction",
+   "value": "java\tscript:x",
+   "accept": false,
+   "note": "input formaction: a tab inside the scheme",
+   "group": "url"
+  },
+  {
+   "element": "input",
+   "svg": false,
+   "name": "formaction",
+   "value": "\\\\host\\a",
+   "accept": false,
+   "note": "input formaction: a backslash",
+   "group": "url"
+  },
+  {
+   "element": "input",
+   "svg": false,
+   "name": "src",
+   "value": "/path",
+   "accept": true,
+   "note": "input src: a path",
+   "group": "url"
+  },
+  {
+   "element": "input",
+   "svg": false,
+   "name": "src",
+   "value": "#frag",
+   "accept": true,
+   "note": "input src: a fragment",
+   "group": "url"
+  },
+  {
+   "element": "input",
+   "svg": false,
+   "name": "src",
+   "value": "/a?q=1#f",
+   "accept": true,
+   "note": "input src: a path with a query",
+   "group": "url"
+  },
+  {
+   "element": "input",
+   "svg": false,
+   "name": "src",
+   "value": "//host.example/a",
+   "accept": true,
+   "note": "input src: a scheme-relative URL",
+   "group": "url"
+  },
+  {
+   "element": "input",
+   "svg": false,
+   "name": "src",
+   "value": "https://e.example/a",
+   "accept": true,
+   "note": "input src: https",
+   "group": "url"
+  },
+  {
+   "element": "input",
+   "svg": false,
+   "name": "src",
+   "value": "HTTP://e.example/a",
+   "accept": true,
+   "note": "input src: http in capitals",
+   "group": "url"
+  },
+  {
+   "element": "input",
+   "svg": false,
+   "name": "src",
+   "value": "mailto:a@e.example",
+   "accept": true,
+   "note": "input src: mailto",
+   "group": "url"
+  },
+  {
+   "element": "input",
+   "svg": false,
+   "name": "src",
+   "value": "tel:+15550100",
+   "accept": true,
+   "note": "input src: tel",
+   "group": "url"
+  },
+  {
+   "element": "input",
+   "svg": false,
+   "name": "src",
+   "value": "javascript:void(0)",
+   "accept": false,
+   "note": "input src: javascript",
+   "group": "url"
+  },
+  {
+   "element": "input",
+   "svg": false,
+   "name": "src",
+   "value": "JaVaScRiPt:void(0)",
+   "accept": false,
+   "note": "input src: javascript in mixed case",
+   "group": "url"
+  },
+  {
+   "element": "input",
+   "svg": false,
+   "name": "src",
+   "value": "data:text/html,x",
+   "accept": false,
+   "note": "input src: data",
+   "group": "url"
+  },
+  {
+   "element": "input",
+   "svg": false,
+   "name": "src",
+   "value": "vbscript:x",
+   "accept": false,
+   "note": "input src: vbscript",
+   "group": "url"
+  },
+  {
+   "element": "input",
+   "svg": false,
+   "name": "src",
+   "value": "blob:https://e.example/x",
+   "accept": false,
+   "note": "input src: blob",
+   "group": "url"
+  },
+  {
+   "element": "input",
+   "svg": false,
+   "name": "src",
+   "value": "file:///etc/passwd",
+   "accept": false,
+   "note": "input src: file",
+   "group": "url"
+  },
+  {
+   "element": "input",
+   "svg": false,
+   "name": "src",
+   "value": " https://e.example/",
+   "accept": false,
+   "note": "input src: a leading space",
+   "group": "url"
+  },
+  {
+   "element": "input",
+   "svg": false,
+   "name": "src",
+   "value": "java\tscript:x",
+   "accept": false,
+   "note": "input src: a tab inside the scheme",
+   "group": "url"
+  },
+  {
+   "element": "input",
+   "svg": false,
+   "name": "src",
+   "value": "\\\\host\\a",
+   "accept": false,
+   "note": "input src: a backslash",
+   "group": "url"
+  },
+  {
+   "element": "ins",
+   "svg": false,
+   "name": "cite",
+   "value": "/path",
+   "accept": true,
+   "note": "ins cite: a path",
+   "group": "url"
+  },
+  {
+   "element": "ins",
+   "svg": false,
+   "name": "cite",
+   "value": "#frag",
+   "accept": true,
+   "note": "ins cite: a fragment",
+   "group": "url"
+  },
+  {
+   "element": "ins",
+   "svg": false,
+   "name": "cite",
+   "value": "/a?q=1#f",
+   "accept": true,
+   "note": "ins cite: a path with a query",
+   "group": "url"
+  },
+  {
+   "element": "ins",
+   "svg": false,
+   "name": "cite",
+   "value": "//host.example/a",
+   "accept": true,
+   "note": "ins cite: a scheme-relative URL",
+   "group": "url"
+  },
+  {
+   "element": "ins",
+   "svg": false,
+   "name": "cite",
+   "value": "https://e.example/a",
+   "accept": true,
+   "note": "ins cite: https",
+   "group": "url"
+  },
+  {
+   "element": "ins",
+   "svg": false,
+   "name": "cite",
+   "value": "HTTP://e.example/a",
+   "accept": true,
+   "note": "ins cite: http in capitals",
+   "group": "url"
+  },
+  {
+   "element": "ins",
+   "svg": false,
+   "name": "cite",
+   "value": "mailto:a@e.example",
+   "accept": true,
+   "note": "ins cite: mailto",
+   "group": "url"
+  },
+  {
+   "element": "ins",
+   "svg": false,
+   "name": "cite",
+   "value": "tel:+15550100",
+   "accept": true,
+   "note": "ins cite: tel",
+   "group": "url"
+  },
+  {
+   "element": "ins",
+   "svg": false,
+   "name": "cite",
+   "value": "javascript:void(0)",
+   "accept": false,
+   "note": "ins cite: javascript",
+   "group": "url"
+  },
+  {
+   "element": "ins",
+   "svg": false,
+   "name": "cite",
+   "value": "JaVaScRiPt:void(0)",
+   "accept": false,
+   "note": "ins cite: javascript in mixed case",
+   "group": "url"
+  },
+  {
+   "element": "ins",
+   "svg": false,
+   "name": "cite",
+   "value": "data:text/html,x",
+   "accept": false,
+   "note": "ins cite: data",
+   "group": "url"
+  },
+  {
+   "element": "ins",
+   "svg": false,
+   "name": "cite",
+   "value": "vbscript:x",
+   "accept": false,
+   "note": "ins cite: vbscript",
+   "group": "url"
+  },
+  {
+   "element": "ins",
+   "svg": false,
+   "name": "cite",
+   "value": "blob:https://e.example/x",
+   "accept": false,
+   "note": "ins cite: blob",
+   "group": "url"
+  },
+  {
+   "element": "ins",
+   "svg": false,
+   "name": "cite",
+   "value": "file:///etc/passwd",
+   "accept": false,
+   "note": "ins cite: file",
+   "group": "url"
+  },
+  {
+   "element": "ins",
+   "svg": false,
+   "name": "cite",
+   "value": " https://e.example/",
+   "accept": false,
+   "note": "ins cite: a leading space",
+   "group": "url"
+  },
+  {
+   "element": "ins",
+   "svg": false,
+   "name": "cite",
+   "value": "java\tscript:x",
+   "accept": false,
+   "note": "ins cite: a tab inside the scheme",
+   "group": "url"
+  },
+  {
+   "element": "ins",
+   "svg": false,
+   "name": "cite",
+   "value": "\\\\host\\a",
+   "accept": false,
+   "note": "ins cite: a backslash",
+   "group": "url"
+  },
+  {
+   "element": "q",
+   "svg": false,
+   "name": "cite",
+   "value": "/path",
+   "accept": true,
+   "note": "q cite: a path",
+   "group": "url"
+  },
+  {
+   "element": "q",
+   "svg": false,
+   "name": "cite",
+   "value": "#frag",
+   "accept": true,
+   "note": "q cite: a fragment",
+   "group": "url"
+  },
+  {
+   "element": "q",
+   "svg": false,
+   "name": "cite",
+   "value": "/a?q=1#f",
+   "accept": true,
+   "note": "q cite: a path with a query",
+   "group": "url"
+  },
+  {
+   "element": "q",
+   "svg": false,
+   "name": "cite",
+   "value": "//host.example/a",
+   "accept": true,
+   "note": "q cite: a scheme-relative URL",
+   "group": "url"
+  },
+  {
+   "element": "q",
+   "svg": false,
+   "name": "cite",
+   "value": "https://e.example/a",
+   "accept": true,
+   "note": "q cite: https",
+   "group": "url"
+  },
+  {
+   "element": "q",
+   "svg": false,
+   "name": "cite",
+   "value": "HTTP://e.example/a",
+   "accept": true,
+   "note": "q cite: http in capitals",
+   "group": "url"
+  },
+  {
+   "element": "q",
+   "svg": false,
+   "name": "cite",
+   "value": "mailto:a@e.example",
+   "accept": true,
+   "note": "q cite: mailto",
+   "group": "url"
+  },
+  {
+   "element": "q",
+   "svg": false,
+   "name": "cite",
+   "value": "tel:+15550100",
+   "accept": true,
+   "note": "q cite: tel",
+   "group": "url"
+  },
+  {
+   "element": "q",
+   "svg": false,
+   "name": "cite",
+   "value": "javascript:void(0)",
+   "accept": false,
+   "note": "q cite: javascript",
+   "group": "url"
+  },
+  {
+   "element": "q",
+   "svg": false,
+   "name": "cite",
+   "value": "JaVaScRiPt:void(0)",
+   "accept": false,
+   "note": "q cite: javascript in mixed case",
+   "group": "url"
+  },
+  {
+   "element": "q",
+   "svg": false,
+   "name": "cite",
+   "value": "data:text/html,x",
+   "accept": false,
+   "note": "q cite: data",
+   "group": "url"
+  },
+  {
+   "element": "q",
+   "svg": false,
+   "name": "cite",
+   "value": "vbscript:x",
+   "accept": false,
+   "note": "q cite: vbscript",
+   "group": "url"
+  },
+  {
+   "element": "q",
+   "svg": false,
+   "name": "cite",
+   "value": "blob:https://e.example/x",
+   "accept": false,
+   "note": "q cite: blob",
+   "group": "url"
+  },
+  {
+   "element": "q",
+   "svg": false,
+   "name": "cite",
+   "value": "file:///etc/passwd",
+   "accept": false,
+   "note": "q cite: file",
+   "group": "url"
+  },
+  {
+   "element": "q",
+   "svg": false,
+   "name": "cite",
+   "value": " https://e.example/",
+   "accept": false,
+   "note": "q cite: a leading space",
+   "group": "url"
+  },
+  {
+   "element": "q",
+   "svg": false,
+   "name": "cite",
+   "value": "java\tscript:x",
+   "accept": false,
+   "note": "q cite: a tab inside the scheme",
+   "group": "url"
+  },
+  {
+   "element": "q",
+   "svg": false,
+   "name": "cite",
+   "value": "\\\\host\\a",
+   "accept": false,
+   "note": "q cite: a backslash",
+   "group": "url"
+  },
+  {
+   "element": "source",
+   "svg": false,
+   "name": "src",
+   "value": "/path",
+   "accept": true,
+   "note": "source src: a path",
+   "group": "url"
+  },
+  {
+   "element": "source",
+   "svg": false,
+   "name": "src",
+   "value": "#frag",
+   "accept": true,
+   "note": "source src: a fragment",
+   "group": "url"
+  },
+  {
+   "element": "source",
+   "svg": false,
+   "name": "src",
+   "value": "/a?q=1#f",
+   "accept": true,
+   "note": "source src: a path with a query",
+   "group": "url"
+  },
+  {
+   "element": "source",
+   "svg": false,
+   "name": "src",
+   "value": "//host.example/a",
+   "accept": true,
+   "note": "source src: a scheme-relative URL",
+   "group": "url"
+  },
+  {
+   "element": "source",
+   "svg": false,
+   "name": "src",
+   "value": "https://e.example/a",
+   "accept": true,
+   "note": "source src: https",
+   "group": "url"
+  },
+  {
+   "element": "source",
+   "svg": false,
+   "name": "src",
+   "value": "HTTP://e.example/a",
+   "accept": true,
+   "note": "source src: http in capitals",
+   "group": "url"
+  },
+  {
+   "element": "source",
+   "svg": false,
+   "name": "src",
+   "value": "mailto:a@e.example",
+   "accept": true,
+   "note": "source src: mailto",
+   "group": "url"
+  },
+  {
+   "element": "source",
+   "svg": false,
+   "name": "src",
+   "value": "tel:+15550100",
+   "accept": true,
+   "note": "source src: tel",
+   "group": "url"
+  },
+  {
+   "element": "source",
+   "svg": false,
+   "name": "src",
+   "value": "javascript:void(0)",
+   "accept": false,
+   "note": "source src: javascript",
+   "group": "url"
+  },
+  {
+   "element": "source",
+   "svg": false,
+   "name": "src",
+   "value": "JaVaScRiPt:void(0)",
+   "accept": false,
+   "note": "source src: javascript in mixed case",
+   "group": "url"
+  },
+  {
+   "element": "source",
+   "svg": false,
+   "name": "src",
+   "value": "data:text/html,x",
+   "accept": false,
+   "note": "source src: data",
+   "group": "url"
+  },
+  {
+   "element": "source",
+   "svg": false,
+   "name": "src",
+   "value": "vbscript:x",
+   "accept": false,
+   "note": "source src: vbscript",
+   "group": "url"
+  },
+  {
+   "element": "source",
+   "svg": false,
+   "name": "src",
+   "value": "blob:https://e.example/x",
+   "accept": false,
+   "note": "source src: blob",
+   "group": "url"
+  },
+  {
+   "element": "source",
+   "svg": false,
+   "name": "src",
+   "value": "file:///etc/passwd",
+   "accept": false,
+   "note": "source src: file",
+   "group": "url"
+  },
+  {
+   "element": "source",
+   "svg": false,
+   "name": "src",
+   "value": " https://e.example/",
+   "accept": false,
+   "note": "source src: a leading space",
+   "group": "url"
+  },
+  {
+   "element": "source",
+   "svg": false,
+   "name": "src",
+   "value": "java\tscript:x",
+   "accept": false,
+   "note": "source src: a tab inside the scheme",
+   "group": "url"
+  },
+  {
+   "element": "source",
+   "svg": false,
+   "name": "src",
+   "value": "\\\\host\\a",
+   "accept": false,
+   "note": "source src: a backslash",
+   "group": "url"
+  },
+  {
+   "element": "track",
+   "svg": false,
+   "name": "src",
+   "value": "/path",
+   "accept": true,
+   "note": "track src: a path",
+   "group": "url"
+  },
+  {
+   "element": "track",
+   "svg": false,
+   "name": "src",
+   "value": "#frag",
+   "accept": true,
+   "note": "track src: a fragment",
+   "group": "url"
+  },
+  {
+   "element": "track",
+   "svg": false,
+   "name": "src",
+   "value": "/a?q=1#f",
+   "accept": true,
+   "note": "track src: a path with a query",
+   "group": "url"
+  },
+  {
+   "element": "track",
+   "svg": false,
+   "name": "src",
+   "value": "//host.example/a",
+   "accept": true,
+   "note": "track src: a scheme-relative URL",
+   "group": "url"
+  },
+  {
+   "element": "track",
+   "svg": false,
+   "name": "src",
+   "value": "https://e.example/a",
+   "accept": true,
+   "note": "track src: https",
+   "group": "url"
+  },
+  {
+   "element": "track",
+   "svg": false,
+   "name": "src",
+   "value": "HTTP://e.example/a",
+   "accept": true,
+   "note": "track src: http in capitals",
+   "group": "url"
+  },
+  {
+   "element": "track",
+   "svg": false,
+   "name": "src",
+   "value": "mailto:a@e.example",
+   "accept": true,
+   "note": "track src: mailto",
+   "group": "url"
+  },
+  {
+   "element": "track",
+   "svg": false,
+   "name": "src",
+   "value": "tel:+15550100",
+   "accept": true,
+   "note": "track src: tel",
+   "group": "url"
+  },
+  {
+   "element": "track",
+   "svg": false,
+   "name": "src",
+   "value": "javascript:void(0)",
+   "accept": false,
+   "note": "track src: javascript",
+   "group": "url"
+  },
+  {
+   "element": "track",
+   "svg": false,
+   "name": "src",
+   "value": "JaVaScRiPt:void(0)",
+   "accept": false,
+   "note": "track src: javascript in mixed case",
+   "group": "url"
+  },
+  {
+   "element": "track",
+   "svg": false,
+   "name": "src",
+   "value": "data:text/html,x",
+   "accept": false,
+   "note": "track src: data",
+   "group": "url"
+  },
+  {
+   "element": "track",
+   "svg": false,
+   "name": "src",
+   "value": "vbscript:x",
+   "accept": false,
+   "note": "track src: vbscript",
+   "group": "url"
+  },
+  {
+   "element": "track",
+   "svg": false,
+   "name": "src",
+   "value": "blob:https://e.example/x",
+   "accept": false,
+   "note": "track src: blob",
+   "group": "url"
+  },
+  {
+   "element": "track",
+   "svg": false,
+   "name": "src",
+   "value": "file:///etc/passwd",
+   "accept": false,
+   "note": "track src: file",
+   "group": "url"
+  },
+  {
+   "element": "track",
+   "svg": false,
+   "name": "src",
+   "value": " https://e.example/",
+   "accept": false,
+   "note": "track src: a leading space",
+   "group": "url"
+  },
+  {
+   "element": "track",
+   "svg": false,
+   "name": "src",
+   "value": "java\tscript:x",
+   "accept": false,
+   "note": "track src: a tab inside the scheme",
+   "group": "url"
+  },
+  {
+   "element": "track",
+   "svg": false,
+   "name": "src",
+   "value": "\\\\host\\a",
+   "accept": false,
+   "note": "track src: a backslash",
+   "group": "url"
+  },
+  {
+   "element": "video",
+   "svg": false,
+   "name": "poster",
+   "value": "/path",
+   "accept": true,
+   "note": "video poster: a path",
+   "group": "url"
+  },
+  {
+   "element": "video",
+   "svg": false,
+   "name": "poster",
+   "value": "#frag",
+   "accept": true,
+   "note": "video poster: a fragment",
+   "group": "url"
+  },
+  {
+   "element": "video",
+   "svg": false,
+   "name": "poster",
+   "value": "/a?q=1#f",
+   "accept": true,
+   "note": "video poster: a path with a query",
+   "group": "url"
+  },
+  {
+   "element": "video",
+   "svg": false,
+   "name": "poster",
+   "value": "//host.example/a",
+   "accept": true,
+   "note": "video poster: a scheme-relative URL",
+   "group": "url"
+  },
+  {
+   "element": "video",
+   "svg": false,
+   "name": "poster",
+   "value": "https://e.example/a",
+   "accept": true,
+   "note": "video poster: https",
+   "group": "url"
+  },
+  {
+   "element": "video",
+   "svg": false,
+   "name": "poster",
+   "value": "HTTP://e.example/a",
+   "accept": true,
+   "note": "video poster: http in capitals",
+   "group": "url"
+  },
+  {
+   "element": "video",
+   "svg": false,
+   "name": "poster",
+   "value": "mailto:a@e.example",
+   "accept": true,
+   "note": "video poster: mailto",
+   "group": "url"
+  },
+  {
+   "element": "video",
+   "svg": false,
+   "name": "poster",
+   "value": "tel:+15550100",
+   "accept": true,
+   "note": "video poster: tel",
+   "group": "url"
+  },
+  {
+   "element": "video",
+   "svg": false,
+   "name": "poster",
+   "value": "javascript:void(0)",
+   "accept": false,
+   "note": "video poster: javascript",
+   "group": "url"
+  },
+  {
+   "element": "video",
+   "svg": false,
+   "name": "poster",
+   "value": "JaVaScRiPt:void(0)",
+   "accept": false,
+   "note": "video poster: javascript in mixed case",
+   "group": "url"
+  },
+  {
+   "element": "video",
+   "svg": false,
+   "name": "poster",
+   "value": "data:text/html,x",
+   "accept": false,
+   "note": "video poster: data",
+   "group": "url"
+  },
+  {
+   "element": "video",
+   "svg": false,
+   "name": "poster",
+   "value": "vbscript:x",
+   "accept": false,
+   "note": "video poster: vbscript",
+   "group": "url"
+  },
+  {
+   "element": "video",
+   "svg": false,
+   "name": "poster",
+   "value": "blob:https://e.example/x",
+   "accept": false,
+   "note": "video poster: blob",
+   "group": "url"
+  },
+  {
+   "element": "video",
+   "svg": false,
+   "name": "poster",
+   "value": "file:///etc/passwd",
+   "accept": false,
+   "note": "video poster: file",
+   "group": "url"
+  },
+  {
+   "element": "video",
+   "svg": false,
+   "name": "poster",
+   "value": " https://e.example/",
+   "accept": false,
+   "note": "video poster: a leading space",
+   "group": "url"
+  },
+  {
+   "element": "video",
+   "svg": false,
+   "name": "poster",
+   "value": "java\tscript:x",
+   "accept": false,
+   "note": "video poster: a tab inside the scheme",
+   "group": "url"
+  },
+  {
+   "element": "video",
+   "svg": false,
+   "name": "poster",
+   "value": "\\\\host\\a",
+   "accept": false,
+   "note": "video poster: a backslash",
+   "group": "url"
+  },
+  {
+   "element": "video",
+   "svg": false,
+   "name": "src",
+   "value": "/path",
+   "accept": true,
+   "note": "video src: a path",
+   "group": "url"
+  },
+  {
+   "element": "video",
+   "svg": false,
+   "name": "src",
+   "value": "#frag",
+   "accept": true,
+   "note": "video src: a fragment",
+   "group": "url"
+  },
+  {
+   "element": "video",
+   "svg": false,
+   "name": "src",
+   "value": "/a?q=1#f",
+   "accept": true,
+   "note": "video src: a path with a query",
+   "group": "url"
+  },
+  {
+   "element": "video",
+   "svg": false,
+   "name": "src",
+   "value": "//host.example/a",
+   "accept": true,
+   "note": "video src: a scheme-relative URL",
+   "group": "url"
+  },
+  {
+   "element": "video",
+   "svg": false,
+   "name": "src",
+   "value": "https://e.example/a",
+   "accept": true,
+   "note": "video src: https",
+   "group": "url"
+  },
+  {
+   "element": "video",
+   "svg": false,
+   "name": "src",
+   "value": "HTTP://e.example/a",
+   "accept": true,
+   "note": "video src: http in capitals",
+   "group": "url"
+  },
+  {
+   "element": "video",
+   "svg": false,
+   "name": "src",
+   "value": "mailto:a@e.example",
+   "accept": true,
+   "note": "video src: mailto",
+   "group": "url"
+  },
+  {
+   "element": "video",
+   "svg": false,
+   "name": "src",
+   "value": "tel:+15550100",
+   "accept": true,
+   "note": "video src: tel",
+   "group": "url"
+  },
+  {
+   "element": "video",
+   "svg": false,
+   "name": "src",
+   "value": "javascript:void(0)",
+   "accept": false,
+   "note": "video src: javascript",
+   "group": "url"
+  },
+  {
+   "element": "video",
+   "svg": false,
+   "name": "src",
+   "value": "JaVaScRiPt:void(0)",
+   "accept": false,
+   "note": "video src: javascript in mixed case",
+   "group": "url"
+  },
+  {
+   "element": "video",
+   "svg": false,
+   "name": "src",
+   "value": "data:text/html,x",
+   "accept": false,
+   "note": "video src: data",
+   "group": "url"
+  },
+  {
+   "element": "video",
+   "svg": false,
+   "name": "src",
+   "value": "vbscript:x",
+   "accept": false,
+   "note": "video src: vbscript",
+   "group": "url"
+  },
+  {
+   "element": "video",
+   "svg": false,
+   "name": "src",
+   "value": "blob:https://e.example/x",
+   "accept": false,
+   "note": "video src: blob",
+   "group": "url"
+  },
+  {
+   "element": "video",
+   "svg": false,
+   "name": "src",
+   "value": "file:///etc/passwd",
+   "accept": false,
+   "note": "video src: file",
+   "group": "url"
+  },
+  {
+   "element": "video",
+   "svg": false,
+   "name": "src",
+   "value": " https://e.example/",
+   "accept": false,
+   "note": "video src: a leading space",
+   "group": "url"
+  },
+  {
+   "element": "video",
+   "svg": false,
+   "name": "src",
+   "value": "java\tscript:x",
+   "accept": false,
+   "note": "video src: a tab inside the scheme",
+   "group": "url"
+  },
+  {
+   "element": "video",
+   "svg": false,
+   "name": "src",
+   "value": "\\\\host\\a",
+   "accept": false,
+   "note": "video src: a backslash",
+   "group": "url"
+  },
+  {
+   "element": "linearGradient",
+   "svg": true,
+   "name": "href",
+   "value": "/path",
+   "accept": true,
+   "note": "linearGradient href: a path",
+   "group": "url"
+  },
+  {
+   "element": "linearGradient",
+   "svg": true,
+   "name": "href",
+   "value": "#frag",
+   "accept": true,
+   "note": "linearGradient href: a fragment",
+   "group": "url"
+  },
+  {
+   "element": "linearGradient",
+   "svg": true,
+   "name": "href",
+   "value": "/a?q=1#f",
+   "accept": true,
+   "note": "linearGradient href: a path with a query",
+   "group": "url"
+  },
+  {
+   "element": "linearGradient",
+   "svg": true,
+   "name": "href",
+   "value": "//host.example/a",
+   "accept": true,
+   "note": "linearGradient href: a scheme-relative URL",
+   "group": "url"
+  },
+  {
+   "element": "linearGradient",
+   "svg": true,
+   "name": "href",
+   "value": "https://e.example/a",
+   "accept": true,
+   "note": "linearGradient href: https",
+   "group": "url"
+  },
+  {
+   "element": "linearGradient",
+   "svg": true,
+   "name": "href",
+   "value": "HTTP://e.example/a",
+   "accept": true,
+   "note": "linearGradient href: http in capitals",
+   "group": "url"
+  },
+  {
+   "element": "linearGradient",
+   "svg": true,
+   "name": "href",
+   "value": "mailto:a@e.example",
+   "accept": true,
+   "note": "linearGradient href: mailto",
+   "group": "url"
+  },
+  {
+   "element": "linearGradient",
+   "svg": true,
+   "name": "href",
+   "value": "tel:+15550100",
+   "accept": true,
+   "note": "linearGradient href: tel",
+   "group": "url"
+  },
+  {
+   "element": "linearGradient",
+   "svg": true,
+   "name": "href",
+   "value": "javascript:void(0)",
+   "accept": false,
+   "note": "linearGradient href: javascript",
+   "group": "url"
+  },
+  {
+   "element": "linearGradient",
+   "svg": true,
+   "name": "href",
+   "value": "JaVaScRiPt:void(0)",
+   "accept": false,
+   "note": "linearGradient href: javascript in mixed case",
+   "group": "url"
+  },
+  {
+   "element": "linearGradient",
+   "svg": true,
+   "name": "href",
+   "value": "data:text/html,x",
+   "accept": false,
+   "note": "linearGradient href: data",
+   "group": "url"
+  },
+  {
+   "element": "linearGradient",
+   "svg": true,
+   "name": "href",
+   "value": "vbscript:x",
+   "accept": false,
+   "note": "linearGradient href: vbscript",
+   "group": "url"
+  },
+  {
+   "element": "linearGradient",
+   "svg": true,
+   "name": "href",
+   "value": "blob:https://e.example/x",
+   "accept": false,
+   "note": "linearGradient href: blob",
+   "group": "url"
+  },
+  {
+   "element": "linearGradient",
+   "svg": true,
+   "name": "href",
+   "value": "file:///etc/passwd",
+   "accept": false,
+   "note": "linearGradient href: file",
+   "group": "url"
+  },
+  {
+   "element": "linearGradient",
+   "svg": true,
+   "name": "href",
+   "value": " https://e.example/",
+   "accept": false,
+   "note": "linearGradient href: a leading space",
+   "group": "url"
+  },
+  {
+   "element": "linearGradient",
+   "svg": true,
+   "name": "href",
+   "value": "java\tscript:x",
+   "accept": false,
+   "note": "linearGradient href: a tab inside the scheme",
+   "group": "url"
+  },
+  {
+   "element": "linearGradient",
+   "svg": true,
+   "name": "href",
+   "value": "\\\\host\\a",
+   "accept": false,
+   "note": "linearGradient href: a backslash",
+   "group": "url"
+  },
+  {
+   "element": "radialGradient",
+   "svg": true,
+   "name": "href",
+   "value": "/path",
+   "accept": true,
+   "note": "radialGradient href: a path",
+   "group": "url"
+  },
+  {
+   "element": "radialGradient",
+   "svg": true,
+   "name": "href",
+   "value": "#frag",
+   "accept": true,
+   "note": "radialGradient href: a fragment",
+   "group": "url"
+  },
+  {
+   "element": "radialGradient",
+   "svg": true,
+   "name": "href",
+   "value": "/a?q=1#f",
+   "accept": true,
+   "note": "radialGradient href: a path with a query",
+   "group": "url"
+  },
+  {
+   "element": "radialGradient",
+   "svg": true,
+   "name": "href",
+   "value": "//host.example/a",
+   "accept": true,
+   "note": "radialGradient href: a scheme-relative URL",
+   "group": "url"
+  },
+  {
+   "element": "radialGradient",
+   "svg": true,
+   "name": "href",
+   "value": "https://e.example/a",
+   "accept": true,
+   "note": "radialGradient href: https",
+   "group": "url"
+  },
+  {
+   "element": "radialGradient",
+   "svg": true,
+   "name": "href",
+   "value": "HTTP://e.example/a",
+   "accept": true,
+   "note": "radialGradient href: http in capitals",
+   "group": "url"
+  },
+  {
+   "element": "radialGradient",
+   "svg": true,
+   "name": "href",
+   "value": "mailto:a@e.example",
+   "accept": true,
+   "note": "radialGradient href: mailto",
+   "group": "url"
+  },
+  {
+   "element": "radialGradient",
+   "svg": true,
+   "name": "href",
+   "value": "tel:+15550100",
+   "accept": true,
+   "note": "radialGradient href: tel",
+   "group": "url"
+  },
+  {
+   "element": "radialGradient",
+   "svg": true,
+   "name": "href",
+   "value": "javascript:void(0)",
+   "accept": false,
+   "note": "radialGradient href: javascript",
+   "group": "url"
+  },
+  {
+   "element": "radialGradient",
+   "svg": true,
+   "name": "href",
+   "value": "JaVaScRiPt:void(0)",
+   "accept": false,
+   "note": "radialGradient href: javascript in mixed case",
+   "group": "url"
+  },
+  {
+   "element": "radialGradient",
+   "svg": true,
+   "name": "href",
+   "value": "data:text/html,x",
+   "accept": false,
+   "note": "radialGradient href: data",
+   "group": "url"
+  },
+  {
+   "element": "radialGradient",
+   "svg": true,
+   "name": "href",
+   "value": "vbscript:x",
+   "accept": false,
+   "note": "radialGradient href: vbscript",
+   "group": "url"
+  },
+  {
+   "element": "radialGradient",
+   "svg": true,
+   "name": "href",
+   "value": "blob:https://e.example/x",
+   "accept": false,
+   "note": "radialGradient href: blob",
+   "group": "url"
+  },
+  {
+   "element": "radialGradient",
+   "svg": true,
+   "name": "href",
+   "value": "file:///etc/passwd",
+   "accept": false,
+   "note": "radialGradient href: file",
+   "group": "url"
+  },
+  {
+   "element": "radialGradient",
+   "svg": true,
+   "name": "href",
+   "value": " https://e.example/",
+   "accept": false,
+   "note": "radialGradient href: a leading space",
+   "group": "url"
+  },
+  {
+   "element": "radialGradient",
+   "svg": true,
+   "name": "href",
+   "value": "java\tscript:x",
+   "accept": false,
+   "note": "radialGradient href: a tab inside the scheme",
+   "group": "url"
+  },
+  {
+   "element": "radialGradient",
+   "svg": true,
+   "name": "href",
+   "value": "\\\\host\\a",
+   "accept": false,
+   "note": "radialGradient href: a backslash",
+   "group": "url"
+  },
+  {
+   "element": "use",
+   "svg": true,
+   "name": "href",
+   "value": "/path",
+   "accept": true,
+   "note": "use href: a path",
+   "group": "url"
+  },
+  {
+   "element": "use",
+   "svg": true,
+   "name": "href",
+   "value": "#frag",
+   "accept": true,
+   "note": "use href: a fragment",
+   "group": "url"
+  },
+  {
+   "element": "use",
+   "svg": true,
+   "name": "href",
+   "value": "/a?q=1#f",
+   "accept": true,
+   "note": "use href: a path with a query",
+   "group": "url"
+  },
+  {
+   "element": "use",
+   "svg": true,
+   "name": "href",
+   "value": "//host.example/a",
+   "accept": true,
+   "note": "use href: a scheme-relative URL",
+   "group": "url"
+  },
+  {
+   "element": "use",
+   "svg": true,
+   "name": "href",
+   "value": "https://e.example/a",
+   "accept": true,
+   "note": "use href: https",
+   "group": "url"
+  },
+  {
+   "element": "use",
+   "svg": true,
+   "name": "href",
+   "value": "HTTP://e.example/a",
+   "accept": true,
+   "note": "use href: http in capitals",
+   "group": "url"
+  },
+  {
+   "element": "use",
+   "svg": true,
+   "name": "href",
+   "value": "mailto:a@e.example",
+   "accept": true,
+   "note": "use href: mailto",
+   "group": "url"
+  },
+  {
+   "element": "use",
+   "svg": true,
+   "name": "href",
+   "value": "tel:+15550100",
+   "accept": true,
+   "note": "use href: tel",
+   "group": "url"
+  },
+  {
+   "element": "use",
+   "svg": true,
+   "name": "href",
+   "value": "javascript:void(0)",
+   "accept": false,
+   "note": "use href: javascript",
+   "group": "url"
+  },
+  {
+   "element": "use",
+   "svg": true,
+   "name": "href",
+   "value": "JaVaScRiPt:void(0)",
+   "accept": false,
+   "note": "use href: javascript in mixed case",
+   "group": "url"
+  },
+  {
+   "element": "use",
+   "svg": true,
+   "name": "href",
+   "value": "data:text/html,x",
+   "accept": false,
+   "note": "use href: data",
+   "group": "url"
+  },
+  {
+   "element": "use",
+   "svg": true,
+   "name": "href",
+   "value": "vbscript:x",
+   "accept": false,
+   "note": "use href: vbscript",
+   "group": "url"
+  },
+  {
+   "element": "use",
+   "svg": true,
+   "name": "href",
+   "value": "blob:https://e.example/x",
+   "accept": false,
+   "note": "use href: blob",
+   "group": "url"
+  },
+  {
+   "element": "use",
+   "svg": true,
+   "name": "href",
+   "value": "file:///etc/passwd",
+   "accept": false,
+   "note": "use href: file",
+   "group": "url"
+  },
+  {
+   "element": "use",
+   "svg": true,
+   "name": "href",
+   "value": " https://e.example/",
+   "accept": false,
+   "note": "use href: a leading space",
+   "group": "url"
+  },
+  {
+   "element": "use",
+   "svg": true,
+   "name": "href",
+   "value": "java\tscript:x",
+   "accept": false,
+   "note": "use href: a tab inside the scheme",
+   "group": "url"
+  },
+  {
+   "element": "use",
+   "svg": true,
+   "name": "href",
+   "value": "\\\\host\\a",
+   "accept": false,
+   "note": "use href: a backslash",
+   "group": "url"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "url(#shade)",
+   "accept": true,
+   "note": "presentation fill: url(#name)",
+   "group": "presentation"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "URL(#shade)",
+   "accept": true,
+   "note": "presentation fill: url( in capitals",
+   "group": "presentation"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "url(#a-b_c9) red",
+   "accept": true,
+   "note": "presentation fill: url(#name) and a fallback",
+   "group": "presentation"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "red",
+   "accept": true,
+   "note": "presentation fill: no url(",
+   "group": "presentation"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "url(#shade) url(#cut)",
+   "accept": true,
+   "note": "presentation fill: two url(#name)",
+   "group": "presentation"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "url(https://e.example/a.svg#x)",
+   "accept": false,
+   "note": "presentation fill: a remote url(",
+   "group": "presentation"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "url(/a.svg#x)",
+   "accept": false,
+   "note": "presentation fill: a path url(",
+   "group": "presentation"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "url(#9a)",
+   "accept": false,
+   "note": "presentation fill: a name starting with a digit",
+   "group": "presentation"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "url('#shade')",
+   "accept": false,
+   "note": "presentation fill: a quoted url(",
+   "group": "presentation"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "url( #shade)",
+   "accept": false,
+   "note": "presentation fill: a space in url(",
+   "group": "presentation"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "url(#shade",
+   "accept": false,
+   "note": "presentation fill: an unclosed url(",
+   "group": "presentation"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "uRl(data:x)",
+   "accept": false,
+   "note": "presentation fill: a data url( in mixed case",
+   "group": "presentation"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "url(#sh\\61 de)",
+   "accept": false,
+   "note": "presentation fill: an escape in url(",
+   "group": "presentation"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "red\\9",
+   "accept": false,
+   "note": "presentation fill: a backslash without url(",
+   "group": "presentation"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "url(#)",
+   "accept": false,
+   "note": "presentation fill: an empty name",
+   "group": "presentation"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "url(#a.b)",
+   "accept": false,
+   "note": "presentation fill: a dot in the name",
+   "group": "presentation"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "url(#shade) url(x)",
+   "accept": false,
+   "note": "presentation fill: a second url( that is not a name",
+   "group": "presentation"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "url(#shade)",
+   "accept": true,
+   "note": "presentation mask: url(#name)",
+   "group": "presentation"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "URL(#shade)",
+   "accept": true,
+   "note": "presentation mask: url( in capitals",
+   "group": "presentation"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "url(#a-b_c9) red",
+   "accept": true,
+   "note": "presentation mask: url(#name) and a fallback",
+   "group": "presentation"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "red",
+   "accept": true,
+   "note": "presentation mask: no url(",
+   "group": "presentation"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "url(#shade) url(#cut)",
+   "accept": true,
+   "note": "presentation mask: two url(#name)",
+   "group": "presentation"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "url(https://e.example/a.svg#x)",
+   "accept": false,
+   "note": "presentation mask: a remote url(",
+   "group": "presentation"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "url(/a.svg#x)",
+   "accept": false,
+   "note": "presentation mask: a path url(",
+   "group": "presentation"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "url(#9a)",
+   "accept": false,
+   "note": "presentation mask: a name starting with a digit",
+   "group": "presentation"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "url('#shade')",
+   "accept": false,
+   "note": "presentation mask: a quoted url(",
+   "group": "presentation"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "url( #shade)",
+   "accept": false,
+   "note": "presentation mask: a space in url(",
+   "group": "presentation"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "url(#shade",
+   "accept": false,
+   "note": "presentation mask: an unclosed url(",
+   "group": "presentation"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "uRl(data:x)",
+   "accept": false,
+   "note": "presentation mask: a data url( in mixed case",
+   "group": "presentation"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "url(#sh\\61 de)",
+   "accept": false,
+   "note": "presentation mask: an escape in url(",
+   "group": "presentation"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "red\\9",
+   "accept": false,
+   "note": "presentation mask: a backslash without url(",
+   "group": "presentation"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "url(#)",
+   "accept": false,
+   "note": "presentation mask: an empty name",
+   "group": "presentation"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "url(#a.b)",
+   "accept": false,
+   "note": "presentation mask: a dot in the name",
+   "group": "presentation"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "url(#shade) url(x)",
+   "accept": false,
+   "note": "presentation mask: a second url( that is not a name",
+   "group": "presentation"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "url(#shade)",
+   "accept": true,
+   "note": "presentation clip-path: url(#name)",
+   "group": "presentation"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "URL(#shade)",
+   "accept": true,
+   "note": "presentation clip-path: url( in capitals",
+   "group": "presentation"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "url(#a-b_c9) red",
+   "accept": true,
+   "note": "presentation clip-path: url(#name) and a fallback",
+   "group": "presentation"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "red",
+   "accept": true,
+   "note": "presentation clip-path: no url(",
+   "group": "presentation"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "url(#shade) url(#cut)",
+   "accept": true,
+   "note": "presentation clip-path: two url(#name)",
+   "group": "presentation"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "url(https://e.example/a.svg#x)",
+   "accept": false,
+   "note": "presentation clip-path: a remote url(",
+   "group": "presentation"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "url(/a.svg#x)",
+   "accept": false,
+   "note": "presentation clip-path: a path url(",
+   "group": "presentation"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "url(#9a)",
+   "accept": false,
+   "note": "presentation clip-path: a name starting with a digit",
+   "group": "presentation"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "url('#shade')",
+   "accept": false,
+   "note": "presentation clip-path: a quoted url(",
+   "group": "presentation"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "url( #shade)",
+   "accept": false,
+   "note": "presentation clip-path: a space in url(",
+   "group": "presentation"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "url(#shade",
+   "accept": false,
+   "note": "presentation clip-path: an unclosed url(",
+   "group": "presentation"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "uRl(data:x)",
+   "accept": false,
+   "note": "presentation clip-path: a data url( in mixed case",
+   "group": "presentation"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "url(#sh\\61 de)",
+   "accept": false,
+   "note": "presentation clip-path: an escape in url(",
+   "group": "presentation"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "red\\9",
+   "accept": false,
+   "note": "presentation clip-path: a backslash without url(",
+   "group": "presentation"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "url(#)",
+   "accept": false,
+   "note": "presentation clip-path: an empty name",
+   "group": "presentation"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "url(#a.b)",
+   "accept": false,
+   "note": "presentation clip-path: a dot in the name",
+   "group": "presentation"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "url(#shade) url(x)",
+   "accept": false,
+   "note": "presentation clip-path: a second url( that is not a name",
+   "group": "presentation"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "rgb(1 2 3)",
+   "accept": true,
+   "note": "presentation fill: listed function rgb",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "RGBA(1,2,3,0.5)",
+   "accept": true,
+   "note": "presentation fill: listed function RGBA",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "hsl(1 50% 50%)",
+   "accept": true,
+   "note": "presentation fill: listed function hsl",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "hsla(1,50%,50%,0.5)",
+   "accept": true,
+   "note": "presentation fill: listed function hsla",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "hwb(1 10% 10%)",
+   "accept": true,
+   "note": "presentation fill: listed function hwb",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "lab(50 10 10)",
+   "accept": true,
+   "note": "presentation fill: listed function lab",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "lch(50 10 10)",
+   "accept": true,
+   "note": "presentation fill: listed function lch",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "oklab(0.5 0.1 0.1)",
+   "accept": true,
+   "note": "presentation fill: listed function oklab",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "oklch(0.5 0.1 10)",
+   "accept": true,
+   "note": "presentation fill: listed function oklch",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "color(srgb 1 0 0)",
+   "accept": true,
+   "note": "presentation fill: listed function color",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "color-mix(in srgb, red, blue)",
+   "accept": true,
+   "note": "presentation fill: listed function color-mix",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "matrix(1,0,0,1,0,0)",
+   "accept": true,
+   "note": "presentation fill: listed function matrix",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "translate(1px)",
+   "accept": true,
+   "note": "presentation fill: listed function translate",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "translateX(1px)",
+   "accept": true,
+   "note": "presentation fill: listed function translateX",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "TRANSLATEY(1px)",
+   "accept": true,
+   "note": "presentation fill: listed function TRANSLATEY",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "scale(2)",
+   "accept": true,
+   "note": "presentation fill: listed function scale",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "scaleX(2)",
+   "accept": true,
+   "note": "presentation fill: listed function scaleX",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "scaleY(2)",
+   "accept": true,
+   "note": "presentation fill: listed function scaleY",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "rotate(1deg)",
+   "accept": true,
+   "note": "presentation fill: listed function rotate",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "skew(1deg)",
+   "accept": true,
+   "note": "presentation fill: listed function skew",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "skewX(1deg)",
+   "accept": true,
+   "note": "presentation fill: listed function skewX",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "skewY(1deg)",
+   "accept": true,
+   "note": "presentation fill: listed function skewY",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "blur(1px)",
+   "accept": true,
+   "note": "presentation fill: listed function blur",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "brightness(2)",
+   "accept": true,
+   "note": "presentation fill: listed function brightness",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "contrast(2)",
+   "accept": true,
+   "note": "presentation fill: listed function contrast",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "drop-shadow(1px 1px 1px red)",
+   "accept": true,
+   "note": "presentation fill: listed function drop-shadow",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "grayscale(1)",
+   "accept": true,
+   "note": "presentation fill: listed function grayscale",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "hue-rotate(1deg)",
+   "accept": true,
+   "note": "presentation fill: listed function hue-rotate",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "invert(1)",
+   "accept": true,
+   "note": "presentation fill: listed function invert",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "opacity(0.5)",
+   "accept": true,
+   "note": "presentation fill: listed function opacity",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "saturate(2)",
+   "accept": true,
+   "note": "presentation fill: listed function saturate",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "sepia(1)",
+   "accept": true,
+   "note": "presentation fill: listed function sepia",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "calc(1px + 2px)",
+   "accept": true,
+   "note": "presentation fill: listed function calc",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "min(1px, 2px)",
+   "accept": true,
+   "note": "presentation fill: listed function min",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "max(1px, 2px)",
+   "accept": true,
+   "note": "presentation fill: listed function max",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "clamp(1px, 2px, 3px)",
+   "accept": true,
+   "note": "presentation fill: listed function clamp",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "calc((1px + 2px) * 2)",
+   "accept": true,
+   "note": "presentation fill: listed function calc",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "rgb(calc(1 + 1) 2 3)",
+   "accept": true,
+   "note": "presentation fill: listed function rgb",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "currentColor",
+   "accept": true,
+   "note": "presentation fill: listed function currentColor",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "image-set(url(#a) 1x)",
+   "accept": false,
+   "note": "presentation fill: image-set",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "-webkit-image-set(x 1x)",
+   "accept": false,
+   "note": "presentation fill: -webkit-image-set",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "image(x)",
+   "accept": false,
+   "note": "presentation fill: image",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "cross-fade(red, blue)",
+   "accept": false,
+   "note": "presentation fill: cross-fade",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "src(x)",
+   "accept": false,
+   "note": "presentation fill: src",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "element(#a)",
+   "accept": false,
+   "note": "presentation fill: element",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "paint(x)",
+   "accept": false,
+   "note": "presentation fill: paint",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "linear-gradient(red, blue)",
+   "accept": false,
+   "note": "presentation fill: a gradient",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "radial-gradient(red, blue)",
+   "accept": false,
+   "note": "presentation fill: a gradient",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "var(--x)",
+   "accept": false,
+   "note": "presentation fill: var",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "VAR(--x, red)",
+   "accept": false,
+   "note": "presentation fill: var in capitals",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "calc(var(--x) * 2)",
+   "accept": false,
+   "note": "presentation fill: var inside a listed function",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "env(x)",
+   "accept": false,
+   "note": "presentation fill: env",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "attr(x)",
+   "accept": false,
+   "note": "presentation fill: attr",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "--custom(x)",
+   "accept": false,
+   "note": "presentation fill: a custom function",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "IMAGE-SET(x 1x)",
+   "accept": false,
+   "note": "presentation fill: image-set in capitals",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "imagé-set(x)",
+   "accept": false,
+   "note": "presentation fill: a name with a non-ASCII letter",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "rgb2(1 2 3)",
+   "accept": false,
+   "note": "presentation fill: a name the list does not hold",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "url(#a) image(x)",
+   "accept": false,
+   "note": "presentation fill: an unlisted function after url(#name)",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "\\75 rl(/x)",
+   "accept": false,
+   "note": "presentation fill: url( spelled with an escape",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "u\\72 l(/x)",
+   "accept": false,
+   "note": "presentation fill: url( spelled with an escape inside",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "\\55RL(/x)",
+   "accept": false,
+   "note": "presentation fill: URL( spelled with an escape",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "\\69mage-set(x 1x)",
+   "accept": false,
+   "note": "presentation fill: image-set( spelled with an escape",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "\"red\"",
+   "accept": false,
+   "note": "presentation fill: a double quote",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "'red'",
+   "accept": false,
+   "note": "presentation fill: a single quote",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "fill",
+   "value": "red, 'x'",
+   "accept": false,
+   "note": "presentation fill: a quote after a value",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "rgb(1 2 3)",
+   "accept": true,
+   "note": "presentation mask: listed function rgb",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "RGBA(1,2,3,0.5)",
+   "accept": true,
+   "note": "presentation mask: listed function RGBA",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "hsl(1 50% 50%)",
+   "accept": true,
+   "note": "presentation mask: listed function hsl",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "hsla(1,50%,50%,0.5)",
+   "accept": true,
+   "note": "presentation mask: listed function hsla",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "hwb(1 10% 10%)",
+   "accept": true,
+   "note": "presentation mask: listed function hwb",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "lab(50 10 10)",
+   "accept": true,
+   "note": "presentation mask: listed function lab",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "lch(50 10 10)",
+   "accept": true,
+   "note": "presentation mask: listed function lch",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "oklab(0.5 0.1 0.1)",
+   "accept": true,
+   "note": "presentation mask: listed function oklab",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "oklch(0.5 0.1 10)",
+   "accept": true,
+   "note": "presentation mask: listed function oklch",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "color(srgb 1 0 0)",
+   "accept": true,
+   "note": "presentation mask: listed function color",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "color-mix(in srgb, red, blue)",
+   "accept": true,
+   "note": "presentation mask: listed function color-mix",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "matrix(1,0,0,1,0,0)",
+   "accept": true,
+   "note": "presentation mask: listed function matrix",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "translate(1px)",
+   "accept": true,
+   "note": "presentation mask: listed function translate",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "translateX(1px)",
+   "accept": true,
+   "note": "presentation mask: listed function translateX",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "TRANSLATEY(1px)",
+   "accept": true,
+   "note": "presentation mask: listed function TRANSLATEY",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "scale(2)",
+   "accept": true,
+   "note": "presentation mask: listed function scale",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "scaleX(2)",
+   "accept": true,
+   "note": "presentation mask: listed function scaleX",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "scaleY(2)",
+   "accept": true,
+   "note": "presentation mask: listed function scaleY",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "rotate(1deg)",
+   "accept": true,
+   "note": "presentation mask: listed function rotate",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "skew(1deg)",
+   "accept": true,
+   "note": "presentation mask: listed function skew",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "skewX(1deg)",
+   "accept": true,
+   "note": "presentation mask: listed function skewX",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "skewY(1deg)",
+   "accept": true,
+   "note": "presentation mask: listed function skewY",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "blur(1px)",
+   "accept": true,
+   "note": "presentation mask: listed function blur",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "brightness(2)",
+   "accept": true,
+   "note": "presentation mask: listed function brightness",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "contrast(2)",
+   "accept": true,
+   "note": "presentation mask: listed function contrast",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "drop-shadow(1px 1px 1px red)",
+   "accept": true,
+   "note": "presentation mask: listed function drop-shadow",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "grayscale(1)",
+   "accept": true,
+   "note": "presentation mask: listed function grayscale",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "hue-rotate(1deg)",
+   "accept": true,
+   "note": "presentation mask: listed function hue-rotate",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "invert(1)",
+   "accept": true,
+   "note": "presentation mask: listed function invert",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "opacity(0.5)",
+   "accept": true,
+   "note": "presentation mask: listed function opacity",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "saturate(2)",
+   "accept": true,
+   "note": "presentation mask: listed function saturate",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "sepia(1)",
+   "accept": true,
+   "note": "presentation mask: listed function sepia",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "calc(1px + 2px)",
+   "accept": true,
+   "note": "presentation mask: listed function calc",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "min(1px, 2px)",
+   "accept": true,
+   "note": "presentation mask: listed function min",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "max(1px, 2px)",
+   "accept": true,
+   "note": "presentation mask: listed function max",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "clamp(1px, 2px, 3px)",
+   "accept": true,
+   "note": "presentation mask: listed function clamp",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "calc((1px + 2px) * 2)",
+   "accept": true,
+   "note": "presentation mask: listed function calc",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "rgb(calc(1 + 1) 2 3)",
+   "accept": true,
+   "note": "presentation mask: listed function rgb",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "currentColor",
+   "accept": true,
+   "note": "presentation mask: listed function currentColor",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "image-set(url(#a) 1x)",
+   "accept": false,
+   "note": "presentation mask: image-set",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "-webkit-image-set(x 1x)",
+   "accept": false,
+   "note": "presentation mask: -webkit-image-set",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "image(x)",
+   "accept": false,
+   "note": "presentation mask: image",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "cross-fade(red, blue)",
+   "accept": false,
+   "note": "presentation mask: cross-fade",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "src(x)",
+   "accept": false,
+   "note": "presentation mask: src",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "element(#a)",
+   "accept": false,
+   "note": "presentation mask: element",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "paint(x)",
+   "accept": false,
+   "note": "presentation mask: paint",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "linear-gradient(red, blue)",
+   "accept": false,
+   "note": "presentation mask: a gradient",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "radial-gradient(red, blue)",
+   "accept": false,
+   "note": "presentation mask: a gradient",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "var(--x)",
+   "accept": false,
+   "note": "presentation mask: var",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "VAR(--x, red)",
+   "accept": false,
+   "note": "presentation mask: var in capitals",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "calc(var(--x) * 2)",
+   "accept": false,
+   "note": "presentation mask: var inside a listed function",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "env(x)",
+   "accept": false,
+   "note": "presentation mask: env",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "attr(x)",
+   "accept": false,
+   "note": "presentation mask: attr",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "--custom(x)",
+   "accept": false,
+   "note": "presentation mask: a custom function",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "IMAGE-SET(x 1x)",
+   "accept": false,
+   "note": "presentation mask: image-set in capitals",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "imagé-set(x)",
+   "accept": false,
+   "note": "presentation mask: a name with a non-ASCII letter",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "rgb2(1 2 3)",
+   "accept": false,
+   "note": "presentation mask: a name the list does not hold",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "url(#a) image(x)",
+   "accept": false,
+   "note": "presentation mask: an unlisted function after url(#name)",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "\\75 rl(/x)",
+   "accept": false,
+   "note": "presentation mask: url( spelled with an escape",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "u\\72 l(/x)",
+   "accept": false,
+   "note": "presentation mask: url( spelled with an escape inside",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "\\55RL(/x)",
+   "accept": false,
+   "note": "presentation mask: URL( spelled with an escape",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "\\69mage-set(x 1x)",
+   "accept": false,
+   "note": "presentation mask: image-set( spelled with an escape",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "\"red\"",
+   "accept": false,
+   "note": "presentation mask: a double quote",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "'red'",
+   "accept": false,
+   "note": "presentation mask: a single quote",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "mask",
+   "value": "red, 'x'",
+   "accept": false,
+   "note": "presentation mask: a quote after a value",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "rgb(1 2 3)",
+   "accept": true,
+   "note": "presentation clip-path: listed function rgb",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "RGBA(1,2,3,0.5)",
+   "accept": true,
+   "note": "presentation clip-path: listed function RGBA",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "hsl(1 50% 50%)",
+   "accept": true,
+   "note": "presentation clip-path: listed function hsl",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "hsla(1,50%,50%,0.5)",
+   "accept": true,
+   "note": "presentation clip-path: listed function hsla",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "hwb(1 10% 10%)",
+   "accept": true,
+   "note": "presentation clip-path: listed function hwb",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "lab(50 10 10)",
+   "accept": true,
+   "note": "presentation clip-path: listed function lab",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "lch(50 10 10)",
+   "accept": true,
+   "note": "presentation clip-path: listed function lch",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "oklab(0.5 0.1 0.1)",
+   "accept": true,
+   "note": "presentation clip-path: listed function oklab",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "oklch(0.5 0.1 10)",
+   "accept": true,
+   "note": "presentation clip-path: listed function oklch",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "color(srgb 1 0 0)",
+   "accept": true,
+   "note": "presentation clip-path: listed function color",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "color-mix(in srgb, red, blue)",
+   "accept": true,
+   "note": "presentation clip-path: listed function color-mix",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "matrix(1,0,0,1,0,0)",
+   "accept": true,
+   "note": "presentation clip-path: listed function matrix",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "translate(1px)",
+   "accept": true,
+   "note": "presentation clip-path: listed function translate",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "translateX(1px)",
+   "accept": true,
+   "note": "presentation clip-path: listed function translateX",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "TRANSLATEY(1px)",
+   "accept": true,
+   "note": "presentation clip-path: listed function TRANSLATEY",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "scale(2)",
+   "accept": true,
+   "note": "presentation clip-path: listed function scale",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "scaleX(2)",
+   "accept": true,
+   "note": "presentation clip-path: listed function scaleX",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "scaleY(2)",
+   "accept": true,
+   "note": "presentation clip-path: listed function scaleY",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "rotate(1deg)",
+   "accept": true,
+   "note": "presentation clip-path: listed function rotate",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "skew(1deg)",
+   "accept": true,
+   "note": "presentation clip-path: listed function skew",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "skewX(1deg)",
+   "accept": true,
+   "note": "presentation clip-path: listed function skewX",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "skewY(1deg)",
+   "accept": true,
+   "note": "presentation clip-path: listed function skewY",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "blur(1px)",
+   "accept": true,
+   "note": "presentation clip-path: listed function blur",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "brightness(2)",
+   "accept": true,
+   "note": "presentation clip-path: listed function brightness",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "contrast(2)",
+   "accept": true,
+   "note": "presentation clip-path: listed function contrast",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "drop-shadow(1px 1px 1px red)",
+   "accept": true,
+   "note": "presentation clip-path: listed function drop-shadow",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "grayscale(1)",
+   "accept": true,
+   "note": "presentation clip-path: listed function grayscale",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "hue-rotate(1deg)",
+   "accept": true,
+   "note": "presentation clip-path: listed function hue-rotate",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "invert(1)",
+   "accept": true,
+   "note": "presentation clip-path: listed function invert",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "opacity(0.5)",
+   "accept": true,
+   "note": "presentation clip-path: listed function opacity",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "saturate(2)",
+   "accept": true,
+   "note": "presentation clip-path: listed function saturate",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "sepia(1)",
+   "accept": true,
+   "note": "presentation clip-path: listed function sepia",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "calc(1px + 2px)",
+   "accept": true,
+   "note": "presentation clip-path: listed function calc",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "min(1px, 2px)",
+   "accept": true,
+   "note": "presentation clip-path: listed function min",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "max(1px, 2px)",
+   "accept": true,
+   "note": "presentation clip-path: listed function max",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "clamp(1px, 2px, 3px)",
+   "accept": true,
+   "note": "presentation clip-path: listed function clamp",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "calc((1px + 2px) * 2)",
+   "accept": true,
+   "note": "presentation clip-path: listed function calc",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "rgb(calc(1 + 1) 2 3)",
+   "accept": true,
+   "note": "presentation clip-path: listed function rgb",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "currentColor",
+   "accept": true,
+   "note": "presentation clip-path: listed function currentColor",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "image-set(url(#a) 1x)",
+   "accept": false,
+   "note": "presentation clip-path: image-set",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "-webkit-image-set(x 1x)",
+   "accept": false,
+   "note": "presentation clip-path: -webkit-image-set",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "image(x)",
+   "accept": false,
+   "note": "presentation clip-path: image",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "cross-fade(red, blue)",
+   "accept": false,
+   "note": "presentation clip-path: cross-fade",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "src(x)",
+   "accept": false,
+   "note": "presentation clip-path: src",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "element(#a)",
+   "accept": false,
+   "note": "presentation clip-path: element",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "paint(x)",
+   "accept": false,
+   "note": "presentation clip-path: paint",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "linear-gradient(red, blue)",
+   "accept": false,
+   "note": "presentation clip-path: a gradient",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "radial-gradient(red, blue)",
+   "accept": false,
+   "note": "presentation clip-path: a gradient",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "var(--x)",
+   "accept": false,
+   "note": "presentation clip-path: var",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "VAR(--x, red)",
+   "accept": false,
+   "note": "presentation clip-path: var in capitals",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "calc(var(--x) * 2)",
+   "accept": false,
+   "note": "presentation clip-path: var inside a listed function",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "env(x)",
+   "accept": false,
+   "note": "presentation clip-path: env",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "attr(x)",
+   "accept": false,
+   "note": "presentation clip-path: attr",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "--custom(x)",
+   "accept": false,
+   "note": "presentation clip-path: a custom function",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "IMAGE-SET(x 1x)",
+   "accept": false,
+   "note": "presentation clip-path: image-set in capitals",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "imagé-set(x)",
+   "accept": false,
+   "note": "presentation clip-path: a name with a non-ASCII letter",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "rgb2(1 2 3)",
+   "accept": false,
+   "note": "presentation clip-path: a name the list does not hold",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "url(#a) image(x)",
+   "accept": false,
+   "note": "presentation clip-path: an unlisted function after url(#name)",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "\\75 rl(/x)",
+   "accept": false,
+   "note": "presentation clip-path: url( spelled with an escape",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "u\\72 l(/x)",
+   "accept": false,
+   "note": "presentation clip-path: url( spelled with an escape inside",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "\\55RL(/x)",
+   "accept": false,
+   "note": "presentation clip-path: URL( spelled with an escape",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "\\69mage-set(x 1x)",
+   "accept": false,
+   "note": "presentation clip-path: image-set( spelled with an escape",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "\"red\"",
+   "accept": false,
+   "note": "presentation clip-path: a double quote",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "'red'",
+   "accept": false,
+   "note": "presentation clip-path: a single quote",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "clip-path",
+   "value": "red, 'x'",
+   "accept": false,
+   "note": "presentation clip-path: a quote after a value",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "transform",
+   "value": "rgb(1 2 3)",
+   "accept": true,
+   "note": "presentation transform: listed function rgb",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "transform",
+   "value": "RGBA(1,2,3,0.5)",
+   "accept": true,
+   "note": "presentation transform: listed function RGBA",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "transform",
+   "value": "hsl(1 50% 50%)",
+   "accept": true,
+   "note": "presentation transform: listed function hsl",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "transform",
+   "value": "hsla(1,50%,50%,0.5)",
+   "accept": true,
+   "note": "presentation transform: listed function hsla",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "transform",
+   "value": "hwb(1 10% 10%)",
+   "accept": true,
+   "note": "presentation transform: listed function hwb",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "transform",
+   "value": "lab(50 10 10)",
+   "accept": true,
+   "note": "presentation transform: listed function lab",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "transform",
+   "value": "lch(50 10 10)",
+   "accept": true,
+   "note": "presentation transform: listed function lch",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "transform",
+   "value": "oklab(0.5 0.1 0.1)",
+   "accept": true,
+   "note": "presentation transform: listed function oklab",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "transform",
+   "value": "oklch(0.5 0.1 10)",
+   "accept": true,
+   "note": "presentation transform: listed function oklch",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "transform",
+   "value": "color(srgb 1 0 0)",
+   "accept": true,
+   "note": "presentation transform: listed function color",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "transform",
+   "value": "color-mix(in srgb, red, blue)",
+   "accept": true,
+   "note": "presentation transform: listed function color-mix",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "transform",
+   "value": "matrix(1,0,0,1,0,0)",
+   "accept": true,
+   "note": "presentation transform: listed function matrix",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "transform",
+   "value": "translate(1px)",
+   "accept": true,
+   "note": "presentation transform: listed function translate",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "transform",
+   "value": "translateX(1px)",
+   "accept": true,
+   "note": "presentation transform: listed function translateX",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "transform",
+   "value": "TRANSLATEY(1px)",
+   "accept": true,
+   "note": "presentation transform: listed function TRANSLATEY",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "transform",
+   "value": "scale(2)",
+   "accept": true,
+   "note": "presentation transform: listed function scale",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "transform",
+   "value": "scaleX(2)",
+   "accept": true,
+   "note": "presentation transform: listed function scaleX",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "transform",
+   "value": "scaleY(2)",
+   "accept": true,
+   "note": "presentation transform: listed function scaleY",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "transform",
+   "value": "rotate(1deg)",
+   "accept": true,
+   "note": "presentation transform: listed function rotate",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "transform",
+   "value": "skew(1deg)",
+   "accept": true,
+   "note": "presentation transform: listed function skew",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "transform",
+   "value": "skewX(1deg)",
+   "accept": true,
+   "note": "presentation transform: listed function skewX",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "transform",
+   "value": "skewY(1deg)",
+   "accept": true,
+   "note": "presentation transform: listed function skewY",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "transform",
+   "value": "blur(1px)",
+   "accept": true,
+   "note": "presentation transform: listed function blur",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "transform",
+   "value": "brightness(2)",
+   "accept": true,
+   "note": "presentation transform: listed function brightness",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "transform",
+   "value": "contrast(2)",
+   "accept": true,
+   "note": "presentation transform: listed function contrast",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "transform",
+   "value": "drop-shadow(1px 1px 1px red)",
+   "accept": true,
+   "note": "presentation transform: listed function drop-shadow",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "transform",
+   "value": "grayscale(1)",
+   "accept": true,
+   "note": "presentation transform: listed function grayscale",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "transform",
+   "value": "hue-rotate(1deg)",
+   "accept": true,
+   "note": "presentation transform: listed function hue-rotate",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "transform",
+   "value": "invert(1)",
+   "accept": true,
+   "note": "presentation transform: listed function invert",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "transform",
+   "value": "opacity(0.5)",
+   "accept": true,
+   "note": "presentation transform: listed function opacity",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "transform",
+   "value": "saturate(2)",
+   "accept": true,
+   "note": "presentation transform: listed function saturate",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "transform",
+   "value": "sepia(1)",
+   "accept": true,
+   "note": "presentation transform: listed function sepia",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "transform",
+   "value": "calc(1px + 2px)",
+   "accept": true,
+   "note": "presentation transform: listed function calc",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "transform",
+   "value": "min(1px, 2px)",
+   "accept": true,
+   "note": "presentation transform: listed function min",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "transform",
+   "value": "max(1px, 2px)",
+   "accept": true,
+   "note": "presentation transform: listed function max",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "transform",
+   "value": "clamp(1px, 2px, 3px)",
+   "accept": true,
+   "note": "presentation transform: listed function clamp",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "transform",
+   "value": "calc((1px + 2px) * 2)",
+   "accept": true,
+   "note": "presentation transform: listed function calc",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "transform",
+   "value": "rgb(calc(1 + 1) 2 3)",
+   "accept": true,
+   "note": "presentation transform: listed function rgb",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "transform",
+   "value": "currentColor",
+   "accept": true,
+   "note": "presentation transform: listed function currentColor",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "transform",
+   "value": "image-set(url(#a) 1x)",
+   "accept": false,
+   "note": "presentation transform: image-set",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "transform",
+   "value": "-webkit-image-set(x 1x)",
+   "accept": false,
+   "note": "presentation transform: -webkit-image-set",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "transform",
+   "value": "image(x)",
+   "accept": false,
+   "note": "presentation transform: image",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "transform",
+   "value": "cross-fade(red, blue)",
+   "accept": false,
+   "note": "presentation transform: cross-fade",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "transform",
+   "value": "src(x)",
+   "accept": false,
+   "note": "presentation transform: src",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "transform",
+   "value": "element(#a)",
+   "accept": false,
+   "note": "presentation transform: element",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "transform",
+   "value": "paint(x)",
+   "accept": false,
+   "note": "presentation transform: paint",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "transform",
+   "value": "linear-gradient(red, blue)",
+   "accept": false,
+   "note": "presentation transform: a gradient",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "transform",
+   "value": "radial-gradient(red, blue)",
+   "accept": false,
+   "note": "presentation transform: a gradient",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "transform",
+   "value": "var(--x)",
+   "accept": false,
+   "note": "presentation transform: var",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "transform",
+   "value": "VAR(--x, red)",
+   "accept": false,
+   "note": "presentation transform: var in capitals",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "transform",
+   "value": "calc(var(--x) * 2)",
+   "accept": false,
+   "note": "presentation transform: var inside a listed function",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "transform",
+   "value": "env(x)",
+   "accept": false,
+   "note": "presentation transform: env",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "transform",
+   "value": "attr(x)",
+   "accept": false,
+   "note": "presentation transform: attr",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "transform",
+   "value": "--custom(x)",
+   "accept": false,
+   "note": "presentation transform: a custom function",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "transform",
+   "value": "IMAGE-SET(x 1x)",
+   "accept": false,
+   "note": "presentation transform: image-set in capitals",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "transform",
+   "value": "imagé-set(x)",
+   "accept": false,
+   "note": "presentation transform: a name with a non-ASCII letter",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "transform",
+   "value": "rgb2(1 2 3)",
+   "accept": false,
+   "note": "presentation transform: a name the list does not hold",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "transform",
+   "value": "url(#a) image(x)",
+   "accept": false,
+   "note": "presentation transform: an unlisted function after url(#name)",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "transform",
+   "value": "\\75 rl(/x)",
+   "accept": false,
+   "note": "presentation transform: url( spelled with an escape",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "transform",
+   "value": "u\\72 l(/x)",
+   "accept": false,
+   "note": "presentation transform: url( spelled with an escape inside",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "transform",
+   "value": "\\55RL(/x)",
+   "accept": false,
+   "note": "presentation transform: URL( spelled with an escape",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "transform",
+   "value": "\\69mage-set(x 1x)",
+   "accept": false,
+   "note": "presentation transform: image-set( spelled with an escape",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "transform",
+   "value": "\"red\"",
+   "accept": false,
+   "note": "presentation transform: a double quote",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "transform",
+   "value": "'red'",
+   "accept": false,
+   "note": "presentation transform: a single quote",
+   "group": "functions"
+  },
+  {
+   "element": "rect",
+   "svg": true,
+   "name": "transform",
+   "value": "red, 'x'",
+   "accept": false,
+   "note": "presentation transform: a quote after a value",
+   "group": "functions"
+  },
+  {
+   "element": "button",
+   "svg": false,
+   "name": "form",
+   "value": "case-form",
+   "accept": false,
+   "note": "refused name: form on button"
+  },
+  {
+   "element": "fieldset",
+   "svg": false,
+   "name": "form",
+   "value": "case-form",
+   "accept": false,
+   "note": "refused name: form on fieldset"
+  },
+  {
+   "element": "input",
+   "svg": false,
+   "name": "form",
+   "value": "case-form",
+   "accept": false,
+   "note": "refused name: form on input"
+  },
+  {
+   "element": "label",
+   "svg": false,
+   "name": "form",
+   "value": "case-form",
+   "accept": false,
+   "note": "refused name: form on label"
+  },
+  {
+   "element": "output",
+   "svg": false,
+   "name": "form",
+   "value": "case-form",
+   "accept": false,
+   "note": "refused name: form on output"
+  },
+  {
+   "element": "select",
+   "svg": false,
+   "name": "form",
+   "value": "case-form",
+   "accept": false,
+   "note": "refused name: form on select"
+  },
+  {
+   "element": "textarea",
+   "svg": false,
+   "name": "form",
+   "value": "case-form",
+   "accept": false,
+   "note": "refused name: form on textarea"
+  },
+  {
+   "element": "use",
+   "svg": true,
+   "name": "href",
+   "value": "/sprite.svg#icon",
+   "accept": true,
+   "note": "svg use href, the URL rule: a path with a fragment",
+   "group": "svg-href"
+  },
+  {
+   "element": "use",
+   "svg": true,
+   "name": "href",
+   "value": "https://cdn.example/sprite.svg#icon",
+   "accept": true,
+   "note": "svg use href, the URL rule: https with a fragment",
+   "group": "svg-href"
+  },
+  {
+   "element": "use",
+   "svg": true,
+   "name": "href",
+   "value": "http://cdn.example/sprite.svg#icon",
+   "accept": true,
+   "note": "svg use href, the URL rule: http with a fragment",
+   "group": "svg-href"
+  },
+  {
+   "element": "use",
+   "svg": true,
+   "name": "href",
+   "value": "#icon",
+   "accept": true,
+   "note": "svg use href, the URL rule: a fragment",
+   "group": "svg-href"
+  },
+  {
+   "element": "use",
+   "svg": true,
+   "name": "href",
+   "value": "data:image/svg+xml,%3Csvg%3E%3C/svg%3E#icon",
+   "accept": false,
+   "note": "svg use href, the URL rule: data",
+   "group": "svg-href"
+  },
+  {
+   "element": "use",
+   "svg": true,
+   "name": "href",
+   "value": "javascript:alert(1)",
+   "accept": false,
+   "note": "svg use href, the URL rule: javascript",
+   "group": "svg-href"
+  },
+  {
+   "element": "linearGradient",
+   "svg": true,
+   "name": "href",
+   "value": "/sprite.svg#icon",
+   "accept": true,
+   "note": "svg linearGradient href, the URL rule: a path with a fragment",
+   "group": "svg-href"
+  },
+  {
+   "element": "linearGradient",
+   "svg": true,
+   "name": "href",
+   "value": "https://cdn.example/sprite.svg#icon",
+   "accept": true,
+   "note": "svg linearGradient href, the URL rule: https with a fragment",
+   "group": "svg-href"
+  },
+  {
+   "element": "linearGradient",
+   "svg": true,
+   "name": "href",
+   "value": "http://cdn.example/sprite.svg#icon",
+   "accept": true,
+   "note": "svg linearGradient href, the URL rule: http with a fragment",
+   "group": "svg-href"
+  },
+  {
+   "element": "linearGradient",
+   "svg": true,
+   "name": "href",
+   "value": "#icon",
+   "accept": true,
+   "note": "svg linearGradient href, the URL rule: a fragment",
+   "group": "svg-href"
+  },
+  {
+   "element": "linearGradient",
+   "svg": true,
+   "name": "href",
+   "value": "data:image/svg+xml,%3Csvg%3E%3C/svg%3E#icon",
+   "accept": false,
+   "note": "svg linearGradient href, the URL rule: data",
+   "group": "svg-href"
+  },
+  {
+   "element": "linearGradient",
+   "svg": true,
+   "name": "href",
+   "value": "javascript:alert(1)",
+   "accept": false,
+   "note": "svg linearGradient href, the URL rule: javascript",
+   "group": "svg-href"
+  }
+ ]
+}

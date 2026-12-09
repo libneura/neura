@@ -380,6 +380,111 @@ let EngineTests = module (
         test.assert(test.assert_ok<duration.Duration>(earliest.remaining(clock)).equals(duration.Min));
     };
 
+    // Answers every call with one fixed response.
+    let Fixed = class implements services.Service<calls.WireRequest, calls.WireResponse> (
+        last answer: calls.WireResponse;
+
+        export let init = func(wire: calls.WireResponse) {
+            answer = wire;
+        };
+
+        export let call = func(request: calls.WireRequest) -> result.Result<calls.WireResponse> =>
+            result.Result<calls.WireResponse>.Ok(answer);
+    );
+
+    // A body within one message's frame limit made of many small gzip frames, each inflating to the whole message
+    // limit; `bad_second` makes the second frame invalid gzip, which only decompressing it would notice.
+    let gzip_body = func(limit: int, bad_second: bool) -> uint8[list] {
+        last zeros: uint8[list] = new;
+        for (let i = 0; i < limit; i++) {
+            zeros.append(0);
+        }
+        last packed = test.assert_ok<uint8[list]>(framing.compress(framing.Compression.Gzip, zeros));
+        last body: uint8[list] = new;
+        while (body.length + packed.length + 5 <= limit + 5) {
+            framing.append_frame(body, framing.CompressedFlag,
+                if (bad_second && body.length > 0) bytes_of("1f8b0800") else packed);
+        }
+        return body;
+    };
+
+    let gzip_response = func(body: uint8[list], status: string) -> calls.WireResponse {
+        last headers: (string, string)[list] = new;
+        headers.append(("content-type", "application/grpc"));
+        headers.append(("grpc-encoding", "gzip"));
+        last trailers: (string, string)[list] = new;
+        trailers.append(("grpc-status", status));
+        return new calls.WireResponse(200, headers, body, trailers);
+    };
+
+    let gzip_request = func(path: calls.MethodPath, body: uint8[list]) -> calls.WireRequest {
+        last headers: (string, string)[list] = new;
+        headers.append((":path", path.to_string()));
+        headers.append(("content-type", "application/grpc"));
+        headers.append(("grpc-encoding", "gzip"));
+        return new calls.WireRequest(headers, body);
+    };
+
+    // Messages of a whole body are held at once, so together they decompress to at most the whole-body limit
+    // (by default the largest body, the message limit + 5); a unary call refuses a second message before
+    // decompressing it. Each case ends with a status, never with every frame inflated.
+    export let test_whole_body_decompression_limit = func {
+        last body = gzip_body(1000, false);
+        last wire = gzip_response(body, "0");
+        test.assert_equal<int>(8, code_of(test.assert_err<calls.RpcResponse>(calls.decode_response(wire, 1000))));
+        last roomy = test.assert_ok<calls.RpcResponse>(calls.decode_response(wire, 1000, 1000000));
+        test.assert(roomy.messages.length > 20);
+        test.assert_equal<int>(1000, roomy.messages[0].length);
+        test.assert_equal<int>(8, code_of(test.assert_err<calls.RpcResponse>(calls.decode_response(wire, 1000, 2500))));
+        // One message within the total.
+        last one: uint8[list] = new;
+        for (let i = 0; i < 5 + (body[4] as int); i++) {
+            one.append(body[i]);
+        }
+        test.assert_equal<int>(1, test.assert_ok<calls.RpcResponse>(calls.decode_response(gzip_response(one, "0"),
+            1000)).messages.length);
+        // Unary: the second frame is not valid gzip, so a decoder that inflated it would fail with INTERNAL.
+        last bad = gzip_body(1000, true);
+        last channel = new grpc.GrpcChannel("example.test", "http", "proto", new Fixed(gzip_response(bad, "0")), 1000);
+        test.assert_equal<int>(12, code_of(test.assert_err<uint8[list]>(channel.unary(echo_path(), new, meta.empty(),
+            no_timeout()))));
+        test.assert_equal<int>(13, code_of(test.assert_err<uint8[list][list]>(channel.stream(echo_path(), new,
+            meta.empty(), no_timeout()))));
+        // A failed status with too many messages is that status.
+        last failed = new grpc.GrpcChannel("example.test", "http", "proto", new Fixed(gzip_response(bad, "7")), 1000);
+        test.assert_equal<int>(7, code_of(test.assert_err<uint8[list]>(failed.unary(echo_path(), new, meta.empty(),
+            no_timeout()))));
+        // The server side: a stream method's whole body against the total, a unary method's second message.
+        last server = make_server();
+        last streamed = server.handle(gzip_request(new calls.MethodPath("test.v1.Echo", "Twice"), body));
+        test.assert_equal_string("8", test.assert_some<string>(status_header(streamed)));
+        last unary = server.handle(gzip_request(echo_path(), bad));
+        test.assert_equal_string("12", test.assert_some<string>(status_header(unary)));
+        last roomy_server = new grpc.GrpcServer(1000, 1000000);
+        roomy_server.add_streaming(new calls.MethodPath("test.v1.Echo", "Count"), new grpc.FunctionStreamHandler(
+            func(stream: grpc.ServerStream) -> result.Result<unit.Unit> {
+                stream.trailers.add_raw("x-count", stream.request.messages.length.to_string());
+                return result.Result<unit.Unit>.Ok(unit.Unit.Value);
+            }));
+        last counted = roomy_server.handle(gzip_request(new calls.MethodPath("test.v1.Echo", "Count"), body));
+        test.assert_equal_string("0", test.assert_some<string>(status_header(counted)));
+    };
+
+    // The grpc-status of a response, from the trailers or, for Trailers-Only, the headers.
+    let status_header = func(wire: calls.WireResponse) -> optional.Optional<string> {
+        for (let pair in wire.trailers) {
+            if (pair[0] == "grpc-status") {
+                return optional.Optional<string>.Some(pair[1]);
+            }
+        }
+        for (let pair in wire.headers) {
+            if (pair[0] == "grpc-status") {
+                return optional.Optional<string>.Some(pair[1]);
+            }
+        }
+        return optional.Optional<string>.None;
+    };
+
     export let test_deadline_over_channel = func {
         last clock = fixed_clock.of(instant.of_epoch_seconds(0, 0));
         last channel = channel_to(make_server());

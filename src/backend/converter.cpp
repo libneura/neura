@@ -580,8 +580,8 @@ private:
 
     // Members by owner and name, in symbol order; a name can repeat (member_for).
     std::multimap<std::pair<SymbolId, std::string>, SymbolId> members_;
-    // The other alternatives of each overload group, by its first one: the
-    // alternatives of a class's `convert` implement one Convertible<T> each.
+    // The other alternatives of a class's `convert`, by its first one: they
+    // implement one Convertible<T> each.
     std::map<SymbolId, std::vector<SymbolId>> alternatives_;
     std::map<SymbolId, std::vector<SymbolId>> constructors_;
     std::map<SymbolId, const std::vector<IrNode>*> bodies_;
@@ -1288,7 +1288,8 @@ void Converter::index_program() {
             members_.emplace(std::make_pair(item.owner, item.name), id);
         }
         if (item.kind == SymbolKind::Function && item.overload_group != no_symbol &&
-            item.overload_group < program_.symbols.size() && item.name != symbol(item.overload_group).name)
+            item.overload_group < program_.symbols.size() && item.overrides != no_symbol &&
+            symbol(item.overload_group).name == "convert" && item.name != symbol(item.overload_group).name)
             alternatives_[item.overload_group].push_back(id);
         if (item.kind == SymbolKind::Function && item.name == "init" && item.has_body &&
             item.owner != no_symbol && symbol(item.owner).kind == SymbolKind::Class) {

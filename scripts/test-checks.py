@@ -1269,6 +1269,14 @@ def migrate_reading() -> None:
          str(["int[list]", "(int, string)[list]", "Map<string, int[list]>[list]", "T[][list]", "int[list]", None,
               None, "f.Box<T>[list]"]))
 
+    # A `[list]` inside typeof(...) is found by lowering only once the rest
+    # of the file checks, so a file that keeps one after the fix is listed.
+    late = re.compile(module.CATEGORIES["list-type"].late[0])
+    same("migrate: the list suffix inside typeof", str([bool(late.search(text)) for text in (
+        "let a = typeof(int[list]).name;", "typeof( Box<int>[list] )", "typeof(List<int>)",
+        "let a: int[list] = typeof(x);", "typeof(x);\nlet b: int[list];")]),
+         str([True, True, False, False, False]))
+
     # list-suffix-text.py rewrites `[list]` in text the compiler does not
     # read: `->` is an arrow, and a suffix with no element is left alone, so
     # every line ends (a function type in parentheses once looped).

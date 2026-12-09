@@ -106,6 +106,12 @@ class Category:
     # old printed form, its replacement), applied line by line to a UI
     # expectation. None when the messages do not change.
     printed: tuple[str, str] | None = None
+    # A retired form that the compiler finds only once the rest of the file
+    # checks: (its pattern, what it is). A file that still holds it after
+    # the fix, or whose dry run stops at an error of another code while it
+    # holds it, needs a second run after its other errors are fixed, or a
+    # hand.
+    late: tuple[str, str] | None = None
 
 
 HISTORY = ("CHANGELOG.md", "docs/design/*030.md", "docs/design/*031.md")
@@ -366,6 +372,9 @@ CATEGORIES = {
         # From the element type, where `List<` is written, to the last
         # `[list]`: a name with its type arguments, or a parenthesized type.
         spelling=r"(?:[A-Za-z_][\w.]*(?:<[^;{}\n]*?>)?|\([^;{}\n]*?\))(?:\s*\[\s*(?:list)?\s*\])*\s*\[\s*list\s*\]",
+        # `typeof(int[list])` is an index expression to the parser, so
+        # lowering reports it, after the file's other errors (E0297.md).
+        late=(r"\btypeof\s*\([^;\n]*\[\s*list\s*\]", "a '[list]' inside typeof(...)"),
     ),
 }
 
@@ -915,8 +924,11 @@ def main() -> int:
     report = Report()
 
     library = [path for path in files if path.startswith("stdlib/") and path.endswith(".nra")]
+    # Each file's last report, for the category's late form.
+    reports: dict[str, str] = {}
     for path in library:
         _, found, changed, base = fix_file(neura, path, codes, options.dry_run, library=True)
+        reports[path] = found
         report.read(path, found, base)
         if changed:
             report.changed.add(path)
@@ -928,11 +940,25 @@ def main() -> int:
         with concurrent.futures.ThreadPoolExecutor(max_workers=options.jobs) as pool:
             for path, found, changed, base in pool.map(
                     lambda path: fix_file(neura, path, codes, options.dry_run, library=False), programs):
+                reports[path] = found
                 report.read(path, found, base)
                 if changed:
                     report.changed.add(path)
         if report.changed == before:
             break
+
+    if category.late:
+        late, what = category.late
+        for path in library + programs:
+            text = (ROOT / path).read_text(encoding="utf-8")
+            found = re.search(late, text)
+            # A dry run edits nothing, and a check whose rounds reach no
+            # error of another code also fixes the late form.
+            if found is None or (options.dry_run and not records(reports.get(path, ""), "error")):
+                continue
+            line = text.count("\n", 0, found.start()) + 1
+            report.hands.append(f"{path}:{line}: {what} remains after the fix, which reaches it only once the "
+                                f"file's other errors are fixed: fix them and run the category again, or edit it")
 
     for path in files:
         if path.startswith("tests/") and Path(path).suffix in EMBEDDED:

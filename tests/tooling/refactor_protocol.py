@@ -128,6 +128,15 @@ class RefactorTests(unittest.TestCase):
         updated = self.assert_compiles_after(source, action)
         self.assertIn('export const read = func() -> int', updated)
 
+    def test_implement_interface_closes_in_a_singleton(self):
+        # A singleton is never extended, so its methods are closed (E0582).
+        source = ('let Reader = interface (\n    export let read = func() -> int;\n);\n'
+                  'const Memory = singleton implements Reader (\n);\n')
+        actions = self.actions(source, 'Memory', 'refactor.rewrite')
+        action = next(item for item in actions if item['title'].startswith('Implement interface'))
+        updated = self.assert_compiles_after(source, action)
+        self.assertIn('export const read = func() -> int', updated)
+
     def test_implement_missing_interface(self):
         source = ('let Reader = interface (\n    export let read = func() -> int;\n);\n'
                   'let Memory = class implements Reader (\n);\n')

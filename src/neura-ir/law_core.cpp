@@ -4,6 +4,7 @@
 #include "attributes.hpp"
 #include "class_hooks.hpp"
 #include "nominal.hpp"
+#include "optional_layout.hpp"
 #include "purity.hpp"
 #include "tags.hpp"
 
@@ -569,7 +570,15 @@ struct LawCheckSession::Checker {
                 proposition.binder = term.index;
                 if (term.symbol != no_symbol) {
                     const auto& binding = session.symbol(term.symbol, term.span);
-                    if (binding.kind != SymbolKind::Parameter || binding.type != term.type ||
+                    // A `for?` binder is the C? of its class in the law's code.
+                    auto optional = library_optional_payload(session.program, binding.type.symbol);
+                    if (!optional && binding.type.arguments.size() == 1 &&
+                        is_library_optional(session.program, binding.type.symbol))
+                        optional = binding.type.arguments.front();
+                    const bool typed = binding.type == term.type ||
+                                       (term.kind == Term::NullableForall && binding.type.kind == TypeKind::Enum &&
+                                        optional && *optional == term.type);
+                    if (binding.kind != SymbolKind::Parameter || !typed ||
                         session.symbol(binding.owner, term.span).kind != SymbolKind::Law)
                         ill_typed(term.span, "invalid law quantifier name");
                     proposition.binder_symbol = term.symbol;

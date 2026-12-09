@@ -41,5 +41,7 @@ struct PresentReads {
 };
 
 PresentReads proved_present_reads(std::span<const Parameter> parameters, std::span<const Statement> body);
+// The same for one expression, with the parameters in scope (a law's claim).
+PresentReads proved_present_reads(std::span<const Parameter> parameters, const Expr& expr);
 
 } // namespace neura

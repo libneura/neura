@@ -67,7 +67,7 @@ with tempfile.TemporaryDirectory(prefix="neura-law-exists-") as scratch:
     export let Guarded = law (
         for? x: Flag;
         exists f: Flag;
-        holds: f != nil;
+        claim: { f.enabled == f.enabled : bool };
     );
         | proof: {
             if (empty: x == nil) {

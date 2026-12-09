@@ -7,6 +7,8 @@ struct Lowering::LawEnvironment {
     std::map<SymbolId, LawTerm> values;
     std::map<std::string, std::pair<std::uint32_t, LawTerm>, std::less<>> evidence;
     std::uint32_t next = 0;
+    // The quantifier binders, in scope for narrowing in each law term.
+    std::vector<Parameter> binders;
 };
 
 LawTerm law_truth(LawTerm value, const Span& span) {
@@ -50,7 +52,23 @@ LawTerm Lowering::law_term(const Expr& syntax, LawEnvironment& env, const IrType
             .with_code("E1411").help("use a total operation, or express the checked precondition");
 
     try {
-        auto lowered = value(syntax, env.context, expected);
+        // A test in the term narrows a `for?` binder, a C?, as in code
+        // (Types.md, Narrowing).
+        if (!env.binders.empty()) merge_present_reads(proved_present_reads(env.binders, syntax));
+        // A `for?` binder where its class is expected stands for itself: the
+        // proof checker requires it to be non-nil there (Laws.md).
+        std::optional<IrType> widened;
+        if (expected && syntax.kind == ExprKind::Name) {
+            for (auto scope = env.context.scopes.rbegin(); scope != env.context.scopes.rend(); ++scope) {
+                const auto found = scope->find(syntax.text);
+                if (found == scope->end()) continue;
+                const auto* payload = optional_payload(symbol(found->second).type);
+                if (payload && *payload == *expected && env.values.contains(found->second))
+                    widened = symbol(found->second).type;
+                break;
+            }
+        }
+        auto lowered = value(syntax, env.context, widened ? &*widened : expected);
         return law_term(lowered, env);
     } catch (const MissingPrimitiveWrapper&) {
         throw;
@@ -67,6 +85,37 @@ LawTerm Lowering::law_term(const IrNode& input, LawEnvironment& env) {
         for (std::size_t i = begin; i < input.operands.size(); ++i)
             out.terms.push_back(law_term(input.operands[i], env));
     };
+    // A C? in a law is the class with its nil: a test for None compares with
+    // nil, and Some, its projection and construction, is the value itself.
+    const auto class_optional = [&](const IrType& type) -> const IrType* {
+        const auto* payload = optional_payload(type);
+        return payload && class_reference(*payload) ? payload : nullptr;
+    };
+    if (input.op == IrOp::Binary && input.text == "==" && input.operands.size() == 2 &&
+        input.operands[0].op == IrOp::EnumTag && !input.operands[0].operands.empty()) {
+        const auto& tested = input.operands[0].operands.front();
+        if (const auto* payload = class_optional(tested.type);
+            payload && input.operands[1].text ==
+                std::to_string(enum_ordinal(program_, library_variant(tested.type.symbol, "None", input.span)))) {
+            out.kind = LawTermKind::BooleanEqual;
+            out.terms.push_back(law_term(tested, env));
+            out.terms.push_back({LawTermKind::Nil, *payload, input.span});
+            return out;
+        }
+    }
+    if ((input.op == IrOp::EnumProject || input.op == IrOp::EnumConstruct) && input.operands.size() == 1 &&
+        input.symbol != no_symbol && symbol(input.symbol).name == "Some") {
+        const auto& optional = input.op == IrOp::EnumProject ? input.operands.front().type : input.type;
+        if (const auto* payload = class_optional(optional)) {
+            auto result = law_term(input.operands.front(), env);
+            result.type = *payload;
+            return result;
+        }
+    }
+    if (input.op == IrOp::EnumConstruct && input.operands.empty() && input.symbol != no_symbol &&
+        symbol(input.symbol).name == "None") {
+        if (const auto* payload = class_optional(input.type)) return {LawTermKind::Nil, *payload, input.span};
+    }
     switch (input.op) {
     case IrOp::Load:
     case IrOp::Reference:
@@ -333,7 +382,7 @@ LawTerm Lowering::law_proposition(const PropositionSyntax& syntax, LawEnvironmen
 
 Lowering::LawEnvironment Lowering::law_statement(IrLawRecord& record, const Declaration& decl) {
     using Kind = LawItemSyntax::Kind;
-    LawEnvironment env{context(record.owner), record.law_symbol, {}, {}};
+    LawEnvironment env{context(record.owner), record.law_symbol, {}, {}, 0, {}};
     env.context.scopes.emplace_back();
     std::vector<LawTerm> binders;
     std::vector<LawTerm> claims;
@@ -351,6 +400,10 @@ Lowering::LawEnvironment Lowering::law_statement(IrLawRecord& record, const Decl
                     bad_law_type(parameter.span, "a law quantifier cannot be variadic or have a default");
                 const auto index = law_value_binding(env, parameter.name, parameter.span, domain);
                 const auto id = env.context.scopes.back().at(parameter.name);
+                // `for?` includes nil, so its binder is a C? in the law's
+                // code; the proof checker keeps the class and its nil.
+                if (item.nullable) symbol(id).type = optional_type(domain, parameter.span, env.context);
+                env.binders.push_back(parameter);
                 symbol(record.law_symbol).parameters.push_back(id);
                 const auto kind = item.kind == Kind::Exists ? LawTermKind::Exists
                     : item.nullable ? LawTermKind::NullableForall : LawTermKind::Forall;
@@ -428,7 +481,7 @@ std::uint32_t next_law_binder(const LawTerm& term) {
 }
 
 Lowering::LawEnvironment Lowering::inherited_law_environment(const IrLawRecord& law, SymbolId module) {
-    LawEnvironment env{context(module), law.law_symbol, {}, {}};
+    LawEnvironment env{context(module), law.law_symbol, {}, {}, 0, {}};
     env.context.scopes.emplace_back();
     env.next = next_law_binder(law.statement);
     for (const auto* item = &law.statement; !item->terms.empty(); item = &item->terms.back()) {

@@ -85,6 +85,16 @@ public:
         return {std::move(present_reads_), std::move(present_paths_)};
     }
 
+    // One expression read with the parameters declared and untested: a
+    // law's claim, whose binders are its parameters.
+    PresentReads run(std::span<const Parameter> parameters, const Expr& expr) {
+        scopes_.emplace_back();
+        Flow flow;
+        for (const auto& parameter : parameters) declare(parameter.name, flow);
+        read(expr, flow.present);
+        return {std::move(present_reads_), std::move(present_paths_)};
+    }
+
 private:
     std::vector<std::map<std::string, std::optional<std::size_t>, std::less<>>> scopes_;
     std::vector<std::string> names_;
@@ -651,6 +661,10 @@ private:
 
 PresentReads proved_present_reads(std::span<const Parameter> parameters, std::span<const Statement> body) {
     return Analysis().run(parameters, body);
+}
+
+PresentReads proved_present_reads(std::span<const Parameter> parameters, const Expr& expr) {
+    return Analysis().run(parameters, expr);
 }
 
 } // namespace neura

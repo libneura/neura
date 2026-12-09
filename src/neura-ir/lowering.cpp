@@ -6066,23 +6066,19 @@ IrNode Lowering::do_loop(const Statement& stmt, Context& context) {
         return loop;
     }
 
-    // The first visit to the head bypasses the condition. Normal fallthrough
-    // and continue re-enter the head after the body has cleared the flag.
+    // The head tests a flag that starts true, so the body runs first. The
+    // latch, which runs after the body falls through or continues, stores
+    // the condition in the flag: the condition is evaluated at its own
+    // position, on the `while` line.
     auto result = node(IrOp::Block, stmt.span);
-    auto first = save_temporary(std::move(always), result.body, context, "$do_first", false);
-    auto test = node(IrOp::ShortCircuit, condition->span, bool_type);
-    test.text = "||";
-    test.operands.push_back(first);
-    test.body.push_back(std::move(*condition));
-    loop.operands.push_back(std::move(test));
-    auto no = node(IrOp::Boolean, stmt.span, bool_type);
-    no.text = "false";
-    auto clear = node(IrOp::Store, stmt.span);
-    clear.operands.push_back(std::move(first));
-    clear.operands.push_back(std::move(no));
-    loop.body.push_back(std::move(clear));
-    for (auto& instruction : instructions)
-        loop.body.push_back(std::move(instruction));
+    auto again = save_temporary(std::move(always), result.body, context, "$do_again", false);
+    loop.operands.push_back(again);
+    const auto condition_span = condition->span;
+    auto test = node(IrOp::Store, condition_span);
+    test.operands.push_back(std::move(again));
+    test.operands.push_back(std::move(*condition));
+    loop.alternative.push_back(std::move(test));
+    loop.body = std::move(instructions);
     result.body.push_back(std::move(loop));
     return result;
 }

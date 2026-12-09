@@ -577,3 +577,69 @@ let made = tagged.locked();
 let own = new tagged.Locked(1);
 ]=])
 reject("tag-new[.]nra:3:11: error\\[E0911\\]: the constructor of 'Locked' is internal to its library" check "${artifacts}/tag-new.nra")
+# Convertible conformances travel in a library's IR: a class with several,
+# a class that inherits them, and a program class that overrides a
+# library class's alternative, reached by `as`, by `convert`, through the
+# interface and through a bounded type parameter.
+file(WRITE "${source}/conversions.nra" [=[
+import { Convertible } from Std.Core.Convertible;
+
+export let Conversions = module (
+    export let Meters = class implements Convertible<int64>, Convertible<string> (
+        let value: int64 = 0;
+
+        export let init = func(value: int64) {
+            instance.value = value;
+        };
+
+        export let convert = func() -> int64 => value
+            or func() -> string => "m" + value.to_string();
+    );
+
+    export let Sub = class:Meters (
+        export let init = func(value: int64) {
+            super.init(value);
+        };
+    );
+
+    export let Single = class implements Convertible<int64> (
+        export let init = func() {};
+
+        export let convert = func() -> int64 => 41;
+    );
+);
+]=])
+neura(emit-ir "${source}/conversions.nra" -o "${artifacts}/conversions.nir")
+file(WRITE "${artifacts}/conversions-app.nra" [=[
+import { Convertible } from Std.Core.Convertible;
+import Std.Io.Console as console;
+import Std.Program as program;
+import "conversions.nir" as lib;
+
+let LocalSub = class:lib.Single (
+    export let init = func() {
+        super.init();
+    };
+
+    export override let convert = func() -> int64 => 42;
+);
+
+let total = func<T: Convertible<int64>>(x: T) -> int64 => x as int64;
+
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let m = new lib.Meters(5);
+        let s: string = m.convert();
+        let c: Convertible<string> = new lib.Sub(6);
+        let b: lib.Single = new LocalSub();
+        console.print_line((m as int64).to_string() + " " + (m as string) + " " + s + " " + c.convert() + " " +
+                           total<lib.Meters>(m).to_string() + " " + (b as int64).to_string());
+        return program.ExitCode.Ok;
+    };
+);
+]=])
+neura(build "${artifacts}/conversions-app.nra" -o "${TEST_DIR}/conversions.nvr")
+neura(run "${TEST_DIR}/conversions.nvr")
+if(NOT output STREQUAL "5 m5 m5 m6 5 42\n")
+    message(FATAL_ERROR "conversions from a prebuilt module produced:\n${output}")
+endif()

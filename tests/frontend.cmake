@@ -264,7 +264,7 @@ let Box = class implements Convertible<Middle> (
     export let convert = func -> Middle => new Middle();
 );
 let use = func -> int64 => new Box() as int64;
-]=] "9:[1-9][0-9]*" "int64")
+]=] "9:28" "error\\[E0415\\]: cannot convert Box to int64")
 check_rejection(retired-cast [=[
 let Box = class (
     export let.as int64 = func -> int64 => 1;

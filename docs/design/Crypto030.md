@@ -27,7 +27,7 @@ Neura has interfaces with type parameters but no value parameters, and a class c
 
 ## Tiers
 
-"KAT" means known-answer tests that compare every output byte. "Logic" means the algorithm is real but rests on host data or a property the runtime does not give. "Stub" means the member traps with `unsupported: ...` and carries `@stub`.
+"KAT" means known-answer tests that compare every output byte. "Logic" means the algorithm is real but rests on host data or a property the runtime does not give. "Stub" means the member carries `@stub` and returns `Err(Io(Unsupported))` naming what is missing (every stub of `Std.Crypto` does; only the `WebTransport` session members and `Ws.ExtendedConnect.connect_http3`, outside this library, trap with `unsupported: ...`).
 
 | Item (spec section) | Tier | Vectors and notes | Status |
 | --- | --- | --- | --- |
@@ -182,7 +182,7 @@ Secret-bearing classes use fixed displays. Secret byte and key containers use id
 3. A failed AEAD `open` returns an error and never releases plaintext, including for input shorter than the tag.
 4. A key, nonce or parameter of the wrong size traps with an `invalid argument:` message, because it is a programming error. A wrong tag, a malformed PHC string or a refused entropy request is a `Result` error, because it depends on data.
 5. Primitives work inside spawned tasks. The policy lives in an `AtomicInt64`, and every constant table is built per object, because arrays are not transferable (`E0601` otherwise).
-6. A stub traps with `unsupported: ...` instead of returning something that looks like a result. The default paths (`SecretBytes` construction, a seeded `ChaCha20Drbg`, `Entropy.os_bytes`) never reach a stub.
+6. A stub returns `Err(Io(Unsupported))` instead of something that looks like a result. The default paths (`SecretBytes` construction, a seeded `ChaCha20Drbg`, `Entropy.os_bytes`) never reach a stub.
 
 ## Order of work and gate
 

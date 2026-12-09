@@ -4,6 +4,7 @@ import Std.Net.Realtime.Sse.Parser as parser;
 import Std.Core.Result as results;
 import Std.Text.Strings as strings;
 import Std.Test as test;
+import Std.Program as program;
 
 // Mutation fuzzing of the text/event-stream parser (support/mutator.nra): a stream with a byte order mark, every
 // field, comments, CR, LF and CRLF line ends, a multi-line event and `retry` values, fed in random pieces. Each
@@ -31,15 +32,27 @@ let SseFuzzTests = module (
 
     let tight = func(bytes: uint8[list]) -> bool => read(bytes, 24, 16);
 
+    // The campaigns: each runs a check on the inputs made from a seed. The tests run them, and each input also
+    // runs alone under its own step budget (tests/fuzz/README.md).
+    export let campaigns = func -> mutator.Campaign[list] => new([
+        new mutator.Campaign("streams", new func -> uint8[list] => strings.to_bytes(Stream), 1, 2000, 41, roomy, 99),
+        new mutator.Campaign("streams-past-their-limits", new func -> uint8[list] => strings.to_bytes(Stream),
+            2, 1000, 42, tight, 90)
+    ]);
+
     export let test_streams = func {
-        last seed = strings.to_bytes(Stream);
-        test.assert(roomy(seed));
-        test.assert(mutator.run(seed, 1, 2000, 41, roomy) > 0);
+        test.assert(roomy(strings.to_bytes(Stream)));
+        test.assert(mutator.run(mutator.named(campaigns(), "streams")) > 0);
     };
 
     export let test_streams_past_their_limits = func {
-        last seed = strings.to_bytes(Stream);
-        test.assert(!tight(seed));
-        let _ = mutator.run(seed, 2, 1000, 42, tight);
+        test.assert(!tight(strings.to_bytes(Stream)));
+        let _ = mutator.run(mutator.named(campaigns(), "streams-past-their-limits"));
     };
+);
+
+// Each input of the campaigns as a run of its own (support/mutator.nra, `member`).
+let SseFuzzInputs = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode =>
+        mutator.member(SseFuzzTests.campaigns(), args);
 );

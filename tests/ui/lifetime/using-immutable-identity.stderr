@@ -1,0 +1,11 @@
+error[E0475]: 'source' is closed at the end of its 'using' block and cannot be returned
+  --> $DIR/using-immutable-identity.nra:18:16
+   |
+17 |     using (const source = new Resource(1)) {
+   |     ----- 'source' is bound here, and closed when this block is left
+18 |         return Result<Resource>.Ok(identity(source));
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: use the resource inside the block, or keep what it produced instead of the resource
+
+For more information about this error, try `neura explain E0475`.

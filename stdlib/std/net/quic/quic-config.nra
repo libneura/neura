@@ -127,6 +127,16 @@ export let QuicConfig = module (
 
         /// @brief This configuration with an endpoint's handshake limits: `total` handshakes in progress (1 through
         /// 1,024) and `per_source` of them from one source (1 through `total`); or a `quic.config` error.
+        ///
+        /// A source is an address (an IPv4 address or an IPv6 /64), not a client, so clients behind one NAT or proxy
+        /// share its `per_source`. While a source holds that many, every further client from it is refused, and its
+        /// `connect` fails at once with `ConnectionReset`. A handshake leaves the count when it fails, when the QUIC
+        /// stack ends it (at `idle_timeout` for a client that falls silent), when `accept` takes it, or when it has
+        /// not finished within the TLS configuration's handshake timeout (30 seconds when that is zero) from when the
+        /// endpoint took it; a finished one keeps its place until it is accepted. So clients that stall their
+        /// handshakes refuse the other clients from their address until the sooner of the two timeouts, and for as
+        /// long as they keep starting new ones. Behind a proxy or load balancer that does not pass on
+        /// clients' addresses, every client has the proxy's address: raise `per_source`, up to `total`.
         .[NoDiscard, Since("0.3.1")]
         export let with_handshake_limits = func(total: int64, per_source: int64) -> Result<QuicConfig> {
             if (total < 1 || total > MaxHandshakes) {

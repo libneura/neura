@@ -4,6 +4,7 @@ import Std.Net.Http.Multipart as multipart;
 import Std.Core.Result as results;
 import Std.Text.Strings as strings;
 import Std.Test as test;
+import Std.Program as program;
 
 // Mutation fuzzing of multipart/form-data (support/mutator.nra): a body with a preamble, a field, a file with a
 // quoted filename and its own Content-Type, an empty part and an epilogue, parsed whole with the parts' parameters
@@ -51,17 +52,32 @@ let MultipartFuzzTests = module (
         return results.is_ok(multipart.parameter(text, "other")) && boundary;
     };
 
+    // The campaigns: each runs a check on the inputs made from a seed. The tests run them, and each input also
+    // runs alone under its own step budget (tests/fuzz/README.md).
+    export let campaigns = func -> mutator.Campaign[list] => new([
+        new mutator.Campaign("bodies", new func -> uint8[list] => strings.to_bytes(Body), 1, 1500, 61, whole, 108),
+        new mutator.Campaign("pieced-bodies", new func -> uint8[list] => strings.to_bytes(Body), 2, 1000, 62, pieced,
+            249),
+        new mutator.Campaign("content-types", new func -> uint8[list] => strings.to_bytes(ContentType), 1, 1500, 63,
+            content_type, 78)
+    ]);
+
     export let test_bodies = func {
         last seed = strings.to_bytes(Body);
         test.assert(whole(seed));
         test.assert(pieced(seed));
-        test.assert(mutator.run(seed, 1, 1500, 61, whole) > 0);
-        test.assert(mutator.run(seed, 2, 1000, 62, pieced) > 0);
+        test.assert(mutator.run(mutator.named(campaigns(), "bodies")) > 0);
+        test.assert(mutator.run(mutator.named(campaigns(), "pieced-bodies")) > 0);
     };
 
     export let test_content_types = func {
-        last seed = strings.to_bytes(ContentType);
-        test.assert(content_type(seed));
-        test.assert(mutator.run(seed, 1, 1500, 63, content_type) > 0);
+        test.assert(content_type(strings.to_bytes(ContentType)));
+        test.assert(mutator.run(mutator.named(campaigns(), "content-types")) > 0);
     };
+);
+
+// Each input of the campaigns as a run of its own (support/mutator.nra, `member`).
+let MultipartFuzzInputs = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode =>
+        mutator.member(MultipartFuzzTests.campaigns(), args);
 );

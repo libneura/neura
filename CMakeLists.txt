@@ -2957,7 +2957,16 @@ if(BUILD_TESTING AND NEURA_SDK)
             # The native codec test covers typed Unsupported in this configuration.
             set(split_files)
         endif()
-        add_test(NAME stdlib-${area} COMMAND ${CMAKE_COMMAND}
+        # The mutation fuzzing also runs each input alone under a step budget proportional to its length
+        # (tests/fuzz/README.md, "The HTTP mutation tests"), after the area's own run of the file.
+        set(area_wrapper)
+        if(area STREQUAL "net-fuzz")
+            set(area_wrapper "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib/net-fuzz/budget.py"
+                --neura "${CMAKE_CURRENT_BINARY_DIR}/stdlib-install/prefix/bin/neura${CMAKE_EXECUTABLE_SUFFIX}"
+                --file "${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib/net-fuzz/http1-tests.nra"
+                --work "${CMAKE_CURRENT_BINARY_DIR}/stdlib-tests/${area}-budget" --)
+        endif()
+        add_test(NAME stdlib-${area} COMMAND ${area_wrapper} ${CMAKE_COMMAND}
             "-DNEURA=${CMAKE_CURRENT_BINARY_DIR}/stdlib-install/prefix/bin/neura${CMAKE_EXECUTABLE_SUFFIX}"
             "-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}"
             "-DTEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/stdlib-tests/${area}"
@@ -2973,6 +2982,12 @@ if(BUILD_TESTING AND NEURA_SDK)
             if(area STREQUAL "crypto-core")
                 set(supported_wrapper "${Python3_EXECUTABLE}"
                     "${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib/crypto-core/locked-supported.py" --)
+            endif()
+            if(area STREQUAL "net-fuzz")
+                set(supported_wrapper "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib/net-fuzz/budget.py"
+                    --neura "${CMAKE_CURRENT_BINARY_DIR}/stdlib-install/prefix/bin/neura${CMAKE_EXECUTABLE_SUFFIX}"
+                    --file "${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib/net-fuzz/${file}.nra"
+                    --work "${CMAKE_CURRENT_BINARY_DIR}/stdlib-tests/${area}-${part}-budget" --)
             endif()
             add_test(NAME stdlib-${area}-${part} COMMAND ${supported_wrapper} ${CMAKE_COMMAND}
                 "-DNEURA=${CMAKE_CURRENT_BINARY_DIR}/stdlib-install/prefix/bin/neura${CMAKE_EXECUTABLE_SUFFIX}"

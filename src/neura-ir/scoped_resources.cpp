@@ -181,12 +181,43 @@ bool uses_using(const std::vector<IrNode>& nodes, const IrProgram& program) {
     });
 }
 
+// The static types of the program's `using` bindings.
+void resource_types(const std::vector<IrNode>& nodes, const IrProgram& program, std::set<SymbolId>& out) {
+    for (const auto& node : nodes) {
+        if (is_token(program, node)) {
+            const auto& type = program.symbols[node.operands.front().symbol].type;
+            if (type.kind == TypeKind::Object && type.symbol < program.symbols.size()) out.insert(type.symbol);
+        }
+        resource_types(node.body, program, out);
+        resource_types(node.alternative, program, out);
+    }
+}
+
+// Every class a `using` binding may hold: those assignable to a binding's
+// type. The purity analysis leaves immutable values out, and takes a call
+// that receives one as keeping it in an unknown way, so a call on an
+// #Immutable resource would always be an escape; the analysis follows the
+// values of these classes, and of the types that may hold them, instead.
+std::set<SymbolId> resource_classes(const IrProgram& program) {
+    std::set<SymbolId> types;
+    for (const auto& body : program.bodies) resource_types(body.instructions, program, types);
+    std::set<SymbolId> classes;
+    if (types.empty()) return classes;
+    const DispatchTargets dispatch(program);
+    for (SymbolId id = 0; id < program.symbols.size(); ++id) {
+        if (program.symbols[id].kind != SymbolKind::Class) continue;
+        for (const auto type : types)
+            if (dispatch.derives(id, type)) classes.insert(id);
+    }
+    return classes;
+}
+
 } // namespace
 
 void check_scoped_resources(const IrProgram& program, const std::function<bool(SymbolId)>& opaque) {
     if (std::ranges::none_of(program.bodies, [&](const IrBody& body) { return uses_using(body.instructions, program); }))
         return;
-    const PurityAnalysis purity(program, opaque);
+    const PurityAnalysis purity(program, opaque, resource_classes(program));
     ScopeCheck check(program, purity);
     for (const auto& body : program.bodies) check.find(body.instructions);
 }

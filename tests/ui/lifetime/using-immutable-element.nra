@@ -1,0 +1,19 @@
+// An #Immutable resource is held to the same rule as any other: it may not be stored in an element.
+import Std.Io.Closeable as closeable;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+
+.[Final, Immutable]
+let Resource = class implements closeable.Closeable (
+    export last id: int64;
+    export let init = func(value: int64) { id = value; };
+    export let size = func -> int64 => id;
+    export let close = func -> Result<Unit> => Result<Unit>.Ok(Unit.Value);
+);
+
+let work = func(slots: Resource[list]) -> Result<int> {
+    using (const source = new Resource(1)) {
+        slots[0] = source;
+    }
+    return Result<int>.Ok(0);
+};

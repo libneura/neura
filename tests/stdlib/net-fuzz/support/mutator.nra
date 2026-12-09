@@ -2,8 +2,14 @@
 // every truncation of a seed input, on two single-bit flips of every `stride`th byte, and on `rounds` random
 // edits from a linear congruential generator seeded per input: flips, interesting bytes, deleted, duplicated and
 // repeated spans, inserted bytes and large length-like words. A parser must return Ok or Err on each; a trap
-// fails the test, and each file's step limit (about three times its measured run) fails a mutation whose work
-// is far out of proportion to its length.
+// fails the test. Each input also runs alone, as its own run under a step budget proportional to its length,
+// so that one input whose work is far out of proportion to its length is found (tests/fuzz/README.md,
+// "The HTTP mutation tests"); each file's step limit per test bounds the tests' own runs as well.
+import Std.Encoding.Hex as hex;
+import Std.Io.Console as console;
+import Std.Program as program;
+import * from Std.Core.Result;
+
 export let Mutator = module (
     /// @brief Bytes a parser is likely to treat specially.
     let Interesting: int[] = [0, 1, 9, 10, 13, 32, 34, 44, 45, 48, 57, 58, 59, 61, 70, 102, 127, 128, 255];
@@ -90,37 +96,112 @@ export let Mutator = module (
         return out;
     };
 
-    /// @brief Calls `check` on every truncation of `seed`, two bit flips of every `stride`th byte and `rounds`
-    /// inputs of one to four random edits each, from generator seed `rng_seed`. Returns how many `check` accepted.
-    export let run = func(seed: uint8[list], stride: int, rounds: int, rng_seed: int64,
-        check: func(uint8[list]) -> bool) -> int {
-        let accepted = 0;
-        for (let n = 0; n < seed.length; n++) {
-            if (check(copy(seed, 0, n))) {
-                accepted++;
+    /// @brief A mutation campaign of a test file: a parser's check run on the inputs made from one seed.
+    .Final
+    export let Campaign = class (
+        /// @brief The name that the per-input step bound reports.
+        export last name: string;
+        /// @brief Makes the seed; a run of one input does not need it.
+        export last seed: func() -> uint8[list];
+        /// @brief Every `stride`th byte of the seed is flipped.
+        export last stride: int;
+        /// @brief How many inputs of random edits follow.
+        export last rounds: int;
+        /// @brief The seed of the generator of the random edits.
+        export last generator: int64;
+        export last check: func(uint8[list]) -> bool;
+        /// @brief The steps an input may take for each byte of its length class (tests/fuzz/README.md).
+        export last steps_per_byte: int64;
+
+        export let init = func(label: string, bytes: func() -> uint8[list], flip_stride: int, random_rounds: int,
+            generator_seed: int64, parser: func(uint8[list]) -> bool, per_byte: int64) {
+            name = label;
+            seed = bytes;
+            stride = flip_stride;
+            rounds = random_rounds;
+            generator = generator_seed;
+            check = parser;
+            steps_per_byte = per_byte;
+        };
+    );
+
+    /// @brief The campaign of `campaigns` called `name`.
+    export let named = func(campaigns: Campaign[list], name: string) -> Campaign {
+        for (let campaign in campaigns) {
+            if (campaign.name == name) {
+                return campaign;
             }
         }
-        for (let i = 0; i < seed.length; i += stride) {
+        trap_with_message("no campaign " + name);
+    };
+
+    /// @brief The inputs of `campaign`, in order: every truncation of its seed, two bit flips of every `stride`th
+    /// byte and `rounds` inputs of one to four random edits each.
+    export let inputs = func(campaign: Campaign) -> uint8[list][list] {
+        last seed = campaign.seed();
+        last out: uint8[list][list] = new;
+        for (let n = 0; n < seed.length; n++) {
+            out.append(copy(seed, 0, n));
+        }
+        for (let i = 0; i < seed.length; i += campaign.stride) {
             for (let mask in [1, 128]) {
                 last flipped = copy(seed, 0, seed.length);
                 flipped[i] = flipped[i] ^ (mask as uint8);
-                if (check(flipped)) {
-                    accepted++;
-                }
+                out.append(flipped);
             }
         }
-        last random = new Random(rng_seed);
+        last random = new Random(campaign.generator);
         last limit = 4 * seed.length + 64;
-        for (let r = 0; r < rounds; r++) {
+        for (let r = 0; r < campaign.rounds; r++) {
             let input = seed;
             last edits = 1 + random.below(4);
             for (let e = 0; e < edits; e++) {
                 input = edit(input, random, limit);
             }
-            if (check(input)) {
+            out.append(input);
+        }
+        return out;
+    };
+
+    /// @brief Calls the campaign's check on each of its inputs. Returns how many it accepted.
+    export let run = func(campaign: Campaign) -> int {
+        let accepted = 0;
+        for (let input in inputs(campaign)) {
+            if (campaign.check(input)) {
                 accepted++;
             }
         }
         return accepted;
+    };
+
+    /// @brief The entry of a test file's per-input runs (tests/stdlib/net-fuzz/budget.py). `dump` prints, for each
+    /// campaign, a line `campaign <name> <generator> <steps per byte>` and then a line `<name> <hex>` for each
+    /// input, with `""` for the empty one. `<name> <hex>` runs that campaign's check on one input, and `noop`
+    /// runs nothing, which measures what every run costs before its check.
+    export let member = func(campaigns: Campaign[list], args: string[]) -> program.ExitCode {
+        if (args.length == 1 && args[0] == "noop") {
+            return program.ExitCode.Ok;
+        }
+        if (args.length == 1 && args[0] == "dump") {
+            for (let campaign in campaigns) {
+                console.print_line("campaign " + campaign.name + " " + campaign.generator.to_string() + " "
+                    + campaign.steps_per_byte.to_string());
+                for (let input in inputs(campaign)) {
+                    console.print_line(campaign.name + " " + (if (input.length == 0) "\"\"" else hex.encode(input)));
+                }
+            }
+            return program.ExitCode.Ok;
+        }
+        if (args.length == 2) {
+            match (hex.decode(args[1])) {
+                Result.Ok(bytes) => {
+                    let _ = named(campaigns, args[0]).check(bytes);
+                    return program.ExitCode.Ok;
+                },
+                Result.Err(_) => {},
+            }
+        }
+        console.print_line("usage: dump | noop | <campaign> <hex>");
+        return program.ExitCode.Failure;
     };
 );

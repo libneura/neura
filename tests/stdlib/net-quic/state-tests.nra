@@ -230,6 +230,21 @@ let StateTests = module (
         }
     };
 
+    // Times far apart and a ticket built through `init` with a huge lifetime saturate instead of trapping.
+    export let test_ticket_age_saturates = func {
+        last received = instant.of_epoch_seconds(0, 0);
+        last held = test.assert_ok<ticket.SessionTicket>(ticket.create(strings.to_bytes("opaque"), "example.com", "h3",
+            received, 7200, 5, 4294967295));
+        last far = instant.of_epoch_seconds(1000000000000, 0);
+        test.assert(!held.is_usable_at(far));
+        test.assert_equal_int64(9223372036854, held.age_millis(far));
+        test.assert_equal_int64((9223372036854 % 4294967296 + 5) % 4294967296, held.obfuscated_age(far));
+        test.assert(held.age_millis(instant.of_epoch_seconds(0 - 1000000000000, 0)) < 0);
+        last forever = new ticket.SessionTicket(strings.to_bytes("opaque"), "example.com", "h3", received,
+            4611686018427387904, 5, false);
+        test.assert(forever.is_usable_at(far));
+    };
+
     // RFC 8446 sections 4.6.1 and 4.2.11.1, RFC 9001 section 4.6.1.
     export let test_session_tickets = func {
         last received = instant.of_epoch_seconds(1000, 0);

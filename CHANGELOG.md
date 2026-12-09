@@ -413,6 +413,7 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 - `Dns.DnsCache` refuses TTL clamps above `MaxTtl` (2^32 - 1 seconds) with "invalid argument: cache", since a larger minimum overflowed when an answer was stored; its hit, miss and eviction counts stop at the largest int, and `StubResolver`'s rotation counter wraps instead of overflowing.
 - The native TCP connect (both platforms) and the Windows read clamp `now + timeout` at the steady clock's last point: a timeout near the int64 range overflowed, which is undefined behaviour in C++ and could put the deadline in the past.
 - An `H2Client` stream over TLS whose server goes quiet ends with TimedOut after the TLS stream's read timeout, its 30-second default when the program left it at zero, as over h2c with the TCP stream's; a zero read timeout on the TLS stream let such a stream wait forever.
+- `SessionTicket.age_millis`, `is_usable_at` and `obfuscated_age` clamp a ticket age beyond the range of a `Duration` instead of trapping, and compare the age with the lifetime without multiplying the lifetime.
 
 ### Known limitations
 

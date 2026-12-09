@@ -40,19 +40,19 @@ The following public declarations are taken from the module source; each links t
   Use `create`, which checks the values.
 - **SessionTicket.SessionTicket** · [`export let ticket_bytes = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/session-ticket.nra#L65)
   The ticket bytes. A copy. Tagged `.NoDiscard`.
-- **SessionTicket.SessionTicket** · [`export let age_millis = func(now: instants.Instant) -> int64`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/session-ticket.nra#L75)
-  The ticket's age at `now` in milliseconds (negative when `now` is before receipt). Tagged `.Pure`.
-- **SessionTicket.SessionTicket** · [`export let is_usable_at = func(now: instants.Instant) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/session-ticket.nra#L80)
+- **SessionTicket.SessionTicket** · [`export let age_millis = func(now: instants.Instant) -> int64`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/session-ticket.nra#L76)
+  The ticket's age at `now` in milliseconds (negative when `now` is before receipt), clamped to the range of a `Duration` (about 292 years either way) instead of trapping. Tagged `.Pure`.
+- **SessionTicket.SessionTicket** · [`export let is_usable_at = func(now: instants.Instant) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/session-ticket.nra#L82)
   True when the ticket may be used at `now`: its age is from 0 up to (not including) the lifetime. Tagged `.Pure`.
-- **SessionTicket.SessionTicket** · [`export let obfuscated_age = func(now: instants.Instant) -> int64`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/session-ticket.nra#L88)
+- **SessionTicket.SessionTicket** · [`export let obfuscated_age = func(now: instants.Instant) -> int64`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/session-ticket.nra#L92)
   The `obfuscated_ticket_age` at `now`: (age in milliseconds + ticket_age_add) mod 2^32. A negative age traps with "invalid argument: ticket age". Tagged `.Pure`.
-- **SessionTicket.SessionTicket** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/session-ticket.nra#L97)
+- **SessionTicket.SessionTicket** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/session-ticket.nra#L101)
   Equal when every field is.
-- **SessionTicket.SessionTicket** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/session-ticket.nra#L107)
+- **SessionTicket.SessionTicket** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/session-ticket.nra#L111)
   A hash consistent with equals.
-- **SessionTicket.SessionTicket** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/session-ticket.nra#L111)
+- **SessionTicket.SessionTicket** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/session-ticket.nra#L115)
   Text such as "SessionTicket(example.com, h3, 7200 s, 0-RTT, ticket redacted)".
-- **SessionTicket** · [`export let create = func(ticket: uint8[list], server_name: string, alpn: string, received: instants.Instant, lifetime_seconds: int64, age_add: int64, max_early_data: int64) -> Result<SessionTicket>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/session-ticket.nra#L120)
+- **SessionTicket** · [`export let create = func(ticket: uint8[list], server_name: string, alpn: string, received: instants.Instant, lifetime_seconds: int64, age_add: int64, max_early_data: int64) -> Result<SessionTicket>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/session-ticket.nra#L124)
   A ticket from a NewSessionTicket: the opaque ticket (1 through 65,535 bytes), the server name and ALPN, the receipt time, `ticket_lifetime` (1 through 604,800 seconds; 0 means discard and is an error here), `ticket_age_add` (0 through 2^32 - 1), and the `max_early_data_size` of its early_data extension (-1 when absent; present, it must be the QUIC sentinel 0xffffffff). Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 

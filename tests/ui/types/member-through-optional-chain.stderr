@@ -1,0 +1,18 @@
+error[E0592]: a member read or call through an optional
+ --> $DIR/member-through-optional-chain.nra:9:31
+  |
+9 | let text = func(box: Box?) => box.name.to_string();
+  |                               ^^^^^^^^
+  |                               --- this has type Box?, which may be absent
+  |
+  = help: or test it first: inside 'if (box != nil) { ... }' it is a Box
+help: read it only when present, giving an optional
+  |
+9 | let text = func(box: Box?) => box?.name?.to_string();
+  |                                  ~~    ~~
+help: unwrap it, which traps when it is absent
+  |
+9 | let text = func(box: Box?) => (box as Box).name.to_string();
+  |                               +   ++++++++
+
+For more information about this error, try `neura explain E0592`.

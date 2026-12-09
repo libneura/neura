@@ -10,7 +10,9 @@
 #include "nvm/driver.hpp"
 #include "nvm/dtls_internal.hpp"
 #include "nvm/tls_internal.hpp"
+#ifdef NEURA_NVM_TLS
 #include "nvm/tls_material.hpp"
+#endif
 #include "nvm/generation_internal.hpp"
 #include "nvm/secret_services.hpp"
 #include "nvm/sql_services.hpp"
@@ -712,6 +714,7 @@ NEURA_TEST(host, file_prefixes_refuse_a_link_swapped_in_after_the_check) {
                  "a link out of the prefix is refused");
 }
 
+#ifdef NEURA_NVM_TLS
 // Credential files for TLS are opened through the same check.
 NEURA_TEST(host, tls_credential_files_refuse_a_link_swapped_in_after_the_check) {
     for (const bool swap_last : {false, true}) {
@@ -733,6 +736,7 @@ NEURA_TEST(host, tls_credential_files_refuse_a_link_swapped_in_after_the_check) 
                 "a credential file inside is read");
     check_equal(inside, std::string("inside"), "its bytes");
 }
+#endif
 
 // Std.Fs.Fs.remove_tree never descends into a link, also when a directory it
 // is about to enter is replaced by one, with or without prefixes.

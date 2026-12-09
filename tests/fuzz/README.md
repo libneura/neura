@@ -121,3 +121,14 @@ build/neura_server_decoder_fuzz run http1 --seed 1 --iterations 50000 --first 12
 ```
 
 Every input is a function of `--seed` and its iteration number. A failure prints the seed, the iteration, the limits where they vary, and the input in hex. CTest runs `server-decoder-fuzz-worker-wire`, `server-decoder-fuzz-worker-messages` and `server-decoder-fuzz-http1` with seed 1 in every build that has the server; the sanitizer jobs make them a memory check, and a longer campaign takes more iterations and other seeds in `build-asan/`. The fuzzer does not open a socket, so it does not cover the channel's reads and writes or the connection's handling of what the decoders return.
+
+## The worker call fuzzer
+
+`neura_worker_call_fuzz` (`worker_call_fuzz.cpp`, CTest `server-worker-call-fuzz`) answers mutated sequences of the calls a request worker makes, with the host's own code: `worker::answer_call` for configuration lookups and metrics, and `SqlHost::answer` on a real session for SQL (an SQLite pool in a temporary directory, in builds with SQL; without SQL every SQL call is refused). The worker is the less trusted side of the channel. The seeds are recorded sequences built with the worker's encoders: a pool lookup, a connection, a table, a transaction, inserts and queries with every value kind, a cursor read in pages, configuration keys including the host's `sql.` keys, counters and gauges. Each input mutates one sequence one to four times: a call's bytes as above (with large counts and lengths such as 999,999,999 among the boundary values), or calls duplicated, dropped, swapped or taken from another sequence. Findings are a crash, an answer the worker could not decode, that names another call or would not fit in a channel frame, a lookup of a `sql.` key, a metric table over 1,024 names or a counter below zero, a sequence running more than 5 s past its 250 ms session deadline, and more than 64 MiB held at once beyond what was held before the sequence, counted for C++ allocations and for SQLite's (the fuzzer turns SQLite's memory counts on). Every run from iteration 0 first answers the recorded sequences unmutated.
+
+`--large-values` also runs, after them, queries that build a value of 999,999,999 bytes inside the host (`randomblob`, `zeroblob`, `hex`). They fail the 64 MiB bound: the SQLite connections keep SQLite's default value length of 1,000,000,000 bytes, so one statement of a worker makes the host hold about 1 GB. CTest leaves them out.
+
+```sh
+build/neura_worker_call_fuzz run --seed 1 --iterations 20000
+build/neura_worker_call_fuzz run --seed 1 --iterations 10 --large-values   # fails at iteration 5
+```

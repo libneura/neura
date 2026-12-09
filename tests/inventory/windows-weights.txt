@@ -442,6 +442,7 @@ server-http-wire 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732
 server-decoder-fuzz-http1 1
 server-decoder-fuzz-worker-messages 1
 server-decoder-fuzz-worker-wire 1
+server-worker-call-fuzz 2  # estimate: 0.35 s on Linux x86_64 at 20,000 sequences
 server-worker-wire 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 service-cli-options 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 service-off-default 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)

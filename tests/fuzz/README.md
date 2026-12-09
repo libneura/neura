@@ -132,3 +132,23 @@ Every input is a function of `--seed` and its iteration number. A failure prints
 build/neura_worker_call_fuzz run --seed 1 --iterations 20000
 build/neura_worker_call_fuzz run --seed 1 --iterations 10 --large-values   # fails at iteration 5
 ```
+
+## The HTTP mutation tests
+
+The six files in `tests/stdlib/net-fuzz/` (HTTP/1, HTTP/2, WebSocket, server-sent events, gRPC and multipart; CTest `stdlib-net-fuzz` and `stdlib-net-fuzz-<family>`) run the standard library's parsers on mutations of recorded inputs (`support/mutator.nra`). Each file lists its campaigns: a seed input, a check that runs a parser on one input, and the generator seed of the random edits. A campaign's inputs are every truncation of the seed, two bit flips of every `stride`th byte, and `rounds` inputs of one to four random edits. A check must return on every input; a trap fails the test.
+
+The CTest entry first runs the file's tests with `neura test` under the file's `--max-steps`, which bounds each test, so one campaign of thousands of inputs. A bound of that size cannot see one input whose work is far out of proportion to its length. So `budget.py` then builds the file as a program and runs every input again on its own, with fresh state, through `neura run --each`, under a step limit of its own:
+
+    budget(input) = startup + steps_per_byte * class(length)
+
+`startup` is the steps of a run that checks nothing (the member `noop`), measured once per file. `steps_per_byte` is the campaign's own, the last argument of its `Campaign`. `class(length)` is the smallest power of two that is at least the input's length in bytes plus 64. The inputs of one class run in one `--each` run, so the budget of an input is at least `startup + steps_per_byte * (length + 64)` and less than twice that. An input over its budget, or one whose check traps, is a finding: the script prints the file, the campaign, its generator seed, the input's index among the campaign's inputs (in the order above), its length, the budget and the trap, then the input in hex, and the entry fails.
+
+Each campaign's `steps_per_byte` is about three times the smallest value under which all its inputs pass, which `budget.py --calibrate` finds; after a parser change makes a campaign slower in proportion, calibrate again rather than raise the per-test limit.
+
+```sh
+python3 tests/stdlib/net-fuzz/budget.py --neura build/neura --file tests/stdlib/net-fuzz/http1-tests.nra --work /tmp/fuzz-http1
+python3 tests/stdlib/net-fuzz/budget.py --neura build/neura --file tests/stdlib/net-fuzz/http1-tests.nra --work /tmp/fuzz-http1 --calibrate
+build/neura run /tmp/fuzz-http1/http1-tests.nvr -- response-heads <hex>   # one input again
+```
+
+The per-input runs are separate runs of one image rather than tests: `neura test --max-steps` bounds a whole test, and running the inputs in parallel workers would need the parsers' values to cross between tasks, which they cannot. `--each` starts each run from the image's initial state in the same process, so the per-input pass takes a few seconds per file.

@@ -293,6 +293,7 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 
 ### Security
 
+- Path validation stops processing the certificate policy tree the moment it reaches its node cap or its work cap (`pki.policy`), so a crafted chain costs a bounded amount of work.
 - `Std.Crypto.Pki.Ocsp.verify` refuses a response or SingleResponse with a critical extension it does not process (`ocsp.unknown_critical_extension`; the response nonce is processed), reads singleExtensions into `SingleResponse.extensions`, and accepts a response without nextUpdate only up to a maximum age after thisUpdate: `DefaultMaxAgeSeconds` (7 days), or the new `max_age_seconds` argument.
 - A certificate whose validity date before 2050 is a GeneralizedTime, or from 2050 is not one, is a `Parse` error, as RFC 5280, section 4.1.2.5 requires.
 - `Std.Crypto.Pki.Oid` decodes an OBJECT IDENTIFIER in time linear in its length: a subidentifier has at most `MaxArcLength` (20) bytes and an OID at most `MaxArcs` (128) arcs; longer input is a `Parse` error.

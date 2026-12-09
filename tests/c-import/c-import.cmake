@@ -188,7 +188,7 @@ endif()
 # without E0284.
 expect_ok(reserved c-bindings reserved-names.h)
 foreach(line IN ITEMS "export let last_: int32 = 0;" "segment.set_int32(4, last_);"
-        "export let select_ = func(last_: int32, with_: c_segment.MemorySegment) -> int32 {"
+        "export let select_ = func(last_: int32, with_: c_segment.MemorySegment?) -> int32 {"
         "find_or_trap(\"select\")")
     string(FIND "${reserved_stdout}" "${line}" found)
     if(found EQUAL -1)
@@ -202,6 +202,18 @@ foreach(word IN ITEMS record last virtual extension defer using scope spawn sele
         message(FATAL_ERROR "c-bindings reserved-names.h does not rename the field '${word}':\n${reserved_stdout}")
     endif()
 endforeach()
+# A pointer declared _Nonnull is never absent; any other pointer is
+# MemorySegment?, absent for the null pointer (ForeignInterop.md, C imports).
+expect_ok(qualified c-bindings nullability.h)
+foreach(line IN ITEMS "export let strlen = func(text: c_segment.MemorySegment) -> uint64 {"
+        "export let memchr = func(base: c_segment.MemorySegment, value: int32, count: uint64) -> c_segment.MemorySegment? {"
+        "compare: c_segment.MemorySegment) -> void {")
+    string(FIND "${qualified_stdout}" "${line}" found)
+    if(found EQUAL -1)
+        message(FATAL_ERROR "c-bindings nullability.h lacks '${line}':\n${qualified_stdout}")
+    endif()
+endforeach()
+
 file(WRITE "${TEST_DIR}/reserved.nra"
      "import c(\"reserved-names.h\") as r;\nimport Std.DynamicForeign.MemorySegment as m;\n"
      "let first = func(s: r.span, at: m.MemorySegment) -> int32 => r.select_(s.last_, at);\n")

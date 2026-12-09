@@ -570,6 +570,12 @@ private:
         std::string record;  // A struct's Neura class name.
         std::string reason;
         bool c_string = false;
+        // A pointer declared _Nonnull is never absent; any other pointer is
+        // `MemorySegment?`, absent for the null pointer, and a `const char*`
+        // declared _Nullable takes `string?` in the string overload
+        // (ForeignInterop.md, C imports).
+        bool nonnull = false;
+        bool nullable = false;
     };
 
     struct Field {
@@ -698,6 +704,34 @@ private:
     }
 
     // --- Types ----------------------------------------------------------------
+
+    // The nullability qualifier of the outermost pointer of a declaration:
+    // the token just before its name, or its last token when it has none.
+    // libclang's cursor type drops a top-level qualifier, so the tokens are
+    // read.
+    std::string qualifier(CXCursor cursor, const std::string& name) {
+        CXToken* tokens = nullptr;
+        unsigned count = 0;
+        lib_.clang_tokenize(unit_, lib_.clang_getCursorExtent(cursor), &tokens, &count);
+        std::vector<std::string> words;
+        for (unsigned i = 0; i < count; ++i) words.push_back(text(lib_.clang_getTokenSpelling(unit_, tokens[i])));
+        if (tokens != nullptr) lib_.clang_disposeTokens(unit_, tokens, count);
+        std::size_t end = words.size();
+        if (!name.empty()) {
+            const auto found = std::ranges::find(words, name);
+            if (found != words.end()) end = static_cast<std::size_t>(found - words.begin());
+        }
+        if (end == 0) return {};
+        const auto& before = words[end - 1];
+        return before == "_Nonnull" || before == "_Nullable" ? before : std::string{};
+    }
+
+    void qualify(Mapped& mapped, CXCursor cursor, const std::string& name) {
+        if (mapped.kind != Mapped::Kind::Pointer) return;
+        const auto found = qualifier(cursor, name);
+        mapped.nonnull = found == "_Nonnull";
+        mapped.nullable = found == "_Nullable";
+    }
 
     static Mapped unsupported(std::string reason) {
         Mapped mapped;
@@ -883,7 +917,7 @@ private:
     static std::string neura_type(const Mapped& type) {
         switch (type.kind) {
         case Mapped::Kind::Scalar: return type.scalar.type;
-        case Mapped::Kind::Pointer: return "c_segment.MemorySegment";
+        case Mapped::Kind::Pointer: return type.nonnull ? "c_segment.MemorySegment" : "c_segment.MemorySegment?";
         case Mapped::Kind::Struct: return type.record;
         default: return "void";
         }
@@ -895,6 +929,8 @@ private:
             if (type.scalar.type == "float32" || type.scalar.type == "float64") return "0.0";
             return "0";
         }
+        // A struct held by value is never absent; a pointer field is.
+        if (type.kind == Mapped::Kind::Struct) return "new " + type.record + "()";
         return "nil";
     }
 
@@ -956,7 +992,7 @@ private:
             }
         }
         out << "            return value;\n        };\n\n";
-        out << "        /// @brief Stores the struct at the start of `segment`; a nil field or a missing array element is zero.\n";
+        out << "        /// @brief Stores the struct at the start of `segment`; an absent pointer or a missing array element is zero.\n";
         out << "        export let write_to = func(segment: c_segment.MemorySegment) {\n";
         out << "            segment.as_slice(0, " << record.size << ").fill(0);\n";
         for (const auto& field : record.fields) {
@@ -992,14 +1028,16 @@ private:
             return "if (" + value + " != nil) {\n                segment.set_address(" + offset + ", " + value +
                    ");\n            }";
         case Mapped::Kind::Struct:
-            return "if (" + value + " != nil) {\n                " + value + ".write_to(segment.as_slice(" + offset +
-                   ", " + type.record + ".layout().byte_size()));\n            }";
+            return value + ".write_to(segment.as_slice(" + offset + ", " + type.record + ".layout().byte_size()));";
         default: return {};
         }
     }
 
     static std::string result_of(const Mapped& type, const std::string& value) {
-        if (type.kind == Mapped::Kind::Pointer) return "c_value.as_segment(" + value + ")";
+        // A null result of a _Nonnull function traps at the boundary.
+        if (type.kind == Mapped::Kind::Pointer)
+            return type.nonnull ? "(c_value.as_segment(" + value + ") as c_segment.MemorySegment)"
+                                : "c_value.as_segment(" + value + ")";
         const auto& t = type.scalar.type;
         if (t == "bool") return "c_value.as_bool(" + value + ")";
         if (t == "int32") return "c_value.as_int32(" + value + ")";
@@ -1104,7 +1142,9 @@ private:
         out << "    /// @brief The memory of the C global " << c_name << ".\n";
         out << "    export let " << name << "_segment = func -> c_segment.MemorySegment => " << symbol(c_name)
             << ".reinterpret(" << std::max<long long>(size, 0) << ");\n";
-        const auto mapped = map(type);
+        auto mapped = map(type);
+        // A pointer global reads as it is stored, absent for 0.
+        mapped.nonnull = false;
         if (mapped.kind == Mapped::Kind::Scalar || mapped.kind == Mapped::Kind::Pointer ||
             mapped.kind == Mapped::Kind::Struct) {
             const auto t = neura_type(mapped);
@@ -1129,7 +1169,8 @@ private:
         functions_seen_.insert(c_name);
         const auto type = lib_.clang_getCursorType(cursor);
         const bool variadic = lib_.clang_isFunctionTypeVariadic(type) != 0;
-        const auto result = map(lib_.clang_getResultType(type));
+        auto result = map(lib_.clang_getResultType(type));
+        qualify(result, cursor, c_name);
         if (result.kind == Mapped::Kind::Unsupported) {
             unsupported_.emplace(name, "its result is " + result.reason);
             return;
@@ -1141,6 +1182,7 @@ private:
             auto parameter = neura_name(text(lib_.clang_getCursorSpelling(argument)));
             if (parameter.empty()) parameter = "arg" + std::to_string(i);
             auto mapped = map(lib_.clang_getCursorType(argument));
+            qualify(mapped, argument, text(lib_.clang_getCursorSpelling(argument)));
             if (mapped.kind == Mapped::Kind::Unsupported || mapped.kind == Mapped::Kind::Void) {
                 unsupported_.emplace(name, "parameter " + parameter + " is " + mapped.reason);
                 return;
@@ -1211,12 +1253,11 @@ private:
             functions_ << out.str();
             return;
         }
-        out << "    let neura_handle_" << name << ": c_method.MethodHandle = nil;\n";
+        out << "    let neura_handle_" << name << ": c_method.MethodHandle? = nil;\n";
         out << "    let neura_call_" << name << " = func -> c_method.MethodHandle {\n";
-        out << "        if (neura_handle_" << name << " == nil) {\n";
-        out << "            neura_handle_" << name << " = c_linker.native_linker().downcall_handle(" << lookup
+        out << "        let neura_found = neura_handle_" << name << " ?? c_linker.native_linker().downcall_handle(" << lookup
             << ",\n                " << descriptor << ");\n";
-        out << "        }\n        return neura_handle_" << name << ";\n    };\n";
+        out << "        neura_handle_" << name << " = neura_found;\n        return neura_found;\n    };\n";
         const bool has_string = std::ranges::any_of(parameters, [](const auto& p) { return p.second.c_string; });
         out << "    /// @brief Calls the C function " << c_name << ".";
         if (has_string) out << " A `string` overload passes NUL-terminated copies of `const char*` arguments.";
@@ -1226,10 +1267,10 @@ private:
             for (std::size_t i = 0; i < parameters.size(); ++i) {
                 const auto& [parameter, mapped] = parameters[i];
                 out << (i > 0 ? ", " : "") << parameter << ": "
-                    << (variant == 1 && mapped.c_string ? "string" : neura_type(mapped));
+                    << (variant == 1 && mapped.c_string ? (mapped.nullable ? "string?" : "string") : neura_type(mapped));
             }
             out << ") -> " << result_type << " {\n";
-            body(out, name, parameters, result);
+            body(out, name, parameters, result, variant == 1);
             out << "    }" << (variant == 0 && has_string ? "\n" : ";\n\n");
         }
         functions_ << out.str();
@@ -1246,7 +1287,8 @@ private:
     }
 
     static void body(std::ostringstream& out, const std::string& name,
-                     const std::vector<std::pair<std::string, Mapped>>& parameters, const Mapped& result) {
+                     const std::vector<std::pair<std::string, Mapped>>& parameters, const Mapped& result,
+                     bool strings = false) {
         const bool structs = result.kind == Mapped::Kind::Struct ||
                              std::ranges::any_of(parameters, [](const auto& p) { return p.second.kind == Mapped::Kind::Struct; });
         std::string arguments;
@@ -1256,8 +1298,12 @@ private:
             arguments += (i > 0 ? ", " : "");
             if (mapped.kind == Mapped::Kind::Struct) {
                 out << "        let neura_" << parameter << " = neura_arena.allocate(" << mapped.record << ".layout());\n";
-                out << "        if (" << parameter << " != nil) {\n            " << parameter << ".write_to(neura_" << parameter << ");\n        }\n";
+                out << "        " << parameter << ".write_to(neura_" << parameter << ");\n";
                 arguments += "neura_" + parameter;
+            } else if (strings && mapped.c_string && mapped.nullable) {
+                // An absent string is the null pointer.
+                arguments += "(if (" + parameter + " != nil) c_variadic.Argument.Text(" + parameter +
+                             ") else c_variadic.Argument.Object(nil))";
             } else {
                 arguments += parameter;
             }
@@ -1267,7 +1313,8 @@ private:
             out << "        " << call << ";\n";
             if (structs) out << "        neura_arena.close();\n";
         } else if (result.kind == Mapped::Kind::Struct) {
-            out << "        let neura_result = " << result.record << ".read(c_value.as_segment(" << call << "));\n";
+            out << "        let neura_result = " << result.record << ".read(c_value.as_segment(" << call
+                << ") as c_segment.MemorySegment);\n";
             out << "        neura_arena.close();\n        return neura_result;\n";
         } else if (structs) {
             out << "        let neura_result = " << result_of(result, call) << ";\n";
@@ -1448,12 +1495,11 @@ private:
         out << "/// @brief The declarations of the C header " << utf8_generic(header_.filename())
             << " (ForeignInterop.md, C imports). Calls need the native capability.\n";
         out << "export let " << module_name_ << " = module (\n";
-        out << "    let neura_lookup: c_lookup.SymbolLookup = nil;\n";
+        out << "    let neura_lookup: c_lookup.SymbolLookup? = nil;\n";
         out << "    let neura_library = func -> c_lookup.SymbolLookup {\n";
-        out << "        if (neura_lookup == nil) {\n";
-        out << "            neura_lookup = "
+        out << "        let neura_found = neura_lookup ?? "
             << (embedded ? "c_lookup.embedded().or_else(c_lookup.default_lookup())" : "c_lookup.default_lookup()")
-            << ";\n        }\n        return neura_lookup;\n    };\n\n";
+            << ";\n        neura_lookup = neura_found;\n        return neura_found;\n    };\n\n";
         out << constants_.str() << (constants_.str().empty() ? "" : "\n");
         out << records_source_;
         out << functions_.str();

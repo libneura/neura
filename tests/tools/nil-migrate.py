@@ -334,7 +334,7 @@ let f = func() -> int { let y: Box? = nil; take(nil); return take(y as Box) + ta
 """, path="stdlib/std/demo.nra", contains=["flows into declarations left as written 3",
                                           "stdlib/std/demo.nra:5:48 nil into"])
 
-# An exported parameter whose default is nil is optional (ruling A), even
+# An exported parameter whose default is nil is optional, even
 # when no analyzed call leaves it out.
 case("default-nil-parameter", """
 export let draw = func(n: int, b: Box = nil, m: int = 0) -> int => if (b == nil) 0 else n;

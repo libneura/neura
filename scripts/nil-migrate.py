@@ -623,7 +623,7 @@ class Migration:
         for key in ((node.file, path, node.kind, node.elem, node.line), (node.file, path, node.kind, node.elem, None)):
             if key in self.decisions:
                 return self.decisions[key]
-        # Ruling A: an exported parameter whose default is nil is optional.
+        # An exported parameter whose default is nil is optional.
         if node.kind == "parameter" and node.default_nil:
             return "optional"
         # The design makes these producers' results optional (the foreign
@@ -1277,7 +1277,7 @@ def plan(migration):
 
     # 4b. A written `nil as D` with a present D: nil is a value of D? only.
     # Where it is packed into `any`, the expected type is the author's
-    # (`any?`, DESIGN-types 2.7); the report lists each.
+    # (`any?`); the report lists each.
     for site, canon in sorted(migration.casts.items()):
         file, offset, length = site
         if not kept(file):

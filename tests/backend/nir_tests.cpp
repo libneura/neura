@@ -519,12 +519,22 @@ IrProgram without_attributes(IrProgram program) {
 
 // Linked standard library bodies can introduce expressions or nil metadata
 // beyond the version of the fixture's own feature.
+// Whether `type` names a class, interface or any type, which NeuraIR 1.21
+// makes never absent.
+bool names_never_absent(const IrType& type) {
+    if (type.kind == TypeKind::Any || (type.kind == TypeKind::Object && !type.name.starts_with('&'))) return true;
+    return std::ranges::any_of(type.arguments, names_never_absent);
+}
+
 int expected_minor(const IrProgram& program, int feature_minor) {
     auto minor = feature_minor;
     for_each_node(program, [&](const IrNode& item) {
         if (item.op == IrOp::ConcatText || item.op == IrOp::TypeOf)
             minor = std::max(minor, static_cast<int>(nir_expressions_minor));
+        if (names_never_absent(item.type)) minor = std::max(minor, static_cast<int>(nir_non_null_minor));
     });
+    for (const auto& item : program.symbols)
+        if (names_never_absent(item.type)) minor = std::max(minor, static_cast<int>(nir_non_null_minor));
     if (!program.nil_bindings.empty() || !program.nil_results.empty() || !program.non_nil_uses.empty())
         minor = std::max(minor, static_cast<int>(nir_narrowing_minor));
     return minor;
@@ -2126,11 +2136,13 @@ NEURA_TEST(nir, class_hooks_are_written_with_their_minor_version) {
     program.nil_bindings.clear();
     program.nil_results.clear();
     program.non_nil_uses.clear();
+    // A class hook needs a class, whose type makes the file 1.21; so the
+    // older version is refused for the class type before the hooks are read.
     auto older = write_nir(program);
-    check_equal(static_cast<int>(older[6]), static_cast<int>(nir_hooks_minor),
+    check_equal(static_cast<int>(older[6]), expected_minor(program, nir_hooks_minor),
                 "class hooks alone need their own minor version");
     older[6] = static_cast<std::uint8_t>(nir_hooks_minor - 1);
-    expect_nir_error(older, "class hooks require NeuraIR format 1." + std::to_string(nir_hooks_minor));
+    expect_nir_error(older, "may hold nil; rebuild the artifact from source");
     auto newer = bytes;
     newer[6] = static_cast<std::uint8_t>(nir_minor_version + 1);
     expect_nir_error(newer, "is not supported");

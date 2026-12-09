@@ -38,6 +38,31 @@ Phase 1 covers Booleans, enums with or without payloads, tuples, and immutable c
 
 Use `match` to refine an enum or Boolean. Within a constructor arm, a recursive law call can serve as an induction hypothesis if it uses a strictly smaller structural subterm. `rewrite proof in { ... }` requires a motive with a hole written `_`. `reverse rewrite` reverses the direction. Use `have` to name an intermediate proof, `calc` for an equality chain, and `split` for a conjunction. `decide` checks closed or finite goals within the proof fuel budget.
 
+Reflexivity, `{==}`, does not split on whether a `for?` binder is `nil`. A claim that passes the binder to a function that takes a `C?` and compares the result with a test of the binder is not proved by `{==}` alone; split the cases with `if`, and prove each one:
+
+<!-- example: check -->
+```neura
+.[Immutable, Final]
+let Flag = class ( export last enabled: bool = true; );
+
+let Flags = module (
+    .Pure
+    export let present = func(flag: Flag?) -> bool => flag != nil;
+
+    export let Present = law (
+        for? flag: Flag;
+        claim: { present(flag) == (flag != nil) : bool };
+    );
+        | proof: {
+            if (absent: flag == nil) {
+                {==}
+            } else {
+                {==}
+            }
+        };
+);
+```
+
 ## Module inheritance
 
 An inheritable module can declare an abstract law by omitting its `| proof:` clause. A concrete derived module supplies the proof with `proof let LawName: { ... };`. The inherited statement stays fixed. An override that changes a function used in an inherited proof causes the compiler to check the proof against the new implementation.

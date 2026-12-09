@@ -119,8 +119,29 @@ with tempfile.TemporaryDirectory(prefix="neura-law-exists-") as scratch:
 """, encoding="utf-8")
     original = json.loads(run("prove", "--error-format=json", source).stdout)
     assert original["proven"] == 4, original
+
     run("emit-ir", source, "-o", module)
     restored = json.loads(run("prove", "--error-format=json", module).stdout)
     assert restored == original, (original, restored)
 
-print("2 possibly nil class witnesses rejected, 2 live instance witnesses and 4 nullable binder laws round-tripped")
+    # Reflexivity does not split on a for? binder; the two-case form does
+    # (Laws.md).
+    present = FLAG + """
+    .Pure
+    export let present = func(flag: Flag?) -> bool => flag != nil;
+
+    export let Present = law (
+        for? flag: Flag;
+        claim: {{ present(flag) == (flag != nil) : bool }};
+    );
+        | proof: {proof};
+);
+"""
+    source.write_text(present.format(proof="{==}"), encoding="utf-8")
+    failure = run("prove", "--error-format=json", source, status=1)
+    assert json.loads(failure.stderr.splitlines()[0])["code"] == "E1401", failure
+    source.write_text(present.format(
+        proof="{ if (absent: flag == nil) { {==} } else { {==} } }"), encoding="utf-8")
+    assert json.loads(run("prove", "--error-format=json", source).stdout)["proven"] == 1
+
+print("2 possibly nil class witnesses rejected, 2 live instance witnesses and 4 nullable binder laws round-tripped, a for? case split proved")

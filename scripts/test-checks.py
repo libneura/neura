@@ -1148,6 +1148,12 @@ def collection_renames() -> None:
     own = "export let List = module (\n    export let List = interface<T>:Collection<T> ();\n);\n"
     same("rename-collections: the interface's own file", module.rename_text(own),
          "export let ListView = module (\n    export let ListView = interface<T>:Collection<T> ();\n);\n")
+    same("rename-collections: the files it reads", str([module.candidate(path) for path in (
+        "stdlib/std/collections/map.nra", "tests/stdlib/x.py", "tests/frontend.cmake", "docs/lang/Stdlib.md",
+        "prompts/neura/SKILL.md", "scripts/test-checks.py", "scripts/rename-collections.py",
+        "prompts/generate-stdlib-api.py", "tests/bench-wall/java/HashMap.java", "CHANGELOG.md", "wiki/Stdlib.md",
+        "docs/design/Revision031.md", "prompts/neura/references/stdlib-api.md", "README.md")]),
+         str([True, True, True, True, True] + [False] * 9))
     links = "/// @see [Std.Collections.HashSet](https://example/wiki/Stdlib-Collections-HashSet) LinkedHashMap\n"
     same("rename-collections: module paths and wiki pages, not other words", module.rename_text(links),
          "/// @see [Std.Collections.Set](https://example/wiki/Stdlib-Collections-Set) LinkedHashMap\n")

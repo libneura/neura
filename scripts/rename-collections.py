@@ -30,12 +30,17 @@ names is refused. A name is renamed by what it is bound to in its file:
   import's braces; and `alias.List` where `alias` names the interface's
   module (`import Std.Collections.List as alias;`).
 
-Files: every tracked `.nra` file; the CMake and Python files of tests/ (the
-Neura text they hold); and the Markdown of docs/ and prompts/ except the
-history (CHANGELOG.md, the design notes of 0.3.0 and 0.3.1). Generated pages
-(wiki/, prompts/neura/references/stdlib-api.md) are regenerated, not
-rewritten, and the generator of int-map.nra and string-map.nra is edited by
-hand with this commit. The five library files move to their new names.
+Files (`candidate`): every tracked `.nra` file; the CMake and Python files
+of tests/ (the Neura text they hold); and the Markdown of docs/ and prompts/
+except the history (CHANGELOG.md, the design notes of 0.3.0 and 0.3.1).
+Nothing else is read: Python outside tests/ is tooling, whose text names the
+old collections on purpose (this script and its cases in test-checks.py) or
+is edited by hand (the examples in prompts/generate-stdlib-api.py), and so
+are other languages' comments that name a collection (the Java programs of
+tests/bench-wall). Generated pages (wiki/,
+prompts/neura/references/stdlib-api.md) are regenerated, not rewritten, and
+the generator of int-map.nra and string-map.nra is edited by hand with this
+commit. The five library files move to their new names.
 
 Usage: rename-collections.py [--dry-run]
        rename-collections.py --verify PARENT COMMIT [--hand FILE...]

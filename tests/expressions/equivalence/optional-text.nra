@@ -45,6 +45,7 @@ export let Main = module : program.Entry (
         let f4: Node??? = Optional<Node??>.Some(Optional<Node?>.Some(Optional<Node>.Some(node)));
         console.print_line(show(f1) + " " + show(f2) + " " + show(f3) + " " + show(f4));
         console.print_line($"{a1} {a2} {b2} {e2}");
+        console.print_line($"{d1} {d2}");
         console.print_line("text " + show(a2) + " " + show(b2));
         console.print_line(new Holder(a1, d2).to_string() + " " + new Holder(a2, d1).to_string());
         console.print_line((a2, d1, b2).to_string());

@@ -370,7 +370,7 @@ let edit = func {
 ```
 
 - Indexing is zero-based and always bounds-checked; a bad index ends the run (status 139).
-- Arrays never change length. Lists support only `append`, `remove_at`, `length`, `version`, indexing, and for-each as built-ins. `remove_at` returns nothing: read the element first if you need it. Insertions, sorting, searching, and copies are in `Std.Collections.Lists`, `Std.Collections.Sorting`, and the collection classes (`ArrayList`, `Map`, ...); see [stdlib.md](stdlib.md).
+- Arrays never change length. Lists support only `append`, `remove_at`, `length`, `version`, indexing, and for-each as built-ins. `remove_at` returns nothing: read the element first if you need it. Insertions, sorting, searching, and copies are in `Std.Collections.Lists`, `Std.Collections.Sorting`, and the collection classes (`ArrayList`, `HashMap`, ...); see [stdlib.md](stdlib.md).
 - `Std.Collections.Lists.from_array<T>(array)` converts an array to a list; `Lists.filled<T>(count, value)` makes a list of a runtime length.
 - Collections are reference values: assigning one to another binding aliases it.
 

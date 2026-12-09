@@ -1,6 +1,6 @@
-import Std.Collections.Set as hash_set;
+import Std.Collections.HashSet as hash_set;
 import * from Std.Collections.Iterator;
-import * from Std.Collections.SetView;
+import * from Std.Collections.Set;
 
 /// @brief Sets whose membership is fixed at construction. Elements use `equals` and
 /// `hash_code`. Iteration follows the order of first occurrence.
@@ -12,9 +12,9 @@ export let ImmutableSet = module (
 
     /// @brief A read-only hash set with elements in first-occurrence order.
     .[Final, NoDiscard]
-    export let ImmutableSet = class<T> implements SetView<T> (
+    export let ImmutableSet = class<T> implements Set<T> (
         /// @brief The private hash set storing distinct elements in first-occurrence order.
-        last elements: hash_set.Set<T>;
+        last elements: hash_set.HashSet<T>;
 
         /// @brief Copies the supplied elements into a private hash set, dropping later duplicates.
         export let init = func(seal: Seal, values: T[list]) {

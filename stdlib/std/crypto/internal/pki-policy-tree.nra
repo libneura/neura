@@ -1,7 +1,7 @@
 import * from Std.Crypto.Pki.Extensions;
 import Std.Crypto.Pki.Oids as oids;
-import * from Std.Collections.Set;
-import Std.Collections.Set as hash_sets;
+import * from Std.Collections.HashSet;
+import Std.Collections.HashSet as hash_sets;
 
 /// @brief The valid_policy_tree of RFC 5280, section 6.1, with the operations of sections 6.1.3 (d) to (f),
 /// 6.1.4 (a) and (b), and 6.1.5 (g). Internal: only library source may import it.
@@ -51,7 +51,7 @@ export let PkiPolicyTree = module (
         /// @brief The units of work done so far.
         export let work: int = 0;
         /// @brief "parent policy" for every live child added by the current `process_certificate`.
-        let children: Set<string> = hash_sets.create<string>();
+        let children: HashSet<string> = hash_sets.create<string>();
 
         /// @brief The initial tree: one anyPolicy node of depth 0.
         export let init = func {

@@ -1,5 +1,5 @@
 import Std.Time.Duration as durations;
-import Std.Collections.Map as hash_maps;
+import Std.Collections.HashMap as hash_maps;
 import Std.Core.Optional as optional;
 import Std.Net.Resilience.RateStore as stores;
 import * from Std.Core.Result;
@@ -13,7 +13,7 @@ export let InMemoryRateStore = module (
     .[Final, NotThreadSafe]
     export let InMemoryRateStore = class implements stores.RateStore (
         /// @brief The arrival time of each key.
-        last values: hash_maps.Map<string, int64> = hash_maps.create<string, int64>();
+        last values: hash_maps.HashMap<string, int64> = hash_maps.create<string, int64>();
 
         /// @brief An empty store.
         export let init = func {

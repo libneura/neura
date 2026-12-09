@@ -1,5 +1,5 @@
-import Std.Collections.Map as hash_map;
-import Std.Collections.Set as hash_set;
+import Std.Collections.HashMap as hash_map;
+import Std.Collections.HashSet as hash_set;
 import Std.Test as test;
 
 // The shared hash core (Stdlib.md section 9.6), exercised through its

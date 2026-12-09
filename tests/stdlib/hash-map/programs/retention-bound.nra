@@ -1,6 +1,6 @@
 // run-options: --max-heap-cells 26000
 import Std.Io.Console as console;
-import Std.Collections.Map as hash_map;
+import Std.Collections.HashMap as hash_map;
 import Std.Program as program;
 
 // A removed value stays reachable only until the next compaction, and a hash

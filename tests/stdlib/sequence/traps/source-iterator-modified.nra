@@ -1,6 +1,6 @@
 // status: 134
 // stderr: explicit program failure \(trap reason 3\): collection modified during iteration
-import Std.Collections.Set as hash_set;
+import Std.Collections.HashSet as hash_set;
 import Std.Program as program;
 import Std.Collections.Sequence as sequence;
 

@@ -112,7 +112,7 @@ NEURA_TAG(Vectorize, 31, Optimization, Callables, reserved, false, "", "0.2.0",
           "evaluate the loops of the function several items at a time",
           "use Parallel.map or the GPU graph device for data-parallel work")
 NEURA_TAG(Memoize, 32, Optimization, Callables, reserved, false, "capacity:i?", "0.2.0",
-          "cache results by argument", "keep a Std.Collections.Map of results")
+          "cache results by argument", "keep a Std.Collections.HashMap of results")
 NEURA_TAG(Specialize, 33, Optimization, Callables | Class, reserved, true, "types:n*", "0.2.0",
           "compile separate copies for the named type arguments",
           "every generic is already specialized for each instantiation; omit the tag")

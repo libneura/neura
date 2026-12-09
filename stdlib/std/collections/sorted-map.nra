@@ -1,4 +1,4 @@
-import * from Std.Collections.MapView;
+import * from Std.Collections.Map;
 import Std.Core.Optional as optional;
 
 /// @brief Read-only access to a map in comparator order. Navigation can return the
@@ -7,7 +7,7 @@ import Std.Core.Optional as optional;
 .Since("0.1.0")
 export let SortedMap = module (
     /// @brief Read-only key navigation and range queries in comparator order.
-    export let SortedMap = interface<K, V>:MapView<K, V> (
+    export let SortedMap = interface<K, V>:Map<K, V> (
         /// @brief Returns the entry with the least key. Traps with `no such element` when empty.
         let first = func -> (K, V);
         /// @brief Returns the entry with the greatest key. Traps with `no such element` when empty.

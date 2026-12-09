@@ -1,6 +1,6 @@
-import Std.Collections.Map as hash_map;
+import Std.Collections.HashMap as hash_map;
 import * from Std.Collections.Iterator;
-import * from Std.Collections.MapView;
+import * from Std.Collections.Map;
 import Std.Core.Optional as optional;
 
 /// @brief Maps whose associations are fixed at construction. Keys use `equals` and
@@ -13,12 +13,12 @@ export let ImmutableMap = module (
 
     /// @brief A read-only hash map with entries in construction order.
     .[Final, NoDiscard]
-    export let ImmutableMap = class<K, V> implements MapView<K, V> (
+    export let ImmutableMap = class<K, V> implements Map<K, V> (
         /// @brief The private backing hash map created from the input entries.
-        last associations: hash_map.Map<K, V>;
+        last associations: hash_map.HashMap<K, V>;
 
         /// @brief Adopts the privately built table without exposing it for mutation.
-        export let init = func(seal: Seal, contents: hash_map.Map<K, V>) {
+        export let init = func(seal: Seal, contents: hash_map.HashMap<K, V>) {
             associations = contents;
         };
 

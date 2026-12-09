@@ -198,7 +198,7 @@ let h=func(x:bool)->bool=>!(x)&&!![x][0];"""
 
     def test_tuple_in_a_class_head(self):
         # The '(' of a tuple type inside a class head's angle brackets is not
-        # the class body's (stdlib/std/collections/map.nra).
+        # the class body's (stdlib/std/collections/hash-map.nra).
         source = ("let It=class<K,V> implements Iterator<(K,V)>(\n"
                   "export let next=func->(K,V)=>(key,value);\n);\n")
         expected = ("let It = class<K, V> implements Iterator<(K, V)> (\n"

@@ -1,6 +1,6 @@
 // status: 134
 // stderr: explicit program failure \(trap reason 3\): collection modified during iteration
-import Std.Collections.Map as hash_map;
+import Std.Collections.HashMap as hash_map;
 import Std.Core.Optional as optional;
 import Std.Program as program;
 

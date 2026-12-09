@@ -1,5 +1,5 @@
 import Std.Core.Cell as cell;
-import Std.Collections.MapView as map;
+import Std.Collections.Map as map;
 import Std.Collections.MutableMap as mutable_map;
 import Std.Core.Optional as optional;
 import Std.Collections.OrdinalMap as ordinal_map;
@@ -182,7 +182,7 @@ let OrdinalMapTests = module (
         let items: mutable_map.MutableMap<int, int> = ordinal_map.create<int>(3);
         items.set(2, 4);
         test.assert_none<int>(items.put(0, 1));
-        let view: map.MapView<int, int> = items;
+        let view: map.Map<int, int> = items;
         test.assert_equal_int32(2, view.size());
         test.assert(!view.is_empty());
         test.assert_equal_int32(4, view.require(2));

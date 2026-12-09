@@ -211,8 +211,8 @@ ada true
 import Std.Io.Console as console;
 import Std.Program as program;
 import Std.Collections.ArrayList as array_lists;
-import Std.Collections.Map as maps;
-import Std.Collections.Set as sets;
+import Std.Collections.HashMap as maps;
+import Std.Collections.HashSet as sets;
 import Std.Collections.TreeMap as tree_maps;
 import Std.Collections.Sorting as sorting;
 import Std.Collections.Lists as lists;
@@ -235,7 +235,7 @@ let App = module:program.Entry (
         names.sort(strings.compare);                              // a function value as comparator
         console.print_line(names.to_string());
 
-        // Map
+        // HashMap
         let ages = maps.create<string, int>();
         ages.set("ada", 36);
         ages.set("lin", 29);
@@ -255,7 +255,7 @@ let App = module:program.Entry (
             console.println("{}={}", entry[0], entry[1]);
         }
 
-        // Set
+        // HashSet
         let seen = sets.create<int>();
         seen.add(3);
         seen.add(3);
@@ -516,7 +516,7 @@ Assertions: `assert`, `assert_with`, `fail`, `assert_equal_int32`, `assert_equal
 | --- | --- |
 | `Std.Core` | `Optional`, `Result`, `Error`, `Unit`, `Cell`, `Ordering`, `Comparable`, `Comparators`, `Hash`, `IntRange`, `Version`, `String`, `StringBuilder`, `Variadic`, `Failure`, `Bool`, `Int8`..`Int64`, `UInt8`..`UInt64`, `Float16`, `BFloat16`, `Float32`, `Float64` |
 | `Std.Text` | `Strings`, `Scalars`, `Regex`, `Charsets` |
-| `Std.Collections` | Interfaces `Iterator`, `Iterable`, `Collection`, `MutableCollection`, `List`, `MutableList`, `Set`, `MutableSet`, `SortedSet`, `Queue`, `Deque`, `Map`, `MutableMap`, `SortedMap`; classes `ArrayList`, `ArrayDeque`, `LinkedList`, `PriorityQueue`, `BitSet`, `OrdinalMap`, `Map`, `Set`, `IntMap`, `StringMap`, `TreeMap`, `TreeSet`, `ImmutableList`, `ImmutableSet`, `ImmutableMap`, `Sequence`; helpers `Sorting`, `Lists`, `Sets`, `Maps` |
+| `Std.Collections` | Interfaces `Iterator`, `Iterable`, `Collection`, `MutableCollection`, `List`, `MutableList`, `Set`, `MutableSet`, `SortedSet`, `Queue`, `Deque`, `Map`, `MutableMap`, `SortedMap`; classes `ArrayList`, `ArrayDeque`, `LinkedList`, `PriorityQueue`, `BitSet`, `OrdinalMap`, `HashMap`, `HashSet`, `IntMap`, `StringMap`, `TreeMap`, `TreeSet`, `ImmutableList`, `ImmutableSet`, `ImmutableMap`, `Sequence`; helpers `Sorting`, `Lists`, `Sets`, `Maps` |
 | `Std.Math` | `Math`, `BigInteger`, `BigDecimal` |
 | `Std.Time` | `Duration`, `Instant`, `Clock`, `SystemClock`, `FixedClock`, `Stopwatch`, `LocalDate`, `LocalTime`, `LocalDateTime`, `ZoneOffset`, `DayOfWeek` |
 | `Std.Concurrent` | `Task`, `Scope`, `Channel`, `Cancellation`, `Timer`, `Tasks`, `WorkerGroup`, `Parallel`, `AtomicInt64`, `Semaphore`, `Guarded` |

@@ -6,7 +6,7 @@ import Std.Program as program;
 import Std.Concurrent.Cancellation as cancellation;
 import Std.Concurrent.Channel as channels;
 import Std.Concurrent.Guarded as guards;
-import Std.Collections.Map as maps;
+import Std.Collections.HashMap as maps;
 
 // A request to the task that owns the price table. The reply travels on a
 // channel the caller supplies, so the table itself never leaves its owner.
@@ -81,9 +81,9 @@ let first_answer = func -> string {
 
 // Shared mutable state behind a guard: one task at a time, and nothing that
 // refers to the map can leave `with`.
-let count_visit = func(visits: guards.Guarded<maps.Map<string, int>>, page: string, times: int) {
+let count_visit = func(visits: guards.Guarded<maps.HashMap<string, int>>, page: string, times: int) {
     for (let i: int = 0; i < times; i++) {
-        visits.with<bool>(func(table: maps.Map<string, int>) -> bool {
+        visits.with<bool>(func(table: maps.HashMap<string, int>) -> bool {
             table.set(page, table.get_or(page, 0) + 1);
             return true;
         });
@@ -110,15 +110,15 @@ export let Main = module:program.Entry (
         console.print_line(first_answer());
 
         // State behind a guard.
-        last visits = guards.create<maps.Map<string, int>>(
-            func -> maps.Map<string, int> => maps.create<string, int>());
+        last visits = guards.create<maps.HashMap<string, int>>(
+            func -> maps.HashMap<string, int> => maps.create<string, int>());
         scope {
             spawn count_visit(visits, "home", 300);
             spawn count_visit(visits, "about", 200);
             spawn count_visit(visits, "home", 100);
         }
-        last home = visits.with<int>(func(table: maps.Map<string, int>) -> int => table.get_or("home", 0));
-        last about = visits.with<int>(func(table: maps.Map<string, int>) -> int => table.get_or("about", 0));
+        last home = visits.with<int>(func(table: maps.HashMap<string, int>) -> int => table.get_or("home", 0));
+        last about = visits.with<int>(func(table: maps.HashMap<string, int>) -> int => table.get_or("about", 0));
         console.print_line("home " + home.to_string() + ", about " + about.to_string());
         return program.ExitCode.Ok;
     };

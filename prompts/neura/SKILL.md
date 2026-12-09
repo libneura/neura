@@ -201,7 +201,7 @@ neura explain E0441                    # what an error code means, with a fixed 
 
 **Imports**
 
-25. Every module you use must be imported; there is no prelude. Each `Std` type lives in its own module named after the type, and the module exports the type plus factory functions: `import Std.Collections.Map as maps;` then `maps.Map<string, int>` for the type and `maps.create<string, int>()` for a new map.
+25. Every module you use must be imported; there is no prelude. Each `Std` type lives in its own module named after the type, and the module exports the type plus factory functions: `import Std.Collections.HashMap as maps;` then `maps.HashMap<string, int>` for the type and `maps.create<string, int>()` for a new map.
 26. An import alias shares the file's scope with its declarations. Pick an alias no member uses (`hashing` for `Std.Core.Hash` if the file exports `hash`).
 27. `import * from Std.Core.Optional;` brings a module's exports into scope unqualified (`Optional<int>.Some(1)`). See [references/modules.md](references/modules.md).
 

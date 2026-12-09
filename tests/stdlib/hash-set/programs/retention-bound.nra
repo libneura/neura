@@ -1,6 +1,6 @@
 // run-options: --max-heap-cells 26000
 import Std.Io.Console as console;
-import Std.Collections.Set as hash_set;
+import Std.Collections.HashSet as hash_set;
 import Std.Program as program;
 
 // A hash set never holds more than max(size, 7) removed elements (Stdlib.md

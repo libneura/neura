@@ -1,4 +1,4 @@
-import * from Std.Collections.ListView;
+import * from Std.Collections.List;
 import * from Std.Collections.MutableCollection;
 import Std.Core.Ordering as ordering;
 
@@ -7,7 +7,7 @@ import Std.Core.Ordering as ordering;
 .Since("0.1.0")
 export let MutableList = module (
     /// @brief A positional collection that supports replacing, reordering, adding, and removing elements.
-    export let MutableList = interface<T>:ListView<T>, MutableCollection<T> (
+    export let MutableList = interface<T>:List<T>, MutableCollection<T> (
         /// @brief Replaces the element at `index` without invalidating iterators.
         let set = func(index: int, value: T);
         /// @brief Inserts before the given index, or appends when the index equals the size.

@@ -1,6 +1,6 @@
 // run-options: --max-heap-cells 7500
 import Std.Io.Console as console;
-import Std.Collections.Set as hash_set;
+import Std.Collections.HashSet as hash_set;
 import Std.Program as program;
 
 // Releasing the last entry removes it and the dead entries before it, so a

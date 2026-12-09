@@ -6,7 +6,7 @@
 import Std.Io.Console as console;
 import Std.Program as program;
 import Std.Concurrent.Channel as channels;
-import Std.Collections.Map as maps;
+import Std.Collections.HashMap as maps;
 
 const requests: int = 2000;
 

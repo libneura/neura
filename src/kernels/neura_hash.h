@@ -1,6 +1,6 @@
 /* Hash kernels: the value hashes of Stdlib.md section 5.2 and the mixing
  * functions of Std.Core.Hash (stdlib/std/core/hash.nra) that the hash
- * collections use (stdlib/std/collections/map.nra applies `spread`
+ * collections use (stdlib/std/collections/hash-map.nra applies `spread`
  * before masking; stdlib/std/collections/internal/hash-core.nra only masks
  * and probes, so it has no kernel). */
 #ifndef NEURA_HASH_H

@@ -3,7 +3,7 @@ error[E0451]: the standard library would keep or return a value of type 'int32[]
    |
 18 |         let map = hm.create<int, int[]>();
    |                   ^^^^^^^^^^^^^^^^^^^^^^^ this use instantiates library code with 'int32[]'
-  ::: $ROOT/stdlib/std/collections/map.nra:72:13
+  ::: $ROOT/stdlib/std/collections/hash-map.nra:72:13
    |
 72 |             return if (slot < 0) fallback else stored_values[core.index[slot]];
    |             ------------------------------------------------------------------- the library returns the value here, without creating it

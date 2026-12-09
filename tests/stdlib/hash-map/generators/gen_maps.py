@@ -1,6 +1,6 @@
 # Generates stdlib/std/collections/int-map.nra and string-map.nra from
-# map.nra, the hash map: the same class with the key type fixed and the key operations
-# called directly. Rerun after any change to map.nra:
+# hash-map.nra: the same class with the key type fixed and the key operations
+# called directly. Rerun after any change to hash-map.nra:
 #     python3 -I tests/stdlib/hash-map/generators/gen_maps.py
 # With --check it writes nothing and fails when a generated file differs from
 # the committed one (the repository checks of Tier 1 run it that way).
@@ -9,7 +9,7 @@ import re
 import sys
 
 collections = pathlib.Path(__file__).resolve().parents[4] / "stdlib" / "std" / "collections"
-src = (collections / "map.nra").read_text(encoding="utf-8")
+src = (collections / "hash-map.nra").read_text(encoding="utf-8")
 
 
 # Replace the factories together with their attached documentation.
@@ -26,19 +26,19 @@ def variant(name, key_type, header, factories, reflowed=()):
     s = re.sub(r'(?m)(?:^        ///[^\n]*\n)*^        (?:let|last) (?:hash_of|same):[^\n]*\n', '', s)
     s = s.replace('export let init = func(seal: Seal, table: hash_core.HashCore, hash: func(K) -> uint32, equal: func(K, K) -> bool) {\n            core = table;\n            hash_of = hash;\n            same = equal;\n        };',
                   'export let init = func(seal: Seal, table: hash_core.HashCore) {\n            core = table;\n        };')
-    s = s.replace('MapIterator<K, V>', name + 'Iterator<V>')
-    s = re.sub(r'\bMapIterator\b', name + 'Iterator', s)
-    s = re.sub(r'\bMap<K, V>', name + '<V>', s)
+    s = s.replace('HashMapIterator<K, V>', name + 'Iterator<V>')
+    s = s.replace('HashMapIterator', name + 'Iterator')
+    s = s.replace('HashMap<K, V>', name + '<V>')
     s = s.replace('class<K, V>', 'class<V>')
     s = re.sub(r'\bK\b', key_type, s)
     s = s.replace('spread(hash_of(key))', 'spread(key.hash_code())')
     s = s.replace('hash_of(stored_keys[entry])', 'stored_keys[entry].hash_code()')
     s = s.replace('same(key, stored_keys[entry])', 'key == stored_keys[entry]')
-    s = s.replace('export let Map = module (', 'export let ' + name + ' = module (')
+    s = s.replace('export let HashMap = module (', 'export let ' + name + ' = module (')
     # header comment
     s = s[s.index('export let ' + name + ' = module ('):]
     imports = src[:src.index('\n\n')] + '\n\n'
-    s = re.sub(r'\bMap\b', name, s)
+    s = s.replace('HashMap', name)
     s = imports + header + s
     s = s.replace('@@FACTORIES@@', factories)
     # Lines the longer name pushes past the formatter's width, as `neura fmt` writes them.
@@ -90,7 +90,7 @@ generated = {'int-map.nra': variant('IntMap', 'int', int_header, int_factories),
 if sys.argv[1:] == ['--check']:
     stale = [name for name, text in generated.items() if (collections / name).read_text(encoding='utf-8') != text]
     for name in stale:
-        print(f"stdlib/std/collections/{name} differs from what gen_maps.py generates from map.nra; "
+        print(f"stdlib/std/collections/{name} differs from what gen_maps.py generates from hash-map.nra; "
               "rerun the generator (or bring it up to date) and format the result")
     sys.exit(1 if stale else 0)
 if sys.argv[1:]:

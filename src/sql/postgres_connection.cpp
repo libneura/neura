@@ -14,6 +14,13 @@
 #include <libpq-fe.h>
 #endif
 
+#include <cstdlib>
+#include <string>
+#include <vector>
+#if defined(NEURA_SQL_POSTGRES) && !defined(_WIN32)
+extern char** environ;
+#endif
+
 #include <charconv>
 #include <cmath>
 #include <cstring>
@@ -67,6 +74,8 @@ constexpr auto postgres_unavailable = "this build has no PostgreSQL adapter (a W
 
 bool postgres_available() { return false; }
 
+void forget_postgres_environment() {}
+
 Status check_postgres_url(const PoolConfig& config) {
     if (config.url.starts_with("postgresql://") || config.url.starts_with("postgres://") ||
         config.url.find('=') != std::string::npos) {
@@ -91,6 +100,43 @@ Status open_postgres(const PoolConfig&, const Wait&, std::unique_ptr<Connection>
 #else
 
 bool postgres_available() { return true; }
+
+// Connection parameters come from the pool's URL only. libpq fills every
+// parameter the URL leaves out from a PG* environment variable (PGHOST,
+// PGHOSTADDR, PGPORT, PGSERVICE, PGSSLMODE, PGSSLROOTCERT, PGSSLCERT,
+// PGSSLKEY, PGPASSFILE, PGOPTIONS, ...), reads PGREQUIRESSL, finds service
+// files through PGSERVICEFILE and PGSYSCONFDIR, and sends PGDATESTYLE, PGTZ
+// and PGGEQO to the server at startup. The provider removes the variables
+// instead of passing each parameter explicitly, because libpq takes an empty
+// value as "not given" and falls back to the environment: a parameter
+// without a compiled default (hostaddr, service, passfile, sslcert, sslkey,
+// sslrootcert, options, ...) cannot be held unset by an explicit value.
+// Every variable whose name starts with PG is removed, so one that a later
+// libpq reads is covered as well. The engine does this when it is built,
+// before the program runs, since changing the environment while other
+// threads may read it is a data race; it leaves the program's env service,
+// and any process the host starts afterwards, without those variables.
+// open_postgres refuses to connect if one has come back.
+void forget_postgres_environment() {
+    std::vector<std::string> names;
+#ifdef _WIN32
+    char** entries = _environ;
+#else
+    char** entries = environ;
+#endif
+    for (char** entry = entries; entry && *entry; ++entry) {
+        const std::string_view text(*entry);
+        if (!text.starts_with("PG")) continue;
+        names.emplace_back(text.substr(0, text.find('=')));
+    }
+    for (const auto& name : names) {
+#ifdef _WIN32
+        _putenv_s(name.c_str(), "");
+#else
+        unsetenv(name.c_str());
+#endif
+    }
+}
 
 
 namespace {
@@ -716,6 +762,19 @@ Status check_postgres_url(const PoolConfig& config) {
 }
 
 Status open_postgres(const PoolConfig& config, const Wait& wait, std::unique_ptr<Connection>& connection) {
+#ifdef _WIN32
+    char** entries = _environ;
+#else
+    char** entries = environ;
+#endif
+    for (char** entry = entries; entry && *entry; ++entry) {
+        if (std::string_view(*entry).starts_with("PG")) {
+            return Status::failure(host_error::connection_refused,
+                                   "cannot connect to " + config.redacted_url() +
+                                       ": a PG* environment variable was set after the pools were configured; "
+                                       "libpq would read it");
+        }
+    }
     ParsedOptions parsed;
     if (auto status = parse_url(config.url, parsed); !status.ok()) return status;
     std::vector<const char*> keywords{"dbname", "client_encoding", "application_name"};

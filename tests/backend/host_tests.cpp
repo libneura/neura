@@ -2272,6 +2272,82 @@ NEURA_TEST(host, sql_postgres_weaker_tls_needs_a_named_loopback_host) {
     }
 }
 
+#ifndef _WIN32
+// Connection parameters come from the URL only. With PGHOSTADDR naming
+// another address and PGSSLMODE, PGPORT and PGOPTIONS set, a pool whose URL
+// names a loopback listener the test owns connects to that listener, and
+// the engine has removed the variables.
+NEURA_TEST(host, sql_postgres_ignores_the_environment) {
+    if (!sql::postgres_available()) {
+        std::cout << "  (no PostgreSQL provider in this build)\n";
+        return;
+    }
+    const int listener = ::socket(AF_INET, SOCK_STREAM, 0);
+    sockaddr_in address{};
+    address.sin_family = AF_INET;
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    socklen_t length = sizeof address;
+    check(listener >= 0 && ::bind(listener, reinterpret_cast<sockaddr*>(&address), sizeof address) == 0 &&
+              ::listen(listener, 4) == 0 &&
+              ::getsockname(listener, reinterpret_cast<sockaddr*>(&address), &length) == 0,
+          "a loopback listener");
+    const auto port = std::to_string(ntohs(address.sin_port));
+    std::atomic<int> accepted{0};
+    std::atomic<bool> done{false};
+    std::thread server([&] {
+        while (!done.load()) {
+            pollfd ready{listener, POLLIN, 0};
+            if (::poll(&ready, 1, 50) != 1) continue;
+            const int client = ::accept(listener, nullptr, nullptr);
+            if (client < 0) continue;
+            ++accepted;
+            char startup[512];
+            (void)::recv(client, startup, sizeof startup, 0);
+            ::close(client);
+        }
+    });
+    // Stops the listener and restores the environment however the test ends.
+    struct Cleanup {
+        std::atomic<bool>& done;
+        std::thread& server;
+        int listener;
+        ~Cleanup() {
+            done = true;
+            server.join();
+            ::close(listener);
+            for (const auto* name : {"PGHOSTADDR", "PGSSLMODE", "PGPORT", "PGOPTIONS", "PGCONNECT_TIMEOUT"}) {
+                ::unsetenv(name);
+            }
+        }
+    } cleanup{done, server, listener};
+    const std::array<std::pair<const char*, const char*>, 5> poisoned{{{"PGHOSTADDR", "192.0.2.1"},
+                                                                        {"PGSSLMODE", "require"},
+                                                                        {"PGPORT", "1"},
+                                                                        {"PGOPTIONS", "-c search_path=elsewhere"},
+                                                                        {"PGCONNECT_TIMEOUT", "2"}}};
+    for (const auto& [name, value] : poisoned) ::setenv(name, value, 1);
+    {
+        sql::Engine engine(
+            {sql::parse_pool_option("main=postgresql://u@127.0.0.1:" + port + "/db?sslmode=disable")});
+        for (const auto& [name, value] : poisoned) {
+            check(std::getenv(name) == nullptr, std::string(name) + " was removed");
+        }
+        sql::Session session(engine);
+        const auto answer = session.call(nvm::SqlOperation::Acquire, {text("main"), i64(5'000'000'000)});
+        check(!answer.completion.success, "the listener speaks no PostgreSQL");
+        check(answer.detail.find("192.0.2.1") == std::string::npos, "not 192.0.2.1: " + answer.detail);
+        // A variable set after the engine was built is not read either.
+        const int reached = accepted.load();
+        ::setenv("PGHOSTADDR", "192.0.2.1", 1);
+        const auto again = session.call(nvm::SqlOperation::Acquire, {text("main"), i64(5'000'000'000)});
+        expect_error(again.completion, host_error::connection_refused, "a variable that came back");
+        check(again.detail.find("environment variable") != std::string::npos, "names the reason: " + again.detail);
+        check_equal(accepted.load(), reached, "no connection was attempted");
+    }
+    check(accepted.load() >= 1, "the connection reached the loopback listener");
+}
+#endif
+
 // A pooled SQLite connection reaches no file but its pool's database, so the
 // sql group grants nothing the fs capability withholds. Each refusal is
 // PermissionDenied without the path, and creates nothing.
@@ -2311,7 +2387,7 @@ NEURA_TEST(host, sql_sqlite_refuses_vacuum_into) {
     const auto lease = pool.acquire();
     pool.run(lease, "CREATE TABLE t(a)");
     const auto target = pool.outside("vacuumed.db");
-    for (const std::string statement :
+    for (const std::string& statement :
          {"VACUUM INTO '" + target + "'", "VACUUM main INTO '" + target + "'", "vacuum Main into '" + target + "'",
           "/* plain */ VACUUM -- x\n INTO '" + target + "'", "VACUUM \"main\" INTO '" + target + "'",
           std::string("VACUUM INTO ''"), std::string("ATTACH '' AS x"), std::string("ATTACH DATABASE '' AS vacuum_x"),
@@ -2323,7 +2399,7 @@ NEURA_TEST(host, sql_sqlite_refuses_vacuum_into) {
             pool.refused(lease, statement);
         }
     }
-    for (const std::string parameter : {target, std::string()}) {
+    for (const std::string& parameter : {target, std::string()}) {
         const auto prepared = pool.execute(lease, "VACUUM INTO $1", parameter);
         expect_error(prepared.completion, host_error::permission_denied, "VACUUM INTO $1 with '" + parameter + "'");
         const auto attach = pool.execute(lease, "ATTACH $1 AS x", parameter);

@@ -232,6 +232,12 @@ void apply_pool_setting(std::map<std::string, PoolConfig, std::less<>>& pools, s
 }
 
 Engine::Engine(std::vector<PoolConfig> pools) {
+    for (const auto& config : pools) {
+        if (!is_sqlite_url(config.url)) {
+            forget_postgres_environment();
+            break;
+        }
+    }
     for (auto& config : pools) {
         if (config.url.empty()) throw std::runtime_error("pool " + config.name + " has no url");
         check_url(config);

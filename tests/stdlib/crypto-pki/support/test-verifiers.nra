@@ -3,6 +3,7 @@ import * from Std.Crypto.Pki.PublicKeyInfo;
 import * from Std.Crypto.Pki.SignatureVerifier;
 import Std.Encoding.Hex as hex;
 import Std.Crypto.Hash.Sha2 as sha2;
+import Std.Crypto.Pki.PathValidation as paths;
 
 // Test doubles for the signature step of Std.Crypto.Pki (phase 1: the public-key algorithms are not wired yet).
 // They live with the tests, never in the library: a verifier that accepts everything is not a result.
@@ -10,7 +11,7 @@ export let TestVerifiers = module (
     /// @brief Accepts every signature.
     export let AcceptAll = class implements SignatureVerifier (
         export let verify_signature = func(algorithm: AlgorithmIdentifier, key: SubjectPublicKeyInfo, signed: uint8[list],
-                signature: uint8[list]) -> SignatureCheck => SignatureCheck.Valid;
+            signature: uint8[list]) -> SignatureCheck => SignatureCheck.Valid;
 
         export override let to_string = func -> string => "AcceptAll";
     );
@@ -31,7 +32,7 @@ export let TestVerifiers = module (
         };
 
         export let verify_signature = func(algorithm: AlgorithmIdentifier, key: SubjectPublicKeyInfo, signed: uint8[list],
-                signature: uint8[list]) -> SignatureCheck {
+            signature: uint8[list]) -> SignatureCheck {
             lookups++;
             let h = new sha2.Sha256();
             h.update(key.der_bytes);
@@ -47,5 +48,33 @@ export let TestVerifiers = module (
         };
 
         export override let to_string = func -> string => "Table";
+    );
+
+    /// @brief Passes every check to another verifier and counts the checks and their budget units.
+    export let Counting = class implements SignatureVerifier (
+        last inner: SignatureVerifier;
+        export let calls: int = 0;
+        export let units: int = 0;
+
+        export let init = func(verifier: SignatureVerifier) {
+            inner = verifier;
+        };
+
+        export let verify_signature = func(algorithm: AlgorithmIdentifier, key: SubjectPublicKeyInfo, signed: uint8[list],
+            signature: uint8[list]) -> SignatureCheck {
+            calls++;
+            units += paths.signature_cost(key);
+            return inner.verify_signature(algorithm, key, signed, signature);
+        };
+
+        export override let to_string = func -> string => "Counting";
+    );
+
+    /// @brief Refuses every signature.
+    export let RefuseAll = class implements SignatureVerifier (
+        export let verify_signature = func(algorithm: AlgorithmIdentifier, key: SubjectPublicKeyInfo, signed: uint8[list],
+            signature: uint8[list]) -> SignatureCheck => SignatureCheck.Invalid;
+
+        export override let to_string = func -> string => "RefuseAll";
     );
 );

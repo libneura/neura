@@ -42,6 +42,8 @@ struct WorkerOptions {
     // greeting the worker refuses its Assign by shutting down the reading
     // side of its channel, and waits until it is killed. It runs nothing.
     bool refuse_assign = false;
+    // The host holds TLS keys or SQL passwords: no core files (--no-core).
+    bool no_core = false;
 };
 
 // An image read, hashed, loaded and verified: everything a worker does

@@ -1,0 +1,154 @@
+// test-options: --gpu=off --allow-entropy
+import * from Std.Crypto.AeadCipher;
+import * from Std.Crypto.SymmetricKey;
+import Std.Crypto.Random.ChaCha20Drbg as drbg;
+import Std.Crypto.Symmetric.AesGcm as aes_gcm;
+import Std.Crypto.Symmetric.AesGcmSiv as aes_gcm_siv;
+import Std.Crypto.Symmetric.ChaCha20Poly1305 as chacha20_poly1305;
+import Std.Core.Error as error;
+import Std.Encoding.Hex as hex;
+import Std.Core.Int32 as int32s;
+import Std.Crypto.Symmetric.OnlineCipher as online;
+import Std.Test as test;
+import StreamVectors as vectors;
+import Std.Crypto.Symmetric.XChaCha20Poly1305 as xchacha20_poly1305;
+
+// The keyed STREAM form against an independent Python reference (support/stream-vectors.nra,
+// scripts/crypto-vectors/gen-stream.py: HKDF-SHA256 per stream from a salted header), and its rejection of a
+// changed, cut or unknown header as well as changed, dropped and appended segments.
+let KeyedStreamTests = module (
+    let decode = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
+
+    // Splits at ':' keeping empty parts.
+    let split = func(text: string, count: int) -> uint8[list][list] {
+        let parts: uint8[list][list] = new;
+        let start = 0;
+        for (let i = 0; i <= text.byte_length; i++) {
+            if (i == text.byte_length || text.byte_at(i) == 58) {
+                parts.append(decode(text.slice(start, i)));
+                start = i + 1;
+            }
+        }
+        test.assert_equal_int32(count, parts.length);
+        return parts;
+    };
+
+    let joined = func(parts: uint8[list][list], first: int) -> uint8[list] {
+        let out: uint8[list] = new;
+        for (let i = first; i < parts.length; i++) {
+            for (let b in parts[i]) {
+                out.append(b);
+            }
+        }
+        return out;
+    };
+
+    let copied = func(items: uint8[list][list]) -> uint8[list][list] {
+        let out: uint8[list][list] = new;
+        for (let item in items) {
+            let bytes: uint8[list] = new;
+            for (let b in item) {
+                bytes.append(b);
+            }
+            out.append(bytes);
+        }
+        return out;
+    };
+
+    let check = func<K>(key: uint8[list], make: func(uint8[list]) -> AeadCipher<K, uint8[list], uint8[list]>,
+        seed: uint8[list], data: uint8[list], plaintexts: uint8[list][list], expected: uint8[list][list]) {
+        // Sealing segment by segment with the seeded salt gives the reference bytes.
+        last encryptor = online.keyed_encryptor_with<K>(key, make, data, new drbg.ChaCha20Drbg(seed));
+        test.assert_equal_int32(online.HeaderLength, encryptor.header().length);
+        test.assert_equal_string(hex.encode(expected[0]), hex.encode(encryptor.header()));
+        for (let i = 0; i < plaintexts.length; i++) {
+            test.assert_equal_string(hex.encode(expected[i + 1]),
+                hex.encode(encryptor.seal_segment(plaintexts[i], i == plaintexts.length - 1)));
+        }
+        last whole = joined(plaintexts, 0);
+        // The whole-plaintext form draws the same header and opens.
+        last sealed_all = online.seal_segments_keyed<K>(key, make, data, whole, 16, new drbg.ChaCha20Drbg(seed));
+        test.assert_equal_string(hex.encode(expected[0]), hex.encode(sealed_all[0]));
+        test.assert_equal_string(hex.encode(whole),
+            hex.encode(test.assert_ok(online.open_segments_keyed<K>(key, make, data, sealed_all))));
+        test.assert_equal_string(hex.encode(whole),
+            hex.encode(test.assert_ok(online.open_segments_keyed<K>(key, make, data, expected))));
+        // Every byte of the header matters: a changed salt or version fails.
+        for (let at in [0, 1, 16, 32]) {
+            let changed = copied(expected);
+            changed[0][at] = changed[0][at] ^ 1;
+            let _ = test.assert_err(online.open_segments_keyed<K>(key, make, data, changed));
+        }
+        // A header of the wrong length, alone or with no segment, fails.
+        let cut = copied(expected);
+        cut[0].remove_at(32);
+        test.assert_equal_string("parse error at 32: a keyed STREAM header is 33 bytes",
+            error.message(test.assert_err(online.keyed_decryptor<K>(key, make, cut[0], data))));
+        let _ = test.assert_err(online.open_segments_keyed<K>(key, make, data, cut));
+        let only_header: uint8[list][list] = new([expected[0]]);
+        let _ = test.assert_err(online.open_segments_keyed<K>(key, make, data, only_header));
+        let _ = test.assert_err(online.open_segments_keyed<K>(key, make, data, new));
+        // A changed segment, a dropped final segment, an appended one, another key or associated data fail.
+        let flipped = copied(expected);
+        flipped[1][0] = flipped[1][0] ^ 128;
+        let _ = test.assert_err(online.open_segments_keyed<K>(key, make, data, flipped));
+        if (expected.length > 2) {
+            let shorter = copied(expected);
+            shorter.remove_at(shorter.length - 1);
+            let _ = test.assert_err(online.open_segments_keyed<K>(key, make, data, shorter));
+        }
+        let longer = copied(expected);
+        longer.append(expected[expected.length - 1]);
+        let _ = test.assert_err(online.open_segments_keyed<K>(key, make, data, longer));
+        let other_key = copied(new([key]))[0];
+        other_key[0] = other_key[0] ^ 1;
+        let _ = test.assert_err(online.open_segments_keyed<K>(other_key, make, data, expected));
+        let _ = test.assert_err(online.open_segments_keyed<K>(key, make, new([255]), expected));
+        // Streams with the operating system's salt differ and each opens.
+        last first = test.assert_ok(online.keyed_encryptor<K>(key, make, data));
+        last second = test.assert_ok(online.keyed_encryptor<K>(key, make, data));
+        test.assert(hex.encode(first.header()) != hex.encode(second.header()));
+        last own: uint8[list][list] = new([first.header(), first.seal_segment(whole, true)]);
+        test.assert_equal_string(hex.encode(whole),
+            hex.encode(test.assert_ok(online.open_segments_keyed<K>(key, make, data, own))));
+    };
+
+    export let test_reference_keyed_streams = func {
+        last rows = vectors.keyed;
+        test.assert_equal_int32(35, rows.length);
+        for (let i = 0; i < rows.length; i += 7) {
+            last key = decode(rows[i + 1]);
+            last seed = decode(rows[i + 2]);
+            last data = decode(rows[i + 3]);
+            last count = test.assert_ok(int32s.parse(rows[i + 4]));
+            last plaintexts = split(rows[i + 5], count);
+            last sealed_bytes = split(rows[i + 6], count + 1);
+            if (rows[i] == "aes-gcm") {
+                check<SymmetricKey<aes_gcm.AesGcm>>(key, new func(k: uint8[list])
+                    -> AeadCipher<SymmetricKey<aes_gcm.AesGcm>, uint8[list], uint8[list]> => new aes_gcm.AesGcm(k), seed,
+                    data, plaintexts, sealed_bytes);
+            } else if (rows[i] == "aes-gcm-siv") {
+                check<SymmetricKey<aes_gcm_siv.AesGcmSiv>>(key, new func(k: uint8[list])
+                    -> AeadCipher<SymmetricKey<aes_gcm_siv.AesGcmSiv>, uint8[list], uint8[list]>
+                    => new aes_gcm_siv.AesGcmSiv(k), seed, data, plaintexts, sealed_bytes);
+            } else if (rows[i] == "chacha20-poly1305") {
+                check<SymmetricKey<chacha20_poly1305.ChaCha20Poly1305>>(key, new func(k: uint8[list])
+                    -> AeadCipher<SymmetricKey<chacha20_poly1305.ChaCha20Poly1305>, uint8[list], uint8[list]>
+                    => new chacha20_poly1305.ChaCha20Poly1305(k), seed, data, plaintexts, sealed_bytes);
+            } else {
+                check<SymmetricKey<xchacha20_poly1305.XChaCha20Poly1305>>(key, new func(k: uint8[list])
+                    -> AeadCipher<SymmetricKey<xchacha20_poly1305.XChaCha20Poly1305>, uint8[list], uint8[list]>
+                    => new xchacha20_poly1305.XChaCha20Poly1305(k), seed, data, plaintexts, sealed_bytes);
+            }
+        }
+    };
+
+    export let test_unknown_header_version = func {
+        let header = decode("02" + "00000000000000000000000000000000" + "00000000000000000000000000000000");
+        last make = new func(k: uint8[list]) -> AeadCipher<SymmetricKey<aes_gcm.AesGcm>, uint8[list], uint8[list]>
+            => new aes_gcm.AesGcm(k);
+        test.assert_equal_string("parse error at 0: unknown keyed STREAM header version 2", error.message(test.assert_err(
+            online.keyed_decryptor<SymmetricKey<aes_gcm.AesGcm>>(decode("000102030405060708090a0b0c0d0e0f"), make,
+                header, new))));
+    };
+);

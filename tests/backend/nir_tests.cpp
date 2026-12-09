@@ -1675,11 +1675,15 @@ NEURA_TEST(nir, attributed_programs_build_the_same_image_from_nir) {
     const auto direct = image_bytes(fixture.program);
     const auto routed = image_bytes(read_nir(write_nir(fixture.program), "attributes.nir"));
     check(direct == routed, "the source and .nir routes emit different images");
-    // Attributes describe declarations; none of the current ones reaches the
-    // image, so attaching them changes no byte.
-    check(image_bytes(attributed_fixture(environment, true, false).program) ==
-              image_bytes(attributed_fixture(environment, false, false).program),
-          "attributes changed the image");
+    // Attributes describe declarations. The only one that reaches the image
+    // is a getter's, as the optional GETR section that tools read
+    // (docs/runtime/NVR.md, Getter reads); no other byte changes.
+    auto attributed = backend::build(attributed_fixture(environment, true, false).program).image;
+    check(nvr::decode_getter_reads(attributed).has_value(), "the getter's field is recorded for tools");
+    std::erase_if(attributed.other_sections,
+                  [](const nvr::RawSection& section) { return section.tag == nvr::getter_reads_tag; });
+    check(nvr::encode(attributed) == image_bytes(attributed_fixture(environment, false, false).program),
+          "attributes changed the image outside the getter reads section");
     // Deferred declarations run like the declarations they replace, with and
     // without optimization.
     for (const bool optimize : {true, false}) {

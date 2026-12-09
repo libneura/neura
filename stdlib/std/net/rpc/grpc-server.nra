@@ -104,7 +104,10 @@ export let GrpcServer = module (
                 }
                 match (listener.accept_handle()) {
                     Result.Ok(connection) => {
-                        accepted_count++;
+                        // Counted only against a limit: an unlimited loop may accept more than an int holds.
+                        if (connections > 0) {
+                            accepted_count++;
+                        }
                         backoff.succeeded();
                         spawn serve_tcp_connection(connection, make_server, settings.connection, permits);
                     },
@@ -150,7 +153,10 @@ export let GrpcServer = module (
                 }
                 match (acceptor.accept_handle()) {
                     Result.Ok(connection) => {
-                        accepted_count++;
+                        // Counted only against a limit: an unlimited loop may accept more than an int holds.
+                        if (connections > 0) {
+                            accepted_count++;
+                        }
                         backoff.succeeded();
                         spawn serve_tls_connection(connection, make_server, settings.connection, permits);
                     },
@@ -275,6 +281,7 @@ export let GrpcServer = module (
     };
 
     /// @brief The typed Unsupported of HTTP/3, which waits for `Std.Net.Http.H3`'s server.
+    /// @stub needs the HTTP/3 client and server of Std.Net.Http.H3
     let unsupported_http3 = func(where: string) -> errors.Error => errors.Error.Io {
         kind: errors.IoErrorKind.Unsupported, message: "gRPC over HTTP/3 is not available in this release", path: where };
 );

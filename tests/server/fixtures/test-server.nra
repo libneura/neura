@@ -113,6 +113,13 @@ let TestServer = module:program.Entry (
                 optional.Optional.None => Result<app.Response>.Ok(app.text(404, "unset")),
             };
         }
+        if (request.path == "/env") {
+            return match (program.Environment.get(request.query)) {
+                program.Environment.Lookup.Found(value) => Result<app.Response>.Ok(app.text(200, "found " + value)),
+                program.Environment.Lookup.Missing => Result<app.Response>.Ok(app.text(404, "missing")),
+                program.Environment.Lookup.Failed(_) => Result<app.Response>.Ok(app.text(403, "failed")),
+            };
+        }
         if (request.path == "/info") {
             return Result<app.Response>.Ok(app.json(200, "{\"method\":\"" + request.method + "\",\"query\":\""
                 + request.query + "\",\"client\":\"" + request.client + "\",\"id\":\"" + request.request_id + "\"}"));
@@ -197,6 +204,16 @@ let TestServer = module:program.Entry (
                 Result.Ok(_) => {},
             }
             match (context.gauge("test_depth", -5 as int64)) {
+                Result.Err(problem) => {
+                    return Result<app.Response>.Err(problem);
+                },
+                Result.Ok(_) => {},
+            }
+            return Result<app.Response>.Ok(app.text(200, "counted\n"));
+        }
+        if (request.path == "/metric-max") {
+            last largest: int64 = 9223372036854775807;
+            match (context.count("test_big_total", largest)) {
                 Result.Err(problem) => {
                     return Result<app.Response>.Err(problem);
                 },

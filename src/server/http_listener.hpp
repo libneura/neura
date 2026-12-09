@@ -57,7 +57,11 @@ private:
     std::unique_ptr<State> state_;
 };
 
-enum class AcceptStatus { Accepted, TimedOut, Refused };
+// Exhausted: the process (or system) is out of descriptors or socket
+// memory. The pending connection was accepted and closed at once with the
+// set's reserve descriptor where it had one, so it does not wait unanswered
+// in the backlog; the caller should back off before it accepts again.
+enum class AcceptStatus { Accepted, TimedOut, Refused, Exhausted };
 
 struct AcceptResult {
     AcceptStatus status;

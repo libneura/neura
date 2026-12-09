@@ -26,7 +26,7 @@ A server image gets its pool from `context.sql_pool("main")`, which fails when t
 
 ## Configuring pools
 
-`neura-server-host --sql-pool <name>=<url>` declares a pool; its other settings are configuration keys `sql.<name>.<setting>`, given with `--config` or in the `--config-file`. These keys and every password stay in the host: they are removed from the configuration before any worker starts, and `Context.config` answers `None` for any key that starts with `sql.`, even when an environment variable under the configuration prefix names it.
+`neura-server-host --sql-pool <name>=<url>` declares a pool; its other settings are configuration keys `sql.<name>.<setting>`, given with `--config` or in the `--config-file`. These keys and every password stay in the host: they are removed from the configuration before any worker starts, and `Context.config` answers `None` for any key that starts with `sql.`, even when an environment variable under the configuration prefix names it. The variable a `password_env` setting names, and every `PG*` variable when a PostgreSQL pool is configured, is left out of the workers' environment, with `--allow-env` or without ([worker environment](ServerHost.md#worker-environment)).
 
 | URL | Database |
 | --- | --- |
@@ -48,7 +48,9 @@ A server image gets its pool from `context.sql_pool("main")`, which fails when t
 
 The host checks every setting before it starts and lists every problem: an unknown setting, a pool with settings and no URL, a URL it cannot parse, a password in a URL, an SQLite pool with a password. It then opens one connection of each pool and checks its migrations; a pool that does not connect fails the start.
 
-PostgreSQL connects with `sslmode=verify-full` unless the URL names another mode, which the host accepts only when every host of the URL is a loopback address (`localhost`, `127.0.0.1`, `::1`) or a Unix socket directory. Name the certificate authority with `sslrootcert=<file>` in the URL, for example `sslrootcert=/etc/ssl/certs/ca-certificates.crt` for a server whose certificate a public authority signed. Without it libpq reads `~/.postgresql/root.crt` of the user who runs the host, and `sslrootcert=system` would read the trust store of the statically linked OpenSSL's build prefix, not the system's.
+PostgreSQL connects with `sslmode=verify-full` unless the URL names another mode, which the host accepts only when the URL itself names its hosts (`host` or `hostaddr`) and every one is a loopback address (`localhost`, `127.0.0.1`, `::1`) or a Unix socket directory, and names no `service`. A URL without a host, or with an empty entry in its host list, is refused with a weaker mode, because libpq would then take the host from its compiled default or a service file, which may name a remote server. Name the certificate authority with `sslrootcert=<file>` in the URL, for example `sslrootcert=/etc/ssl/certs/ca-certificates.crt` for a server whose certificate a public authority signed. Without it libpq reads `~/.postgresql/root.crt` of the user who runs the host, and `sslrootcert=system` would read the trust store of the statically linked OpenSSL's build prefix, not the system's.
+
+A PostgreSQL pool connects with the parameters its URL gives and libpq's compiled defaults; the environment is not consulted. libpq would fill every parameter the URL leaves out from a `PG` variable (`PGHOST`, `PGHOSTADDR`, `PGPORT`, `PGSERVICE`, `PGSERVICEFILE`, `PGSSLMODE`, `PGSSLROOTCERT`, `PGSSLCERT`, `PGSSLKEY`, `PGPASSFILE`, `PGOPTIONS` and the others), so when the host is configured with a PostgreSQL pool it removes every environment variable whose name starts with `PG` before the program runs, and a connection is refused if one has been set again since. Programs therefore do not see those variables through `neura.env.get`. A URL that names a `service` still reads the service file, from `~/.pg_service.conf` or libpq's system configuration directory; the password file and client certificate files libpq reads by default from the home directory are read as before unless the URL names others. Give the password with `password_env` (read when the pool is configured, so `password_env=PGPASSWORD` works).
 
 `neura run` and `neura test` take `--sql-pool <name>=<url>`, `--sql-pool <name>.migrations=<directory>` (applied before the program starts) and `--sql-pool <name>.password_env=<variable>`, and grant the `sql` group with them. Their pools have no deadline. A run through the [runtime service](Service.md) (`--runtime=auto` or `required`) does not carry pools to its worker, so `--sql-pool` with either is refused with status 1.
 
@@ -110,7 +112,7 @@ PostgreSQL parameters are sent with their types: `Int` as `int8`, `Float` as `fl
 
 ## Errors
 
-Every failure is an `Error.Custom` whose detail is an `SqlError`: its `kind`, the `action` that failed, and the database's `detail` (a constraint, column or type name, or its message; never row values). `kind_of(error)` reads the kind, through `Context` errors too, and `code()` is `sql.` and the kind in lower case with underscores, such as `sql.constraint_violation`.
+Every failure is an `Error.Custom` whose detail is an `SqlError`: its `kind`, the `action` that failed, and the database's `detail` (a constraint, column or type name, or its message; never row values). A PostgreSQL data exception (SQLSTATE class 22, such as `22P02` for text that is not a valid `uuid`) quotes the value in its message, so its detail is a fixed text with the SQLSTATE and, when the server names it, the column: `invalid data value for column code (SQLSTATE 22001)`. `kind_of(error)` reads the kind, through `Context` errors too, and `code()` is `sql.` and the kind in lower case with underscores, such as `sql.constraint_violation`.
 
 | Kind | When |
 | --- | --- |
@@ -137,9 +139,25 @@ Retrying is the application's decision; the library and the host retry nothing.
 
 Each statement runs on a host thread with the request's deadline. SQLite's busy timeout is the time left until the deadline (60 s under `neura run` and `neura test`, which have no deadline), and a progress handler interrupts a running statement when it passes. PostgreSQL statements are sent with libpq in non-blocking mode; at the deadline the host sends `PQcancel` (`PQcancelBlocking`) and reads what the server still sends. Either way the call fails with `TimedOut` and the host answers the request with 504.
 
-The host keeps a session per request. When the request ends, by a response, an error, a trap or the deadline, the host closes the request's cursors, rolls back its open transactions, resets each connection (`DISCARD ALL` on PostgreSQL; on SQLite, no statement left and no transaction) and returns it to its pool. A connection whose state is unknown, or one that failed after `COMMIT`, is closed instead. Calls a program makes after its response has been sent fail with `ConnectionLost`, because the request's channel is closed by then.
+The host keeps a session per request. When the request ends, by a response, an error, a trap or the deadline, the host closes the request's cursors, rolls back its open transactions, resets each connection (`DISCARD ALL` on PostgreSQL; on SQLite, no statement left and no transaction) and returns it to its pool. A connection whose state is unknown, one that failed after `COMMIT`, and an SQLite connection a lease left with session state (see below) are closed instead. Calls a program makes after its response has been sent fail with `ConnectionLost`, because the request's channel is closed by then.
 
 A handle is a number valid in one execution; a number the session did not hand out, or one already released, is `InvalidInput`.
+
+## Files and session state on SQLite
+
+An SQLite pool reaches one file: the database its URL names, with its `-wal` and `-shm` files beside it. A statement cannot open, create or write any other file, whatever capabilities the program has, because the `sql` group grants a database and not the file system:
+
+- `ATTACH`, `DETACH` and `VACUUM INTO` are refused, however they are written: with comments, in any case, with a schema name, or with the target as a parameter.
+- Plain `VACUUM`, with or without a schema name (`VACUUM;`, `VACUUM main;`), rebuilds the pool's own database and returns its free pages. SQLite runs it as an `ATTACH` of a transient database, which the host allows only while a statement it has compiled as a plain `VACUUM` runs. Run it as a statement of its own, outside a transaction; inside a migration it is refused.
+- The pragmas that name a directory or a file (`temp_store_directory`, `data_store_directory`, `lock_proxy_file`) are refused, also when they only read.
+- Each connection runs in defensive mode (`SQLITE_DBCONFIG_DEFENSIVE`: no `writable_schema` edits of the schema table), with `trusted_schema` off and extension loading off; the build has no `load_extension` at all.
+- The pool opens its own URL as a plain file name: a `file:` URI with query parameters is not interpreted.
+
+A refused statement fails with `PermissionDenied` and SQLite's text, `not authorized` or `authorization denied`, which names no file.
+
+A connection is lent to one lease at a time, and a lease must not leave state behind for the next. A statement that changes session state marks its connection: a pragma that writes (such as `PRAGMA foreign_keys = OFF`; the pragmas that take an argument only to read, `table_info`, `table_xinfo`, `table_list`, `index_info`, `index_xinfo`, `index_list`, `foreign_key_list`, `foreign_key_check`, `integrity_check` and `quick_check`, do not), or a temporary table, index, view, trigger or virtual table. When the lease ends, the pool closes a marked connection instead of keeping it, and the next lease gets a fresh one with WAL mode and `foreign_keys` on. A statement is marked when it is prepared, so one that then fails marks its connection too. Migrations run on the same connections under the same rules.
+
+`sqlite::memory:` is a database that exists only in its one connection, so closing that connection would discard the database. On such a pool, a statement that would change session state is refused instead: it fails with `Unsupported`, and its detail says that a `sqlite::memory:` pool cannot keep session state. The database and the connection stay as they were. A lease released with a transaction open, also after its request's deadline, has the transaction rolled back with a few seconds of its own, so the connection is kept.
 
 ## Migrations
 
@@ -179,7 +197,7 @@ A request worker forwards each call to the host as a `Call` frame of operation 2
 
 ## Building
 
-SQLite 3.54.1 is compiled in by default (`NEURA_ENABLE_SQL`, on). The build takes the amalgamation that [the server component lock](../../packaging/server-components.lock.toml) pins, from `-DNEURA_SQLITE_AMALGAMATION=<sqlite-amalgamation-3540100.zip>` or, when that is not given, by downloading it at configure time; either way its SHA-256 must match the lock. It is compiled with `SQLITE_THREADSAFE=1`, `SQLITE_OMIT_LOAD_EXTENSION` and `SQLITE_DQS=0`, and every connection runs in WAL mode with `foreign_keys` on.
+SQLite 3.54.1 is compiled in by default (`NEURA_ENABLE_SQL`, on). The build takes the amalgamation that [the server component lock](../../packaging/server-components.lock.toml) pins, from `-DNEURA_SQLITE_AMALGAMATION=<sqlite-amalgamation-3540100.zip>` or, when that is not given, by downloading it at configure time; either way its SHA-256 must match the lock. It is compiled with `SQLITE_THREADSAFE=1`, `SQLITE_OMIT_LOAD_EXTENSION` and `SQLITE_DQS=0`, and every connection runs in WAL mode with `foreign_keys` on, under the [file and session rules](#files-and-session-state-on-sqlite).
 
 The PostgreSQL provider needs `-DNEURA_ENABLE_POSTGRES=ON` with `NEURA_ENABLE_SERVER_TLS`, `-DNEURA_LIBPQ_SOURCE=<postgresql-18.7>` and `-DNEURA_LIBPQ_BUILD=<its configured build tree>`, which holds the static `libpq.a`, `libpgcommon_shlib.a` and `libpgport_shlib.a` built against the pinned OpenSSL. Without it a PostgreSQL pool fails the start with `Unsupported`. The release archives of every target have the provider; [`packaging/build-server-components.sh`](../../packaging/build-server-components.sh) builds the three static libraries over its OpenSSL, with the configure options [the server host page](ServerHost.md#release-archives) lists.
 

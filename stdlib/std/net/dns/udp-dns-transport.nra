@@ -8,12 +8,16 @@ import Std.Net.Dns.Message as messages;
 import * from Std.Core.Result;
 import * from Std.Net.Core.SocketAddr;
 import Std.Net.Dns.DnsTransport as transports;
+import * from Std.Time.Clock;
+import Std.Time.SystemClock as system_clock;
 
 /// @brief DNS over UDP (RFC 1035 section 4.2.1): one datagram out, one datagram back.
 ///
 /// The logic is real: it binds an ephemeral socket of the server's family, sends the encoded query, and reads
 /// datagrams until one comes from the server's address and port and carries the query's ID (others are
-/// dropped; RFC 5452 section 9.1 lists the matching rules), or the timeout passes (TimedOut). Datagrams are read
+/// dropped; RFC 5452 section 9.1 lists the matching rules), or the timeout passes (TimedOut). The timeout bounds
+/// the whole exchange (`DnsTransport.ExchangeDeadline`): each receive waits only for what remains of it, so
+/// datagrams that do not match cannot extend the wait. Datagrams are read
 /// up to 65,535 bytes so a response of any EDNS size fits; a truncated response comes back as it is and the resolver retries over TCP.
 /// The host calls are the UDP wrappers of `Std.Net.Socket.Internal.HostCalls` (`neura.net.udp.bind`,
 /// `neura.net.udp.send_to`, `neura.net.udp.receive_from`, version 1). Those services do not overlap: a waiting receive
@@ -29,13 +33,22 @@ export let UdpDnsTransport = module (
     export let UdpDnsTransport = class implements transports.DnsTransport (
         /// @brief The server.
         export last server: SocketAddr;
-        /// @brief The longest to wait for the response (zero: no limit).
+        /// @brief The longest an exchange may take (zero: no limit).
         export last timeout: durations.Duration;
+        /// @brief The clock the timeout is measured on.
+        last clock: Clock;
 
-        /// @brief A transport to `address` with a timeout.
+        /// @brief A transport to `address` with a timeout, measured on the system clock.
         export let init = func(address: SocketAddr, limit: durations.Duration) {
             server = address;
             timeout = limit;
+            clock = new system_clock.SystemClock();
+        }
+        /// @brief As the other form, measuring the timeout on `time`.
+        or func(address: SocketAddr, limit: durations.Duration, time: Clock) {
+            server = address;
+            timeout = limit;
+            clock = time;
         };
 
         /// @brief A datagram transport.
@@ -63,6 +76,7 @@ export let UdpDnsTransport = module (
 
         /// @brief Sends the query and reads until a matching datagram arrives.
         let send_and_receive = func(socket: int64, bytes: uint8[list], id: int) -> Result<messages.Message> {
+            last deadline = new transports.ExchangeDeadline(timeout, clock);
             match (host.udp_send_to(socket, server.host_text(), server.port, bytes)) {
                 host.CountOutcome.Ok(_) => {
                 },
@@ -71,7 +85,8 @@ export let UdpDnsTransport = module (
                 },
             }
             while (true) {
-                match (host.udp_receive_from(socket, MaxDatagram, timeout.to_nanos())) {
+                last wait = deadline.next_wait(server.to_string())?;
+                match (host.udp_receive_from(socket, MaxDatagram, wait)) {
                     host.DatagramOutcome.Ok(datagram) => {
                         const (data, sender, port) = datagram;
                         if (accepts(sender, port, data, id)) {

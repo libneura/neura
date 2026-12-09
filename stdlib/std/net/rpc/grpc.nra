@@ -321,10 +321,19 @@ export let Grpc = module (
         last streaming: optional.Optional<StreamHandler>[list] = new;
         /// @brief The largest request message accepted.
         last max_message_size: int;
+        /// @brief The most bytes the messages of a whole request body decompress to, together.
+        last max_total: int;
 
-        /// @brief A server accepting messages up to `max_size` bytes.
+        /// @brief A server accepting messages up to `max_size` bytes; the messages of a whole request body (an
+        /// in-memory or gRPC-Web call) decompress to at most `max_size` + 5 bytes together, or `total` bytes in the
+        /// second form, past which the call fails with RESOURCE_EXHAUSTED. A live HTTP/2 stream reads one message
+        /// at a time and has no total limit.
         export let init = func(max_size: int) {
             max_message_size = max_size;
+            max_total = if (max_size > 2147483642) 2147483647 else max_size + 5;
+        } or func(max_size: int, total: int) {
+            max_message_size = max_size;
+            max_total = total;
         };
 
         /// @brief Registers a unary handler for `path`, replacing an earlier one.
@@ -512,9 +521,17 @@ export let Grpc = module (
             let _ = stream.send_headers(fields, true);
         };
 
-        /// @brief Runs the handler of a request and returns its response.
+        /// @brief Runs the handler of a request and returns its response. A unary method's body of more than one
+        /// message fails before any is decompressed.
         let dispatch = func(wire: calls.WireRequest) -> calls.RpcResponse {
-            match (calls.decode_request(wire, max_message_size)) {
+            last path = optional.value_or<string>(wire.header(":path"), "");
+            let at_most = 0;
+            for (let i = 0; i < paths.length; i++) {
+                if (paths[i] == path && optional.is_some<Service<calls.RpcRequest, calls.RpcResponse>>(unary[i])) {
+                    at_most = 1;
+                }
+            }
+            match (calls.decode_request(wire, max_message_size, max_total, at_most)) {
                 Result.Err(e) => {
                     return calls.status_response(statuses.of_error(e));
                 },
@@ -608,8 +625,13 @@ export let Grpc = module (
         last transport: Service<calls.WireRequest, calls.WireResponse>;
         /// @brief The largest response message accepted.
         last max_message_size: int;
+        /// @brief The most bytes the messages of a whole response body decompress to, together.
+        last max_total: int;
 
-        /// @brief A channel with every part given.
+        /// @brief A channel with every part given. The messages of a whole response body (`call`, `unary`, `stream`)
+        /// decompress to at most `max_size` + 5 bytes together, or `total` bytes in the second form, past which the
+        /// call fails with RESOURCE_EXHAUSTED; a live call (`open_call` over HTTP/2) reads one message at a time and
+        /// has no total limit.
         export let init = func(host: string, uri_scheme: string, content_subtype: string,
             exchange: Service<calls.WireRequest, calls.WireResponse>, max_size: int) {
             authority = host;
@@ -617,14 +639,26 @@ export let Grpc = module (
             subtype = content_subtype;
             transport = exchange;
             max_message_size = max_size;
+            max_total = if (max_size > 2147483642) 2147483647 else max_size + 5;
+        } or func(host: string, uri_scheme: string, content_subtype: string,
+            exchange: Service<calls.WireRequest, calls.WireResponse>, max_size: int, total: int) {
+            authority = host;
+            scheme = uri_scheme;
+            subtype = content_subtype;
+            transport = exchange;
+            max_message_size = max_size;
+            max_total = total;
         };
 
         /// @brief Sends `request` and returns the response with its status.
-        export let call = func(request: calls.RpcRequest) -> Result<calls.RpcResponse> {
+        export let call = func(request: calls.RpcRequest) -> Result<calls.RpcResponse> => exchange(request, 0);
+
+        /// @brief `call`, with at most `at_most` response messages when above 0.
+        let exchange = func(request: calls.RpcRequest, at_most: int) -> Result<calls.RpcResponse> {
             last wire = calls.encode_request(request, authority, scheme, subtype);
             last started = started_at(request.timeout);
             return match (transport.call(wire)) {
-                Result.Ok(answer) => calls.decode_response(answer, max_message_size),
+                Result.Ok(answer) => calls.decode_response(answer, max_message_size, max_total, at_most),
                 Result.Err(e) => Result<calls.RpcResponse>.Err(statuses.to_error(failure_status(e, request.timeout,
                     started))),
             };
@@ -677,11 +711,12 @@ export let Grpc = module (
             return Result<Unit>.Ok(Unit.Value);
         };
 
-        /// @brief A unary call: exactly one response message on OK, otherwise the status as an error.
+        /// @brief A unary call: exactly one response message on OK, otherwise the status as an error. A body of more
+        /// than one message fails with UNIMPLEMENTED before any is decompressed.
         .NoDiscard
         export let unary = func(path: calls.MethodPath, message: uint8[list], call_metadata: meta.Metadata,
             budget: optional.Optional<Duration>) -> Result<uint8[list]> {
-            last response = ok_response(call(calls.unary_request(path, message, call_metadata, budget))?)?;
+            last response = ok_response(exchange(calls.unary_request(path, message, call_metadata, budget), 1)?)?;
             if (response.messages.length != 1) {
                 return Result<uint8[list]>.Err(statuses.error(statuses.Code.Unimplemented,
                     "unary method answered " + response.messages.length.to_string() + " messages"));
@@ -1441,6 +1476,7 @@ export let Grpc = module (
     };
 
     /// @brief The typed Unsupported of HTTP/3, which waits for `Std.Net.Http.H3`'s client and server.
+    /// @stub needs the HTTP/3 client and server of Std.Net.Http.H3
     let unsupported_http3 = func(where: string) -> errors.Error => errors.Error.Io {
         kind: errors.IoErrorKind.Unsupported, message: "gRPC over HTTP/3 is not available in this release", path: where };
 

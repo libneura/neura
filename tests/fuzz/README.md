@@ -102,3 +102,33 @@ build-asan/neura_kernel_fuzz run --seed 7 --iterations 5000 --kernel neura.text.
 ```
 
 `neura_kernel_fuzz exponents` (CTest `kernel-fuzz-exponents`) sweeps every biased exponent of a double (0 to 2047), eleven mantissas for each and both signs, through the 22 float64 kernels and each of the two arguments of the two-argument ones: the whole domain of the exponent-derived array indices of fdlibm's argument reduction, 2,748,416 calls. CTest runs `kernel-fuzz` (seed 1, 200 iterations per kernel) in every build; the sanitizer jobs make it a memory check. A seed names a whole run and no clock is read. States are the family's `init` result or random bytes, since an image may pass any bytes. The driver does not find a kernel that is wrong only for a longer input than about 300 elements or for a state no sequence of calls reaches.
+
+## The server decoder fuzzer
+
+`neura_server_decoder_fuzz` (`server_decoder_fuzz.cpp`) mutates the bytes that the server's decoders take from outside: the worker channel's frames, the bodies of its Hello, Assign and Head messages, and HTTP/1 requests. A seed is a valid encoding from the project's own encoders (`encode_header`, `encode_hello`, `encode_assign`, `encode_head`), or a written request for HTTP/1, which has no request encoder. Each input has one to four mutations: bit flips, byte edits, inserted, erased and duplicated ranges, a one-, two- or four-byte length field overwritten by a boundary value, a digit run of an HTTP/1 length or chunk size replaced, truncation, and a splice from another seed. Half the HTTP/1 inputs keep their head and mutate only what follows it, which drives the fixed-length and chunked paths. The worker frames and the HTTP/1 requests are fed in random-sized pieces.
+
+A decoder must return. An error is a correct answer; a crash, an access out of bounds in a sanitized build, a loop without progress (the CTest timeout) and a broken invariant are findings. The invariants checked on what a decoder accepts:
+
+- every length and slice lies within the input, and a decoder consumes no more than it was given;
+- a frame header re-encodes to the bytes it was decoded from, and a decoded Hello, Assign or Head re-encodes to its input;
+- a decoded head has a token method, an origin-form or `*` target, at most 100 fields, lowercase token names, values without CR, LF or NUL, one `host` and one merged `content-length`, within the head and body limits;
+- splitting a request into other pieces gives the same event, status, head and body.
+
+```sh
+build/neura_server_decoder_fuzz run worker-wire --seed 1 --iterations 50000
+build/neura_server_decoder_fuzz run worker-messages --seed 1 --iterations 100000
+build/neura_server_decoder_fuzz run http1 --seed 1 --iterations 50000 --first 1234   # repeat from iteration 1234
+```
+
+Every input is a function of `--seed` and its iteration number. A failure prints the seed, the iteration, the limits where they vary, and the input in hex. CTest runs `server-decoder-fuzz-worker-wire`, `server-decoder-fuzz-worker-messages` and `server-decoder-fuzz-http1` with seed 1 in every build that has the server; the sanitizer jobs make them a memory check, and a longer campaign takes more iterations and other seeds in `build-asan/`. The fuzzer does not open a socket, so it does not cover the channel's reads and writes or the connection's handling of what the decoders return.
+
+## The worker call fuzzer
+
+`neura_worker_call_fuzz` (`worker_call_fuzz.cpp`, CTest `server-worker-call-fuzz`) answers mutated sequences of the calls a request worker makes, with the host's own code: `worker::answer_call` for configuration lookups and metrics, and `SqlHost::answer` on a real session for SQL (an SQLite pool in a temporary directory, in builds with SQL; without SQL every SQL call is refused). The worker is the less trusted side of the channel. The seeds are recorded sequences built with the worker's encoders: a pool lookup, a connection, a table, a transaction, inserts and queries with every value kind, a cursor read in pages, configuration keys including the host's `sql.` keys, counters and gauges. Each input mutates one sequence one to four times: a call's bytes as above (with large counts and lengths such as 999,999,999 among the boundary values), or calls duplicated, dropped, swapped or taken from another sequence. Findings are a crash, an answer the worker could not decode, that names another call or would not fit in a channel frame, a lookup of a `sql.` key, a metric table over 1,024 names or a counter below zero, a sequence running more than 5 s past its 250 ms session deadline, and more than 64 MiB held at once beyond what was held before the sequence, counted for C++ allocations and for SQLite's (the fuzzer turns SQLite's memory counts on). Every run from iteration 0 first answers the recorded sequences unmutated.
+
+`--large-values` also runs, after them, queries that build a value of 999,999,999 bytes inside the host (`randomblob`, `zeroblob`, `hex`). They fail the 64 MiB bound: the SQLite connections keep SQLite's default value length of 1,000,000,000 bytes, so one statement of a worker makes the host hold about 1 GB. CTest leaves them out.
+
+```sh
+build/neura_worker_call_fuzz run --seed 1 --iterations 20000
+build/neura_worker_call_fuzz run --seed 1 --iterations 10 --large-values   # fails at iteration 5
+```

@@ -330,7 +330,7 @@ Everything here needs T1 except the `Json` value type itself.
 | `Array` | A built-in list of `JsonValue` |
 | `Object` | A built-in list of `(string, JsonValue)`, in member order |
 
-- **Objects are member lists.** They keep insertion order in the serialized representation. Lookup is a linear scan. `Json.index(members)` builds a `StringMap<JsonValue>` when callers need repeated lookups.
+- **Objects are member lists.** They keep insertion order in the serialized representation. Lookup is a linear scan. `Json.index(members)` builds a `TreeMap<string, JsonValue>` ordered by `Strings.compare` when callers need repeated lookups; for a repeated name the last value wins.
 - **Numbers keep their text**, so no precision is lost in a round trip. The payload must be valid JSON number text; the writer checks it and traps with `invalid argument: number text` otherwise.
 - **Aliasing.** The payloads of `Array` and `Object` are built-in lists: they are mutable, and the same list can be reached from more than one value. A `JsonValue` is therefore not a frozen tree. Changing a list changes every value that holds it, and a list can be made to contain a value that holds the same list. `write`, `equals`, and `hash` do not detect such a cycle and end with the frame-limit fault. The parser always produces a tree with no sharing.
 

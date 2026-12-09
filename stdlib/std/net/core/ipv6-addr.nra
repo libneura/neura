@@ -77,21 +77,28 @@ export let Ipv6Addr = module (
             return Optional<v4.Ipv4Addr>.Some(new v4.Ipv4Addr((low & 4294967295) as uint32));
         };
 
-        /// @brief Tests for `::` (zone ignored).
+        /// @brief Tests for `::`, or an IPv4-mapped `0.0.0.0` (zone ignored). Like the other range tests it looks
+        /// through an IPv4-mapped address (`::ffff:a.b.c.d`) to the IPv4 address it maps, which is what a
+        /// connection to it reaches.
         .Pure
-        export let is_unspecified = func -> bool => high == 0 && low == 0;
+        export let is_unspecified = func -> bool =>
+            (high == 0 && low == 0) || (is_ipv4_mapped() && embedded().is_unspecified());
 
-        /// @brief Tests for `::1` (zone ignored).
+        /// @brief Tests for `::1`, or an IPv4-mapped address in `127.0.0.0/8` (zone ignored).
         .Pure
-        export let is_loopback = func -> bool => high == 0 && low == 1;
+        export let is_loopback = func -> bool =>
+            (high == 0 && low == 1) || (is_ipv4_mapped() && embedded().is_loopback());
 
-        /// @brief Tests for `ff00::/8` (RFC 4291 section 2.7).
+        /// @brief Tests for `ff00::/8` (RFC 4291 section 2.7), or an IPv4-mapped multicast address.
         .Pure
-        export let is_multicast = func -> bool => (high >> 56) == 255;
+        export let is_multicast = func -> bool =>
+            (high >> 56) == 255 || (is_ipv4_mapped() && embedded().is_multicast());
 
-        /// @brief Tests for the link-local unicast prefix `fe80::/10` (RFC 4291 section 2.5.6).
+        /// @brief Tests for the link-local unicast prefix `fe80::/10` (RFC 4291 section 2.5.6), or an IPv4-mapped
+        /// address in `169.254.0.0/16`.
         .Pure
-        export let is_link_local = func -> bool => (high >> 54) == 1018;
+        export let is_link_local = func -> bool =>
+            (high >> 54) == 1018 || (is_ipv4_mapped() && embedded().is_link_local());
 
         /// @brief Tests for unique local addresses, `fc00::/7` (RFC 4193).
         .Pure
@@ -101,9 +108,15 @@ export let Ipv6Addr = module (
         .Pure
         export let is_ipv4_mapped = func -> bool => high == 0 && (low >> 32) == 65535;
 
-        /// @brief Tests for the documentation prefix `2001:db8::/32` (RFC 3849).
+        /// @brief Tests for the documentation prefix `2001:db8::/32` (RFC 3849), or an IPv4-mapped documentation
+        /// address (RFC 5737).
         .Pure
-        export let is_documentation = func -> bool => (high >> 32) == 536939960;
+        export let is_documentation = func -> bool =>
+            (high >> 32) == 536939960 || (is_ipv4_mapped() && embedded().is_documentation());
+
+        /// @brief The IPv4 address in the low 32 bits.
+        .Pure
+        let embedded = func -> v4.Ipv4Addr => new v4.Ipv4Addr((low & 4294967295) as uint32);
 
         /// @brief Always `AddressFamily.Ipv6`.
         .Pure

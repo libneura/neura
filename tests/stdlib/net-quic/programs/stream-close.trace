@@ -1,0 +1,34 @@
+neura-trace 1
+request neura.net.quic.connect 2 ["127.0.0.1", 4433, 0, "localhost", ["probe"], 0, 30000000000, 1200, 0, 0, 0, 1024, 100000]
+ok [16777217, "probe", 0, "127.0.0.1", 4433]
+request neura.net.quic.open_stream 2 [16777217, 1]
+ok [0, 0, 18446744073709551615]
+request neura.net.quic.stream_release 1 [16777217, 0]
+ok 1
+request neura.console.write_line 1 ["close: Ok"]
+ok 0
+request neura.net.quic.stream_release 1 [16777217, 0]
+error 1
+request neura.console.write_line 1 ["close again: Ok"]
+ok 0
+request neura.net.quic.stream_read 1 [16777217, 0, 4, 0]
+error 1
+request neura.console.write_line 1 ["read after close: Closed: QUIC stream read failed: handle is closed (127.0.0.1:4433)"]
+ok 0
+request neura.net.quic.stream_write 1 [16777217, 0, "\x01", 0, 0]
+error 1
+request neura.console.write_line 1 ["write after close: Closed: QUIC stream write failed: handle is closed (127.0.0.1:4433)"]
+ok 0
+request neura.net.quic.open_stream 2 [16777217, 1]
+ok [4, 0, 18446744073709551615]
+request neura.net.quic.stream_release 1 [16777217, 4]
+ok 1
+request neura.console.write_line 1 ["close_stream 4: Ok"]
+ok 0
+request neura.net.quic.stream_release 1 [16777217, 4]
+error 1
+request neura.console.write_line 1 ["close after close_stream: Ok"]
+ok 0
+request neura.net.quic.close 1 [16777217, 0, 0, 0]
+ok 1
+outcome completed 0

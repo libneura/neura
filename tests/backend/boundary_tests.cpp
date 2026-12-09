@@ -915,6 +915,7 @@ NEURA_TEST(boundary, plumbing_of_the_public_library_is_internal) {
         // QUIC stream numbers inside the connection the object holds: the host looks a stream up in that
         // connection's own table, and a number that is a live stream of another connection is InvalidInput there
         // (tests/host-standalone/quic-provider.cpp). The numbers a connection returns are its own streams.
+        "id-parameter QuicConnection.QuicConnection.close_stream(stream)",
         "id-parameter QuicConnection.QuicConnection.finish_stream(stream)",
         "id-parameter QuicConnection.QuicConnection.receive_on(stream)",
         "id-parameter QuicConnection.QuicConnection.send_on(stream)",
@@ -927,6 +928,8 @@ NEURA_TEST(boundary, plumbing_of_the_public_library_is_internal) {
         "id-parameter Session.WebTransportSession.send_on(stream)",
         "id-result Session.WebTransportSession.accept_stream",
         "id-result Session.WebTransportSession.open_stream",
+        // A count: the most streams a QUIC connection takes over its life.
+        "id-field QuicConfig.QuicConfig.stream_lifetime",
         // Protocol numbers: HTTP/2 stream IDs, settings and window sizes, HTTP/3 setting IDs, a DNS message ID,
         // HPKE algorithm IDs and the stream type a WebTransport stream header carries.
         "id-field H2.H2Settings.connection_buffer",

@@ -6,12 +6,16 @@
 #include "runner/runner.hpp"
 #include "server/json_line.hpp"
 #include "server/sql_channel.hpp"
+#include "server/worker_calls.hpp"
 #include "server/worker_messages.hpp"
 #include "util/sha256.hpp"
 
 #include <algorithm>
 #include <iostream>
 #include <stdexcept>
+#include <thread>
+#include "platform/environment.hpp"
+#include "platform/self.hpp"
 #ifdef _WIN32
 #include "platform/text.hpp"
 #include "platform/windows.hpp"
@@ -27,8 +31,6 @@ using worker::Channel;
 using worker::Clock;
 using worker::FrameKind;
 
-constexpr std::uint32_t config_call = 1;
-constexpr std::uint32_t metric_call = 3; // 2 is SQL (the sql-providers branch)
 
 std::vector<std::uint8_t> bytes_of(std::string_view text) {
     return {text.begin(), text.end()};
@@ -87,31 +89,20 @@ public:
         return 0;
     }
 
-    // Call body: uint32 call identifier, uint32 operation (1, configuration),
-    // text key. Return body: uint32 call identifier, uint32 error code,
-    // uint8 found, text value.
+    // A configuration lookup (worker_calls.hpp). Return body after the
+    // identifier and error code: uint8 found, text value.
     std::optional<std::string> config(std::string_view key) override {
-        std::vector<std::uint8_t> body;
-        put(body, static_cast<std::uint32_t>(key.size()));
-        body.insert(body.end(), key.begin(), key.end());
-        const auto in = call(config_call, body);
+        const auto in = call(worker::config_call_operation, worker::config_call_arguments(key));
         if (!in || in->size() < 5) return std::nullopt;
         const auto size = get(*in, 1);
         if (in->size() != 5 + std::size_t{size} || (*in)[0] == 0) return std::nullopt;
         return std::string(reinterpret_cast<const char*>(in->data()) + 5, size);
     }
 
-    // Call body: uint32 call identifier, uint32 operation (3, metric),
-    // uint32 kind, int64 value, text name. Return body: uint32 call
-    // identifier, uint32 error code.
+    // An application metric (worker_calls.hpp).
     std::uint32_t metric(std::string_view name, std::uint32_t kind, std::int64_t value) override {
-        std::vector<std::uint8_t> body;
-        put(body, kind);
-        for (int i = 0; i < 8; ++i) body.push_back(static_cast<std::uint8_t>(static_cast<std::uint64_t>(value) >> (8 * i)));
-        put(body, static_cast<std::uint32_t>(name.size()));
-        body.insert(body.end(), name.begin(), name.end());
         std::uint32_t code = 0;
-        const auto in = call(metric_call, body, &code);
+        const auto in = call(worker::metric_call_operation, worker::metric_call_arguments(kind, value, name), &code);
         if (!in) return code != 0 ? code : failure();
         return 0;
     }
@@ -227,6 +218,119 @@ Clock::time_point local_deadline(std::int64_t unix_nanos) {
     return Clock::now() + std::chrono::nanoseconds(left);
 }
 
+// Bytes written to the channel's socket past its frame checks, for the
+// hostile worker hooks below.
+void write_raw(Channel& channel, std::string_view data) {
+    while (!data.empty()) {
+#ifdef _WIN32
+        const int sent = ::send(channel.descriptor(), data.data(), static_cast<int>(data.size()), 0);
+#else
+#ifdef MSG_NOSIGNAL
+        const auto sent = ::send(channel.descriptor(), data.data(), data.size(), MSG_NOSIGNAL);
+#else
+        const auto sent = ::send(channel.descriptor(), data.data(), data.size(), 0);
+#endif
+#endif
+        if (sent <= 0) return;
+        data.remove_prefix(static_cast<std::size_t>(sent));
+    }
+}
+
+// One frame from a worker: its header (worker_wire.hpp) and its body,
+// without the channel's checks of the order of frames.
+std::string raw_frame(FrameKind kind, std::string_view body) {
+    const auto header = worker::encode_header(worker::Direction::WorkerToHost, {kind, body.size()});
+    std::string out(header.bytes.begin(), header.bytes.end());
+    out += body;
+    return out;
+}
+
+// The test hook NEURA_SERVER_TEST_HOSTILE_WORKER=1 (server_host_test.py's
+// hostile worker): for a request to /hostile?<mode>, the worker runs no
+// program and answers with frames that break the protocol in one way, as a
+// worker taken over by a runtime bug could. The host must answer 500 or 504,
+// or close the connection, and keep serving. Mode two-responses sends a
+// whole response and then another, past the channel's own check that
+// refuses a second Head: the second must reach no client.
+bool hostile_worker(Channel& channel, const nvm::ServerRequest& request, Clock::time_point deadline) {
+    const auto hook = platform::get_env("NEURA_SERVER_TEST_HOSTILE_WORKER");
+    if (hook != "1" || !request.target.starts_with("/hostile?")) return false;
+    const auto mode = std::string_view(request.target).substr(9);
+    for (;;) {
+        const auto frame = channel.receive(deadline);
+        if (!frame) return true;
+        if (frame->kind == FrameKind::BodyEnd) break;
+    }
+    const auto head = [](std::int64_t length, nvm::HeaderPairs headers = {}) {
+        worker::ResponseHead value;
+        value.status = 200;
+        value.body_length = length;
+        value.headers = std::move(headers);
+        return worker::encode_head(value);
+    };
+    const auto bytes = [](std::string_view text) {
+        return std::vector<std::uint8_t>(text.begin(), text.end());
+    };
+    const auto send = [&](FrameKind kind, const std::vector<std::uint8_t>& body) {
+        (void)channel.send(kind, body, deadline);
+    };
+    const auto raw = [&](std::string_view data) { write_raw(channel, data); };
+    if (mode == "oversize") {
+        raw(std::string("\x7f\xff\xff\xff\x03", 5)); // A BodyChunk frame of 2 GiB, then nothing.
+    } else if (mode == "bad-length") {
+        raw(std::string("\x00\x00\x00\x00\x08", 5)); // A length that does not cover the kind.
+    } else if (mode == "unknown-kind") {
+        raw(std::string("\x00\x00\x00\x01\x7e", 5));
+    } else if (mode == "wrong-direction") {
+        send(FrameKind::Assign, bytes("x"));
+    } else if (mode == "head-garbage") {
+        send(FrameKind::Head, bytes("\x01\x02\x03"));
+    } else if (mode == "two-heads") {
+        send(FrameKind::Head, head(2));
+        send(FrameKind::Head, head(2));
+    } else if (mode == "chunk-first") {
+        send(FrameKind::BodyChunk, bytes("HTTP/1.1 200 OK\r\n\r\n"));
+        send(FrameKind::Done, {});
+    } else if (mode == "done-first") {
+        send(FrameKind::Done, {});
+    } else if (mode == "over-length") {
+        send(FrameKind::Head, head(2));
+        send(FrameKind::BodyChunk, bytes("okHTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n"));
+        send(FrameKind::Done, {});
+    } else if (mode == "short") {
+        send(FrameKind::Head, head(10));
+        send(FrameKind::BodyChunk, bytes("abc"));
+        send(FrameKind::Done, {});
+    } else if (mode == "split-header") {
+        send(FrameKind::Head, head(0, {{"X-A", "a\r\nSet-Cookie: s=1"}}));
+        send(FrameKind::Done, {});
+    } else if (mode == "framing-header") {
+        send(FrameKind::Head, head(2, {{"Content-Length", "100"}, {"Transfer-Encoding", "chunked"}}));
+        send(FrameKind::BodyChunk, bytes("ok"));
+        send(FrameKind::Done, {});
+    } else if (mode == "two-responses") {
+        for (const std::string_view text : {"first", "second"}) {
+            const auto encoded = head(static_cast<std::int64_t>(text.size()));
+            raw(raw_frame(FrameKind::Head, std::string_view(reinterpret_cast<const char*>(encoded.data()), encoded.size())) +
+                raw_frame(FrameKind::BodyChunk, text) + raw_frame(FrameKind::BodyEnd, {}) +
+                raw_frame(FrameKind::Done, {}));
+        }
+    } else if (mode == "die") {
+        send(FrameKind::Head, head(100));
+        send(FrameKind::BodyChunk, bytes("partial"));
+    } else if (mode == "silent") {
+        std::this_thread::sleep_until(deadline + std::chrono::seconds(5));
+    } else if (mode == "calls") {
+        // Configuration lookups without end.
+        for (int i = 0; i < 100000 && Clock::now() < deadline; ++i) {
+            std::vector<std::uint8_t> call{1, 0, 0, 0, 1, 'k'};
+            send(FrameKind::Call, call);
+            if (!channel.receive(deadline)) break;
+        }
+    }
+    return true;
+}
+
 } // namespace
 
 PreparedImage prepare_image(const WorkerOptions& options) {
@@ -283,12 +387,30 @@ int serve_assignment(const WorkerOptions& options, const PreparedImage& prepared
 #endif
     }
     if (channel.greet(hello, forever) != Channel::Status::Ok) return 70;
+    // The test hook NEURA_SERVER_TEST_HOSTILE_WORKER=idle: a whole response,
+    // naming this process, sent before any Assign (past the channel's own
+    // check, which refuses it). It may answer only the request this worker
+    // is then given, never another.
+    if (platform::get_env("NEURA_SERVER_TEST_HOSTILE_WORKER") == "idle") {
+        const auto text = "idle " + std::to_string(platform::current_process_id());
+        worker::ResponseHead head;
+        head.status = 200;
+        head.body_length = static_cast<std::int64_t>(text.size());
+        const auto encoded = worker::encode_head(head);
+        write_raw(channel, raw_frame(FrameKind::Head, std::string_view(reinterpret_cast<const char*>(encoded.data()),
+                                                                       encoded.size())) +
+                               raw_frame(FrameKind::BodyChunk, text) + raw_frame(FrameKind::BodyEnd, {}) +
+                               raw_frame(FrameKind::Done, {}));
+        (void)channel.receive(forever);
+        return 0;
+    }
 
     auto assign = channel.receive(forever);
     if (!assign) return channel.status() == Channel::Status::Closed ? 0 : 70;
     auto request = worker::decode_assign(assign->body);
     if (!request) return 70;
     const auto deadline = local_deadline(request->deadline);
+    if (hostile_worker(channel, *request, deadline)) return 0;
     // The image runs at once; the request body follows as it reads it.
     channel.read_while_sending(true);
     ChannelExchange exchange(channel, *request, deadline);

@@ -1,0 +1,20 @@
+// A parallel map worker cannot draw from a SecureRandom: every draw is a host
+// request (the DRBG checks the process generation first), and a worker
+// computes in isolation. A seeded Random makes none and is accepted there
+// (tests/stdlib/random/random-tests.nra).
+import Std.Concurrent.Parallel as parallel;
+import * from Std.Core.Result;
+import Std.Random.SecureRandom as secure_randoms;
+
+let draw = func(bound: int) -> int {
+    match (secure_randoms.create()) {
+        Result.Ok(source) => {
+            return source.next_int_below(bound);
+        },
+        Result.Err(_) => {
+            return 0;
+        },
+    }
+};
+
+let draw_all = func(bounds: int[]) -> int[] => parallel.map<int, int>(bounds, draw, parallel.limits(1000, 1000));

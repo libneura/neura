@@ -49,6 +49,7 @@ struct TcpPair {
 struct Fixture {
     StandardServices::Tables table;
     Capabilities capabilities;
+    std::vector<ResolvedPath> prefixes;
     std::map<std::string, FunctionService::Begin> begin;
     FunctionService::Begin begin_transfer;
     FunctionService::Handler invoke_transfer;
@@ -72,7 +73,7 @@ struct Fixture {
                 begin[signature.name] = std::move(fn);
             }
         };
-        add_socket_services(add, overlap, table, capabilities);
+        add_socket_services(add, overlap, table, capabilities, prefixes);
     }
     auto start(std::string name, std::vector<HostValue> args) {
         const auto start = std::chrono::steady_clock::now();

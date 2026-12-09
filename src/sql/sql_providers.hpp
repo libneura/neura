@@ -15,6 +15,22 @@ Status open_postgres(const PoolConfig& config, const Wait& wait, std::unique_ptr
 // Checks a PostgreSQL connection string without connecting: it parses, it
 // holds no password, and it lowers sslmode only for a loopback host.
 Status check_postgres_url(const PoolConfig& config);
+// Removes every PG* environment variable, so libpq takes no connection
+// parameter from the environment (see postgres_connection.cpp). The engine
+// calls it once when it is built with a PostgreSQL pool. A no-op in a build
+// without the provider.
+void forget_postgres_environment();
+
+// The fields of a PostgreSQL error result, and the Status the provider
+// answers for them. 57014 (query canceled) is Cancelled here; the provider
+// answers TimedOut or Cancelled from its wait instead.
+struct PostgresError {
+    std::string state;
+    std::string message;
+    std::string constraint;
+    std::string column;
+};
+Status classify_postgres_error(const PostgresError& error);
 
 // Whether the URL names an SQLite database.
 inline bool is_sqlite_url(std::string_view url) { return url.starts_with("sqlite:"); }

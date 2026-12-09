@@ -62,6 +62,7 @@ ir-optimization-structure 310  # measured: Tier 1 Windows shards, run 4621658389
 backend-nir 309  # measured: Tier 1 Windows shard 2, run 47196522613 (2f17f3ae)
 lifecycle-bootstrap 306  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 stdlib-net-dns-doq-loopback 300  # estimate: not yet measured on Windows; registered only with the server components
+stdlib-net-dns-deadline 60  # estimate: not yet measured on Windows; six runs of a one-second exchange
 backend-conversion 260  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 lifecycle-update 258  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 concurrency-tiers-parallel 256  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
@@ -101,6 +102,7 @@ project-dev 102  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 stdlib-big-decimal 95  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 lifetime-programs-generator-resume-deopt 92  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 stdlib-net-quic-loopback 90  # estimate: not yet measured on Windows; registered only with the server components
+stdlib-net-tls-policy 60  # estimate: not yet measured on Windows; registered only with the server components
 stdlib-big-integer 89  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 matching-programs 88  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 stdlib-crypto-hybrid 88  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
@@ -188,6 +190,7 @@ stdlib-net-uri 30  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 app-html-typed 29  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 c-import-windows-coff 29  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 nir-link 29  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
+stdlib-crypto-fuzz 20  # estimate: not yet measured on Windows; 6 s on Linux
 nir-library-identity 5  # estimate: not yet measured on Windows (about 0.5 s on Linux, 14 neura runs)
 nir-core-roundtrip 20  # estimate: not yet measured on Windows (24 neura runs)
 migration-listings 60  # estimate: not yet measured on Windows (five checker runs, about 40 neura runs)
@@ -205,6 +208,7 @@ stdlib-tree-set 27  # measured: Tier 1 Windows shards, run 46216583896 (a664b732
 concurrency-schedules 26  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 hook-operations 26  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 stdlib-random 26  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
+stdlib-random-prediction 60  # estimate: not yet measured on Windows; seven runs of a small program
 stdlib-ui-commands 26  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 parser-if-initializers 25  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 stdlib-sequence 25  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
@@ -437,6 +441,10 @@ project-resolve 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 project-toml 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 server-http-connection 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 server-http-wire 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
+server-decoder-fuzz-http1 1
+server-decoder-fuzz-worker-messages 1
+server-decoder-fuzz-worker-wire 1
+server-worker-call-fuzz 2  # estimate: 0.35 s on Linux x86_64 at 20,000 sequences
 server-worker-wire 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 service-cli-options 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 service-off-default 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
@@ -470,3 +478,9 @@ util-int128 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 util-line-endings 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 value-members-layered-enums 1  # estimate: Linux x86-64 at 1decb0ee took 0.12 s; not yet measured on Windows
 version-consistency 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
+stdlib-net-fuzz 8  # estimate: not yet measured on Windows; about three times its Linux time
+stdlib-net-fuzz-h2 25  # estimate: not yet measured on Windows; about three times its Linux time
+stdlib-net-fuzz-ws 8  # estimate: not yet measured on Windows; about three times its Linux time
+stdlib-net-fuzz-sse 5  # estimate: not yet measured on Windows; about three times its Linux time
+stdlib-net-fuzz-grpc 10  # estimate: not yet measured on Windows; about three times its Linux time
+stdlib-net-fuzz-multipart 10  # estimate: not yet measured on Windows; about three times its Linux time

@@ -32,13 +32,17 @@ import tempfile
 import threading
 import time
 
+sys.path.insert(0, str(pathlib.Path(__file__).parent))
+import crl_pki  # noqa: E402
+
 
 WAIT = 15
 CASES = ("round-trip", "mutual", "wrong-hostname", "wrong-ca", "missing-client-certificate",
          "handshake-drop", "handshake-reorder", "duplicate", "truncate", "loss-reorder",
          "idle-read", "receive-error",
          "client-timeout", "server-timeout", "denied-net", "openssl-server", "openssl-client",
-         "key-update", "key-update-drop", "key-update-reorder")
+         "key-update", "key-update-drop", "key-update-reorder",
+         "crl-good", "crl-revoked-server", "crl-revoked-client", "crl-expired")
 # The cases that drive OpenSSL's command-line tool interactively, through a pipe on its standard input, and
 # what of each can run where the tool cannot be given standard input that way: its standard input is at end of
 # file from the start and the Neura peer completes the handshake with it. The Windows run does these in place
@@ -415,6 +419,38 @@ def pair(runner, root, certificates, case, record=False):
     print(f"PASS public-{case}", flush=True)
 
 
+def revocation(runner, pki, case):
+    """CRLs in the trust bundle (tests/stdlib/net-tls/crl_pki.py): a revoked server or client certificate fails
+    the handshake on the side that verifies it, and an out-of-date CRL fails the load."""
+    server_cert = pki["revoked_server" if case == "crl-revoked-server" else "server"]
+    server_key = pki["revoked_server_key" if case == "crl-revoked-server" else "server_key"]
+    client_cert = pki["revoked_client" if case == "crl-revoked-client" else "client"]
+    client_key = pki["revoked_client_key" if case == "crl-revoked-client" else "client_key"]
+    client_ca = pki["ca_expired_crl" if case == "crl-expired" else "ca_crl"]
+    with contextlib.ExitStack() as stack:
+        relay = Relay("plain")
+        stack.callback(relay.close)
+        # The round-trip scenario: the chain checks of "mutual" assume self-signed peers.
+        server = neura_peer(stack, runner, relay, True, server_cert, server_key, pki["ca_crl"])
+        client = neura_peer(stack, runner, relay, False, client_cert, client_key, client_ca)
+        if case == "crl-expired":
+            client.expect("ERROR InvalidInput")
+            client.finish()
+        else:
+            if case == "crl-revoked-server":
+                client.expect("ERROR PermissionDenied")
+                client.finish()
+            elif case == "crl-revoked-client":
+                server.expect("ERROR PermissionDenied")
+                server.finish()
+            else:
+                client.expect("READY")
+                server.expect("READY")
+                relay.arm("plain")
+                complete_pair(client, server, "round-trip")
+    print(f"PASS public-{case}", flush=True)
+
+
 def timeout(runner, certificates, server):
     cert, key, _, _, _ = certificates
     with contextlib.ExitStack() as stack:
@@ -659,6 +695,7 @@ def main():
         run([str(args.neura), "build", str(source), "-o", str(image)])
         runner = [str(args.neura), "run", str(image)]
         certificates = cert, key, client_cert, client_key, wrong_ca
+        pki = None
         for case in args.case or CASES:
             if sys.platform == "win32" and case in REDUCED_OPENSSL:
                 # OpenSSL's s_server and s_client on Windows read a piped standard input before they look at
@@ -680,6 +717,10 @@ def main():
                 openssl_server(runner, args.openssl, certificates)
             elif case == "openssl-client":
                 openssl_client(runner, args.openssl, certificates)
+            elif case.startswith("crl-"):
+                if pki is None:
+                    pki = crl_pki.make(args.openssl, root / "crl")
+                revocation(runner, pki, case)
             elif case in {"key-update", "key-update-drop", "key-update-reorder"}:
                 key_update(runner, args.key_update_peer, certificates, drop=case == "key-update-drop",
                            reorder=case == "key-update-reorder")

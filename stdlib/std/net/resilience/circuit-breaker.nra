@@ -13,7 +13,8 @@ import * from Std.Core.Unit;
 /// HalfOpen admits `half_open_calls` trial calls and rejects the rest; when all trials have reported, the same
 /// failure-rate test over the trials opens the breaker again or closes it with an empty window. Outcomes reported
 /// while Open (calls admitted before it opened) are ignored. Which results count as failures is the caller's
-/// choice (`CircuitBreakerFilter` takes a classifier).
+/// choice (`CircuitBreakerFilter` takes a classifier). The window's counts stop at the largest int and the
+/// failure-rate test is computed in 64 bits, so no volume of calls overflows them.
 /// @see [Std.Net.Resilience.CircuitBreaker](https://github.com/libneura/neura/wiki/Stdlib-Net-Resilience-CircuitBreaker)
 .Since("0.3.0")
 export let CircuitBreaker = module (
@@ -184,7 +185,7 @@ export let CircuitBreaker = module (
                         trial_failures++;
                     }
                     if (reported >= trials) {
-                        if (trial_failures * 100 >= threshold * reported) {
+                        if (reaches_rate(trial_failures as int64, reported as int64)) {
                             open()?;
                         } else {
                             current = CircuitState.Closed;
@@ -195,8 +196,8 @@ export let CircuitBreaker = module (
                 },
                 CircuitState.Closed => {
                     add(failed)?;
-                    last calls = calls_in_window();
-                    if (calls >= minimum && failures_in_window() * 100 >= threshold * calls) {
+                    last calls = window_total(bucket_calls, filled);
+                    if (calls >= (minimum as int64) && reaches_rate(window_total(bucket_failures, slot_failures), calls)) {
                         open()?;
                     }
                     return Result<Unit>.Ok(Unit.Value);
@@ -239,9 +240,9 @@ export let CircuitBreaker = module (
                         bucket_calls[index] = 0;
                         bucket_failures[index] = 0;
                     }
-                    bucket_calls[index] = bucket_calls[index] + 1;
+                    bucket_calls[index] = more(bucket_calls[index]);
                     if (failed) {
-                        bucket_failures[index] = bucket_failures[index] + 1;
+                        bucket_failures[index] = more(bucket_failures[index]);
                     }
                 },
             }
@@ -272,23 +273,23 @@ export let CircuitBreaker = module (
             }
         };
 
-        /// @brief The calls the window holds.
-        let calls_in_window = func -> int {
-            let total = filled;
-            for (let i = 0; i < bucket_calls.length; i++) {
-                total += bucket_calls[i];
+        /// @brief The calls the window holds, at most the largest int.
+        let calls_in_window = func -> int => at_most_int(window_total(bucket_calls, filled));
+
+        /// @brief The failures the window holds, at most the largest int.
+        let failures_in_window = func -> int => at_most_int(window_total(bucket_failures, slot_failures));
+
+        /// @brief `first` plus every count of `buckets`, in 64 bits.
+        let window_total = func(buckets: int[list], first: int) -> int64 {
+            let total = first as int64;
+            for (let i = 0; i < buckets.length; i++) {
+                total += buckets[i] as int64;
             }
             return total;
         };
 
-        /// @brief The failures the window holds.
-        let failures_in_window = func -> int {
-            let total = slot_failures;
-            for (let i = 0; i < bucket_failures.length; i++) {
-                total += bucket_failures[i];
-            }
-            return total;
-        };
+        /// @brief Whether `failures` of `calls` reach the threshold, in 64 bits.
+        let reaches_rate = func(failures: int64, calls: int64) -> bool => failures * 100 >= (threshold as int64) * calls;
 
         /// @brief Empties the window.
         let clear_window = func {
@@ -311,6 +312,12 @@ export let CircuitBreaker = module (
             return Result<int64>.Ok(reading.to_nanos());
         };
     );
+
+    /// @brief `count` plus one, stopping at the largest int.
+    let more = func(count: int) -> int => if (count == 2147483647) count else count + 1;
+
+    /// @brief `value`, at most the largest int.
+    let at_most_int = func(value: int64) -> int => (if (value > 2147483647) 2147483647 else value) as int;
 
     /// @brief A breaker over the last `size` calls.
     .NoDiscard

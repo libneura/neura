@@ -206,17 +206,18 @@ std::vector<TagSyntax> Lowering::record_tags(const Declaration& decl) const {
 // (CoreLanguage.md, Closed and open declarations): a class declared `const`
 // is final, and so is a function member declared `const` of an interface,
 // of a class that is not final itself, or of a module that is not `const`.
-// In a final class, a singleton or a `const` module the member is closed by its owner,
-// so `const` adds nothing there; a constructor, a destructor and a static
-// function are never overridden, so `const` adds nothing to them either.
-// The tag comes first, where `.Final` was written before the tags it
-// replaces.
+// In a final class, a singleton or a `const` module the member is closed by
+// its owner, so `const` adds nothing there; a constructor, a destructor, a
+// static function and an extension function are never overridden, so
+// `const` adds nothing to them either. The tag comes first, where `.Final`
+// was written before the tags it replaces.
 std::vector<TagSyntax> Lowering::declared_tags(const Declaration& decl, SymbolId lexical) const {
     if (decl.record) return record_tags(decl);
     if (!decl.constant || decl.last) return decl.tags;
     const auto owner = symbol(lexical).kind;
     const bool closes = decl.kind == DeclKind::Class ? !decl.singleton
-        : decl.kind == DeclKind::Function && !decl.static_member && decl.name != "init" && decl.name != "deinit" &&
+        : decl.kind == DeclKind::Function && !decl.static_member && !decl.extension && decl.name != "init" &&
+              decl.name != "deinit" &&
               (owner == SymbolKind::Interface || (owner == SymbolKind::Class && !has_tag(symbol(lexical), TagId::Final) &&
                 symbol(lexical).singleton_instance == no_symbol) ||
                (owner == SymbolKind::Module && !symbol(lexical).constant));

@@ -44,8 +44,8 @@ export let Main = module : program.Entry (
         let head = new Node();
         head.value = 40;
         head.next = tail;
-        console.print_line("${sum(head)} ${sum(nil)} ${early(5)} ${early(nil)}");
-        console.print_line("${guarded(3, 4)} ${guarded(nil, 4)} ${arms(nil)} ${arms(5)}");
+        console.print_line($"{sum(head)} {sum(nil)} {early(5)} {early(nil)}");
+        console.print_line($"{guarded(3, 4)} {guarded(nil, 4)} {arms(nil)} {arms(5)}");
         let total = 0;
         for (let v: int in pair(10)) {
             total += v;
@@ -53,7 +53,7 @@ export let Main = module : program.Entry (
         for (let v: int in pair(nil)) {
             total += 1000;
         }
-        console.print_line("${total}");
+        console.print_line($"{total}");
         return program.ExitCode.Ok;
     };
 );

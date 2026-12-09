@@ -3035,7 +3035,12 @@ IrNode Lowering::select(const Expr& expr, Context& context, bool for_call) {
     // `Optional<T>.None` names a variant of the type; only a value may be absent.
     const bool names_type = receiver.op == IrOp::Reference && receiver.symbol != no_symbol &&
         (symbol(receiver.symbol).kind == SymbolKind::Enum || symbol(receiver.symbol).kind == SymbolKind::Alias);
-    if (!names_type && optional_payload(receiver.type)) throw member_through_optional(expr, receiver.type);
+    // A record's derived members compare, hash and print an optional field
+    // as a value (the generated member is marked implicit); a program reads
+    // a member of an optional through `?.`, a test or `as` (E0592).
+    const bool derived_value_member = expr.implicit && intrinsic_value_member(expr.text);
+    if (!names_type && !derived_value_member && optional_payload(receiver.type))
+        throw member_through_optional(expr, receiver.type);
     auto nominal = receiver_type(receiver.type);
     if (nominal.kind != TypeKind::Object &&
         (receiver.op != IrOp::Reference ||

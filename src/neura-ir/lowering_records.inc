@@ -314,7 +314,13 @@ void Lowering::check_record(SymbolId id) {
     namespace rs = record_syntax;
     const auto& at = decl.record->keyword;
     const auto self = [&](const std::string& field) { return rs::field(at, "$instance", field); };
-    const auto nil_test = [&](Expr value) { return rs::binary("==", std::move(value), rs::make(ExprKind::Nil, at)); };
+    // A class field is never absent, and an optional field is compared,
+    // hashed and printed as one value, absence included.
+    const auto value_member = [](Expr receiver, const std::string& name) {
+        auto result = rs::member(std::move(receiver), name);
+        result.implicit = true;
+        return result;
+    };
     for (auto* generated : found->second) {
         auto& member = *generated;
         member.body.clear();
@@ -332,9 +338,7 @@ void Lowering::check_record(SymbolId id) {
             for (const auto& item : fields) {
                 auto mine = self(item.name);
                 auto theirs = rs::field(at, "$that", item.name);
-                auto equal = rs::call(rs::member(mine, "equals"), {theirs});
-                if (item.reference)
-                    equal = rs::conditional(nil_test(std::move(mine)), nil_test(std::move(theirs)), std::move(equal));
+                auto equal = rs::call(value_member(std::move(mine), "equals"), {std::move(theirs)});
                 result = result ? rs::binary("&&", std::move(*result), std::move(equal)) : std::move(equal);
             }
             member.body.push_back(rs::expression_statement(StmtKind::Return, std::move(*result)));
@@ -344,10 +348,8 @@ void Lowering::check_record(SymbolId id) {
             // overflows.
             member.body.push_back(rs::binding(at, "$hash", rs::type(at, "uint32"), rs::integer(at, "1"), false));
             for (const auto& item : fields) {
-                auto hash = rs::call(rs::member(self(item.name), "hash_code"));
+                auto hash = rs::call(value_member(self(item.name), "hash_code"));
                 auto wide = rs::cast(std::move(hash), rs::type(at, "uint64"));
-                if (item.reference)
-                    wide = rs::conditional(nil_test(self(item.name)), rs::integer(at, "0"), std::move(wide));
                 auto product = rs::binary("*", rs::cast(rs::name(at, "$hash"), rs::type(at, "uint64")), rs::integer(at, "31"));
                 auto sum = rs::binary("+", std::move(product), std::move(wide));
                 auto masked = rs::binary("&", std::move(sum), rs::integer(at, "4294967295"));
@@ -364,8 +366,7 @@ void Lowering::check_record(SymbolId id) {
             for (const auto& item : fields) {
                 append(rs::string(at, (first ? qualified + "(" : std::string(", ")) + item.name + ": "));
                 first = false;
-                auto piece = rs::call(rs::member(self(item.name), "to_string"));
-                if (item.reference) piece = rs::conditional(nil_test(self(item.name)), rs::string(at, "nil"), std::move(piece));
+                auto piece = rs::call(value_member(self(item.name), "to_string"));
                 append(std::move(piece));
             }
             append(rs::string(at, ")"));

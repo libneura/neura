@@ -12,7 +12,7 @@ import Std.Core.Optional as optional;
 /// `max(size(), 7)` removed entries can remain reachable pending compaction.
 /// Iterators and member callbacks detect structural changes and trap with
 /// `collection modified during iteration`.
-/// @see [Std.Collections.StringMap](https://github.com/Kayyo321/neura/wiki/Stdlib-Collections-StringMap)
+/// @see [Std.Collections.StringMap](https://github.com/libneura/neura/wiki/Stdlib-Collections-StringMap)
 .Since("0.1.0")
 export let StringMap = module (
     /// @brief A private token type that restricts construction to module factories.

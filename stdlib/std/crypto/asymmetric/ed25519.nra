@@ -25,7 +25,7 @@ import Std.Crypto.Internal.Words as words;
 /// cofactorless equation [S]B = R + [k]A by computing [S]B - [k]A and comparing its encoding with R's bytes.
 /// These are the rules of libsodium's `crypto_sign_verify_detached`, so both accept the same signatures. The
 /// scalar multiplications are branch-free in source; the runtime does not guarantee constant time.
-/// @see [Std.Crypto.Asymmetric.Ed25519](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Asymmetric-Ed25519)
+/// @see [Std.Crypto.Asymmetric.Ed25519](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Asymmetric-Ed25519)
 .Since("0.3.0")
 export let Ed25519 = module (
     /// @brief An Ed25519 public key: the 32-byte encoding of A. Equal keys have equal bytes. The point is

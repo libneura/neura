@@ -2,7 +2,7 @@
 
 [Standard library index](Stdlib) · [Standard library specification](Stdlib-Design) · [Language status](Status)
 
-Import this module as `Std.Core.Unit`. Its [source](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/unit.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
+Import this module as `Std.Core.Unit`. Its [source](https://github.com/libneura/neura/blob/main/stdlib/std/core/unit.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
 
 ## API and shared contracts
 
@@ -17,7 +17,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Unit** · [`export const Unit = enum (Value)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/unit.nra#L7)
+- **Unit** · [`export let Unit = enum (Value)`](https://github.com/libneura/neura/blob/main/stdlib/std/core/unit.nra#L7)
   The single value used when success has no payload. Since 0.1.0.
 <!-- END SOURCE API -->
 
@@ -37,7 +37,7 @@ The following sections are taken from the [standard library specification](Stdli
   - A file is closed even when the body closed it already, which reports no error. `with_connection` connects without a time limit.
   - A trap in the body ends the run without cleanup; the runner then closes what the run left open.
 - **`Closeable.release<T>(resource: Closeable, outcome: Result<T>) → Result<T>`** is the closing rule on its own: it closes the resource and combines the result with the outcome of the work, as `with_open` does. A program that owns another kind of closeable resource calls it exactly once, after the work, on every ordinary completion.
-- A [`using`](CoreLanguage#using) block applies the same rule to the value a `return` carries out of it, for a close that has already run ([design](https://github.com/Kayyo321/neura/blob/main/docs/design/Lifetime030.md), implemented, proposed). The rule is held by `close_outcome` in an internal module, `std/io/internal/close-outcome.nra`, which only a program that writes `using` loads, so that the programs that do not keep their images.
+- A [`using`](CoreLanguage#using) block applies the same rule to the value a `return` carries out of it, for a close that has already run ([design](https://github.com/libneura/neura/blob/main/docs/design/Lifetime030.md), implemented, proposed). The rule is held by `close_outcome` in an internal module, `std/io/internal/close-outcome.nra`, which only a program that writes `using` loads, so that the programs that do not keep their images.
 - Where a wrapper owns a closeable resource, it can use the `Closeable` interface. A wrapper over a bare function value does not own or close the function's receiver.
 - **Frame slots keep storage alive.** A reference in a local stays reachable until the local is overwritten or the function returns ([NVM](NVM#garbage-collection)). The rule for library code: an operation that replaces a large structure (a hash rebuild, a sort buffer, a deque rebalance) does the work in a helper function and returns the new structure, so the old one's last frame reference dies when the helper returns and not when the caller's loop ends.
 
@@ -68,7 +68,7 @@ There is no accessor for the error alone: `match` reads it.
 | `Cell<T>` | A class with one mutable field `value`, and the module function `of<T>(value)`. It exists so that closures, which capture by value, can share mutable state. | Yes |
 | `IntRange` | An immutable class with the get-only fields `start` (inclusive), `end` (exclusive), and `step` (nonzero). Module functions `of(start, end)` and `stepped(start, end, step)`; a zero step traps. A negative step counts down while the value is greater than `end`. Members `size()`, `is_empty()`, `contains(value)`, `get(index)`, `to_list()`, and `iterator()`; it implements `Iterable<int>`, so `for (let i in range)` visits the values in order. `size` and iteration are computed in `int64` so that no intermediate overflows. | Yes |
 
-The [`Std.Core.Pointer` module](https://github.com/Kayyo321/neura/blob/main/docs/lang/Neura0.3.1.md#stdcorepointer) gives a `Cell<T>` a managed mutable view and a read-only view for deeply immutable values. `ListPointer<T>` provides bounded, mutable views over arrays and lists. The views keep their storage reachable and do not expose addresses. `SharedPointer<T>` shares a target between owner claims that end with `release` or `close`, and `WeakPointer<T>` upgrades until the target expires. `SoftPointer<T>` keeps a target available as a cache after its last owner claim ends, until it is cleared or the runtime drops it at the heap limit. `AtomicPointer<T>` replaces a shared immutable target atomically, and `LockedPointer<T>` guards state that tasks reach one at a time. `UniquePointer<T>` is the one owner of its target: the compiler checks that a moved owner is not used again, that a callback does not keep the target it is lent, and that a `with_read` callback does not change it; a borrow of an owner in a field is checked when it runs.
+The [`Std.Core.Pointer` module](https://github.com/libneura/neura/blob/main/docs/lang/Neura0.3.1.md#stdcorepointer) gives a `Cell<T>` a managed mutable view and a read-only view for deeply immutable values. `ListPointer<T>` provides bounded, mutable views over arrays and lists. The views keep their storage reachable and do not expose addresses. `SharedPointer<T>` shares a target between owner claims that end with `release` or `close`, and `WeakPointer<T>` upgrades until the target expires. `SoftPointer<T>` keeps a target available as a cache after its last owner claim ends, until it is cleared or the runtime drops it at the heap limit. `AtomicPointer<T>` replaces a shared immutable target atomically, and `LockedPointer<T>` guards state that tasks reach one at a time. `UniquePointer<T>` is the one owner of its target: the compiler checks that a moved owner is not used again, that a callback does not keep the target it is lent, and that a `with_read` callback does not change it; a borrow of an owner in a field is checked when it runs.
 
 `Pair`, `Entry`, and `Boxed` do not exist: a pair is the native tuple `(A, B)` (`partition` returns `(ArrayList<T>, ArrayList<T>)`, `divide_and_remainder` returns `(BigInteger, BigInteger)`, `enumerate` yields `(int, T)`, and `zip` yields `(T, U)`), and a map entry is the tuple `(K, V)`. No API on this page takes an `Object`.
 
@@ -185,7 +185,7 @@ The value types are `#Immutable` classes with `compare_to`, `equals`, `hash_code
 - `LocalDateTime`: a `LocalDate` and a `LocalTime`, the read-only fields `date` and `time`. `plus(Duration)` carries into the date. `at_offset(offset) → Instant`. Text form: the date, `T`, the time.
 - `ZoneOffset`: total seconds from -64,800 through 64,800, the read-only field `total_seconds`. The constant `Utc`, `of_hours_minutes`, text form `Z` or `±HH:MM`.
 
-A read-only field is an exported `last` field (an `is_running` with a get-only [accessor](Types#accessors)): code outside the class reads it as `date.year` and cannot assign it. The value classes are `const`, and `#NoDiscard`, so a call whose result is dropped, such as `instant.plus(span);`, warns ([Tags](Tags)).
+A read-only field is an exported `last` field (an `is_running` with a get-only [accessor](Types#accessors)): code outside the class reads it as `date.year` and cannot assign it. The value classes are `#Final`, and `#NoDiscard`, so a call whose result is dropped, such as `instant.plus(span);`, warns ([Tags](Tags)).
 
 There is no time zone database, no named zones, and no daylight-saving rules. Conversions between instants and local times take an explicit `ZoneOffset`. The ISO forms above are the only text forms.
 

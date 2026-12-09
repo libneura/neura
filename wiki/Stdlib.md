@@ -238,7 +238,7 @@ Native libraries, memory, and calls; see [Foreign interop](ForeignInterop). Gran
 
 ### `Std.Net`
 
-The networking contracts, TCP streams and listeners, and the packages added in 0.3.0 (proposed; some host calls are stubs). The [specification](Stdlib-Design#114-stdnet) describes each package, and the design note [`docs/design/Net030.md`](https://github.com/Kayyo321/neura/blob/main/docs/design/Net030.md) in the repository lists what each provides and what each stub needs.
+The networking contracts, TCP streams and listeners, and the packages added in 0.3.0 (proposed; some host calls are stubs). The [specification](Stdlib-Design#114-stdnet) describes each package, and the design note [`docs/design/Net030.md`](https://github.com/libneura/neura/blob/main/docs/design/Net030.md) in the repository lists what each provides and what each stub needs.
 
 | Module | Detailed contracts | Exported declarations |
 | --- | --- | --- |

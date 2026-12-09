@@ -1710,6 +1710,9 @@ IrNode Lowering::type_of(const Expr& expr, Context& context) {
         parts.type_arguments.push_back(type(*expr.type, context));
     }
     if (type_operand) {
+        // The parser kept the value reading, so what the type reading
+        // recorded is reported only now that lowering takes the type.
+        for (const auto& retired : expr.type_reading_retired) report_retired_form(retired);
         described = std::move(parts);
     } else {
         const auto& operand = expr.operands.front();

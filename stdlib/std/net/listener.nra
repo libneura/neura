@@ -7,7 +7,7 @@ import * from Std.Core.Result;
 /// The specification writes `Listener[Conn]` under `Endpoint[Addr]`; Neura has no way to leave the address type
 /// of the base open, so the contract takes both parameters. `Std.Net.Socket.TcpServer` implements it over the
 /// host's TCP listener.
-/// @see [Std.Net.Listener](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Listener)
+/// @see [Std.Net.Listener](https://github.com/libneura/neura/wiki/Stdlib-Net-Listener)
 .Since("0.3.0")
 export let Listener = module (
     /// @brief An endpoint bound to `Addr` that yields connections of type `Conn`.

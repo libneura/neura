@@ -514,7 +514,7 @@ NEURA_TEST(structure, escape_of_a_reference_to_a_local_or_parameter) {
     expect_escapes(environment, "escapes.nra", "Escapes.returns_reference",
                    {{E::ReferenceReturned, at.of("return &cell;"), at.of("let cell: int = start")}});
     expect_escapes(environment, "escapes.nra", "Escapes.View.init",
-                   {{E::ReferenceInField, at.of("instance.total = local"), at.of("let local: int = 1")}});
+                   {{E::ReferenceInField, at.of("instance.total = &local"), at.of("let local: int = 1")}});
     expect_escapes(environment, "escapes.nra", "Escapes.captures_reference",
                    {{E::ClosureNeedsOwnership, line_after(at.file, "export let captures_reference", "let read = func"),
                      line_after(at.file, "export let captures_reference", "let read = func")},

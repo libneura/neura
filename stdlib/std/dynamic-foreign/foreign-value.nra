@@ -3,7 +3,7 @@ import * from Std.DynamicForeign.MemorySegment;
 /// @brief A value passed to or returned from a native function (ForeignInterop.md).
 ///
 /// A struct passed or returned by value travels as a segment that holds its bytes.
-/// @see [Std.DynamicForeign.ForeignValue](https://github.com/Kayyo321/neura/wiki/Stdlib-DynamicForeign-ForeignValue)
+/// @see [Std.DynamicForeign.ForeignValue](https://github.com/libneura/neura/wiki/Stdlib-DynamicForeign-ForeignValue)
 .Since("0.1.0")
 export let ForeignValue = module (
     /// @brief A native argument or result, tagged by its carrier.

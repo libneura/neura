@@ -3,7 +3,7 @@
 /// The phrases are those of RFC 9110 section 15 and RFC 6585 (428, 429, 431, 511), copied from the RFC texts;
 /// generated from their section headings with the command recorded in `notes-http.md`. A code outside 100
 /// through 599 is not a status code.
-/// @see [Std.Net.Http.Status](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Http-Status)
+/// @see [Std.Net.Http.Status](https://github.com/libneura/neura/wiki/Stdlib-Net-Http-Status)
 .Since("0.3.0")
 export let Status = module (
     /// @brief The reason phrase of `code`, or "" for a code without one.

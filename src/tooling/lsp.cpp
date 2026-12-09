@@ -65,6 +65,7 @@ std::size_t unnormalized_offset(std::string_view text, std::size_t offset) {
 
 class Server {
   public:
+    explicit Server(std::filesystem::path library = {}) : own_library_(std::move(library)) {}
     int run() {
         // Keep reading cancellation while compiler work is in progress. Analysis
         // stays serialized so snapshots and compiler session state never race.
@@ -174,6 +175,8 @@ class Server {
 
   private:
     AnalysisSession session_;
+    // The standard library beside the server's executable.
+    std::filesystem::path own_library_;
     // Class hooks (docs/design/Hooks030.md): a class's hover lists its
     // effective clauses and where each comes from.
     std::string hook_summary(const EditorSymbol &symbol) const {
@@ -408,6 +411,8 @@ class Server {
                 candidates.push_back(prefix / "share/neura/stdlib");
                 candidates.push_back(prefix / "stdlib");
             }
+            if (!own_library_.empty())
+                candidates.push_back(own_library_);
             for (const auto &candidate : candidates)
                 if (fs::is_directory(candidate / "std")) {
                     session_.library = fs::weakly_canonical(candidate);
@@ -1339,7 +1344,7 @@ int run_rename(const std::vector<std::string> &arguments, const std::filesystem:
     return Server{}.rename_on_disk(positional[0], line, column, positional[2], roots, library);
 }
 
-int run_lsp(const std::vector<std::string> &arguments) {
+int run_lsp(const std::vector<std::string> &arguments, const std::filesystem::path &library) {
     for (const auto &argument : arguments)
         if (argument != "--stdio")
             throw std::runtime_error("neura lsp accepts only --stdio");
@@ -1348,6 +1353,6 @@ int run_lsp(const std::vector<std::string> &arguments) {
 #endif
     std::ios::sync_with_stdio(false);
     std::cin.tie(nullptr);
-    return Server{}.run();
+    return Server{library}.run();
 }
 } // namespace neura::tooling

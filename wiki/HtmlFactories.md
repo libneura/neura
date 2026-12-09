@@ -1,7 +1,7 @@
 <!-- Generated from docs/apps/Html.md by scripts/generate-wiki.py. Edit that file, not this one. -->
 # HTML factories
 
-[Wiki home](https://github.com/Kayyo321/neura/wiki) · [Language overview](https://github.com/Kayyo321/neura/wiki/Overview) · [Feature status and open decisions](https://github.com/Kayyo321/neura/wiki/Status)
+[Wiki home](https://github.com/libneura/neura/wiki) · [Language overview](https://github.com/libneura/neura/wiki/Overview) · [Feature status and open decisions](https://github.com/libneura/neura/wiki/Status)
 
 An `html` expression defines a function that constructs a task-local `Std.Ui.View`. Its parameters are visible in the template, and the return type is inferred from the form. A named declaration can supply alternatives joined by `or html`.
 

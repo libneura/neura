@@ -14,7 +14,7 @@ import * from Std.Core.Unit;
 /// identifier and the HTTP/2 identifiers reserved by section 11.2.2 are errors. Opening a connection needs QUIC
 /// transport and TLS 1.3 from the runtime; the DNS-over-QUIC provider cannot carry HTTP/3 request and control
 /// streams. Field-section compression needs QPACK (RFC 9204), which is unavailable in this release.
-/// @see [Std.Net.Http.H3](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Http-H3)
+/// @see [Std.Net.Http.H3](https://github.com/libneura/neura/wiki/Stdlib-Net-Http-H3)
 .Since("0.3.0")
 export let H3 = module (
     /// @brief The largest QUIC variable-length integer, 2^62 - 1 (RFC 9000 section 16).

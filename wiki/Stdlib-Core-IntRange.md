@@ -2,7 +2,7 @@
 
 [Standard library index](Stdlib) · [Standard library specification](Stdlib-Design) · [Language status](Status)
 
-Import this module as `Std.Core.IntRange`. Its [source](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/int-range.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
+Import this module as `Std.Core.IntRange`. Its [source](https://github.com/libneura/neura/blob/main/stdlib/std/core/int-range.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
 
 ## API and shared contracts
 
@@ -17,37 +17,37 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **IntRange** · [`export const IntRange = class implements iterables.Iterable<int>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/int-range.nra#L15)
-  An immutable half-open arithmetic progression with a nonzero stride. Tagged `.Immutable`, `.ThreadSafe`. Since 0.1.0.
-- **IntRange.IntRange** · [`export last start: int { get }`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/int-range.nra#L18)
+- **IntRange** · [`export let IntRange = class implements iterables.Iterable<int>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int-range.nra#L15)
+  An immutable half-open arithmetic progression with a nonzero stride. Tagged `.Final`, `.Immutable`, `.ThreadSafe`. Since 0.1.0.
+- **IntRange.IntRange** · [`export last start: int { get }`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int-range.nra#L18)
   The inclusive start bound. Since 0.2.0.
-- **IntRange.IntRange** · [`export last end: int { get }`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/int-range.nra#L23)
+- **IntRange.IntRange** · [`export last end: int { get }`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int-range.nra#L23)
   The exclusive end bound. Since 0.2.0.
-- **IntRange.IntRange** · [`export last step: int { get }`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/int-range.nra#L28)
+- **IntRange.IntRange** · [`export last step: int { get }`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int-range.nra#L28)
   The signed stride between successive values; never zero. Since 0.2.0.
-- **IntRange.IntRange** · [`export const init = func(start_value: int, end_value: int, step_value: int)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/int-range.nra#L32)
+- **IntRange.IntRange** · [`export let init = func(start_value: int, end_value: int, step_value: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int-range.nra#L32)
   Stores the bounds and step. A zero step traps.
-- **IntRange.IntRange** · [`export override const equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/int-range.nra#L43)
+- **IntRange.IntRange** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int-range.nra#L43)
   Progressions compare by their defining bounds and step. Reading the argument can run its class hook.
-- **IntRange.IntRange** · [`export override const hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/int-range.nra#L52)
+- **IntRange.IntRange** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int-range.nra#L52)
   Combines the start, end, and step into a hash. Tagged `.Pure`.
-- **IntRange.IntRange** · [`export override const to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/int-range.nra#L60)
+- **IntRange.IntRange** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int-range.nra#L60)
   Formats the progression as `start..end:step`. Tagged `.Pure`.
-- **IntRange.IntRange** · [`export const size = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/int-range.nra#L66)
+- **IntRange.IntRange** · [`export let size = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int-range.nra#L66)
   The number of values. Computed in int64; a range with more than Int32.Max values traps (reason 1) in the conversion to int. Tagged `.Pure`.
-- **IntRange.IntRange** · [`export const is_empty = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/int-range.nra#L70)
+- **IntRange.IntRange** · [`export let is_empty = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int-range.nra#L70)
   Reports whether the bounds leave no values in the stride's direction. Tagged `.Pure`.
-- **IntRange.IntRange** · [`export const contains = func(value: int) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/int-range.nra#L74)
+- **IntRange.IntRange** · [`export let contains = func(value: int) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int-range.nra#L74)
   Tests whether the value lies within the bounds and on a stride boundary. Tagged `.Pure`.
-- **IntRange.IntRange** · [`export const get = func(index: int) -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/int-range.nra#L86)
+- **IntRange.IntRange** · [`export let get = func(index: int) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int-range.nra#L86)
   The value at `index`. An index outside 0 through size() - 1 traps with "invalid argument: index out of range". Tagged `.Pure`.
-- **IntRange.IntRange** · [`export const to_list = func -> int[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/int-range.nra#L95)
+- **IntRange.IntRange** · [`export let to_list = func -> int[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int-range.nra#L95)
   A new built-in list of the values in order. Tagged `.Pure`.
-- **IntRange.IntRange** · [`export const iterator = func -> iterators.Iterator<int>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/int-range.nra#L116)
+- **IntRange.IntRange** · [`export let iterator = func -> iterators.Iterator<int>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int-range.nra#L116)
   An iterator over the values in order, for for-each and other Iterable consumers. Tagged `.Pure`.
-- **IntRange** · [`export let of = func(start: int, end: int) -> IntRange`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/int-range.nra#L169)
+- **IntRange** · [`export let of = func(start: int, end: int) -> IntRange`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int-range.nra#L170)
   The values from `start` up to, but not including, `end`. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`. Since 0.1.0.
-- **IntRange** · [`export let stepped = func(start: int, end: int, step: int) -> IntRange`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/int-range.nra#L173)
+- **IntRange** · [`export let stepped = func(start: int, end: int, step: int) -> IntRange`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int-range.nra#L174)
   A zero step traps with "invalid argument: zero step". Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`. Since 0.1.0.
 <!-- END SOURCE API -->
 
@@ -63,7 +63,7 @@ The following sections are taken from the [standard library specification](Stdli
 | `Cell<T>` | A class with one mutable field `value`, and the module function `of<T>(value)`. It exists so that closures, which capture by value, can share mutable state. | Yes |
 | `IntRange` | An immutable class with the get-only fields `start` (inclusive), `end` (exclusive), and `step` (nonzero). Module functions `of(start, end)` and `stepped(start, end, step)`; a zero step traps. A negative step counts down while the value is greater than `end`. Members `size()`, `is_empty()`, `contains(value)`, `get(index)`, `to_list()`, and `iterator()`; it implements `Iterable<int>`, so `for (let i in range)` visits the values in order. `size` and iteration are computed in `int64` so that no intermediate overflows. | Yes |
 
-The [`Std.Core.Pointer` module](https://github.com/Kayyo321/neura/blob/main/docs/lang/Neura0.3.1.md#stdcorepointer) gives a `Cell<T>` a managed mutable view and a read-only view for deeply immutable values. `ListPointer<T>` provides bounded, mutable views over arrays and lists. The views keep their storage reachable and do not expose addresses. `SharedPointer<T>` shares a target between owner claims that end with `release` or `close`, and `WeakPointer<T>` upgrades until the target expires. `SoftPointer<T>` keeps a target available as a cache after its last owner claim ends, until it is cleared or the runtime drops it at the heap limit. `AtomicPointer<T>` replaces a shared immutable target atomically, and `LockedPointer<T>` guards state that tasks reach one at a time. `UniquePointer<T>` is the one owner of its target: the compiler checks that a moved owner is not used again, that a callback does not keep the target it is lent, and that a `with_read` callback does not change it; a borrow of an owner in a field is checked when it runs.
+The [`Std.Core.Pointer` module](https://github.com/libneura/neura/blob/main/docs/lang/Neura0.3.1.md#stdcorepointer) gives a `Cell<T>` a managed mutable view and a read-only view for deeply immutable values. `ListPointer<T>` provides bounded, mutable views over arrays and lists. The views keep their storage reachable and do not expose addresses. `SharedPointer<T>` shares a target between owner claims that end with `release` or `close`, and `WeakPointer<T>` upgrades until the target expires. `SoftPointer<T>` keeps a target available as a cache after its last owner claim ends, until it is cleared or the runtime drops it at the heap limit. `AtomicPointer<T>` replaces a shared immutable target atomically, and `LockedPointer<T>` guards state that tasks reach one at a time. `UniquePointer<T>` is the one owner of its target: the compiler checks that a moved owner is not used again, that a callback does not keep the target it is lent, and that a `with_read` callback does not change it; a borrow of an owner in a field is checked when it runs.
 
 `Pair`, `Entry`, and `Boxed` do not exist: a pair is the native tuple `(A, B)` (`partition` returns `(ArrayList<T>, ArrayList<T>)`, `divide_and_remainder` returns `(BigInteger, BigInteger)`, `enumerate` yields `(int, T)`, and `zip` yields `(T, U)`), and a map entry is the tuple `(K, V)`. No API on this page takes an `Object`.
 

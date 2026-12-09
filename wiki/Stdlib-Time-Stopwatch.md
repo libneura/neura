@@ -2,7 +2,7 @@
 
 [Standard library index](Stdlib) · [Standard library specification](Stdlib-Design) · [Language status](Status)
 
-Import this module as `Std.Time.Stopwatch`. Its [source](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/stopwatch.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
+Import this module as `Std.Time.Stopwatch`. Its [source](https://github.com/libneura/neura/blob/main/stdlib/std/time/stopwatch.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
 
 ## API and shared contracts
 
@@ -17,23 +17,23 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Stopwatch** · [`export let Stopwatch = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/stopwatch.nra#L13)
+- **Stopwatch** · [`export let Stopwatch = class`](https://github.com/libneura/neura/blob/main/stdlib/std/time/stopwatch.nra#L13)
   A clock-backed accumulator for one or more elapsed intervals. Tagged `.NotThreadSafe`.
-- **Stopwatch.Stopwatch** · [`export let is_running: bool = false { get }`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/stopwatch.nra#L18)
+- **Stopwatch.Stopwatch** · [`export let is_running: bool = false { get }`](https://github.com/libneura/neura/blob/main/stdlib/std/time/stopwatch.nra#L18)
   Whether the stopwatch is currently measuring an interval. Only start, stop, and reset change it.
-- **Stopwatch.Stopwatch** · [`export let init = func(time_source: Clock)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/stopwatch.nra#L27)
+- **Stopwatch.Stopwatch** · [`export let init = func(time_source: Clock)`](https://github.com/libneura/neura/blob/main/stdlib/std/time/stopwatch.nra#L27)
   Creates a stopped stopwatch using the supplied clock.
-- **Stopwatch.Stopwatch** · [`export let start = func -> result.Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/stopwatch.nra#L33)
+- **Stopwatch.Stopwatch** · [`export let start = func -> result.Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/time/stopwatch.nra#L33)
   Starts measuring. Traps with "invalid state: stopwatch is running" when it already is; a failed clock read is returned and leaves it stopped.
-- **Stopwatch.Stopwatch** · [`export let stop = func -> result.Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/stopwatch.nra#L51)
+- **Stopwatch.Stopwatch** · [`export let stop = func -> result.Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/time/stopwatch.nra#L51)
   Stops measuring and keeps the time so far. Traps with "invalid state: stopwatch is stopped" when it is not running; a failed clock read is returned and leaves it running.
-- **Stopwatch.Stopwatch** · [`export let reset = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/stopwatch.nra#L68)
+- **Stopwatch.Stopwatch** · [`export let reset = func`](https://github.com/libneura/neura/blob/main/stdlib/std/time/stopwatch.nra#L68)
   Stops and clears the measured time.
-- **Stopwatch.Stopwatch** · [`export let elapsed = func -> result.Result<Duration>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/stopwatch.nra#L76)
+- **Stopwatch.Stopwatch** · [`export let elapsed = func -> result.Result<Duration>`](https://github.com/libneura/neura/blob/main/stdlib/std/time/stopwatch.nra#L76)
   The time measured so far, including the current run. A stopped stopwatch does not read the clock. Tagged `.NoDiscard`.
-- **Stopwatch.Stopwatch** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/stopwatch.nra#L85)
+- **Stopwatch.Stopwatch** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/time/stopwatch.nra#L85)
   Names the stopwatch and whether it runs.
-- **Stopwatch** · [`export let create = func(time_source: Clock) -> Stopwatch`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/stopwatch.nra#L90)
+- **Stopwatch** · [`export let create = func(time_source: Clock) -> Stopwatch`](https://github.com/libneura/neura/blob/main/stdlib/std/time/stopwatch.nra#L90)
   A stopped stopwatch over `time_source`. Tagged `.Pure`, `.ThreadSafe`.
 <!-- END SOURCE API -->
 
@@ -86,4 +86,4 @@ There is no time zone database, no named zones, and no daylight-saving rules. Co
 
 ### Task safety
 
-A function that a spawned task calls must be task-safe ([Concurrency, section 5.2](https://github.com/Kayyo321/neura/blob/main/docs/lang/Concurrency.md#52-task-safe-calls)). Every member is task-safe. A `Stopwatch` is an object, so a task creates its own. [Task safety of the library](StandardLibrary#task-safety) lists every exception, and `neura check --task-safety` reports the answer for any function.
+A function that a spawned task calls must be task-safe ([Concurrency, section 5.2](https://github.com/libneura/neura/blob/main/docs/lang/Concurrency.md#52-task-safe-calls)). Every member is task-safe. A `Stopwatch` is an object, so a task creates its own. [Task safety of the library](StandardLibrary#task-safety) lists every exception, and `neura check --task-safety` reports the answer for any function.

@@ -40,7 +40,7 @@ export let DeflateHarness = module (
                     fs.write_bytes(path.of(output), bytes)?;
                 },
                 Result.Err(failure) => {
-                    fs.write_text(path.of(output .. ".error"), describe(failure))?;
+                    fs.write_text(path.of(output + ".error"), describe(failure))?;
                 },
             }
             count++;
@@ -118,7 +118,7 @@ export let DeflateHarness = module (
             }
             return Result<Result<uint8[list]>>.Ok(Result<uint8[list]>.Ok(out));
         }
-        return Result<Result<uint8[list]>>.Err(custom("test.deflate", "unknown operation " .. operation));
+        return Result<Result<uint8[list]>>.Err(custom("test.deflate", "unknown operation " + operation));
     };
 
     /// @brief The frames of a stream file.
@@ -153,8 +153,8 @@ export let DeflateHarness = module (
 
     /// @brief The failure as one line for the driver.
     let describe = func(failure: Error) -> string => match (failure) {
-        Error.Encoding { offset, message } => "encoding " .. offset.to_string() .. " " .. message,
-        Error.Custom(detail) => "custom " .. detail.code() .. " " .. detail.message(),
-        _ => "other " .. failure.to_string(),
+        Error.Encoding { offset, message } => "encoding " + offset.to_string() + " " + message,
+        Error.Custom(detail) => "custom " + detail.code() + " " + detail.message(),
+        _ => "other " + failure.to_string(),
     };
 );

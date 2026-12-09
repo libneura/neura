@@ -11,7 +11,7 @@ import * from Std.Core.Optional;
 /// nodes, so a table that churns many distinct prefixes keeps their nodes until it is dropped. An IPv6
 /// query's zone is ignored, and an IPv4-mapped IPv6 address is looked up among the IPv6 blocks only.
 /// The table is not synchronized: share it between tasks only behind a lock.
-/// @see [Std.Net.Core.PrefixTrie](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Core-PrefixTrie)
+/// @see [Std.Net.Core.PrefixTrie](https://github.com/libneura/neura/wiki/Stdlib-Net-Core-PrefixTrie)
 .Since("0.3.0")
 export let PrefixTrie = module (
     /// @brief A mutable map from `CidrBlock` keys to values of type `V`.

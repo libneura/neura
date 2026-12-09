@@ -21,6 +21,7 @@
 #include "util/diagnostic.hpp"
 #include "util/source_map.hpp"
 
+#include <algorithm>
 #include <filesystem>
 #include <initializer_list>
 #include <fstream>
@@ -88,6 +89,23 @@ void probe(const neura::Expr& expr) {
         // The code is any code: the probe is not a language rule.
         neura::Diagnostic(expr.span, std::string(retired_message)).with_code("E0201")
             .suggest("write 'current_value'", expr.span, "current_value", neura::Applicability::MachineApplicable));
+}
+
+// How many E0288 notes the sink held, at most, when lowering met an
+// expression of `arrays_file`, and how many array literals it met there.
+std::string arrays_file;
+std::size_t array_notes = 0;
+std::size_t array_literals = 0;
+
+void array_probe(const neura::Expr& expr) {
+    if (expr.span.file != arrays_file) return;
+    if (expr.kind == neura::Expr::Kind::Collection && !expr.parenthesized_tuple) ++array_literals;
+    if (const auto* sink = neura::DiagnosticSink::current()) {
+        std::size_t notes = 0;
+        for (const auto& entry : sink->entries())
+            if (entry.code() == "E0288") ++notes;
+        array_notes = std::max(array_notes, notes);
+    }
 }
 
 // Four uses of `retired_value`: an argument of an overloaded call, an
@@ -476,7 +494,46 @@ int retired_suite(const fs::path& directory, const fs::path& library) {
     const auto text = read(file);
     CHECK(count(text, "retired_value") == 1 && count(text, "current_value") == 6);
 
+    // A valid program whose bracket literals are all arrays notes nothing
+    // for the retired tuple spelling (E0288): its literals do not pass
+    // through the sink, so it pays nothing per literal.
+    neura::set_lowering_probe_for_testing(array_probe);
+    const auto arrays = directory / "arrays.nra";
+    write(arrays, "let sum = func(xs: int32[]) -> int32 => xs[0] + xs[1];\n"
+                  "let grid: int32[][] = [[1, 2], [3]];\n"
+                  "let pairs: (int32, int32)[] = [(1, 2), (3, 4)];\n"
+                  "let make = func() -> int32[] {\n    return [5, 6];\n};\n"
+                  "let run = func() -> int32 {\n    let xs = [7, 8];\n    let ys: int32[] = [9];\n"
+                  "    return sum([1, 2]) + sum(xs) + ys[0] + grid[1][0] + pairs[0][0] + make()[0];\n};\n");
+    arrays_file = arrays.string();
+    const auto checked_arrays = run({"check", "--color=never", arrays_file}, neura::cli::check);
+    CHECK(checked_arrays.status == 0 && checked_arrays.err.empty());
+    CHECK(array_literals == 8 && array_notes == 0);
+    if (array_literals != 8 || array_notes != 0) std::cout << array_literals << ' ' << array_notes << '\n';
     neura::set_lowering_probe_for_testing(nullptr);
+
+    // Lowering's notes of how it typed a retired form never outlive it,
+    // whatever ends it: here a primitive wrapper that the source loader
+    // cannot add without a standard library (E0701). The literal found
+    // before it is reported with that error, with its fix.
+    const auto typed = directory / "typed.nra";
+    write(typed, "let xs: int32[] = [1, 2];\nlet p: (int32, string) = [1, \"a\"];\nlet t = typeof(1);\n");
+    {
+        neura::DiagnosticSink sink;
+        const neura::DiagnosticSinkScope scope(sink);
+        bool reported = false;
+        try {
+            (void)neura::lower_sources({typed}, {}, {});
+        } catch (const neura::Diagnostic& error) {
+            reported = error.code() == "E0701" && error.following().size() == 1 &&
+                       error.following()[0].code() == "E0288" && error.following()[0].data() &&
+                       error.following()[0].data()->suggestions.size() == 1;
+        }
+        CHECK(reported);
+        CHECK(std::ranges::none_of(sink.entries(), [](const neura::Diagnostic& entry) {
+            return entry.severity() == neura::Severity::Note;
+        }));
+    }
     return failures;
 }
 

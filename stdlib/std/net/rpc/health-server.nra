@@ -18,7 +18,7 @@ import Std.Net.Rpc.Status as statuses;
 /// `Health.WatchUnavailable`, as `Health.register`'s does. A program that imports this module uses the
 /// scheduler (the registry's guard), so it cannot also use native bindings (E0604), as with `Std.Net.Rpc.GrpcServer`;
 /// `Health.HealthService` and `Std.Net.Rpc.Grpc` can.
-/// @see [Std.Net.Rpc.HealthServer](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Rpc-HealthServer)
+/// @see [Std.Net.Rpc.HealthServer](https://github.com/libneura/neura/wiki/Stdlib-Net-Rpc-HealthServer)
 .Since("0.3.1")
 export let HealthServer = module (
     /// @brief The registry's state, which only its guard reaches.

@@ -2,7 +2,7 @@
 
 [Standard library index](Stdlib) · [Standard library specification](Stdlib-Design) · [Language status](Status)
 
-Import this module as `Std.Core.Optional`. Its [source](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/optional.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
+Import this module as `Std.Core.Optional`. Its [source](https://github.com/libneura/neura/blob/main/stdlib/std/core/optional.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
 
 ## API and shared contracts
 
@@ -17,33 +17,33 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Optional** · [`export const Optional = enum<T> (None, Some(T))`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/optional.nra#L12)
+- **Optional** · [`export let Optional = enum<T> (None, Some(T))`](https://github.com/libneura/neura/blob/main/stdlib/std/core/optional.nra#L12)
   Represents an absent value (None) or a present payload (Some). Since 0.1.0.
-- **Optional** · [`export let is_some = func<T>(o: Optional<T>) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/optional.nra#L15)
+- **Optional** · [`export let is_some = func<T>(o: Optional<T>) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/optional.nra#L15)
   Reports whether the optional contains a payload.
-- **Optional** · [`export let is_none = func<T>(o: Optional<T>) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/optional.nra#L21)
+- **Optional** · [`export let is_none = func<T>(o: Optional<T>) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/optional.nra#L21)
   Reports whether the optional is None.
-- **Optional** · [`export let value_or = func<T>(o: Optional<T>, fallback: T) -> T`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/optional.nra#L27)
+- **Optional** · [`export let value_or = func<T>(o: Optional<T>, fallback: T) -> T`](https://github.com/libneura/neura/blob/main/stdlib/std/core/optional.nra#L27)
   Returns the payload or the already-evaluated fallback.
-- **Optional** · [`export let expect = func<T>(o: Optional<T>, detail: string) -> T`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/optional.nra#L33)
+- **Optional** · [`export let expect = func<T>(o: Optional<T>, detail: string) -> T`](https://github.com/libneura/neura/blob/main/stdlib/std/core/optional.nra#L33)
   The value, or a trap with "no such element: " and the detail.
-- **Optional** · [`export let to_result = func<T>(o: Optional<T>, failure: Error) -> Result<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/optional.nra#L46)
+- **Optional** · [`export let to_result = func<T>(o: Optional<T>, failure: Error) -> Result<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/optional.nra#L46)
   Wraps a present payload in Ok or uses the supplied error for None. Tagged `.NoDiscard`.
-- **Optional** · [`export let map = func<T, U>(o: Optional<T>, f: func(T) -> U) -> Optional<U>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/optional.nra#L53)
+- **Optional** · [`export let map = func<T, U>(o: Optional<T>, f: func(T) -> U) -> Optional<U>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/optional.nra#L53)
   Applies the function only to a present payload and wraps its output in Some. Tagged `.NoDiscard`.
-- **Optional** · [`export let and_then = func<T, U>(o: Optional<T>, f: func(T) -> Optional<U>) -> Optional<U>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/optional.nra#L60)
+- **Optional** · [`export let and_then = func<T, U>(o: Optional<T>, f: func(T) -> Optional<U>) -> Optional<U>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/optional.nra#L60)
   Applies the function only to a present payload and returns its optional result. Tagged `.NoDiscard`.
-- **Optional** · [`export let filter = func<T>(o: Optional<T>, keep: func(T) -> bool) -> Optional<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/optional.nra#L67)
+- **Optional** · [`export let filter = func<T>(o: Optional<T>, keep: func(T) -> bool) -> Optional<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/optional.nra#L67)
   Keeps the present payload only when it passes the predicate. Tagged `.NoDiscard`.
-- **Optional** · [`export let value_or_else = func<T>(o: Optional<T>, make: func() -> T) -> T`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/optional.nra#L79)
+- **Optional** · [`export let value_or_else = func<T>(o: Optional<T>, make: func() -> T) -> T`](https://github.com/libneura/neura/blob/main/stdlib/std/core/optional.nra#L79)
   Calls `make` only for None.
-- **Optional** · [`export let or_else = func<T>(o: Optional<T>, other: func() -> Optional<T>) -> Optional<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/optional.nra#L86)
+- **Optional** · [`export let or_else = func<T>(o: Optional<T>, other: func() -> Optional<T>) -> Optional<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/optional.nra#L86)
   Calls the fallback only for None and returns its optional result. Tagged `.NoDiscard`.
-- **Optional** · [`export let equals = func<T>(a: Optional<T>, b: Optional<T>) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/optional.nra#L92)
+- **Optional** · [`export let equals = func<T>(a: Optional<T>, b: Optional<T>) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/optional.nra#L92)
   Both None, or both Some with equal values.
-- **Optional** · [`export let hash = func<T>(o: Optional<T>) -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/optional.nra#L107)
+- **Optional** · [`export let hash = func<T>(o: Optional<T>) -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/core/optional.nra#L107)
   0 for None, otherwise Hash.combine(1, the value's hash).
-- **Optional** · [`export let to_string = func<T>(o: Optional<T>) -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/optional.nra#L113)
+- **Optional** · [`export let to_string = func<T>(o: Optional<T>) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/optional.nra#L113)
   Formats None or the text of a present payload wrapped in Some.
 <!-- END SOURCE API -->
 
@@ -59,7 +59,7 @@ The loop form depends on the source value.
 | --- | --- | --- |
 | For-each over the built-in list from `ArrayList.items()`, or from any collection's `to_list()` | Yes | The built-in loop compares the list's structural version before each advance and traps with reason 5 on a change. `items()` is live; `to_list()` is a copy. |
 | An index loop over `size()` and `get(index)` | Yes | For lists and deques. No modification check. |
-| The collection's iterator object: `iterator()` returns a class with `has_next() → bool` and `next() → T` | Yes, as one concrete iterator class per collection | For a collection's iterator, `has_next` has no effect and can be repeated. For every iterator, a generator's included, `has_next` consumes nothing and repeating it repeats no work ([design](https://github.com/Kayyo321/neura/blob/main/docs/design/Lifetime030.md), implemented, proposed). `next` returns the next element and advances, and traps with `no such element` at the end. An iterator is used once. |
+| The collection's iterator object: `iterator()` returns a class with `has_next() → bool` and `next() → T` | Yes, as one concrete iterator class per collection | For a collection's iterator, `has_next` has no effect and can be repeated. For every iterator, a generator's included, `has_next` consumes nothing and repeating it repeats no work ([design](https://github.com/libneura/neura/blob/main/docs/design/Lifetime030.md), implemented, proposed). `next` returns the next element and advances, and traps with `no such element` at the end. An iterator is used once. |
 | For-each directly over the collection | Yes | Lowers to the iterator protocol when the source implements `Iterable<T>`. Every public collection, `Sequence`, and `IntRange` implement it; `tests/stdlib/for-each` loops over each one. |
 
 - **Iteration does not allocate per element.** `has_next` and `next` stay two calls. A single `next` returning `Optional<T>` would read well with `match`, but it would allocate an enum value for every element.

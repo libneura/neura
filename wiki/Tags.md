@@ -1,7 +1,7 @@
 <!-- Generated from docs/lang/Tags.md by scripts/generate-wiki.py. Edit that file, not this one. -->
 # Tags
 
-[Wiki home](https://github.com/Kayyo321/neura/wiki) · [Language overview](https://github.com/Kayyo321/neura/wiki/Overview) · [Feature status and open decisions](https://github.com/Kayyo321/neura/wiki/Status)
+[Wiki home](https://github.com/libneura/neura/wiki) · [Language overview](https://github.com/libneura/neura/wiki/Overview) · [Feature status and open decisions](https://github.com/libneura/neura/wiki/Status)
 
 A tag tells the compiler how to treat the declaration below it: that a function is deprecated, that a class may not be extended, that a call's result must be used, or that the optimizer should inline a function. Tags are written with `.` or `#` on the lines before the declaration. The two sigils mean the same thing, and this page writes `.`.
 
@@ -59,7 +59,7 @@ let Ticket = class (
 );
 ```
 
-[download.nra](https://github.com/Kayyo321/neura/blob/main/examples/tags/download.nra) shows tags with `last` fields, accessors, and anonymous classes in one program.
+[download.nra](https://github.com/libneura/neura/blob/main/examples/tags/download.nra) shows tags with `last` fields, accessors, and anonymous classes in one program.
 
 A tag on a member of an anonymous class makes that body a class of its own where it is written, as a method or an accessor does, so two bodies whose fields differ only in their tags are never the same type ([Types](Types#anonymous-classes)).
 
@@ -80,9 +80,9 @@ let Limits = module (
 );
 ```
 
-A `.` starts a tag only where a declaration, an enum variant, or a parameter may begin. After an expression it is still member access, so a call chain continued on the next line with `.method()` is unchanged. A `.` in tag position that is not followed by a tag name or `[` is [E0271](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0271.md).
+A `.` starts a tag only where a declaration, an enum variant, or a parameter may begin. After an expression it is still member access, so a call chain continued on the next line with `.method()` is unchanged. A `.` in tag position that is not followed by a tag name or `[` is [E0271](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0271.md).
 
-Tags could also be written with `#`, which meant the same. That sigil is retired: `#` before a tag or a group is [E0272](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0272.md), and `neura check --fix` replaces it with `.`, which changes nothing else in the program. `#` is not a token of the language anywhere else.
+Tags could also be written with `#`, which meant the same. That sigil is retired: `#` before a tag or a group is [E0272](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0272.md), and `neura check --fix` replaces it with `.`, which changes nothing else in the program. `#` is not a token of the language anywhere else.
 
 Tags cannot precede a statement such as a loop, a destructuring declaration, or the discard binding `_`; each is error `E0909`. A documentation comment may stand before the tags, among them, or between them and the declaration; the comment closest to the declaration documents it.
 
@@ -107,7 +107,7 @@ The compiler validates the tags of every declaration while it lowers the program
 | Each argument exists and is in its place; each required argument is given; none is given twice. | `E0902`, `E0903`, `E0904` |
 | Each argument has the type of its parameter. | `E0905` |
 | A tag that does not repeat is given once. | `E0906` |
-| No two tags contradict each other: `Inline` and `NoInline`, `const` and `sealed`, `Hot` and `Cold`, `Likely` and `Unlikely`, `Stable` and `Experimental`, `ThreadSafe` and `NotThreadSafe`, `Immutable` and `NotThreadSafe`, `synchronized` and `NotThreadSafe`, `Blocking` and `NonBlocking`, `Unroll` and `NoUnroll`, or an `Allow` and a `Deny` of the same warning. | `E0907` |
+| No two tags contradict each other: `Inline` and `NoInline`, `Final` and `sealed`, `Hot` and `Cold`, `Likely` and `Unlikely`, `Stable` and `Experimental`, `ThreadSafe` and `NotThreadSafe`, `Immutable` and `NotThreadSafe`, `synchronized` and `NotThreadSafe`, `Blocking` and `NonBlocking`, `Unroll` and `NoUnroll`, or an `Allow` and a `Deny` of the same warning. | `E0907` |
 | The tag is not reserved. | `E0908` |
 | An `Allow` or `Deny` names a warning that exists. | `E0915` |
 
@@ -143,9 +143,9 @@ A use of a deprecated declaration of the standard library warns in a user progra
 
 ### Internal
 
-`#Internal` limits a declaration to its library. In the standard library that is the whole standard library, as for modules with an `Internal` path component ([Modules](Modules#standard-library-imports)). Elsewhere, the library is the directory of the declaring file with its subdirectories: in the project layout of [Project structure](ProjectStructure), the declaring module, its sibling modules, and their children. A use from a file outside that directory tree is error `E0911`, with a label at the tag. A constructor is used by `new`, by `super.init(...)`, and by a class without a constructor, whose implicit constructor does the same. Such a class uses only its direct base's constructor, once, at the base in its header, whether or not it is ever constructed: a library's class without a constructor is the library's use of its base's, so a program may construct it and derive from it. An `#Internal` `init` therefore makes a class constructible only inside its library: a program gets an instance from the library's functions. A `new` that writes no class uses the class that its place expects, and a copy `with(...)` the record of its source. An override uses the method it replaces, and an implementation the requirement it implements, so an interface with an internal requirement is implemented only inside its library. A program may hold a value of an internal class that the library gave it, in a binding or parameter whose type is inferred, hand it back, and reach its members through the value: each member is limited by its own `export` and its own tags, as a member of a class that is not exported is. An alias that the library itself exports is a name of its own: with `export let Open = Secret;` in the library, a program writes `Open` where it could not write `Secret`, and `new`, with or without the name, constructs the class. A binding outside the library names nothing more than the class's own name does. `#Internal` composes with `export`: an exported internal member is visible to the other modules of its library and hidden from the programs that use the library. Inside one file the tag has no effect, since a file is always inside its own library.
+`#Internal` limits a declaration to its library. In the standard library that is the whole standard library, as for modules with an `Internal` path component ([Modules](Modules#standard-library-imports)). Elsewhere, the library is the directory of the declaring file with its subdirectories: in the project layout of [Project structure](ProjectStructure), the declaring module, its sibling modules, and their children. A use from a file outside that directory tree is error `E0911`, with a label at the tag. A constructor is used by `new`, by `super.init(...)`, by an `=> set` constructor, which calls its direct base's constructor with no arguments, and by a class without a constructor, whose implicit constructor does the same. Such a class uses only its direct base's constructor, once, at the base in its header, whether or not it is ever constructed: a library's class without a constructor is the library's use of its base's, so a program may construct it and derive from it. An `#Internal` `init` therefore makes a class constructible only inside its library: a program gets an instance from the library's functions. A `new` that writes no class uses the class that its place expects, and a copy `with(...)` the record of its source. An override uses the method it replaces, and an implementation the requirement it implements, so an interface with an internal requirement is implemented only inside its library. A program may hold a value of an internal class that the library gave it, in a binding or parameter whose type is inferred, hand it back, and reach its members through the value: each member is limited by its own `export` and its own tags, as a member of a class that is not exported is. An alias that the library itself exports is a name of its own: with `export let Open = Secret;` in the library, a program writes `Open` where it could not write `Secret`, and `new`, with or without the name, constructs the class. A binding outside the library names nothing more than the class's own name does. `#Internal` composes with `export`: an exported internal member is visible to the other modules of its library and hidden from the programs that use the library. Inside one file the tag has no effect, since a file is always inside its own library.
 
-`Std.Reflect` applies the standard library's `.Internal`: a tagged type is not in a program's reflection universe, and a tagged field, constructor or method is listed as not exported, so the dynamic layer cannot read, write, construct or call it ([Reflection universe](https://github.com/Kayyo321/neura/blob/main/docs/design/Reflect030.md#the-descriptor-model)). It does not apply a project's `.Internal` limit. That limit depends on the directory where a use is written, and a reflective access has no such place.
+`Std.Reflect` applies the standard library's `.Internal`: a tagged type is not in a program's reflection universe, and a tagged field, constructor or method is listed as not exported, so the dynamic layer cannot read, write, construct or call it ([Reflection universe](https://github.com/libneura/neura/blob/main/docs/design/Reflect030.md#the-descriptor-model)). It does not apply a project's `.Internal` limit. That limit depends on the directory where a use is written, and a reflective access has no such place.
 
 ### Hidden
 
@@ -158,18 +158,18 @@ A use of a deprecated declaration of the standard library warns in a user progra
 <!-- example: warning: W0003 -->
 ```neura
 .NoDiscard(reason: "the result says whether the write happened")
-const write = func(text: string) -> bool {
+let write = func(text: string) -> bool {
     return text.byte_length > 0;
 };
 
-const save = func() -> void {
+let save = func() -> void {
     write("data");
 };
 ```
 
 ### Final and Sealed
 
-A class declared `const` forbids every subclass (`E0912`); a method declared `const` forbids every override (`E0913`) ([closed and open declarations](CoreLanguage#closed-and-open-declarations)). The tag `.Final` that said this is retired ([E0234](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0234.md)): `neura check --fix` removes it and writes `const` as the declaration's introducer. The [modifier](CoreLanguage#modifiers) `sealed`, written before `let`, on a class or interface allows subclasses and implementations only inside the module that declares it, or inside its file when it is declared at the top of a file (`E0914`), so that every subtype is known where the type is declared. A class cannot be both `const` and `sealed`. [Polymorphism](Polymorphism) describes inheritance and overriding.
+`#Final` on a class forbids every subclass (`E0912`); on a method it forbids every override (`E0913`). The [modifier](CoreLanguage#modifiers) `sealed`, written before `let`, on a class or interface allows subclasses and implementations only inside the module that declares it, or inside its file when it is declared at the top of a file (`E0914`), so that every subtype is known where the type is declared. A class cannot be both `#Final` and `sealed`. [Polymorphism](Polymorphism) describes inheritance and overriding.
 
 ### Pure
 
@@ -188,7 +188,7 @@ A generic function is checked with each set of type arguments it is used with, a
 <!-- example: check -->
 ```neura
 .Pure
-const squares = func(count: int32) -> int64[list] {
+let squares = func(count: int32) -> int64[list] {
     let result: int64[list] = new;
     for (let i = 0; i < count; i++) {
         result.append((i as int64) * (i as int64));
@@ -249,7 +249,7 @@ synchronized let Tally = class (
 
 ### Allow and Deny
 
-`#Allow(warnings...)` silences the named warnings (`W0001` to `W0005`, among them the accessors' `setter-never-stores`, [W0005](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/W0005.md)) inside the tagged declaration and everything declared inside it, and `#Deny(warnings...)` makes them errors there, with a label at the `#Deny`. The innermost tag that names a warning decides. Both apply to warnings that are reported inside the declaration, whatever declaration they are about. Command-line options do not override them: `-Wno-<name>` does not hide a denied warning, and `-Werror` makes the remaining warnings errors.
+`#Allow(warnings...)` silences the named warnings (`W0001` to `W0005`, among them the accessors' `setter-never-stores`, [W0005](https://github.com/libneura/neura/blob/main/docs/diagnostics/W0005.md)) inside the tagged declaration and everything declared inside it, and `#Deny(warnings...)` makes them errors there, with a label at the `#Deny`. The innermost tag that names a warning decides. Both apply to warnings that are reported inside the declaration, whatever declaration they are about. Command-line options do not override them: `-Wno-<name>` does not hide a denied warning, and `-Werror` makes the remaining warnings errors.
 
 <!-- example: check -->
 ```neura
@@ -290,8 +290,8 @@ Each table gives a tag's signature, the declarations it applies to, its status, 
 | Tag | Applies to | Status | Meaning |
 | --- | --- | --- | --- |
 | `.NoDiscard(reason: string = "")` | classes, interfaces, enums, functions, methods | implemented | Discarding the result of a call warns (W0003); on a type, any call that returns it. |
-| `.Final` | classes, methods | retired | Written as the introducer `const`; the tag itself is retired ([E0234](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0234.md)). A class that no class may extend, or a method that no method may override. |
-| `.Sealed` | classes, interfaces | implemented | Written as the [modifier](CoreLanguage#modifiers) `sealed`; the tag itself is retired ([E0294](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0294.md)). Extended or implemented only inside the module or file that declares it. |
+| `.Final` | classes, methods | implemented | A class that no class may extend, or a method that no method may override. |
+| `.Sealed` | classes, interfaces | implemented | Written as the [modifier](CoreLanguage#modifiers) `sealed`; the tag itself is retired ([E0294](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0294.md)). Extended or implemented only inside the module or file that declares it. |
 | `.Immutable` | classes | implemented | Every instance field is `last` or `const` of an immutable type, and every base and subclass is `.Immutable` (E0918-E0920); tasks may share the instances. |
 | `.Pure` | functions, methods | implemented | Checked: no observable effect, and the same result or trap for the same arguments and state; may allocate and trap (E0917). |
 | `.Total` | functions, methods | reserved | Returns normally for every argument: never traps or loops forever. Instead: document the guarantee and test it; no analysis proves it yet. |
@@ -330,7 +330,7 @@ Each table gives a tag's signature, the declarations it applies to, its status, 
 | --- | --- | --- | --- |
 | `.ThreadSafe` | classes, functions, methods | implemented | Checked: the function is task-safe (E0608), or tasks may share the class's instances and call its exported methods (E0609). |
 | `.NotThreadSafe` | classes, functions, methods | implemented | No spawned task or parallel worker may call the function (E0601); no task may give the class's instances to another (E0602), and the class cannot be shared (E0610). |
-| `.Synchronized` | classes, methods | implemented | Written as the [modifier](CoreLanguage#modifiers) `synchronized`; the tag itself is retired ([E0294](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0294.md)). The method, or every exported method of the class, runs under its instance's re-entrant guard (E0921, E0922). |
+| `.Synchronized` | classes, methods | implemented | Written as the [modifier](CoreLanguage#modifiers) `synchronized`; the tag itself is retired ([E0294](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0294.md)). The method, or every exported method of the class, runs under its instance's re-entrant guard (E0921, E0922). |
 | `.Isolated` | functions, methods | reserved | Touches no state shared with other tasks. Instead: `neura check --task-safety` reports which functions can be a parallel worker. |
 | `.Atomic` | fields, file and module bindings | reserved | Reads and writes are indivisible across tasks. Instead: use Std.Concurrent.AtomicInt64 or a Guarded. |
 | `.Blocking` | functions, methods | reserved | May wait for another task. Instead: document it; the scheduler already suspends a task that waits. |

@@ -2,7 +2,7 @@
 
 [Standard library index](Stdlib) · [Standard library specification](Stdlib-Design) · [Language status](Status)
 
-Import this module as `Std.Io.BufferedReader`. Its [source](https://github.com/Kayyo321/neura/blob/main/stdlib/std/io/buffered-reader.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
+Import this module as `Std.Io.BufferedReader`. Its [source](https://github.com/libneura/neura/blob/main/stdlib/std/io/buffered-reader.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
 
 ## API and shared contracts
 
@@ -17,25 +17,25 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **BufferedReader** · [`export const DefaultCapacity: int = 8192`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/io/buffered-reader.nra#L13)
+- **BufferedReader** · [`export const DefaultCapacity: int = 8192`](https://github.com/libneura/neura/blob/main/stdlib/std/io/buffered-reader.nra#L13)
   The default buffer capacity in bytes.
-- **BufferedReader** · [`export const MinimumCapacity: int = 16`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/io/buffered-reader.nra#L15)
+- **BufferedReader** · [`export const MinimumCapacity: int = 16`](https://github.com/libneura/neura/blob/main/stdlib/std/io/buffered-reader.nra#L15)
   The smallest supported buffer capacity in bytes.
-- **BufferedReader** · [`export const BufferedReader = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/io/buffered-reader.nra#L19)
-  Wraps a byte source and retains unread bytes between reads. Tagged `.NotThreadSafe`.
-- **BufferedReader.BufferedReader** · [`export const init = func(input: func(int) -> Result<uint8[list]>, size: int)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/io/buffered-reader.nra#L30)
+- **BufferedReader** · [`export let BufferedReader = class`](https://github.com/libneura/neura/blob/main/stdlib/std/io/buffered-reader.nra#L19)
+  Wraps a byte source and retains unread bytes between reads. Tagged `.Final`, `.NotThreadSafe`.
+- **BufferedReader.BufferedReader** · [`export let init = func(input: func(int) -> Result<uint8[list]>, size: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/io/buffered-reader.nra#L30)
   Use create or with_capacity.
-- **BufferedReader.BufferedReader** · [`export const read = func(max: int) -> Result<uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/io/buffered-reader.nra#L40)
+- **BufferedReader.BufferedReader** · [`export let read = func(max: int) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/io/buffered-reader.nra#L40)
   Up to `max` bytes, at least one unless the source has ended. A maximum below 1 traps. Tagged `.NoDiscard`.
-- **BufferedReader.BufferedReader** · [`export const read_exact = func(count: int) -> Result<uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/io/buffered-reader.nra#L71)
+- **BufferedReader.BufferedReader** · [`export let read_exact = func(count: int) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/io/buffered-reader.nra#L71)
   Exactly `count` bytes; the source ending first fails with UnexpectedEnd. A negative count traps. Tagged `.NoDiscard`.
-- **BufferedReader.BufferedReader** · [`export const read_all = func -> Result<uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/io/buffered-reader.nra#L94)
+- **BufferedReader.BufferedReader** · [`export let read_all = func -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/io/buffered-reader.nra#L94)
   Every remaining byte. Tagged `.NoDiscard`.
-- **BufferedReader.BufferedReader** · [`export override const to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/io/buffered-reader.nra#L116)
+- **BufferedReader.BufferedReader** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/io/buffered-reader.nra#L116)
   Names the reader and its buffer capacity.
-- **BufferedReader** · [`export let create = func(source: func(int) -> Result<uint8[list]>) -> BufferedReader`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/io/buffered-reader.nra#L121)
+- **BufferedReader** · [`export let create = func(source: func(int) -> Result<uint8[list]>) -> BufferedReader`](https://github.com/libneura/neura/blob/main/stdlib/std/io/buffered-reader.nra#L121)
   A reader holding up to 8,192 bytes. Tagged `.Pure`, `.ThreadSafe`.
-- **BufferedReader** · [`export let with_capacity = func(source: func(int) -> Result<uint8[list]>, capacity: int) -> BufferedReader`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/io/buffered-reader.nra#L126)
+- **BufferedReader** · [`export let with_capacity = func(source: func(int) -> Result<uint8[list]>, capacity: int) -> BufferedReader`](https://github.com/libneura/neura/blob/main/stdlib/std/io/buffered-reader.nra#L126)
   A capacity below 16 traps with "invalid argument: capacity below 16". Tagged `.Pure`, `.ThreadSafe`.
 <!-- END SOURCE API -->
 
@@ -90,4 +90,4 @@ The three names are this page's shorthand. A type overlay cannot name a function
 
 ### Task safety
 
-A function that a spawned task calls must be task-safe ([Concurrency, section 5.2](https://github.com/Kayyo321/neura/blob/main/docs/lang/Concurrency.md#52-task-safe-calls)). `read`, `read_exact`, and `read_all` call the reader's byte source, which is a function value, and the compiler judges such a call by every function value of that type the program can create. A function value exists only where code that can run creates it. `Std.Io.Console` has one that is not task-safe, the source that `Console.input()` returns. In a program that calls `Console.input()`, these three functions are therefore not task-safe whatever source the reader was built from; in a program that never calls it, a spawned task may use them. `create` and `with_capacity` are task-safe. [Task safety of the library](StandardLibrary#task-safety) lists every exception, and `neura check --task-safety` reports the answer for any function.
+A function that a spawned task calls must be task-safe ([Concurrency, section 5.2](https://github.com/libneura/neura/blob/main/docs/lang/Concurrency.md#52-task-safe-calls)). `read`, `read_exact`, and `read_all` call the reader's byte source, which is a function value, and the compiler judges such a call by every function value of that type the program can create. A function value exists only where code that can run creates it. `Std.Io.Console` has one that is not task-safe, the source that `Console.input()` returns. In a program that calls `Console.input()`, these three functions are therefore not task-safe whatever source the reader was built from; in a program that never calls it, a spawned task may use them. `create` and `with_capacity` are task-safe. [Task safety of the library](StandardLibrary#task-safety) lists every exception, and `neura check --task-safety` reports the answer for any function.

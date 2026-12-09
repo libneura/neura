@@ -1,9 +1,9 @@
 <!-- Generated from docs/lang/ObjectLifecycle.md by scripts/generate-wiki.py. Edit that file, not this one. -->
 # Object lifecycle
 
-[Wiki home](https://github.com/Kayyo321/neura/wiki) · [Language overview](https://github.com/Kayyo321/neura/wiki/Overview) · [Feature status and open decisions](https://github.com/Kayyo321/neura/wiki/Status)
+[Wiki home](https://github.com/libneura/neura/wiki) · [Language overview](https://github.com/libneura/neura/wiki/Overview) · [Feature status and open decisions](https://github.com/libneura/neura/wiki/Status)
 
-This page specifies constructors and explicit destruction for the class model illustrated by [polymorphism.nra](https://github.com/Kayyo321/neura/blob/main/examples/types/polymorphism.nra). The compiler lowers `new`, `init`, `super.init`, `deinit`, and `destroy` to NeuraIR operations, and the Neura Virtual Machine executes them. Ownership, alias safety, definite initialization of fields other than [`last` fields](#last-fields), and cleanup on failure are not specified; each limit is stated where it applies and listed in [Status](Status#open-language-decisions).
+This page specifies constructors and explicit destruction for the class model illustrated by [polymorphism.nra](https://github.com/libneura/neura/blob/main/examples/types/polymorphism.nra). The compiler lowers `new`, `init`, `super.init`, `deinit`, and `destroy` to NeuraIR operations, and the Neura Virtual Machine executes them. Ownership, alias safety, definite initialization of fields other than [`last` fields](#last-fields), and cleanup on failure are not specified; each limit is stated where it applies and listed in [Status](Status#open-language-decisions).
 
 ## Construction
 
@@ -28,18 +28,23 @@ let message = new Message("Hello");
 
 Field initializers run before the body of their declaring class's `init`. A field without an initializer starts uninitialized. Except for a [`last` field](#last-fields), the compiler does not check that a constructor stores to such a field, and reading it before a store traps at run time (reason: `read of an uninitialized field`). A class without a declared `init` has an implicit zero-argument constructor when its base can be initialized with no arguments; otherwise `new` is rejected with `class 'C' needs a constructor to initialize its base`. Code that assigns fields after `new` is accepted for the same reason.
 
-For a derived class, `super.init(...)` must be the first statement of each declared constructor. It initializes the direct base before derived field initializers and the rest of the derived constructor execute. A class without a declared constructor implicitly invokes the base's zero-argument constructor. `new Derived(...)` selects from the constructors declared by `Derived`, and `super.init(...)` selects from the direct base. A derived class uses its direct base's constructor as `new` does, so a class outside the base needs that constructor exported ([E0507](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0507.md)), whether it calls `super.init(...)` or has no constructor. Both use [function overload resolution](CoreLanguage#function-overloads). Failure during construction and the state of a partially constructed object are not specified.
+For a derived class, `super.init(...)` must be the first statement of each declared constructor. It initializes the direct base before derived field initializers and the rest of the derived constructor execute. A class without a declared constructor implicitly invokes the base's zero-argument constructor. `new Derived(...)` selects from the constructors declared by `Derived`, and `super.init(...)` selects from the direct base. A derived class uses its direct base's constructor as `new` does, so a class outside the base needs that constructor exported ([E0507](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0507.md)), whether it calls `super.init(...)`, declares an `=> set` constructor, or has no constructor. Both use [function overload resolution](CoreLanguage#function-overloads). Failure during construction and the state of a partially constructed object are not specified.
 
-### Class headers
+### Constructor shorthand
 
-A class written with a [header](Types#class-headers), `class (x: int, y: int)`, has one constructor, which stores each parameter in the field of the same component, in order, before the field initializers of the body run. It is the constructor written with those assignments, so a `last` component is assigned by it and a [reference](Types#primitive-references) component is bound as by the written assignment.
+`init = func(x, y: int) => set;` is a constructor that stores each parameter in the instance field of the same name. It is the constructor written with those assignments, in parameter order and after the class's field initializers have run. It adds no constructor and changes no visibility.
 
 <!-- example: run -->
 ```neura
 import Std.Io.Console as console;
 import Std.Program as program;
 
-let Point = class (export x: int, export y: int);
+let Point = class (
+    export last x: int;
+    export last y: int;
+
+    export let init = func(x, y: int) => set;
+);
 
 let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
@@ -54,7 +59,16 @@ let Main = module:program.Entry (
 7
 ```
 
-The constructor shorthand `init = func(x, y: int) => set;`, which stored each parameter in the instance field of the same name, is retired ([E0296](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0296.md)). `neura check --fix` writes the header in its place, or, where a header would change the class, the explicit constructor with one assignment per parameter, which calls `super.init()` first in a derived class.
+| Rule | Detail |
+| --- | --- |
+| Only an instance `init` has it. | `set` is contextual. Elsewhere it is an ordinary name, and a constructor whose expression body is the name `set` is written as a block. |
+| Each parameter names a field. | The field is an instance field the class declares itself, and the parameter's type is assignable to the field's. An inherited field, a static member, a method, or a missing name is `E0537` at the parameter; an incompatible type is `E0403` there. |
+| The stores bind the class's own fields. | A parameter or local named like the receiver, `instance`, cannot redirect them, and a field accessor is bypassed as a store inside the class is. |
+| It expands before binding and definite assignment. | A `last` field that has a value cannot be set again (`E0401`), and every `last` field without a value is still assigned by the shorthand or an initializer (`E0446`). A [reference field](Types#primitive-references) is bound as by the written assignment. |
+| A derived class calls `super.init()` first. | The direct base needs a constructor that takes no arguments; without one the shorthand is `E0506`, and the constructor is written as a block that calls `super.init(...)`. |
+| Each store has the span of its parameter. | A diagnostic or a debugger stop points at the parameter. |
+
+In the editor, renaming a field renames the shorthand parameter with it, and renaming the parameter alone is refused, because that would change which field it sets. The [coding style](CodingStyle) advice to name constructor parameters differently from fields applies to constructors written with assignments, not to the shorthand.
 
 ### `last` fields
 
@@ -97,7 +111,7 @@ new-expression := "new" type "(" arguments ")"
                 | "new"
 ```
 
-After `new`, an opening parenthesis always begins the constructor arguments, and `new` followed by anything that cannot begin a type, such as `;`, `,`, `)`, `]`, or `}`, is the form without arguments. A class in parentheses, `new (T)(x)`, is therefore [E0435](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0435.md); write `new T(x)`. `let a: T = new;` is the same as `let a: T = new T();`, and `let a: T = new(x, y);` is the same as `let a: T = new T(x, y);`: the constructor is selected, checked for access, and run exactly as for the written class, and errors in its arguments are the errors of `new T(...)`.
+After `new`, an opening parenthesis always begins the constructor arguments, and `new` followed by anything that cannot begin a type, such as `;`, `,`, `)`, `]`, or `}`, is the form without arguments. A class in parentheses, `new (T)(x)`, is therefore [E0435](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0435.md); write `new T(x)`. `let a: T = new;` is the same as `let a: T = new T();`, and `let a: T = new(x, y);` is the same as `let a: T = new T(x, y);`: the constructor is selected, checked for access, and run exactly as for the written class, and errors in its arguments are the errors of `new T(...)`.
 
 The class to construct is the expected type of the `new`, which comes from:
 
@@ -109,7 +123,7 @@ The class to construct is the expected type of the `new`, which comes from:
 
 Where the expected type, or the type written after `new`, is a list, `new` constructs a list, not an object: its one argument is the initializer, a list literal or a range, as in `new([1, 2, 3])`, `new(0 .. count)` and `new int[list]([1, 2, 3])`, and `new` alone is an empty list ([Arrays and lists](Collections#construction-and-length)). Among overloads, a `new(...)` of that form fits an alternative whose parameter is a list that its literal fits, and also a class it can construct, so write the type, `new int[list](...)`, where both fit.
 
-A generic class takes its type arguments from the expected type, so `let box: Box<string> = new("text");` constructs `Box<string>`. The expected type must be a concrete class. With no expected type, or with an interface, the umbrella type `class`, a singleton, a type parameter, or a type that is not a class, the `new` is [E0420](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0420.md). An abstract class is rejected as for `new T()`. The class is held to what its written name is held to: its name could be written in the place of the `new` ([E0525](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0525.md) for a class that is not exported to that place, or that belongs to a standard library module only the library imports), and its [tags](Tags#internal) apply ([E0911](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0911.md)).
+A generic class takes its type arguments from the expected type, so `let box: Box<string> = new("text");` constructs `Box<string>`. The expected type must be a concrete class. With no expected type, or with an interface, the umbrella type `class`, a singleton, a type parameter, or a type that is not a class, the `new` is [E0420](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0420.md). An abstract class is rejected as for `new T()`. The class is held to what its written name is held to: its name could be written in the place of the `new` ([E0525](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0525.md) for a class that is not exported to that place, or that belongs to a standard library module only the library imports), and its [tags](Tags#internal) apply ([E0911](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0911.md)).
 
 <!-- example: check -->
 ```neura
@@ -130,13 +144,13 @@ let Box = class<T> (
     };
 );
 
-const distance = func(from: Point, to: Point) -> int => (to.x - from.x) + (to.y - from.y);
+let distance = func(from: Point, to: Point) -> int => (to.x - from.x) + (to.y - from.y);
 
 let origin: Point = new;
 let corner: Point = new(3, 4);
 let label: Box<string> = new("corner");
 let far = distance(new, new(10, 10));
-const make = func() -> Point {
+let make = func() -> Point {
     return new(1, 1);
 };
 ```
@@ -147,7 +161,7 @@ const make = func() -> Point {
 
 A class may declare a zero-argument `deinit` function returning `void`. The `destroy object;` statement ends the object's lifetime and invokes cleanup from the most-derived class toward its bases, regardless of the static type of the reference. Each class's `deinit` runs at most once; base cleanup is automatic and must not be called explicitly. A class without `deinit` has no cleanup body of its own. Cleanup should release resources owned by that class, not resources it merely borrows.
 
-A [record](Types#records) cannot be destroyed ([E0514](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0514.md)): a [copy](Types#copy-construction) shares its source's children, so the collector owns every record. Destruction invalidates the object for every alias. The VM traps with `invalid reference handle` if an operation subsequently dereferences the invalid handle. The example uses `destroy` only after the last use of its object. The compiler performs no ownership or alias check, and nothing in the language specifies cleanup on errors, destructor visibility, the behavior of failing cleanup, or calls to overridable methods during cleanup.
+A [record](Types#records) cannot be destroyed ([E0514](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0514.md)): a [copy](Types#copy-construction) shares its source's children, so the collector owns every record. Destruction invalidates the object for every alias. The VM traps with `invalid reference handle` if an operation subsequently dereferences the invalid handle. The example uses `destroy` only after the last use of its object. The compiler performs no ownership or alias check, and nothing in the language specifies cleanup on errors, destructor visibility, the behavior of failing cleanup, or calls to overridable methods during cleanup.
 
 The VM automatically reclaims unreachable heap storage, including cyclic object graphs. Reclamation can occur at allocation and list growth. It does not run `deinit`, and leaving a source scope does not schedule cleanup. Use explicit `destroy` for cleanup with program-visible effects. [Garbage collection in NVM](NVM#garbage-collection) describes which references retain an object and how reclamation interacts with runtime limits.
 

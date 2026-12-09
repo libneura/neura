@@ -10,7 +10,7 @@ import * from Std.Core.Result;
 /// server picks the first protocol of its own preference order that the client offers, and otherwise the
 /// handshake ends with the fatal `no_application_protocol` alert (120), which `select` returns as a value.
 /// The TLS handshake that carries these bytes is not part of this module.
-/// @see [Std.Net.Http.Alpn](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Http-Alpn)
+/// @see [Std.Net.Http.Alpn](https://github.com/libneura/neura/wiki/Stdlib-Net-Http-Alpn)
 .Since("0.3.0")
 export let Alpn = module (
     /// @brief The TLS extension type of ALPN, application_layer_protocol_negotiation(16) (section 3.1).

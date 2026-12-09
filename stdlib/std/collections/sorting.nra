@@ -5,7 +5,7 @@ import Std.Internal.Kernels.Sort as sort_kernels;
 /// 9.11). A comparator must define a total order. It must not change the
 /// list structurally: the list's version is compared after every call and a
 /// change traps with "collection modified during iteration".
-/// @see [Std.Collections.Sorting](https://github.com/Kayyo321/neura/wiki/Stdlib-Collections-Sorting)
+/// @see [Std.Collections.Sorting](https://github.com/libneura/neura/wiki/Stdlib-Collections-Sorting)
 .Since("0.1.0")
 export let Sorting = module (
     /// @brief Runs of this length are sorted by binary insertion before merging.

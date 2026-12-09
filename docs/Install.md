@@ -13,7 +13,7 @@ Each archive holds the tools of its components, a manifest for each component, a
 On Linux, on macOS, and on Windows inside a WSL 2 distribution:
 
 ```sh
-curl --proto '=https' --tlsv1.2 -fsSL https://github.com/Kayyo321/neura/releases/latest/download/install.sh | sh
+curl --proto '=https' --tlsv1.2 -fsSL https://github.com/libneura/neura/releases/latest/download/install.sh | sh
 ```
 
 The SDK installation includes `neura build`, `run`, `test`, and `decompile`, with the standard library. On Linux it also includes the native launchers for `build --native`. [C imports](#supported-platforms) need system packages, and `neura doctor` names them.
@@ -30,7 +30,7 @@ A release without `neura-components.txt` (0.2 and earlier) is installed from its
 It writes only under the install root and the bin directory, never uses `sudo`, and never edits a shell startup file. It needs `curl`, `tar`, and `sha256sum` or `shasum`. To read the script before running it, download it first:
 
 ```sh
-curl --proto '=https' --tlsv1.2 -fsSLO https://github.com/Kayyo321/neura/releases/latest/download/install.sh
+curl --proto '=https' --tlsv1.2 -fsSLO https://github.com/libneura/neura/releases/latest/download/install.sh
 sh install.sh
 ```
 
@@ -48,13 +48,13 @@ When the script is piped, options follow `sh -s --`, as in `... | sh -s -- --com
 In Windows PowerShell 5.1 or PowerShell 7, install the latest stable release with a Windows archive:
 
 ```powershell
-irm https://github.com/Kayyo321/neura/releases/latest/download/install.ps1 | iex
+irm https://github.com/libneura/neura/releases/latest/download/install.ps1 | iex
 ```
 
 For a release candidate, use its release's `install.ps1` asset and pass the same version explicitly. For example, once `v0.3.0-rc.2` is published:
 
 ```powershell
-& ([scriptblock]::Create((irm https://github.com/Kayyo321/neura/releases/download/v0.3.0-rc.2/install.ps1))) -Version 0.3.0-rc.2
+& ([scriptblock]::Create((irm https://github.com/libneura/neura/releases/download/v0.3.0-rc.2/install.ps1))) -Version 0.3.0-rc.2
 ```
 
 Use the script-block form to pass `-Components runtime` for Neura-runtime, `-Components 'sdk,service'` for both products, `-Force` to reinstall a generation, or `-Source` to read release files from an HTTPS URL or a local directory. The default is `-Components sdk`. To inspect the script before running it, download the `install.ps1` asset to a file with `Invoke-WebRequest -OutFile`.
@@ -109,7 +109,7 @@ The `core` files are byte-identical in the archives of one target. The one-line 
 
 ```sh
 sha256sum -c --ignore-missing SHA256SUMS      # on macOS: shasum -a 256 -c SHA256SUMS
-gh attestation verify neura-sdk-<version>-<target>.tar.gz --repo Kayyo321/neura
+gh attestation verify neura-sdk-<version>-<target>.tar.gz --repo libneura/neura
 tar -xzf neura-sdk-<version>-<target>.tar.gz
 cd neura-sdk-<version>-<target>
 ./install.sh                                    # or: ./install.sh --add ../neura-runtime-<version>-<target>
@@ -148,7 +148,7 @@ The installer refuses to:
 
 A refusal changes nothing. A different version, or another build of the same version, is another generation; the installation switches to it and keeps the one before as the previous generation.
 
-On Windows, download `neura-sdk-<version>-x86_64-windows-msvc.tar.gz` or `neura-runtime-<version>-x86_64-windows-msvc.tar.gz` and `SHA256SUMS`. Use `Get-FileHash -Algorithm SHA256 <archive>` and compare the result to the corresponding entry. Run `gh attestation verify <archive> --repo Kayyo321/neura`, then `tar.exe -xzf <archive>`. Run `install.cmd` from the unpacked directory, or run its `install.ps1` if your PowerShell execution policy permits it. Pass `-Add <directory>` to `install.ps1` to add the second archive of the same build or `-NoPathUpdate` to skip the user `Path` change. Archive verification on Windows checks sizes and digests; the POSIX mode fields are retained in manifests for reproducibility.
+On Windows, download `neura-sdk-<version>-x86_64-windows-msvc.tar.gz` or `neura-runtime-<version>-x86_64-windows-msvc.tar.gz` and `SHA256SUMS`. Use `Get-FileHash -Algorithm SHA256 <archive>` and compare the result to the corresponding entry. Run `gh attestation verify <archive> --repo libneura/neura`, then `tar.exe -xzf <archive>`. Run `install.cmd` from the unpacked directory, or run its `install.ps1` if your PowerShell execution policy permits it. Pass `-Add <directory>` to `install.ps1` to add the second archive of the same build or `-NoPathUpdate` to skip the user `Path` change. Archive verification on Windows checks sizes and digests; the POSIX mode fields are retained in manifests for reproducibility.
 
 ## Layout
 
@@ -293,7 +293,7 @@ neura update --nightly
 | --- | --- |
 | `--check` | Report only. |
 | `--nightly` | Include GitHub prereleases when selecting the newest version. Works with `--check` and `--require-attestation`. A non-default `--source` overrides GitHub discovery and continues to read exactly that source's metadata. |
-| `--source <location>` | Where the release metadata and the archives are. An `https://` URL, or a local directory. The default is `https://github.com/Kayyo321/neura/releases/latest/download`. A URL with any other scheme, including `http://`, is rejected. |
+| `--source <location>` | Where the release metadata and the archives are. An `https://` URL, or a local directory. The default is `https://github.com/libneura/neura/releases/latest/download`. A URL with any other scheme, including `http://`, is rejected. |
 | `--require-attestation` | Fail unless build provenance is verified, for every archive fetched. Without `gh` on `PATH` this fails before anything is downloaded, and with a `gh` that is not signed in it fails before anything is installed. With a local directory source, it also runs the check that is otherwise skipped. |
 | `--components <set>` | Change the set: `sdk`, `runtime` (`core` and `service`) or `sdk,service`. Removing a component fetches nothing. Adding one fetches the archive of the installed version from that version's own release (`releases/download/v<version>`, or `--source`) and requires its build to be the installed one; otherwise it stops with `<archive> is build <a>; the installation is build <b>. Update first, then add the component`. Every change of components makes a new generation. |
 | `--terminate` | With `--components` that removes `service`: first stop the applications of this installation's service, as `neura runtime shutdown --terminate` does. Without it, a removal that affects running applications is refused. |
@@ -337,7 +337,7 @@ A failure at steps 3 to 7 removes the staging directory and leaves the installat
 | --- | --- | --- |
 | Size and SHA-256 of each archive against `neura-components.txt` | Always. The metadata arrives over HTTPS. | Always. The metadata is read from the directory. |
 | Every file against the component manifests | Always | Always |
-| Build provenance: `gh attestation verify <file> --repo Kayyo321/neura` | When `gh` is on `PATH`. A failure aborts the update. | Only with `--require-attestation`. |
+| Build provenance: `gh attestation verify <file> --repo libneura/neura` | When `gh` is on `PATH`. A failure aborts the update. | Only with `--require-attestation`. |
 | Without `gh`, or with `gh` not signed in | A line says that build provenance was not verified and that integrity rests on the SHA-256 from the metadata fetched over HTTPS. With `--require-attestation` the update stops with status 1. | The same line, or with `--require-attestation` status 1. |
 
 The update prints which verifications ran. A SHA-256 taken from the same place as the archive detects corruption and tampering in transit. It does not detect a replaced release, because whoever can replace the archive can replace the digest. Build provenance covers that case: it proves the file was produced by the repository's workflow. Install `gh` and run `neura doctor` to see whether it is available.
@@ -437,7 +437,7 @@ It prints the line only when all of these hold:
 - `<root>/update-check.txt` records a newer version than the running one;
 - the command is not `run`, `test`, `update`, `uninstall`, `doctor`, `help`, or `--version`, and it succeeded.
 
-On an unmigrated installation the line is the migration instruction instead, and nothing is written. `update-check.txt` holds `neura-update-check 1`, `checked <unix seconds>`, and `latest <version>`. Under the same conditions, at most once every 7 days, `neura` refreshes it after the command's own work is done. The refresh is one HTTPS GET of `https://github.com/Kayyo321/neura/releases/latest/download/neura-release.txt`, made by `curl` with a 2 second limit. The request carries `curl`'s default headers and no identifier, no install ID, and no data from your machine, and Neura collects nothing. GitHub sees the request as it sees any download. A failure is silent and still records the time of the attempt.
+On an unmigrated installation the line is the migration instruction instead, and nothing is written. `update-check.txt` holds `neura-update-check 1`, `checked <unix seconds>`, and `latest <version>`. Under the same conditions, at most once every 7 days, `neura` refreshes it after the command's own work is done. The refresh is one HTTPS GET of `https://github.com/libneura/neura/releases/latest/download/neura-release.txt`, made by `curl` with a 2 second limit. The request carries `curl`'s default headers and no identifier, no install ID, and no data from your machine, and Neura collects nothing. GitHub sees the request as it sees any download. A failure is silent and still records the time of the attempt.
 
 To turn the notice and the check off, set `NEURA_NO_UPDATE_CHECK=1` in your environment. `CI=1` has the same effect, and neither runs when the streams are not terminals. `neura doctor` shows whether notices are on in the environment it runs in.
 

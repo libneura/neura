@@ -11,7 +11,7 @@ import Std.Text.Strings as strings;
 /// form with a trailing dot: a `.`, `\` or a byte outside 33-126 inside a label is escaped as `\.`, `\\` or
 /// `\DDD` (three decimal digits), and `parse` accepts the same escapes. The wire codec with compression is
 /// `Std.Net.Dns.Wire`.
-/// @see [Std.Net.Dns.Name](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Dns-Name)
+/// @see [Std.Net.Dns.Name](https://github.com/libneura/neura/wiki/Stdlib-Net-Dns-Name)
 .Since("0.3.0")
 export let Name = module (
     /// @brief The longest label in bytes (RFC 1035 section 2.3.4).

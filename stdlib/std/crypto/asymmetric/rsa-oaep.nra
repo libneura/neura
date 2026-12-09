@@ -19,7 +19,7 @@ import Std.Crypto.Internal.RsaCore as rsa_core;
 /// failure, `Custom` code `crypto.decryption`, whatever went wrong (a value not below n, a failed private
 /// check, a bad label hash, padding or leading byte), and its padding check is branch-free in source, so the
 /// failure reason does not show in its steps (Manger's attack). The runtime does not guarantee constant time.
-/// @see [Std.Crypto.Asymmetric.RsaOaep](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Asymmetric-RsaOaep)
+/// @see [Std.Crypto.Asymmetric.RsaOaep](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Asymmetric-RsaOaep)
 .Since("0.3.0")
 export let RsaOaep = module (
     /// @brief RSA-OAEP with one hash.

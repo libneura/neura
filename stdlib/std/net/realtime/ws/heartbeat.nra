@@ -8,7 +8,7 @@ import * from Std.Time.Duration;
 /// `interval`, `poll` answers `SendPing` once and starts waiting; anything received from the peer (a pong, a
 /// ping, data, any frame) proves it alive and ends the wait; when the wait reaches `timeout`, `poll` answers
 /// `PeerDead`, and keeps answering it.
-/// @see [Std.Net.Realtime.Ws.Heartbeat](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Realtime-Ws-Heartbeat)
+/// @see [Std.Net.Realtime.Ws.Heartbeat](https://github.com/libneura/neura/wiki/Stdlib-Net-Realtime-Ws-Heartbeat)
 .Since("0.3.0")
 export let Heartbeat = module (
     /// @brief What the connection should do now.

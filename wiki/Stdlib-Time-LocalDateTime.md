@@ -2,7 +2,7 @@
 
 [Standard library index](Stdlib) · [Standard library specification](Stdlib-Design) · [Language status](Status)
 
-Import this module as `Std.Time.LocalDateTime`. Its [source](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/local-date-time.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
+Import this module as `Std.Time.LocalDateTime`. Its [source](https://github.com/libneura/neura/blob/main/stdlib/std/time/local-date-time.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
 
 ## API and shared contracts
 
@@ -17,29 +17,29 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **LocalDateTime** · [`export const LocalDateTime = class implements Comparable<LocalDateTime>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/local-date-time.nra#L18)
-  An immutable local date and time without an associated UTC offset. Tagged `.NoDiscard`, `.Immutable`, `.ThreadSafe`.
-- **LocalDateTime.LocalDateTime** · [`export last date: local_date.LocalDate`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/local-date-time.nra#L20)
+- **LocalDateTime** · [`export let LocalDateTime = class implements Comparable<LocalDateTime>`](https://github.com/libneura/neura/blob/main/stdlib/std/time/local-date-time.nra#L18)
+  An immutable local date and time without an associated UTC offset. Tagged `.Final`, `.NoDiscard`, `.Immutable`, `.ThreadSafe`.
+- **LocalDateTime.LocalDateTime** · [`export last date: local_date.LocalDate`](https://github.com/libneura/neura/blob/main/stdlib/std/time/local-date-time.nra#L20)
   The local calendar date.
-- **LocalDateTime.LocalDateTime** · [`export last time: local_time.LocalTime`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/local-date-time.nra#L22)
+- **LocalDateTime.LocalDateTime** · [`export last time: local_time.LocalTime`](https://github.com/libneura/neura/blob/main/stdlib/std/time/local-date-time.nra#L22)
   The local time of day.
-- **LocalDateTime.LocalDateTime** · [`export const init = func(on: local_date.LocalDate, at: local_time.LocalTime)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/local-date-time.nra#L25)
+- **LocalDateTime.LocalDateTime** · [`export let init = func(on: local_date.LocalDate, at: local_time.LocalTime)`](https://github.com/libneura/neura/blob/main/stdlib/std/time/local-date-time.nra#L25)
   Stores the supplied date and time components.
-- **LocalDateTime.LocalDateTime** · [`export const plus = func(span: duration.Duration) -> LocalDateTime`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/local-date-time.nra#L33)
+- **LocalDateTime.LocalDateTime** · [`export let plus = func(span: duration.Duration) -> LocalDateTime`](https://github.com/libneura/neura/blob/main/stdlib/std/time/local-date-time.nra#L33)
   Carries whole days into the date. Traps with "invalid argument: date out of range" when the date leaves its range. Tagged `.Pure`.
-- **LocalDateTime.LocalDateTime** · [`export const at_offset = func(offset: zone_offset.ZoneOffset) -> instant.Instant`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/local-date-time.nra#L46)
+- **LocalDateTime.LocalDateTime** · [`export let at_offset = func(offset: zone_offset.ZoneOffset) -> instant.Instant`](https://github.com/libneura/neura/blob/main/stdlib/std/time/local-date-time.nra#L46)
   The instant at which UTC reads this date and time minus the offset. Tagged `.Pure`.
-- **LocalDateTime.LocalDateTime** · [`export const compare_to = func(other: LocalDateTime) -> Ordering`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/local-date-time.nra#L55)
+- **LocalDateTime.LocalDateTime** · [`export let compare_to = func(other: LocalDateTime) -> Ordering`](https://github.com/libneura/neura/blob/main/stdlib/std/time/local-date-time.nra#L55)
   Orders by local date first and time of day second. Tagged `.Pure`.
-- **LocalDateTime.LocalDateTime** · [`export override const equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/local-date-time.nra#L62)
+- **LocalDateTime.LocalDateTime** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/time/local-date-time.nra#L62)
   Tests whether both date and time components are equal. Reading the argument can run its class hook.
-- **LocalDateTime.LocalDateTime** · [`export override const hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/local-date-time.nra#L71)
+- **LocalDateTime.LocalDateTime** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/time/local-date-time.nra#L71)
   Combines the hashes of the date and time components. Tagged `.Pure`.
-- **LocalDateTime.LocalDateTime** · [`export override const to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/local-date-time.nra#L77)
+- **LocalDateTime.LocalDateTime** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/time/local-date-time.nra#L77)
   The date, T, and the time. Tagged `.Pure`.
-- **LocalDateTime** · [`export let of = func(on: local_date.LocalDate, at: local_time.LocalTime) -> LocalDateTime`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/local-date-time.nra#L82)
+- **LocalDateTime** · [`export let of = func(on: local_date.LocalDate, at: local_time.LocalTime) -> LocalDateTime`](https://github.com/libneura/neura/blob/main/stdlib/std/time/local-date-time.nra#L82)
   Combines a date and time of day without applying an offset. Tagged `.Pure`, `.ThreadSafe`.
-- **LocalDateTime** · [`export let parse = func(text: string) -> result.Result<LocalDateTime>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/local-date-time.nra#L88)
+- **LocalDateTime** · [`export let parse = func(text: string) -> result.Result<LocalDateTime>`](https://github.com/libneura/neura/blob/main/stdlib/std/time/local-date-time.nra#L88)
   The LocalDate form, T, and the LocalTime form, with their errors. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
 <!-- END SOURCE API -->
 
@@ -75,6 +75,6 @@ The value types are `#Immutable` classes with `compare_to`, `equals`, `hash_code
 - `LocalDateTime`: a `LocalDate` and a `LocalTime`, the read-only fields `date` and `time`. `plus(Duration)` carries into the date. `at_offset(offset) → Instant`. Text form: the date, `T`, the time.
 - `ZoneOffset`: total seconds from -64,800 through 64,800, the read-only field `total_seconds`. The constant `Utc`, `of_hours_minutes`, text form `Z` or `±HH:MM`.
 
-A read-only field is an exported `last` field (an `is_running` with a get-only [accessor](Types#accessors)): code outside the class reads it as `date.year` and cannot assign it. The value classes are `const`, and `#NoDiscard`, so a call whose result is dropped, such as `instant.plus(span);`, warns ([Tags](Tags)).
+A read-only field is an exported `last` field (an `is_running` with a get-only [accessor](Types#accessors)): code outside the class reads it as `date.year` and cannot assign it. The value classes are `#Final`, and `#NoDiscard`, so a call whose result is dropped, such as `instant.plus(span);`, warns ([Tags](Tags)).
 
 There is no time zone database, no named zones, and no daylight-saving rules. Conversions between instants and local times take an explicit `ZoneOffset`. The ISO forms above are the only text forms.

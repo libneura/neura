@@ -9,7 +9,7 @@ import * from Std.Core.Result;
 /// calls a requirement through its type parameter, as `T.zero()`, and each specialization calls the
 /// implementation directly. A contract's name promises nothing beyond the signature: an implementation may
 /// trap, and the integer companions' `add` and `multiply` trap on overflow at the type's width.
-/// @see [Std.Core.Arithmetic](https://github.com/Kayyo321/neura/wiki/Stdlib-Core-Arithmetic)
+/// @see [Std.Core.Arithmetic](https://github.com/libneura/neura/wiki/Stdlib-Core-Arithmetic)
 .Since("0.3.0")
 export let Arithmetic = module (
     /// @brief A type with a zero and an addition: every sized integer and float.

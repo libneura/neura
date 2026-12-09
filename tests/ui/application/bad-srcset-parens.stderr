@@ -1,0 +1,7 @@
+error[E1007]: URL not allowed
+ --> $DIR/bad-srcset-parens.nra:1:41
+  |
+1 | let view = html() { <img alt="x" srcset="/a.png ((),data:image/png;base64,AAAA"> };
+  |                                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ each srcset candidate needs a relative URL or the https or http scheme
+
+For more information about this error, try `neura explain E1007`.

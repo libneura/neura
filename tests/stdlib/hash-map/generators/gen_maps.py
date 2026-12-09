@@ -2,12 +2,14 @@
 # hash-map.nra: the same class with the key type fixed and the key operations
 # called directly. Rerun after any change to hash-map.nra:
 #     python3 -I tests/stdlib/hash-map/generators/gen_maps.py
+# With --check it writes nothing and fails when a generated file differs from
+# the committed one (the repository checks of Tier 1 run it that way).
 import pathlib
 import re
 import sys
 
 collections = pathlib.Path(__file__).resolve().parents[4] / "stdlib" / "std" / "collections"
-src = (collections / "hash-map.nra").read_text()
+src = (collections / "hash-map.nra").read_text(encoding="utf-8")
 
 
 # Replace the factories together with their attached documentation.
@@ -19,9 +21,9 @@ start = documented_start('export let create = func')
 end = documented_start('let spread = func')
 body = src[:start] + '@@FACTORIES@@' + src[end:]
 # The universal helpers are not needed.
-def variant(name, key_type, header, factories):
+def variant(name, key_type, header, factories, reflowed=()):
     s = body
-    s = re.sub(r'(?m)(?:^        ///[^\n]*\n)*^        let (?:hash_of|same):[^\n]*\n', '', s)
+    s = re.sub(r'(?m)(?:^        ///[^\n]*\n)*^        (?:let|last) (?:hash_of|same):[^\n]*\n', '', s)
     s = s.replace('export let init = func(seal: Seal, table: hash_core.HashCore, hash: func(K) -> uint32, equal: func(K, K) -> bool) {\n            core = table;\n            hash_of = hash;\n            same = equal;\n        };',
                   'export let init = func(seal: Seal, table: hash_core.HashCore) {\n            core = table;\n        };')
     s = s.replace('HashMapIterator<K, V>', name + 'Iterator<V>')
@@ -39,6 +41,10 @@ def variant(name, key_type, header, factories):
     s = s.replace('HashMap', name)
     s = imports + header + s
     s = s.replace('@@FACTORIES@@', factories)
+    # Lines the longer name pushes past the formatter's width, as `neura fmt` writes them.
+    for before, after in reflowed:
+        assert s.count(before) == 1, before
+        s = s.replace(before, after)
     assert 'K,' not in s and '<K>' not in s and 'hash_of' not in s and 'same(' not in s, [l for l in s.splitlines() if 'K,' in l or '<K>' in l or 'hash_of' in l or 'same(' in l]
     return s
 
@@ -50,15 +56,16 @@ int_header = '''/// @brief Insertion-ordered hash maps with int keys.
 /// `max(size(), 7)` removed entries can remain reachable pending compaction.
 /// Iterators and member callbacks detect structural changes and trap with
 /// `collection modified during iteration`.
-/// @see [Std.Collections.IntMap](https://github.com/Kayyo321/neura/wiki/Stdlib-Collections-IntMap)
+/// @see [Std.Collections.IntMap](https://github.com/libneura/neura/wiki/Stdlib-Collections-IntMap)
+.Since("0.1.0")
 '''
 int_factories = '''    /// @brief Creates an empty map with the default table size.
-    export let create = func<V> -> IntMap<V> => new IntMap<V>(Seal.Token, hash_core.create());
+    export let create = func<V> -> IntMap<V> => new(Seal.Token, hash_core.create());
 
     /// @brief Creates an empty map sized for `capacity` entries.
     /// Traps with `invalid argument: capacity` outside 0 through 2^29.
     export let with_capacity = func<V>(capacity: int) -> IntMap<V> =>
-        new IntMap<V>(Seal.Token, hash_core.with_capacity(capacity));
+        new(Seal.Token, hash_core.with_capacity(capacity));
 
 '''
 string_header = '''/// @brief Insertion-ordered hash maps with string keys.
@@ -70,8 +77,23 @@ string_header = '''/// @brief Insertion-ordered hash maps with string keys.
 /// `max(size(), 7)` removed entries can remain reachable pending compaction.
 /// Iterators and member callbacks detect structural changes and trap with
 /// `collection modified during iteration`.
-/// @see [Std.Collections.StringMap](https://github.com/Kayyo321/neura/wiki/Stdlib-Collections-StringMap)
+/// @see [Std.Collections.StringMap](https://github.com/libneura/neura/wiki/Stdlib-Collections-StringMap)
+.Since("0.1.0")
 '''
 string_factories = int_factories.replace('IntMap', 'StringMap')
-(collections / 'int-map.nra').write_text(variant('IntMap', 'int', int_header, int_factories))
-(collections / 'string-map.nra').write_text(variant('StringMap', 'string', string_header, string_factories))
+string_reflowed = [(
+    '        export override let to_string = func -> string => "StringMapIterator(position " + position.to_string() + ")";\n',
+    '        export override let to_string = func -> string =>\n'
+    '            "StringMapIterator(position " + position.to_string() + ")";\n')]
+generated = {'int-map.nra': variant('IntMap', 'int', int_header, int_factories),
+             'string-map.nra': variant('StringMap', 'string', string_header, string_factories, string_reflowed)}
+if sys.argv[1:] == ['--check']:
+    stale = [name for name, text in generated.items() if (collections / name).read_text(encoding='utf-8') != text]
+    for name in stale:
+        print(f"stdlib/std/collections/{name} differs from what gen_maps.py generates from hash-map.nra; "
+              "rerun the generator (or bring it up to date) and format the result")
+    sys.exit(1 if stale else 0)
+if sys.argv[1:]:
+    sys.exit("usage: gen_maps.py [--check]")
+for name, text in generated.items():
+    (collections / name).write_text(text, encoding='utf-8', newline='\n')

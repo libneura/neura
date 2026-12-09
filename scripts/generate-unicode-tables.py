@@ -489,7 +489,7 @@ def enum_module(enum, summary, details, variants, ranges, text_lists, loose_name
         f"/// @brief {summary}",
         "///",
         *[f"/// {line}" for line in details],
-        f"/// @see [Std.Core.{enum}](https://github.com/Kayyo321/neura/wiki/Stdlib-Core-{enum})",
+        f"/// @see [Std.Core.{enum}](https://github.com/libneura/neura/wiki/Stdlib-Core-{enum})",
         '#Since("0.3.0")',
         f"export let {enum} = module (",
         f"    /// @brief {text_lists[0][2]}",

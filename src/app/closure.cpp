@@ -21,6 +21,23 @@ using namespace project;
 bool name_start(char c) { return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_'; }
 bool name_char(char c) { return name_start(c) || (c >= '0' && c <= '9'); }
 
+// The end of the byte or character literal that begins with the quote at
+// `at`, or 0 where none does: one character other than a quote, a
+// backslash or a line end, or one escape, then the closing quote, at most
+// a dozen characters on. A quote after a digit separates digits, as in
+// 1'000, and one in a template's text, as in don't, begins no literal, so
+// the text after it on its line is still read.
+std::size_t quoted_byte(const std::string& text, std::size_t at) {
+    if (text[at] != '\'' || (at > 0 && text[at - 1] >= '0' && text[at - 1] <= '9')) return 0;
+    if (at + 2 < text.size() && text[at + 1] != '\\' && text[at + 1] != '\'' && text[at + 1] != '\n' &&
+        text[at + 2] == '\'')
+        return at + 3;
+    if (at + 1 >= text.size() || text[at + 1] != '\\') return 0;
+    for (auto end = at + 3; end < text.size() && end <= at + 12 && text[end] != '\n'; ++end)
+        if (text[end] == '\'') return end + 1;
+    return 0;
+}
+
 struct Import {
     std::string module;
     Span span;
@@ -56,13 +73,10 @@ std::vector<Import> imports_of(const std::string& text, const std::string& file)
             ++i;
             while (i < text.size() && text[i] != '"' && text[i] != '\n') i += text[i] == '\\' ? 2 : 1;
             if (i < text.size()) ++i;
-        } else if (text[i] == '\'' && (i == 0 || !(text[i - 1] >= '0' && text[i - 1] <= '9'))) {
-            // A byte literal, b'"', or a character literal: one character or
-            // escape on its line, so a quote inside it opens no string. A
-            // quote after a digit separates digits, as in 1'000.
-            ++i;
-            while (i < text.size() && text[i] != '\'' && text[i] != '\n') i += text[i] == '\\' ? 2 : 1;
-            if (i < text.size() && text[i] == '\'') ++i;
+        } else if (const auto end = quoted_byte(text, i); end != 0) {
+            // A byte literal, b'"', or a character literal, so a quote
+            // inside it opens no string.
+            i = end;
         } else if (text.compare(i, 6, "import") == 0 && (i == 0 || !name_char(text[i - 1])) &&
                    (i + 6 == text.size() || !name_char(text[i + 6]))) {
             // The module path's start: after `import:`, or after `import`

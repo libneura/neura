@@ -5,7 +5,7 @@ import Std.Core.StringBuilder as string_builder;
 import Std.Text.Strings as strings;
 
 /// @brief Looks up charset names and converts between UTF-8 strings and encoded bytes.
-/// @see [Std.Text.Charsets](https://github.com/Kayyo321/neura/wiki/Stdlib-Text-Charsets)
+/// @see [Std.Text.Charsets](https://github.com/libneura/neura/wiki/Stdlib-Text-Charsets)
 .Since("0.1.0")
 export let Charsets = module (
     /// @brief Selects ASCII, Latin-1, UTF-8, or a UTF-16 or UTF-32 byte-order policy.

@@ -20,22 +20,22 @@ import Std.Crypto.Asymmetric.Rsa as rsa;
 import Std.Crypto.Pqc.SlhDsa as slh_dsa;
 
 /// @brief Signature verification for certificates, certification requests, OCSP and Certificate Transparency.
-/// @see [Std.Crypto.Pki.AlgorithmVerifier](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pki-AlgorithmVerifier)
+/// @see [Std.Crypto.Pki.AlgorithmVerifier](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Pki-AlgorithmVerifier)
 .Since("0.3.0")
 export let AlgorithmVerifier = module (
     /// @brief Dispatches by signature OID. Unknown or policy-denied algorithms give UnsupportedAlgorithm.
     /// Mismatched keys, malformed parameters and failed signature checks give Invalid.
-    /// @see [Std.Crypto.Pki.AlgorithmVerifier](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pki-AlgorithmVerifier)
+    /// @see [Std.Crypto.Pki.AlgorithmVerifier](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Pki-AlgorithmVerifier)
     .[Final, Since("0.3.0")]
     export let AlgorithmVerifier = class implements SignatureVerifier (
         /// @brief Creates a stateless verifier with the library's algorithm dispatch.
-        /// @see [Std.Crypto.Pki.AlgorithmVerifier](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pki-AlgorithmVerifier)
+        /// @see [Std.Crypto.Pki.AlgorithmVerifier](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Pki-AlgorithmVerifier)
         .Since("0.3.0")
         export let init = func {};
 
         /// @brief Checks the signature under the supplied key and signature AlgorithmIdentifier, each read again
         /// from its `der_bytes`; an encoding that does not parse is Invalid.
-        /// @see [Std.Crypto.Pki.AlgorithmVerifier](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pki-AlgorithmVerifier)
+        /// @see [Std.Crypto.Pki.AlgorithmVerifier](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Pki-AlgorithmVerifier)
         .[NoDiscard, Since("0.3.0")]
         export let verify_signature = func(algorithm: AlgorithmIdentifier, key: SubjectPublicKeyInfo,
             signed: uint8[list], signature: uint8[list]) -> SignatureCheck {
@@ -89,7 +89,7 @@ export let AlgorithmVerifier = module (
         };
 
         /// @brief The verifier's class name.
-        /// @see [Std.Crypto.Pki.AlgorithmVerifier](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pki-AlgorithmVerifier)
+        /// @see [Std.Crypto.Pki.AlgorithmVerifier](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Pki-AlgorithmVerifier)
         .Since("0.3.0")
         export override let to_string = func -> string => "AlgorithmVerifier";
     );

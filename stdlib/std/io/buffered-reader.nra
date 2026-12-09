@@ -6,7 +6,7 @@ import * from Std.Core.Result;
 ///
 /// The bound read method is itself a byte source. A read asking for at least the capacity bypasses an empty
 /// buffer. Bytes read before a failure stay consumed.
-/// @see [Std.Io.BufferedReader](https://github.com/Kayyo321/neura/wiki/Stdlib-Io-BufferedReader)
+/// @see [Std.Io.BufferedReader](https://github.com/libneura/neura/wiki/Stdlib-Io-BufferedReader)
 .Since("0.1.0")
 export let BufferedReader = module (
     /// @brief The default buffer capacity in bytes.

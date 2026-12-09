@@ -1,6 +1,6 @@
 # Neura 0.3.1 Specification
 
-Neura 0.3.1 extends the networking library and host providers introduced in 0.3.0. HTTP/3 transport, QPACK and MASQUE operations are deferred and return typed `Unsupported`. General QUIC, RPC, Realtime and Mesh remain in progress, and some cryptography providers remain subject to qualification.
+Neura 0.3.1 extends the networking library and host providers introduced in 0.3.0. HTTP/3 transport, QPACK and MASQUE operations are deferred and return typed `Unsupported`. General QUIC, gRPC, `Std.Net.Realtime` and `Std.Net.Mesh` are available within the limits listed under [Standard library completion and its exceptions](#standard-library-completion-and-its-exceptions), and some cryptography providers remain subject to qualification.
 
 The release aims to verify this memory-safety property end to end.
 
@@ -55,12 +55,12 @@ import Std.Io.Console as console;
 
 let bytes: uint8[] = [104, 105];
 
-if (let [valid, text] = string.from_utf8(bytes); valid) {
+if (let (valid, text) = string.from_utf8(bytes); valid) {
     console.println(text);
 }
 ```
 
-`string.from_utf8` returns `[bool, string]`. The condition reads `valid` from that pair, and `text` is available only when the branch that uses it is inside this `if`. An `else if` may carry its own initializer. `while` does not take one.
+`string.from_utf8` returns `(bool, string)`. The condition reads `valid` from that pair, and `text` is available only when the branch that uses it is inside this `if`. An `else if` may carry its own initializer. `while` does not take one.
 
 ## Nil conditions
 
@@ -213,7 +213,7 @@ A comparison is written for each value, `x == 0 || x == 1`, and `x != 0 && x != 
 
 ## References marked with `&`
 
-A place bound as a reference is written with `&` before it ([Primitive references](Types.md#primitive-references)): an argument for a `&T` parameter, `increment(&count)`; the initializer of a `&T` binding or field, `const alias: &int = &count;`; and a value returned from a function that returns `&T`, `return &total;` or `=> &total`. A reference already held is marked too, `increment(&alias)`, and a receiver never is. Without `&` such a place is [E0286](../diagnostics/E0286.md), which lowering reports with its fix, and `neura check --fix` writes the `&`. A plain argument that a by-value overload takes needs none, and in an overload group `&` selects the `&T` alternative. `&` stands only at the start of an argument, an initializer, a returned value or an arrow body; anywhere else it is [E0285](../diagnostics/E0285.md). A `&` before a value that is not bound as a reference is [E0293](../diagnostics/E0293.md), whose fix removes it, and one before something that is not a place, such as a call or a sum, is E0293 without a fix. A program builds the same image with the marks as without them.
+A place bound as a reference is written with `&` before it ([Primitive references](Types.md#primitive-references)): an argument for a `&T` parameter, `increment(&count)`; the initializer of a `&T` binding or field, `const alias: &int = &count;`; a value returned from a function that returns `&T`, `return &total;` or `=> &total`; and the constructor's first assignment to a `&T` field, `alias = &seed;`, which binds it, while later assignments write through it without one. A reference already held is marked too, `increment(&alias)`, and a receiver never is. Without `&` such a place is [E0286](../diagnostics/E0286.md), which lowering reports with its fix, and `neura check --fix` writes the `&`. A plain argument that a by-value overload takes needs none, a reference already held included, and in an overload group `&` selects the `&T` alternative. This changes the meaning of a program written for 0.3.0 without a diagnostic: there, a reference already held, passed to an overload group with a by-value and a `&T` alternative, bound the `&T` one; it is now read by the by-value one, and `&alias` keeps the binding. `&` stands only at the start of an argument, an initializer, a returned value, an arrow body or the right side of an assignment; anywhere else it is [E0285](../diagnostics/E0285.md). A `&` before a value that is not bound as a reference is [E0293](../diagnostics/E0293.md), whose fix removes it, and one before something that is not a place, such as a call or a sum, is E0293 without a fix; E0293 is reported only when lowering reaches the end of the program, so an error that stops it stands alone. A program builds the same image with the marks as without them.
 
 ## Strings joined with `+`
 
@@ -233,7 +233,7 @@ A tuple is written in parentheses ([Tuples](Types.md#tuples)): the type `(int32,
 
 ## Byte literals
 
-A byte is written `b'A'` ([Byte literals](CoreLanguage.md#byte-literals)), a `byte` wherever it stands; it does not widen, so an `int32` is written `b'A' as int32`. The escapes are `\n`, `\r`, `\t`, `\0`, `\\`, `\'`, `\"` and `\xHH`; a `\u` escape is [E0261](../diagnostics/E0261.md). The character literal `'A'` of 0.3.0 is retired: every one is [E0290](../diagnostics/E0290.md), reported with the file's other errors whether or not lowering reaches it. `neura check --fix` writes `b'A'` where the literal was a `byte` and `b'A' as T` where its context made it another integer type `T`, in parentheses under a prefix operator, and a program builds the same image with either spelling. A literal that lowering did not type, or that is the default of a parameter that is not a `byte`, has no fix.
+A byte is written `b'A'` ([Byte literals](CoreLanguage.md#byte-literals)), a `byte` wherever it stands; it does not widen, so an `int32` is written `b'A' as int32`. The escapes are `\n`, `\r`, `\t`, `\0`, `\\`, `\'`, `\"` and `\xHH`; a `\u` escape is [E0261](../diagnostics/E0261.md). The character literal `'A'` of 0.3.0 is retired: every one is [E0290](../diagnostics/E0290.md), reported with the file's other errors whether or not lowering reaches it. `neura check --fix` writes `b'A'` where the literal was a `byte` and `b'A' as T` where its context made it another integer type `T`, in parentheses under a prefix operator, and a program builds the same image with either spelling. A literal that lowering did not type or typed two ways, one in a statement that has another error, one that with its `-` is the least value of its type, one whose fix would nest past the syntax or lowering limit, and the default of a parameter that is not a `byte` have no fix ([E0290](../diagnostics/E0290.md)).
 
 ## `using (const ...)`
 
@@ -281,7 +281,7 @@ Neura 0.3.1 completes the first networking slice in `Std.Net.Core`, `Dns`, `Sock
 
 The software keystore and offline verification of attestation evidence are supported and are not exceptions.
 
-`Std.Net.Http` supports server body I/O, native HTTP/1.1 and HTTP/2 client exchanges, HTTP/2 frames and HPACK. See [HTTP build options and capabilities](../runtime/NVM.md#http-client-services). HTTP/3, QPACK and MASQUE transport operations return typed `Unsupported` in 0.3.1. General QUIC, RPC, Realtime and Mesh remain in progress for 0.3.1. The internal DEFLATE, zlib and gzip implementation is in place ([Stdlib 13.1](Stdlib.md#131-stdencoding)). WebSocket permessage-deflate (RFC 7692), gRPC `gzip` and `deflate` compression, and compact JWE `"zip":"DEF"` use it. `H2Client` and `H2.serve_connection` run HTTP/2 connections in Neura, with an internal stateful HPACK and the Huffman code that QPACK shares; `Std.Net.Rpc.Grpc` runs gRPC over them (`Grpc.connect`, and `GrpcServer.serve` in a module of its own), with live client, server and bidirectional streams (`GrpcChannel.open_call`, `H2.serve_streams`), whole-call deadlines from `grpc-timeout`, and a limit on the connections served at once (`ServeSettings.max_concurrent`); fourteen of grpc-go 1.84's interop cases pass in both directions, run locally ([Stdlib 11.4](Stdlib.md#114-stdnet)). A gRPC deadline bounds every wait of a call on the monotonic clock, an h2c or TLS write included, though not computation between waits. `H2.hpack_*` still use nghttp2. Health `Watch` answers UNIMPLEMENTED in 0.3.1 (planned for 0.3.2); `Check` works. A server serves the streams of one connection in turn (head-of-line blocking per connection: a second request waits for the first request's handler, and a handler waiting for its own request body holds the others; a client that needs calls side by side opens one connection per concurrent call, and the fix is planned for 0.3.2); concurrent streams across tasks wait for the TLS read/write halves.
+`Std.Net.Http` supports server body I/O, native HTTP/1.1 and HTTP/2 client exchanges, HTTP/2 frames and HPACK. See [HTTP build options and capabilities](../runtime/NVM.md#http-client-services). HTTP/3, QPACK and MASQUE transport operations return typed `Unsupported` in 0.3.1. General QUIC runs within [the limits of the pinned stack](#limited-by-the-pinned-quic-stack). In `Std.Net.Realtime`, WebSockets and server-sent events work, and what needs an HTTP/3 stream (a WebSocket over HTTP/3, WebTransport session I/O) is a stub. `Std.Net.Mesh` is described in [Stdlib 11.4](Stdlib.md#114-stdnet). The internal DEFLATE, zlib and gzip implementation is in place ([Stdlib 13.1](Stdlib.md#131-stdencoding)). WebSocket permessage-deflate (RFC 7692), gRPC `gzip` and `deflate` compression, and compact JWE `"zip":"DEF"` use it. `H2Client` and `H2.serve_connection` run HTTP/2 connections in Neura, with an internal stateful HPACK and the Huffman code that QPACK shares; `Std.Net.Rpc.Grpc` runs gRPC over them (`Grpc.connect`, and `GrpcServer.serve` in a module of its own), with live client, server and bidirectional streams (`GrpcChannel.open_call`, `H2.serve_streams`), whole-call deadlines from `grpc-timeout`, and a limit on the connections served at once (`ServeSettings.max_concurrent`); fourteen of grpc-go 1.84's interop cases pass in both directions, run locally ([Stdlib 11.4](Stdlib.md#114-stdnet)). A gRPC deadline bounds every wait of a call on the monotonic clock, an h2c or TLS write included, though not computation between waits. `H2.hpack_*` still use nghttp2. Health `Watch` answers UNIMPLEMENTED in 0.3.1 (planned for 0.3.2); `Check` works. A server serves the streams of one connection in turn (head-of-line blocking per connection: a second request waits for the first request's handler, and a handler waiting for its own request body holds the others; a client that needs calls side by side opens one connection per concurrent call, and the fix is planned for 0.3.2); concurrent streams across tasks wait for the TLS read/write halves.
 
 Direct TLS uses OpenSSL 4.1.0. Windows needs runtime verification for Winsock TLS and HTTP, guest-generation polling and the locked-memory provider. Generic secret locking protects the retained encoded representation with Linux page locking and dump exclusion or Windows `VirtualLock` with Windows Error Reporting memory exclusion. The original value and its aliases use ordinary program storage.
 
@@ -322,7 +322,7 @@ From 0.3.1 on, Windows is a supported platform in its own right, not only throug
 On Windows 10 and 11, one command in PowerShell installs Neura. It has the same copy-and-paste form as `install.sh`:
 
 ```powershell
-irm https://github.com/Kayyo321/neura/releases/latest/download/install.ps1 | iex
+irm https://github.com/libneura/neura/releases/latest/download/install.ps1 | iex
 ```
 
 `install.ps1` follows the same rules as `install.sh`:
@@ -350,7 +350,7 @@ After install, `neura update`, `neura uninstall`, the SDK/runtime split, and `ne
 
   Windows limits of 0.3.1:
   - **PostgreSQL:** the PostgreSQL provider of `Std.Data.Sql` is not built on Windows. Configuring with `NEURA_ENABLE_POSTGRES` there stops with an error, and at run time the provider reports that it is unavailable. SQLite works on Windows as elsewhere.
-  - **TLS and HTTP/2 (in progress, B7):** the server listeners' TLS adapter and HTTP/2 build on Windows from the pinned OpenSSL 4.1 and nghttp2 (`cmake/windows/server-components.cmake`). The Windows CI job that qualifies them is still to come, so until it passes they remain unverified on Windows.
+  - **TLS and HTTP/2:** the server listeners' TLS adapter and HTTP/2 build on Windows from the pinned OpenSSL 4.1 and nghttp2 (`cmake/windows/server-components.cmake`). The CI job "Build and test (Windows x86-64, TLS and HTTP/2)" runs their tests on every pull request. One check is reduced there: DTLS interoperability with OpenSSL's command-line tool is checked only as far as the handshake and the answer.
 - Native tier-3 code generation either supports the Windows x64 calling convention or declines to tier 2 on Windows. Both paths must give identical results under the runtime-identity and tier-boundary gates.
 - Apps:
   - `neura build --target web|server|desktop` and `neura run` work on Windows;

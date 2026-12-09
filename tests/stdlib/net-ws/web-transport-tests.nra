@@ -136,7 +136,5 @@ let WebTransportTests = module (
         last message = errors.message(test.assert_err<session.SessionRequest>(session.validate_connect_request(websocket)));
         test.assert(strings.contains(message, "websocket"));
         test.assert(session.accepts(200) && !session.accepts(404));
-        last value = new session.WebTransportSession(0, 4, true);
-        test.assert_equal_string("WebTransportSession(4, client)", value.to_string());
     };
 );

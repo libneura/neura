@@ -1,7 +1,7 @@
 <!-- Generated from docs/lang/Modules.md by scripts/generate-wiki.py. Edit that file, not this one. -->
 # Modules
 
-[Wiki home](https://github.com/Kayyo321/neura/wiki) · [Language overview](https://github.com/Kayyo321/neura/wiki/Overview) · [Feature status and open decisions](https://github.com/Kayyo321/neura/wiki/Status)
+[Wiki home](https://github.com/libneura/neura/wiki) · [Language overview](https://github.com/libneura/neura/wiki/Overview) · [Feature status and open decisions](https://github.com/libneura/neura/wiki/Status)
 
 A module groups related values, functions, and types under a name. Members marked `export` form its public interface; other members are internal to the module. Access an exported member with `Module.member`.
 
@@ -81,7 +81,7 @@ An import statement anywhere else, such as in a class body or a function body, i
 
 `import` and `as` are keywords. `c`, `from` and `extensions` are words only in these places: `c` directly after `import` and before `(`, `extensions` directly after `import` and before `from`, and `from` after the `*`, the `}` or `extensions` of an import. A module path segment that is a reserved word, a listed name imported bare that is one, and an alias that is one are `E0284`. `_` is an alias only after a module, an artifact or a C header: in a list it would bind nothing, and is `E0202`. The retired expression form `import:Path` is `E0275`, whose fix writes these statements.
 
-For project-local modules, the qualified-name and file layout convention is described in [Project structure](ProjectStructure). The [multi-file example](https://github.com/Kayyo321/neura/blob/main/examples/modules/multi-file/main.nra) shows a project module importing another project module.
+For project-local modules, the qualified-name and file layout convention is described in [Project structure](ProjectStructure). The [multi-file example](https://github.com/libneura/neura/blob/main/examples/modules/multi-file/main.nra) shows a project module importing another project module.
 
 ### C headers
 

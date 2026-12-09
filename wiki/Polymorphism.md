@@ -1,9 +1,9 @@
 <!-- Generated from docs/lang/Polymorphism.md by scripts/generate-wiki.py. Edit that file, not this one. -->
 # Polymorphism
 
-[Wiki home](https://github.com/Kayyo321/neura/wiki) · [Language overview](https://github.com/Kayyo321/neura/wiki/Overview) · [Feature status and open decisions](https://github.com/Kayyo321/neura/wiki/Status)
+[Wiki home](https://github.com/libneura/neura/wiki) · [Language overview](https://github.com/libneura/neura/wiki/Overview) · [Feature status and open decisions](https://github.com/libneura/neura/wiki/Status)
 
-Polymorphism lets one piece of code work with values of different types. This document develops the language design illustrated by [polymorphism.nra](https://github.com/Kayyo321/neura/blob/main/examples/types/polymorphism.nra). The frontend represents inheritance, overrides, generic types, and dynamic calls in NeuraIR. Runtime representation and dispatch behavior remain part of the execution design.
+Polymorphism lets one piece of code work with values of different types. This document develops the language design illustrated by [polymorphism.nra](https://github.com/libneura/neura/blob/main/examples/types/polymorphism.nra). The frontend represents inheritance, overrides, generic types, and dynamic calls in NeuraIR. Runtime representation and dispatch behavior remain part of the execution design.
 
 ## Subtypes and dynamic dispatch
 
@@ -13,7 +13,7 @@ An override uses `override let` or `override const` and must match the inherited
 
 A bodyless class method declares a requirement. A class with an unimplemented requirement is abstract and cannot be instantiated; a concrete subclass must implement every inherited requirement. An intermediate subclass may remain abstract. The example's `Renderable` is abstract, `Text` implements `render`, and `Alert` overrides it again. This extends the existing use of bodyless function signatures in module interfaces to classes.
 
-A class declared [`const`](CoreLanguage#closed-and-open-declarations) forbids subclasses (`E0912`), and a method declared `const` forbids overrides (`E0913`). `sealed` on a class or interface allows subclasses and implementations only inside the module that declares it, or its file for a type declared at the top of a file (`E0914`), so every subtype is known where the type is declared.
+The [`#Final` tag](Tags#final-and-sealed) on a class forbids subclasses (`E0912`), and on a method forbids overrides (`E0913`). `sealed` on a class or interface allows subclasses and implementations only inside the module that declares it, or its file for a type declared at the top of a file (`E0914`), so every subtype is known where the type is declared.
 
 <!-- example: check -->
 ```neura
@@ -22,8 +22,9 @@ let Shapes = module (
         let sides = func() -> int32;
     );
 
-    export const Square = class implements Shape (
-        export const sides = func() -> int32 {
+    .Final
+    export let Square = class implements Shape (
+        export let sides = func() -> int32 {
             return 4;
         };
     );
@@ -36,7 +37,7 @@ A generic declaration introduces type parameters in angle brackets after `func` 
 
 <!-- example: check -->
 ```neura
-const identity = func<T>(value: T) -> T {
+let identity = func<T>(value: T) -> T {
     return value;
 };
 let name: string = identity<string>("Neura");
@@ -78,11 +79,11 @@ A call of a generic function or method that writes no type arguments infers them
 
 <!-- example: check -->
 ```neura
-const identity = func<T>(value: T) -> T => value;
-const same = func<T>(a: T, b: T) -> T => b;
-const empty = func<T>() -> T[list] => new;
+let identity = func<T>(value: T) -> T => value;
+let same = func<T>(a: T, b: T) -> T => b;
+let empty = func<T>() -> T[list] => new;
 
-const use = func(big: int64) {
+let use = func(big: int64) {
     let seven = identity(7);          // T is int32, a literal's default type
     let wide = same(1, big);          // T is int64 from big; the literal takes it
     let names: string[list] = empty(); // T is string from the expected type
@@ -113,7 +114,7 @@ For constructor and destructor behavior, including cleanup through a base-typed 
 
 ## Interfaces
 
-An interface declares method signatures and can give methods default bodies. An interface extends other interfaces after its colon. A class lists implemented interfaces after `implements` and can also name one class base after its colon. A member that implements an interface's requirement is declared without `override`, which marks only the replacement of a base class's or module's member; `override` on a member that only implements a requirement is [E0591](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0591.md). An implementation is bound to the requirement it implements as an override is to its base member, written with the word or without it: a requirement declared `const` cannot be implemented ([E0913](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0913.md)), and one marked `.Deprecated` warns at each implementation.
+An interface declares method signatures and can give methods default bodies. An interface extends other interfaces after its colon. A class lists implemented interfaces after `implements` and can also name one class base after its colon. A member that implements an interface's requirement is declared without `override`, which marks only the replacement of a base class's or module's member; `override` on a member that only implements a requirement is [E0591](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0591.md). An implementation is bound to the requirement it implements as an override is to its base member, written with the word or without it: a requirement marked `.Final` cannot be implemented ([E0913](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0913.md)), and one marked `.Deprecated` warns at each implementation.
 
 <!-- example: check -->
 ```neura
@@ -129,17 +130,17 @@ let Rank = class implements Comparable<Rank> (
 );
 ```
 
-Interfaces can be used in bindings, parameters, return types, and bounds. A call on an interface reference dispatches using the receiver's concrete class. Interface requirements with identical signatures are shared. A class method with a matching signature takes precedence over interface defaults. A more specific declaration takes precedence over its ancestor, and independent inherited defaults for the same method require the class to declare that method itself, without `override` ([E0504](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0504.md)). A class must declare a method for each remaining requirement, and can leave that declaration bodyless to make the class abstract.
+Interfaces can be used in bindings, parameters, return types, and bounds. A call on an interface reference dispatches using the receiver's concrete class. Interface requirements with identical signatures are shared. A class method with a matching signature takes precedence over interface defaults. A more specific declaration takes precedence over its ancestor, and independent inherited defaults for the same method require the class to declare that method itself, without `override` ([E0504](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0504.md)). A class must declare a method for each remaining requirement, and can leave that declaration bodyless to make the class abstract.
 
 ### Interface properties
 
-*Status: proposed in [the 0.3.0 records note](https://github.com/Kayyo321/neura/blob/main/docs/design/Records030.md); implemented.*
+*Status: proposed in [the 0.3.0 records note](https://github.com/libneura/neura/blob/main/docs/design/Records030.md); implemented.*
 
-An interface member `let name: T;` followed by `| get;`, or by `| get;` and `| set;` in either order, is a property requirement. It declares no storage: it takes no initializer, its clauses have no body, and it is declared with `let` and needs `| get;` ([E0573](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0573.md)). A property of a generic interface may use the interface's type parameters.
+An interface member `let name: T;` followed by `| get;`, or by `| get;` and `| set;` in either order, is a property requirement. It declares no storage: it takes no initializer, its clauses have no body, and it is declared with `let` and needs `| get;` ([E0573](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0573.md)). A property of a generic interface may use the interface's type parameters.
 
-A class satisfies a `get` requirement with an exported instance field of the same name and exactly the same type, its own or inherited, that code outside the class may read: a field without accessors, or one with a `get` clause. It satisfies `set` with a field that outside code may write: a `let` field without accessors, or one with a `set` clause. Anything else is [E0504](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0504.md), naming the property and what is missing. Requirements of one name from several interfaces must have the same type and are joined, so the class must supply `set` when any of them asks for it. A record satisfies a requirement that needs only `get`.
+A class satisfies a `get` requirement with an exported instance field of the same name and exactly the same type, its own or inherited, that code outside the class may read: a field without accessors, or one with a `get` clause. It satisfies `set` with a field that outside code may write: a `let` field without accessors, or one with a `set` clause. Anything else is [E0504](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0504.md), naming the property and what is missing. Requirements of one name from several interfaces must have the same type and are joined, so the class must supply `set` when any of them asks for it. A record satisfies a requirement that needs only `get`.
 
-Reading `value.name` through an interface-typed receiver, or one whose type is a type parameter bounded by the interface, evaluates the receiver once and calls the getter of the receiver's class; writing calls its setter, and writing a property that has no `set` is [E0510](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0510.md). A compound assignment, `++` and `--` evaluate the receiver once, call the getter, evaluate the right operand, compute with the property's type (a checked-arithmetic trap comes before the setter), and call the setter. A property has no addressable storage, so `&value.name` is [E0524](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0524.md). A property read through the interface promises neither purity nor equal results on two reads, and a nil receiver traps as for any method call. Access through a class-typed receiver is unchanged.
+Reading `value.name` through an interface-typed receiver, or one whose type is a type parameter bounded by the interface, evaluates the receiver once and calls the getter of the receiver's class; writing calls its setter, and writing a property that has no `set` is [E0510](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0510.md). A compound assignment, `++` and `--` evaluate the receiver once, call the getter, evaluate the right operand, compute with the property's type (a checked-arithmetic trap comes before the setter), and call the setter. A property has no addressable storage, so `&value.name` is [E0524](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0524.md). A property read through the interface promises neither purity nor equal results on two reads, and a nil receiver traps as for any method call. Access through a class-typed receiver is unchanged.
 
 <!-- example: check -->
 ```neura
@@ -158,23 +159,23 @@ let Rank = class implements Named, Counter (
     export let count: int = 0;
 );
 
-const bump = func(counter: Counter) {
+let bump = func(counter: Counter) {
     counter.count += 1;
 };
-const label = func<T: Named>(value: T) -> string => value.name;
+let label = func<T: Named>(value: T) -> string => value.name;
 ```
 
 A property requirement is a pair of hidden bodyless functions of the interface, `$get_name` and `$set_name`, marked `property.requirement` ([NeuraIR format](NirFormat#symbol-attributes)). The read is a virtual call that reaches the getter of the receiver's class by the runtime's usual rule. For a field without clauses, lowering generates a hidden *adapter* that reads or stores the field, marked `accessor.of` and `generated`, in each class that implements the interface and has no method of that name; a class that implements no such interface gains no function.
 
 ### Virtual accessors
 
-*Status: proposed in [the 0.3.0 records note](https://github.com/Kayyo321/neura/blob/main/docs/design/Records030.md); implemented.*
+*Status: proposed in [the 0.3.0 records note](https://github.com/libneura/neura/blob/main/docs/design/Records030.md); implemented.*
 
 `| virtual get: body;` and `| virtual set: body;` are [accessor clauses](Types#accessors) that also establish a *slot*: the field keeps its storage and every rule of accessors, and outside access through a receiver of the declaring class or a subclass runs the most derived override of the clause. An unmarked clause keeps its static behaviour exactly. The two clauses of one field are independent.
 
-A subclass overrides with `export override let name: T;` followed by `| override get: body;`, `| override set: body;` or both. The declaration names the inherited property, declares no field, takes no initializer and repeats the property's type exactly; a clause it does not replace is inherited. Each `override` clause needs a slot of that kind in a base, virtual or already overridden, so a further subclass may override again. Errors are [E0575](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0575.md), and `virtual` together with `override`, or in an interface, is [E0574](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0574.md).
+A subclass overrides with `export override let name: T;` followed by `| override get: body;`, `| override set: body;` or both. The declaration names the inherited property, declares no field, takes no initializer and repeats the property's type exactly; a clause it does not replace is inherited. Each `override` clause needs a slot of that kind in a base, virtual or already overridden, so a further subclass may override again. Errors are [E0575](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0575.md), and `virtual` together with `override`, or in an interface, is [E0574](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0574.md).
 
-Inside an override clause of property `p`, the bare name `p` and `instance.p` call the accessor of the nearest base statically: a read calls its getter and a store its setter ([E0510](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0510.md) or [E0515](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0515.md) when the base has none). They never reach the storage, which stays private to the declaring class, and they never dispatch, so the override below does not call itself. In a setter override, `value` is the incoming value. Everywhere else in the subclass the inherited name dispatches, as an outside access does. A virtual accessor satisfies an [interface property](#interface-properties), and interface dispatch reaches the most derived override.
+Inside an override clause of property `p`, the bare name `p` and `instance.p` call the accessor of the nearest base statically: a read calls its getter and a store its setter ([E0510](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0510.md) or [E0515](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0515.md) when the base has none). They never reach the storage, which stays private to the declaring class, and they never dispatch, so the override below does not call itself. In a setter override, `value` is the incoming value. Everywhere else in the subclass the inherited name dispatches, as an outside access does. A virtual accessor satisfies an [interface property](#interface-properties), and interface dispatch reaches the most derived override.
 
 <!-- example: check -->
 ```neura
@@ -186,34 +187,36 @@ let Circle = class : Shape (
     export override let label: string;
         | override get: "circle of " + label;
 );
-const describe = func(shape: Shape) -> string => shape.label;
+let describe = func(shape: Shape) -> string => shape.label;
 ```
 
 A slot's accessor is the field's hidden method with the attribute `accessor.virtual`; an override is a hidden method of the same name in the subclass, linked to the method it overrides and to the inherited field by `accessor.of`. No field is added to any layout. Since the runtime calls a method only by dispatch, each slot and override also has a hidden *twin* with the same body under a name that only its class declares, which is what an override clause calls for the base's accessor.
 
 ### Static interface requirements
 
-*Status: proposed in [the 0.3.0 records note](https://github.com/Kayyo321/neura/blob/main/docs/design/Records030.md); implemented for classes. Primitive conformance through the standard library's companions is listed in [Status](Status).*
+*Status: proposed in [the 0.3.0 records note](https://github.com/libneura/neura/blob/main/docs/design/Records030.md); implemented for classes. Primitive conformance through the standard library's companions is listed in [Status](Status).*
 
-A static function without a body in an interface is a *static requirement*. Unlike other static members, it may use the interface's type parameters. It is not generic, not variadic, not an overload group and has no parameter default ([E0576](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0576.md)); elsewhere a static function still needs a body ([E0501](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0501.md)).
+A static function without a body in an interface is a *static requirement*. Unlike other static members, it may use the interface's type parameters. It is not generic, not variadic, not an overload group and has no parameter default ([E0576](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0576.md)); elsewhere a static function still needs a body ([E0501](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0501.md)).
 
-A class that lists the interface after `implements`, directly or through an interface that extends it, must itself declare an exported static function of that name with exactly the requirement's parameter types and result type after substituting the interface's type arguments, and parameter names that agree; otherwise [E0504](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0504.md). An inherited static function does not implement it, and a subclass inherits its base's conformance. A generic class cannot implement a requirement that mentions its own type parameters, since its static members cannot use them.
+A class that lists the interface after `implements`, directly or through an interface that extends it, must itself declare an exported static function of that name with exactly the requirement's parameter types and result type after substituting the interface's type arguments, and parameter names that agree; otherwise [E0504](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0504.md). An inherited static function does not implement it, and a subclass inherits its base's conformance. A generic class cannot implement a requirement that mentions its own type parameters, since its static members cannot use them.
 
-Inside a generic body, `T.name(arguments)` calls the requirement `name` of the bounds of the type parameter `T`. A name that no bound requires is [E0305](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0305.md); one that two bounds require with different signatures is [E0577](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0577.md), and with equal signatures it is one requirement. Arguments are evaluated in written order, named ones included. A requirement is called only through a type parameter or through an implementing class's own name; `Additive<int>.zero()`, `value.zero()` on an interface-typed value, and `T.zero` without a call are E0576. A local named like the type parameter hides it.
+Inside a generic body, `T.name(arguments)` calls the requirement `name` of the bounds of the type parameter `T`. A name that no bound requires is [E0305](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0305.md); one that two bounds require with different signatures is [E0577](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0577.md), and with equal signatures it is one requirement. Arguments are evaluated in written order, named ones included. A requirement is called only through a type parameter or through an implementing class's own name; `Additive<int>.zero()`, `value.zero()` on an interface-typed value, and `T.zero` without a call are E0576. A local named like the type parameter hides it.
 
 <!-- example: check -->
 ```neura
 let Additive = interface<T> (
-    static const zero = func() -> T;
-    static const add = func(left: T, right: T) -> T;
+    static let zero = func() -> T;
+    static let add = func(left: T, right: T) -> T;
 );
 
-let Money = class (export cents: int64) implements Additive<Money> (
-    export static const zero = func() -> Money => new Money(0);
-    export static const add = func(left: Money, right: Money) -> Money => new Money(left.cents + right.cents);
+let Money = class implements Additive<Money> (
+    export last cents: int64;
+    export let init = func(cents: int64) => set;
+    export static let zero = func() -> Money => new Money(0);
+    export static let add = func(left: Money, right: Money) -> Money => new Money(left.cents + right.cents);
 );
 
-const sum = func<T: Additive<T>>(items: T[]) -> T {
+let sum = func<T: Additive<T>>(items: T[]) -> T {
     let total = T.zero();
     for (let item in items) {
         total = T.add(total, item);

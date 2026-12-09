@@ -1,6 +1,6 @@
 /// @brief A mutable box. Closures capture locals by value, so a callback that needs to count or accumulate
 /// captures a Cell and updates its value.
-/// @see [Std.Core.Cell](https://github.com/Kayyo321/neura/wiki/Stdlib-Core-Cell)
+/// @see [Std.Core.Cell](https://github.com/libneura/neura/wiki/Stdlib-Core-Cell)
 .Since("0.1.0")
 export let Cell = module (
     /// @brief A mutable slot shared by holders of the same Cell reference.

@@ -29,7 +29,7 @@ import Std.Text.Strings as strings;
 ///   normalized forms.
 /// - When removing dot segments leaves a path that starts with `//` and there is no authority, `/.` is put
 ///   in front so that the result still parses to the same components.
-/// @see [Std.Net.Core.Uri](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Core-Uri)
+/// @see [Std.Net.Core.Uri](https://github.com/libneura/neura/wiki/Stdlib-Net-Core-Uri)
 .Since("0.3.0")
 export let Uri = module (
     /// @brief Restricts construction of Uri values to this module.

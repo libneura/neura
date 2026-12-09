@@ -2,7 +2,7 @@
 
 [Standard library index](Stdlib) · [Standard library specification](Stdlib-Design) · [Language status](Status)
 
-Import this module as `Std.Time.Instant`. Its [source](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/instant.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
+Import this module as `Std.Time.Instant`. Its [source](https://github.com/libneura/neura/blob/main/stdlib/std/time/instant.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
 
 ## API and shared contracts
 
@@ -17,39 +17,39 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Instant** · [`export const Instant = class implements Comparable<Instant>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/instant.nra#L22)
-  An immutable point on the UTC timeline, normalized to whole seconds and a nonnegative fraction. Tagged `.NoDiscard`, `.Immutable`, `.ThreadSafe`.
-- **Instant.Instant** · [`export last epoch_seconds: int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/instant.nra#L24)
+- **Instant** · [`export let Instant = class implements Comparable<Instant>`](https://github.com/libneura/neura/blob/main/stdlib/std/time/instant.nra#L22)
+  An immutable point on the UTC timeline, normalized to whole seconds and a nonnegative fraction. Tagged `.Final`, `.NoDiscard`, `.Immutable`, `.ThreadSafe`.
+- **Instant.Instant** · [`export last epoch_seconds: int64`](https://github.com/libneura/neura/blob/main/stdlib/std/time/instant.nra#L24)
   The whole-second offset from the Unix epoch.
-- **Instant.Instant** · [`export last nanos: int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/instant.nra#L26)
+- **Instant.Instant** · [`export last nanos: int`](https://github.com/libneura/neura/blob/main/stdlib/std/time/instant.nra#L26)
   The nanosecond fraction within the epoch second: 0 through 999,999,999.
-- **Instant.Instant** · [`export const init = func(epoch_seconds: int64, nanos: int)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/instant.nra#L29)
+- **Instant.Instant** · [`export let init = func(epoch_seconds: int64, nanos: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/time/instant.nra#L29)
   Stores whole seconds and an already-normalized nanosecond adjustment.
-- **Instant.Instant** · [`export const to_epoch_millis = func -> int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/instant.nra#L36)
+- **Instant.Instant** · [`export let to_epoch_millis = func -> int64`](https://github.com/libneura/neura/blob/main/stdlib/std/time/instant.nra#L36)
   Milliseconds since the epoch, rounded toward negative infinity. Tagged `.Pure`.
-- **Instant.Instant** · [`export const plus = func(span: duration.Duration) -> Instant`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/instant.nra#L47)
+- **Instant.Instant** · [`export let plus = func(span: duration.Duration) -> Instant`](https://github.com/libneura/neura/blob/main/stdlib/std/time/instant.nra#L47)
   Adds a duration and normalizes the nanosecond fraction, borrowing or carrying as needed. Tagged `.Pure`.
-- **Instant.Instant** · [`export const minus = func(span: duration.Duration) -> Instant`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/instant.nra#L59)
+- **Instant.Instant** · [`export let minus = func(span: duration.Duration) -> Instant`](https://github.com/libneura/neura/blob/main/stdlib/std/time/instant.nra#L59)
   Subtracts a duration without negating it first, then normalizes the fraction. Tagged `.Pure`.
-- **Instant.Instant** · [`export const duration_since = func(other: Instant) -> duration.Duration`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/instant.nra#L71)
+- **Instant.Instant** · [`export let duration_since = func(other: Instant) -> duration.Duration`](https://github.com/libneura/neura/blob/main/stdlib/std/time/instant.nra#L71)
   This instant minus `other`. Traps (reason 1) when the difference does not fit a Duration. Tagged `.Pure`.
-- **Instant.Instant** · [`export const to_local = func(offset: zone_offset.ZoneOffset) -> local_date_time.LocalDateTime`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/instant.nra#L89)
+- **Instant.Instant** · [`export let to_local = func(offset: zone_offset.ZoneOffset) -> local_date_time.LocalDateTime`](https://github.com/libneura/neura/blob/main/stdlib/std/time/instant.nra#L89)
   Traps with "invalid argument: date out of range" when the local date is outside years -999,999 through 999,999. Tagged `.Pure`.
-- **Instant.Instant** · [`export const compare_to = func(other: Instant) -> Ordering`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/instant.nra#L99)
+- **Instant.Instant** · [`export let compare_to = func(other: Instant) -> Ordering`](https://github.com/libneura/neura/blob/main/stdlib/std/time/instant.nra#L99)
   Orders instants by epoch second and then by nanosecond adjustment. Tagged `.Pure`.
-- **Instant.Instant** · [`export override const equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/instant.nra#L111)
+- **Instant.Instant** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/time/instant.nra#L111)
   Tests equality of epoch seconds and nanosecond adjustments. Reading the argument can run its class hook.
-- **Instant.Instant** · [`export override const hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/instant.nra#L120)
+- **Instant.Instant** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/time/instant.nra#L120)
   Combines the hashes of the seconds and nanosecond adjustment. Tagged `.Pure`.
-- **Instant.Instant** · [`export override const to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/instant.nra#L128)
+- **Instant.Instant** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/time/instant.nra#L128)
   YYYY-MM-DDTHH:MM:SS, a fraction of 3, 6, or 9 digits (the shortest that is exact) when the nanoseconds are not zero, then Z. Years outside 0000 through 9999 have a sign and at least four digits; every int64 second count has a text. Tagged `.Pure`.
-- **Instant** · [`export const Epoch: Instant = new Instant(0, 0)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/instant.nra#L137)
+- **Instant** · [`export const Epoch: Instant = new Instant(0, 0)`](https://github.com/libneura/neura/blob/main/stdlib/std/time/instant.nra#L137)
   The Unix epoch, 1970-01-01T00:00:00Z.
-- **Instant** · [`export let of_epoch_seconds = func(seconds: int64, nanos: int) -> Instant`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/instant.nra#L142)
+- **Instant** · [`export let of_epoch_seconds = func(seconds: int64, nanos: int) -> Instant`](https://github.com/libneura/neura/blob/main/stdlib/std/time/instant.nra#L142)
   `nanos` may be any int: whole seconds in it move into the seconds, and a negative remainder borrows one. Tagged `.Pure`, `.ThreadSafe`.
-- **Instant** · [`export let of_epoch_millis = func(millis: int64) -> Instant`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/instant.nra#L150)
+- **Instant** · [`export let of_epoch_millis = func(millis: int64) -> Instant`](https://github.com/libneura/neura/blob/main/stdlib/std/time/instant.nra#L150)
   Converts a signed millisecond count into normalized epoch seconds and nanoseconds. Tagged `.Pure`, `.ThreadSafe`.
-- **Instant** · [`export let parse = func(text: string) -> result.Result<Instant>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/instant.nra#L161)
+- **Instant** · [`export let parse = func(text: string) -> result.Result<Instant>`](https://github.com/libneura/neura/blob/main/stdlib/std/time/instant.nra#L161)
   The to_string form with a fraction of one through nine digits, and Z or a numeric offset (+HH:MM or -HH:MM, at most 18:00) after the time. Years are -999,999 through 999,999. Errors are those of LocalDate.parse and LocalTime.parse for the date and time, then those of ZoneOffset.parse for the offset. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
 <!-- END SOURCE API -->
 
@@ -132,7 +132,7 @@ The value types are `#Immutable` classes with `compare_to`, `equals`, `hash_code
 - `LocalDateTime`: a `LocalDate` and a `LocalTime`, the read-only fields `date` and `time`. `plus(Duration)` carries into the date. `at_offset(offset) → Instant`. Text form: the date, `T`, the time.
 - `ZoneOffset`: total seconds from -64,800 through 64,800, the read-only field `total_seconds`. The constant `Utc`, `of_hours_minutes`, text form `Z` or `±HH:MM`.
 
-A read-only field is an exported `last` field (an `is_running` with a get-only [accessor](Types#accessors)): code outside the class reads it as `date.year` and cannot assign it. The value classes are `const`, and `#NoDiscard`, so a call whose result is dropped, such as `instant.plus(span);`, warns ([Tags](Tags)).
+A read-only field is an exported `last` field (an `is_running` with a get-only [accessor](Types#accessors)): code outside the class reads it as `date.year` and cannot assign it. The value classes are `#Final`, and `#NoDiscard`, so a call whose result is dropped, such as `instant.plus(span);`, warns ([Tags](Tags)).
 
 There is no time zone database, no named zones, and no daylight-saving rules. Conversions between instants and local times take an explicit `ZoneOffset`. The ISO forms above are the only text forms.
 
@@ -149,4 +149,4 @@ There is no time zone database, no named zones, and no daylight-saving rules. Co
 
 ### Task safety
 
-A function that a spawned task calls must be task-safe ([Concurrency, section 5.2](https://github.com/Kayyo321/neura/blob/main/docs/lang/Concurrency.md#52-task-safe-calls)). Every function of this module is. The constant `Epoch` is an object, and a constant that is an object is module state a spawned task may not read; a task writes `of_epoch_seconds(0, 0)`. [Task safety of the library](StandardLibrary#task-safety) lists every exception, and `neura check --task-safety` reports the answer for any function.
+A function that a spawned task calls must be task-safe ([Concurrency, section 5.2](https://github.com/libneura/neura/blob/main/docs/lang/Concurrency.md#52-task-safe-calls)). Every function of this module is. The constant `Epoch` is an object, and a constant that is an object is module state a spawned task may not read; a task writes `of_epoch_seconds(0, 0)`. [Task safety of the library](StandardLibrary#task-safety) lists every exception, and `neura check --task-safety` reports the answer for any function.

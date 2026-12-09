@@ -1,11 +1,11 @@
 <!-- Generated from docs/apps/WebApp.md by scripts/generate-wiki.py. Edit that file, not this one. -->
 # Your first Neura web app
 
-[Wiki home](https://github.com/Kayyo321/neura/wiki) · [Language overview](https://github.com/Kayyo321/neura/wiki/Overview) · [Feature status and open decisions](https://github.com/Kayyo321/neura/wiki/Status)
+[Wiki home](https://github.com/libneura/neura/wiki) · [Language overview](https://github.com/libneura/neura/wiki/Overview) · [Feature status and open decisions](https://github.com/libneura/neura/wiki/Status)
 
-This walkthrough builds a page whose user interface is written in Neura, bundles it as static files, and serves it. The page has a heading and a counter component, styled by a stylesheet; a click renders the counter alone. Everything here runs in Neura 0.3.0 as it is on this branch, and [the browser check](https://github.com/Kayyo321/neura/blob/main/tests/apps/web/app-check.py) runs the same machinery in headless Chromium and Firefox. [State and components](StateAndComponents) explains the library, [HTML factories](HtmlFactories) the templates, and [Stylesheets](Stylesheets) the `css` forms.
+This walkthrough builds a page whose user interface is written in Neura, bundles it as static files, and serves it. The page has a heading and a counter component, styled by a stylesheet; a click renders the counter alone. Everything here runs in Neura 0.3.0 as it is on this branch, and [the browser check](https://github.com/libneura/neura/blob/main/tests/apps/web/app-check.py) runs the same machinery in headless Chromium and Firefox. [State and components](StateAndComponents) explains the library, [HTML factories](HtmlFactories) the templates, and [Stylesheets](Stylesheets) the `css` forms.
 
-*Interim:* until the project tools exist ([Projects](https://github.com/Kayyo321/neura/blob/main/docs/design/Projects030.md)), the bundle is assembled by `scripts/build-web-bundle.py` rather than by `neura build` of a `web` target, and the browser runtime is built from source with the pinned Emscripten.
+*Interim:* until the project tools exist ([Projects](https://github.com/libneura/neura/blob/main/docs/design/Projects030.md)), the bundle is assembled by `scripts/build-web-bundle.py` rather than by `neura build` of a `web` target, and the browser runtime is built from source with the pinned Emscripten.
 
 ## 1. Build the compiler and the browser runtime
 
@@ -21,7 +21,7 @@ The browser runtime needs the Emscripten SDK pinned in `packaging/components.loc
 
 ## 2. Write the application
 
-Save this as `app.nra`. It is [`examples/apps/web-counter/app.nra`](https://github.com/Kayyo321/neura/blob/main/examples/apps/web-counter/app.nra).
+Save this as `app.nra`. It is [`examples/apps/web-counter/app.nra`](https://github.com/libneura/neura/blob/main/examples/apps/web-counter/app.nra).
 
 <!-- example: check -->
 ```neura
@@ -113,7 +113,7 @@ The bundle uses hash routing by default: a router keeps its path in the fragment
 
 ## 5. Call a Neura backend
 
-A page asks a server for data with `Std.Net.Http.Fetch` ([HTTP fetch](Providers#http-fetch)). [`examples/apps/web-backend/app.nra`](https://github.com/Kayyo321/neura/blob/main/examples/apps/web-backend/app.nra) is a page that asks the server image `examples/server/hello-server.nra` for a greeting (`GET /api/hello?name=Ada`) and sends it a message to echo (`POST /api/echo`). Each call runs as a command of [`Std.Ui.Commands`](StateAndComponents#commands), so the page keeps taking input while it waits; the status line shows `Waiting for the server`, then the server's answer or the failure. The work of the command is one `send`:
+A page asks a server for data with `Std.Net.Http.Fetch` ([HTTP fetch](Providers#http-fetch)). [`examples/apps/web-backend/app.nra`](https://github.com/libneura/neura/blob/main/examples/apps/web-backend/app.nra) is a page that asks the server image `examples/server/hello-server.nra` for a greeting (`GET /api/hello?name=Ada`) and sends it a message to echo (`POST /api/echo`). Each call runs as a command of [`Std.Ui.Commands`](StateAndComponents#commands), so the page keeps taking input while it waits; the status line shows `Waiting for the server`, then the server's answer or the failure. The work of the command is one `send`:
 
 ```text
 let request = http.request(call.method, call.path);
@@ -143,6 +143,6 @@ Serve both under one origin: a reverse proxy serves `dist/` and passes every pat
 
 ## Going further
 
-[`tests/apps/web/app/app.nra`](https://github.com/Kayyo321/neura/blob/main/tests/apps/web/app/app.nra) is a larger page checked in the browsers: a keyed `@for` list that adds, removes and reverses items over a `ui.State<FrozenList<string>>`, a text input bound both ways with `prop:value` and `on:input`, and a button that closes the root from a handler. Its check confirms after each step that only the component that changed renders and commits, that reordered items keep their elements, and that typing keeps the input's focus and selection.
+[`tests/apps/web/app/app.nra`](https://github.com/libneura/neura/blob/main/tests/apps/web/app/app.nra) is a larger page checked in the browsers: a keyed `@for` list that adds, removes and reverses items over a `ui.State<FrozenList<string>>`, a text input bound both ways with `prop:value` and `on:input`, and a button that closes the root from a handler. Its check confirms after each step that only the component that changed renders and commits, that reordered items keep their elements, and that typing keeps the input's focus and selection.
 
-Not in 0.3.0 yet: contracts, `neura build` of a `web` target (`scripts/build-web-bundle.py` stands in), and the render-effect check `E1010` for the render function of a `ui.component` (templates have it). [The design note](https://github.com/Kayyo321/neura/blob/main/docs/design/Components030.md) lists what remains.
+Not in 0.3.0 yet: contracts, `neura build` of a `web` target (`scripts/build-web-bundle.py` stands in), and the render-effect check `E1010` for the render function of a `ui.component` (templates have it). [The design note](https://github.com/libneura/neura/blob/main/docs/design/Components030.md) lists what remains.

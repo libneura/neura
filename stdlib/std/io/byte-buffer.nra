@@ -4,7 +4,7 @@ import * from Std.Core.Result;
 import * from Std.Core.Unit;
 
 /// @brief An in-memory byte accumulator (Stdlib.md section 11.1). Its bound write method is a byte sink.
-/// @see [Std.Io.ByteBuffer](https://github.com/Kayyo321/neura/wiki/Stdlib-Io-ByteBuffer)
+/// @see [Std.Io.ByteBuffer](https://github.com/libneura/neura/wiki/Stdlib-Io-ByteBuffer)
 .Since("0.1.0")
 export let ByteBuffer = module (
     /// @brief A growable in-memory byte sink that can create independent readers.

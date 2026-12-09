@@ -8,7 +8,7 @@ import * from Std.Net.Service;
 /// filter to a service with `bind` to get a service again, compose two filters with `compose`, and run a list
 /// of simple filters in order with `FilterChain`. Retries, hedging, circuit breaking, rate limiting, tracing,
 /// and shadowing in `Std.Net.Resilience` and `Std.Net.Mesh` are filters.
-/// @see [Std.Net.Filter](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Filter)
+/// @see [Std.Net.Filter](https://github.com/libneura/neura/wiki/Stdlib-Net-Filter)
 .Since("0.3.0")
 export let Filter = module (
     /// @brief Middleware that handles a `Req` with the help of a `Service<In, Out>`.

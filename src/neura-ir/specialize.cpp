@@ -74,9 +74,9 @@ std::string type_text(const IrType& type) {
     if ((type.kind == TypeKind::Array || type.kind == TypeKind::List) && type.arguments.size() == 1)
         return type_text(type.arguments.front()) + (type.kind == TypeKind::Array ? "[]" : "[list]");
     if (type.kind == TypeKind::Tuple) {
-        std::string text = "[";
+        std::string text = "(";
         for (std::size_t i = 0; i < type.arguments.size(); ++i) text += (i ? ", " : "") + type_text(type.arguments[i]);
-        return text + "]";
+        return text + (type.arguments.size() == 1 ? ",)" : ")");
     }
     if (type.arguments.empty()) return type.name;
     std::string text = type.name + "<";
@@ -521,9 +521,14 @@ private:
             const auto found = context.substitution->find(original.symbol);
             return found == context.substitution->end() ? original : found->second;
         }
-        IrType result = original;
-        for (auto& argument : result.arguments) {
-            argument = type(argument, context, where);
+        // Built from the substituted arguments, not from a copy of
+        // `original` whose arguments are then replaced: that copy took time
+        // in the size of the whole type at each level, so a type nested d
+        // deep cost d squared, and a nested literal's d nodes d cubed.
+        IrType result{original.kind, original.name, original.symbol, {}};
+        result.arguments.reserve(original.arguments.size());
+        for (const auto& argument : original.arguments) {
+            result.arguments.push_back(type(argument, context, where));
         }
         if (is_function_value(result) && std::ranges::all_of(result.arguments, concrete)) {
             return callable_type(result, where);

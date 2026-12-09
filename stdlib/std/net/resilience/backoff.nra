@@ -15,7 +15,7 @@ import Std.Random.Random as randoms;
 ///
 /// Each `delay` call with `Full` or `Equal` draws exactly one value from the generator, so a seeded generator gives
 /// the same delays on every run.
-/// @see [Std.Net.Resilience.Backoff](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Resilience-Backoff)
+/// @see [Std.Net.Resilience.Backoff](https://github.com/libneura/neura/wiki/Stdlib-Net-Resilience-Backoff)
 .Since("0.3.0")
 export let Backoff = module (
     /// @brief How the delay is spread below its ceiling.

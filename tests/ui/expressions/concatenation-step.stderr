@@ -5,7 +5,7 @@ error[E0262]: a '..=' statement takes no step
   |            ^^^ '..=' as a statement
   |                    - a step is written here
   |
-  = note: as a statement, 'place ..= text;' appends text to a string; in an expression, 'start ..= stop : step' is an inclusive range
+  = note: '..=' makes an inclusive range, 'start ..= stop : step'; text is appended with 'place += text;'
   = help: to make a stepped range, use it as a value: 'let r = start ..= stop : step;'
 
 For more information about this error, try `neura explain E0262`.

@@ -4,7 +4,7 @@ import Std.Core.String as strings;
 /// @brief A deterministic 128-bit type fingerprint (docs/design/Reflect030.md, The descriptor model): the first
 /// 16 bytes of SHA-256 of a type's identity string (`kind:qualified-name@declaring-file`). It is the same for the
 /// same declaration in every build and every program. It is an identifier, not a security boundary.
-/// @see [Std.Reflect.Core.TypeId](https://github.com/Kayyo321/neura/wiki/Stdlib-Reflect-Core-TypeId)
+/// @see [Std.Reflect.Core.TypeId](https://github.com/libneura/neura/wiki/Stdlib-Reflect-Core-TypeId)
 .Since("0.3.0")
 export let TypeId = module (
     /// @brief The fingerprint as two 64-bit halves, most significant first. As a record it compares, hashes and

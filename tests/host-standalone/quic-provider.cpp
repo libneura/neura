@@ -467,6 +467,21 @@ int main(int argc, char** argv) {
             assert(arrived.success && as_int64(arrived.value.elements.at(0)) == as_int64(good_stream.value));
             std::cout << "PASS a good client is accepted while a stalled client is still in its handshake\n";
 
+            // A stream number is resolved inside the connection it is given with: a stream that is live on the
+            // good client is refused on `again`, which has opened one stream only, and the connection is found.
+            const auto own_stream = f.now("open_stream", {number(good_client), scalar(1)});
+            assert(own_stream.success);
+            const auto own = as_int64(own_stream.value);
+            assert(own != as_int64(good_stream.value));
+            expect_code(f.take(f.start("stream_write", {number(again), number(own), text("z"), scalar(0),
+                                                        number(2 * seconds)})),
+                        host_error::invalid_input, "a write on another connection's stream");
+            expect_code(f.take(f.start("stream_read", {number(again), number(own), int32_value(1), number(0)})),
+                        host_error::invalid_input, "a read of another connection's stream");
+            assert(f.take(f.start("stream_write", {number(good_client), number(own), text("z"), scalar(0),
+                                                   number(10 * seconds)})).success);
+            std::cout << "PASS a stream number is looked up in the connection it is given with\n";
+
             // Closing the endpoint while one of its connections is closing and
             // an accept is pending: the closing connection
             // keeps the shared socket until it ends, the accept is refused.

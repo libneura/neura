@@ -8,7 +8,7 @@ import * from Std.Core.Result;
 /// so no controller of this library drives a connection's sending, and BBRv3 is still an IETF Internet-Draft
 /// (draft-ietf-ccwg-bbr) with no stable published specification to implement and test against. Use `NewReno`,
 /// which the stack runs, or `Cubic` and `Ledbat` as state machines.
-/// @see [Std.Net.Quic.Bbr](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Quic-Bbr)
+/// @see [Std.Net.Quic.Bbr](https://github.com/libneura/neura/wiki/Stdlib-Net-Quic-Bbr)
 .Since("0.3.0")
 export let Bbr = module (
     /// @brief A BBRv3 controller for a path with this maximum datagram size: always `Err` with

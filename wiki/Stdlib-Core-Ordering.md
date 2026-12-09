@@ -2,7 +2,7 @@
 
 [Standard library index](Stdlib) · [Standard library specification](Stdlib-Design) · [Language status](Status)
 
-Import this module as `Std.Core.Ordering`. Its [source](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/ordering.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
+Import this module as `Std.Core.Ordering`. Its [source](https://github.com/libneura/neura/blob/main/stdlib/std/core/ordering.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
 
 ## API and shared contracts
 
@@ -17,19 +17,19 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Ordering** · [`export const Ordering = enum (Less, Equal, Greater)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/ordering.nra#L8)
+- **Ordering** · [`export let Ordering = enum (Less, Equal, Greater)`](https://github.com/libneura/neura/blob/main/stdlib/std/core/ordering.nra#L8)
   The three outcomes of comparing a left operand to a right operand. Since 0.1.0.
-- **Ordering** · [`export let reverse = func(o: Ordering) -> Ordering`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/ordering.nra#L12)
+- **Ordering** · [`export let reverse = func(o: Ordering) -> Ordering`](https://github.com/libneura/neura/blob/main/stdlib/std/core/ordering.nra#L12)
   Swaps Less and Greater while preserving Equal. Tagged `.Pure`, `.ThreadSafe`.
-- **Ordering** · [`export let then = func(first: Ordering, second: Ordering) -> Ordering`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/ordering.nra#L21)
+- **Ordering** · [`export let then = func(first: Ordering, second: Ordering) -> Ordering`](https://github.com/libneura/neura/blob/main/stdlib/std/core/ordering.nra#L21)
   `first` unless it is Equal, for comparing by several keys. Tagged `.Pure`, `.ThreadSafe`.
-- **Ordering** · [`export let is_less = func(o: Ordering) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/ordering.nra#L26)
+- **Ordering** · [`export let is_less = func(o: Ordering) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/ordering.nra#L26)
   Tests whether the left operand precedes the right. Tagged `.Pure`, `.ThreadSafe`.
-- **Ordering** · [`export let is_at_most = func(o: Ordering) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/ordering.nra#L30)
+- **Ordering** · [`export let is_at_most = func(o: Ordering) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/ordering.nra#L30)
   Tests whether the left operand precedes or equals the right. Tagged `.Pure`, `.ThreadSafe`.
-- **Ordering** · [`export let is_greater = func(o: Ordering) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/ordering.nra#L34)
+- **Ordering** · [`export let is_greater = func(o: Ordering) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/ordering.nra#L34)
   Tests whether the left operand follows the right. Tagged `.Pure`, `.ThreadSafe`.
-- **Ordering** · [`export let is_at_least = func(o: Ordering) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/ordering.nra#L38)
+- **Ordering** · [`export let is_at_least = func(o: Ordering) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/ordering.nra#L38)
   Tests whether the left operand follows or equals the right. Tagged `.Pure`, `.ThreadSafe`.
 <!-- END SOURCE API -->
 

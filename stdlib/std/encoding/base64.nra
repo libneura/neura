@@ -25,7 +25,7 @@ import * from Std.Core.Result;
 /// The built-in kernels neura.encoding.base64_encode and base64_decode compute every variant
 /// (docs/runtime/Kernels.md). The Neura implementation they replaced is the oracle of
 /// tests/stdlib/base64/kernel-oracle.nra.
-/// @see [Std.Encoding.Base64](https://github.com/Kayyo321/neura/wiki/Stdlib-Encoding-Base64)
+/// @see [Std.Encoding.Base64](https://github.com/libneura/neura/wiki/Stdlib-Encoding-Base64)
 .Since("0.1.0")
 export let Base64 = module (
     /// @brief Encodes bytes with the standard alphabet and padding.

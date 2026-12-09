@@ -1,8 +1,8 @@
 # Maintaining the GitHub wiki
 
-The [published wiki](https://github.com/Kayyo321/neura/wiki) is a separate Git repository from Neura. Its publication sources are the Markdown files in [`wiki/`](../wiki/), which are reviewed and versioned with the project. The separate wiki repository has its own commit history; pushing the project branch does not update it.
+The [published wiki](https://github.com/libneura/neura/wiki) is a separate Git repository from Neura. Its publication sources are the Markdown files in [`wiki/`](../wiki/), which are reviewed and versioned with the project. The separate wiki repository has its own commit history; pushing the project branch does not update it.
 
-The language and project specifications in `docs/` define the behavior and are the only place to edit them. Most wiki pages are generated from those documents by [`scripts/generate-wiki.py`](../scripts/generate-wiki.py): each starts with a comment naming its source, carries the wiki's navigation header under the title, and has its links rewritten for the wiki. A link to a docs page that has a wiki page becomes a bare wiki link (`Status#anchor`), and a link to any other file or directory of the repository becomes a `https://github.com/Kayyo321/neura/blob/main/...` (or `tree/main`) URL. Same-page and external links, code spans, and fenced blocks are unchanged. Never edit a generated page: the next run overwrites the edit, and `--check` fails until it is reverted.
+The language and project specifications in `docs/` define the behavior and are the only place to edit them. Most wiki pages are generated from those documents by [`scripts/generate-wiki.py`](../scripts/generate-wiki.py): each starts with a comment naming its source, carries the wiki's navigation header under the title, and has its links rewritten for the wiki. A link to a docs page that has a wiki page becomes a bare wiki link (`Status#anchor`), and a link to any other file or directory of the repository becomes a `https://github.com/libneura/neura/blob/main/...` (or `tree/main`) URL. Same-page and external links, code spans, and fenced blocks are unchanged. Never edit a generated page: the next run overwrites the edit, and `--check` fails until it is reverted.
 
 The script holds two tables. `GENERATED` maps each docs page to its wiki page; `docs/lang/Stdlib.md` is published as `Stdlib-Design`, and the index of diagnostic codes, `docs/diagnostics/README.md`, as `Diagnostics`. `REPOSITORY_ONLY` lists the pages that have no wiki page: this one, the website's pages, and the design notes under `docs/design/`. The explain page of each diagnostic code, `docs/diagnostics/<CODE>.md`, has none either (`REPOSITORY_ONLY_PATTERNS`): the website publishes each one and `neura explain` prints it, and the wiki's `Diagnostics` index links to the pages in the repository. A comment before a docs page's title, such as the notice that `scripts/gen-kernels.py` writes at the top of `docs/runtime/Kernels.md`, is replaced by the wiki page's own. `HAND_WRITTEN` lists the wiki pages that are written by hand: `Home.md`, `_Sidebar.md`, `Neurons-and-Circuits.md`, and the `Stdlib.md` index. The `Stdlib-<Area>-<Module>.md` module pages, with one more level for each subdirectory of the area (`stdlib/std/net/core/uri.nra` is `Stdlib-Net-Core-Uri.md`), are also written by hand, and `scripts/update-stdlib-wiki-api.py` refreshes their marked declaration blocks. There is no automatic publication to the separate wiki repository: maintainers must publish the generated sources deliberately, as below.
 
@@ -32,7 +32,7 @@ Clone the latest wiki and inspect its history and its differences from the check
 
 ```sh
 wiki_workspace="$(mktemp -d)"
-git clone https://github.com/Kayyo321/neura.wiki.git "$wiki_workspace/wiki"
+git clone https://github.com/libneura/neura.wiki.git "$wiki_workspace/wiki"
 git -C "$wiki_workspace/wiki" log -5 --oneline
 diff -ru --exclude=.git wiki "$wiki_workspace/wiki"
 ```

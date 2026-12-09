@@ -2,7 +2,7 @@
 
 [Standard library index](Stdlib) · [Standard library specification](Stdlib-Design) · [Language status](Status)
 
-Import this module as `Std.Time.ZoneOffset`. Its [source](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/zone-offset.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
+Import this module as `Std.Time.ZoneOffset`. Its [source](https://github.com/libneura/neura/blob/main/stdlib/std/time/zone-offset.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
 
 ## API and shared contracts
 
@@ -17,25 +17,25 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **ZoneOffset** · [`export const ZoneOffset = class implements Comparable<ZoneOffset>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/zone-offset.nra#L14)
-  An immutable fixed offset from UTC with whole-minute resolution. Tagged `.NoDiscard`, `.Immutable`, `.ThreadSafe`.
-- **ZoneOffset.ZoneOffset** · [`export last total_seconds: int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/zone-offset.nra#L16)
+- **ZoneOffset** · [`export let ZoneOffset = class implements Comparable<ZoneOffset>`](https://github.com/libneura/neura/blob/main/stdlib/std/time/zone-offset.nra#L14)
+  An immutable fixed offset from UTC with whole-minute resolution. Tagged `.Final`, `.NoDiscard`, `.Immutable`, `.ThreadSafe`.
+- **ZoneOffset.ZoneOffset** · [`export last total_seconds: int`](https://github.com/libneura/neura/blob/main/stdlib/std/time/zone-offset.nra#L16)
   The signed offset in seconds east of UTC: -64,800 through 64,800, a multiple of 60.
-- **ZoneOffset.ZoneOffset** · [`export const init = func(total: int)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/zone-offset.nra#L19)
+- **ZoneOffset.ZoneOffset** · [`export let init = func(total: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/time/zone-offset.nra#L19)
   Stores the supplied offset in seconds.
-- **ZoneOffset.ZoneOffset** · [`export const compare_to = func(other: ZoneOffset) -> Ordering`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/zone-offset.nra#L25)
+- **ZoneOffset.ZoneOffset** · [`export let compare_to = func(other: ZoneOffset) -> Ordering`](https://github.com/libneura/neura/blob/main/stdlib/std/time/zone-offset.nra#L25)
   By total seconds, west before east. Tagged `.Pure`.
-- **ZoneOffset.ZoneOffset** · [`export override const equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/zone-offset.nra#L34)
+- **ZoneOffset.ZoneOffset** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/time/zone-offset.nra#L34)
   Tests equality of offsets in seconds. Reading the argument can run its class hook.
-- **ZoneOffset.ZoneOffset** · [`export override const hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/zone-offset.nra#L43)
+- **ZoneOffset.ZoneOffset** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/time/zone-offset.nra#L43)
   Hashes the offset in seconds. Tagged `.Pure`.
-- **ZoneOffset.ZoneOffset** · [`export override const to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/zone-offset.nra#L47)
+- **ZoneOffset.ZoneOffset** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/time/zone-offset.nra#L47)
   Z for zero; otherwise +HH:MM or -HH:MM. Tagged `.Pure`.
-- **ZoneOffset** · [`export const Utc: ZoneOffset = new ZoneOffset(0)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/zone-offset.nra#L51)
+- **ZoneOffset** · [`export const Utc: ZoneOffset = new ZoneOffset(0)`](https://github.com/libneura/neura/blob/main/stdlib/std/time/zone-offset.nra#L51)
   The zero offset from UTC.
-- **ZoneOffset** · [`export let of_hours_minutes = func(hours: int, minutes: int) -> ZoneOffset`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/zone-offset.nra#L56)
+- **ZoneOffset** · [`export let of_hours_minutes = func(hours: int, minutes: int) -> ZoneOffset`](https://github.com/libneura/neura/blob/main/stdlib/std/time/zone-offset.nra#L56)
   Hours -18 through 18 and minutes -59 through 59 with the same sign (either may be zero), at most 18:00 from zero. Anything else traps with "invalid argument: invalid zone offset". Tagged `.Pure`, `.ThreadSafe`.
-- **ZoneOffset** · [`export let parse = func(text: string) -> result.Result<ZoneOffset>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/zone-offset.nra#L73)
+- **ZoneOffset** · [`export let parse = func(text: string) -> result.Result<ZoneOffset>`](https://github.com/libneura/neura/blob/main/stdlib/std/time/zone-offset.nra#L73)
   Z, or a sign and HH:MM no further than 18:00 from zero. -00:00 and +00:00 are Utc. Errors: Empty; InvalidCharacter or UnexpectedEnd at the first byte that does not fit; OutOfRange at an hour above 18 or a minute above 59, or at the sign when the total exceeds 18:00. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
 <!-- END SOURCE API -->
 
@@ -71,7 +71,7 @@ The value types are `#Immutable` classes with `compare_to`, `equals`, `hash_code
 - `LocalDateTime`: a `LocalDate` and a `LocalTime`, the read-only fields `date` and `time`. `plus(Duration)` carries into the date. `at_offset(offset) → Instant`. Text form: the date, `T`, the time.
 - `ZoneOffset`: total seconds from -64,800 through 64,800, the read-only field `total_seconds`. The constant `Utc`, `of_hours_minutes`, text form `Z` or `±HH:MM`.
 
-A read-only field is an exported `last` field (an `is_running` with a get-only [accessor](Types#accessors)): code outside the class reads it as `date.year` and cannot assign it. The value classes are `const`, and `#NoDiscard`, so a call whose result is dropped, such as `instant.plus(span);`, warns ([Tags](Tags)).
+A read-only field is an exported `last` field (an `is_running` with a get-only [accessor](Types#accessors)): code outside the class reads it as `date.year` and cannot assign it. The value classes are `#Final`, and `#NoDiscard`, so a call whose result is dropped, such as `instant.plus(span);`, warns ([Tags](Tags)).
 
 There is no time zone database, no named zones, and no daylight-saving rules. Conversions between instants and local times take an explicit `ZoneOffset`. The ISO forms above are the only text forms.
 
@@ -88,4 +88,4 @@ There is no time zone database, no named zones, and no daylight-saving rules. Co
 
 ### Task safety
 
-A function that a spawned task calls must be task-safe ([Concurrency, section 5.2](https://github.com/Kayyo321/neura/blob/main/docs/lang/Concurrency.md#52-task-safe-calls)). Every function of this module is. The constant `Utc` is an object, and a constant that is an object is module state a spawned task may not read; a task writes `of_hours_minutes(0, 0)`. [Task safety of the library](StandardLibrary#task-safety) lists every exception, and `neura check --task-safety` reports the answer for any function.
+A function that a spawned task calls must be task-safe ([Concurrency, section 5.2](https://github.com/libneura/neura/blob/main/docs/lang/Concurrency.md#52-task-safe-calls)). Every function of this module is. The constant `Utc` is an object, and a constant that is an object is module state a spawned task may not read; a task writes `of_hours_minutes(0, 0)`. [Task safety of the library](StandardLibrary#task-safety) lists every exception, and `neura check --task-safety` reports the answer for any function.

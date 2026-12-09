@@ -1,15 +1,15 @@
 <!-- Generated from docs/Benchmarks.md by scripts/generate-wiki.py. Edit that file, not this one. -->
 # Wall-clock benchmarks
 
-[Wiki home](https://github.com/Kayyo321/neura/wiki) · [Language overview](https://github.com/Kayyo321/neura/wiki/Overview) · [Feature status and open decisions](https://github.com/Kayyo321/neura/wiki/Status)
+[Wiki home](https://github.com/libneura/neura/wiki) · [Language overview](https://github.com/libneura/neura/wiki/Overview) · [Feature status and open decisions](https://github.com/libneura/neura/wiki/Status)
 
 This page describes how Neura measures the wall-clock speed of compiled programs and how it compares them with Java. It records the method only. Results belong to a dated run on a stated machine; they are not kept here.
 
-The deterministic cost baseline is separate. `tests/benchmarks` records NVM steps, peak heap cells, neuron count, and image bytes, and the `benchmarks` test fails when one of them grows ([CONTRIBUTING.md](https://github.com/Kayyo321/neura/blob/main/CONTRIBUTING.md)). Those figures are the same on every machine. Wall-clock time is not, so these benchmarks are a measurement tool, not a test.
+The deterministic cost baseline is separate. `tests/benchmarks` records NVM steps, peak heap cells, neuron count, and image bytes, and the `benchmarks` test fails when one of them grows ([CONTRIBUTING.md](https://github.com/libneura/neura/blob/main/CONTRIBUTING.md)). Those figures are the same on every machine. Wall-clock time is not, so these benchmarks are a measurement tool, not a test.
 
 ## Programs
 
-[`tests/bench-wall/`](https://github.com/Kayyo321/neura/tree/main/tests/bench-wall) holds seventeen programs. Each is in `neura/<name>.nra` and has a Java counterpart in `java/<Name>.java`:
+[`tests/bench-wall/`](https://github.com/libneura/neura/tree/main/tests/bench-wall) holds seventeen programs. Each is in `neura/<name>.nra` and has a Java counterpart in `java/<Name>.java`:
 
 | Program | Work |
 | --- | --- |
@@ -45,7 +45,7 @@ Each Neura program's first line names three sizes, `// sizes: quick <n> full <n>
 
 ## Measuring
 
-[`scripts/bench-wall.py`](https://github.com/Kayyo321/neura/blob/main/scripts/bench-wall.py) runs the set:
+[`scripts/bench-wall.py`](https://github.com/libneura/neura/blob/main/scripts/bench-wall.py) runs the set:
 
 ```sh
 python3 scripts/bench-wall.py --quick            # quick sizes, 5 runs each
@@ -103,7 +103,7 @@ Native code pays off where most steps run in regions of integer loops: collatz (
 
 ## Held-out startup and execution phases
 
-The ten entries in the [held-out manifest](https://github.com/Kayyo321/neura/blob/main/tests/bench-wall/held-out.json) retain the original startup budget. The seven library suites start `neura test` from source, and the three program rows start `neura run --runtime=off` from an ordinary `neura build` image. The phased driver checks that these program bytes also match the companion build. The release wall and CPU geomeans require all ten. `--only` supports partial runs. `--include-extensions` additionally reads the [extension manifest](https://github.com/Kayyo321/neura/blob/main/tests/bench-wall/held-out-extensions.json) and gives each selected extension an individual report. The phased driver stages the original fixtures from the manifest's recorded Git revision, checks every source digest, and retains their relative paths. Extension sources and twins are checked against their own digests.
+The ten entries in the [held-out manifest](https://github.com/libneura/neura/blob/main/tests/bench-wall/held-out.json) retain the original startup budget. The seven library suites start `neura test` from source, and the three program rows start `neura run --runtime=off` from an ordinary `neura build` image. The phased driver checks that these program bytes also match the companion build. The release wall and CPU geomeans require all ten. `--only` supports partial runs. `--include-extensions` additionally reads the [extension manifest](https://github.com/libneura/neura/blob/main/tests/bench-wall/held-out-extensions.json) and gives each selected extension an individual report. The phased driver stages the original fixtures from the manifest's recorded Git revision, checks every source digest, and retains their relative paths. Extension sources and twins are checked against their own digests.
 
 ### Prepare the SDKs
 
@@ -120,7 +120,7 @@ Use one prefix per SDK. The staged driver checks the companion's SDK version and
 
 ### Collect a comparison
 
-Run the [held-out driver](https://github.com/Kayyo321/neura/blob/main/scripts/bench-held-out.py) with the JDK and .NET SDK for the selected managed twins. They use Java Serial GC and .NET workstation GC with concurrent collection disabled. Their full workload returns the expected rendered bytes, which are compared outside the timer. Their process CPU clocks include runtime compilation and collection threads. The driver records the actual runtime and driver digests.
+Run the [held-out driver](https://github.com/libneura/neura/blob/main/scripts/bench-held-out.py) with the JDK and .NET SDK for the selected managed twins. They use Java Serial GC and .NET workstation GC with concurrent collection disabled. Their full workload returns the expected rendered bytes, which are compared outside the timer. Their process CPU clocks include runtime compilation and collection threads. The driver records the actual runtime and driver digests.
 
 ```sh
 taskset -c 7 python3 scripts/bench-held-out.py \

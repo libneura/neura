@@ -2,7 +2,7 @@
 
 [Standard library index](Stdlib) · [Standard library specification](Stdlib-Design) · [Language status](Status)
 
-Import this module as `Std.Crypto.KeyEncapsulation`. Its [source](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/key-encapsulation.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
+Import this module as `Std.Crypto.KeyEncapsulation`. Its [source](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/key-encapsulation.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
 
 ## API and shared contracts
 
@@ -17,17 +17,17 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **KeyEncapsulation** · [`export const Encapsulation = class<SharedSecret, Ciphertext>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/key-encapsulation.nra#L11)
-  The result of `encapsulate`: the shared secret to keep and the ciphertext to send. Since 0.3.0.
-- **KeyEncapsulation.Encapsulation** · [`export last shared_secret: SharedSecret`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/key-encapsulation.nra#L13)
+- **KeyEncapsulation** · [`export let Encapsulation = class<SharedSecret, Ciphertext>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/key-encapsulation.nra#L11)
+  The result of `encapsulate`: the shared secret to keep and the ciphertext to send. Tagged `.Final`. Since 0.3.0.
+- **KeyEncapsulation.Encapsulation** · [`export last shared_secret: SharedSecret`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/key-encapsulation.nra#L13)
   The shared secret.
-- **KeyEncapsulation.Encapsulation** · [`export last ciphertext: Ciphertext`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/key-encapsulation.nra#L15)
+- **KeyEncapsulation.Encapsulation** · [`export last ciphertext: Ciphertext`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/key-encapsulation.nra#L15)
   The ciphertext for the holder of the private key.
-- **KeyEncapsulation.Encapsulation** · [`export const init = func(secret: SharedSecret, encapsulated: Ciphertext)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/key-encapsulation.nra#L18)
+- **KeyEncapsulation.Encapsulation** · [`export let init = func(secret: SharedSecret, encapsulated: Ciphertext)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/key-encapsulation.nra#L18)
   Stores both parts.
-- **KeyEncapsulation.Encapsulation** · [`export override const to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/key-encapsulation.nra#L24)
+- **KeyEncapsulation.Encapsulation** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/key-encapsulation.nra#L24)
   A fixed text: the shared secret is never printed.
-- **KeyEncapsulation** · [`export let KeyEncapsulation = interface<PubKey, PrivKey, SharedSecret, Ciphertext>:CryptographicPrimitive<Ciphertext>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/key-encapsulation.nra#L30)
+- **KeyEncapsulation** · [`export let KeyEncapsulation = interface<PubKey, PrivKey, SharedSecret, Ciphertext>:CryptographicPrimitive<Ciphertext>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/key-encapsulation.nra#L30)
   Establishes a shared secret for the holder of a key pair, classically or post-quantum. The primitive is named by `Ciphertext`. Since 0.3.0.
 <!-- END SOURCE API -->
 

@@ -5,7 +5,7 @@
 #                   --version VERSION --triple TRIPLE --examples DIR
 #                   [--previous FILE] [--require-previous]
 #                   [--bridge FILE]... [--require-bridge]
-#                   [--size-reference FILE] [--server-components]
+#                   [--size-reference-name NAME --size-reference-bytes N] [--server-components]
 #
 #   --archive          the legacy archive neura-<version>-<triple>.tar.gz
 #   --sdk-archive      neura-sdk-<version>-<triple>.tar.gz
@@ -22,12 +22,13 @@
 #                      neura update, then neura update --migrate-install
 #                      (docs/design/Lifecycle030.md, "The 0.2 bridge")
 #   --require-bridge   fail when a bridge check does not run
-#   --size-reference   the archive the size budget is measured against
-#                      (rc.3's of this target): the SDK and legacy archives may
-#                      be at most the target's growth larger (165% on x86_64
-#                      Linux, 200% on aarch64 Linux, 295% on aarch64 macOS,
-#                      265% on x86_64 macOS; another triple fails), and the
-#                      runtime archive must be smaller than the SDK archive
+#   --size-reference-name, --size-reference-bytes
+#                      the SDK archive of the previous published release for
+#                      this target, as its release metadata gives them
+#                      (packaging/previous-sdk-size.sh): the SDK and legacy
+#                      archives may be at most 10% larger, and the runtime
+#                      archive must be smaller than the SDK archive. Check 14
+#                      fails when either option is missing
 #   --server-components the archives are built with the server components
 #                      (TLS, HTTP/2, PostgreSQL): their licence texts must be
 #                      in share/doc/neura/third-party, and the installed
@@ -55,7 +56,8 @@ previous=""
 require_previous=0
 bridges=""
 require_bridge=0
-size_reference=""
+size_reference_name=""
+size_reference_bytes=""
 server_components=0
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -69,7 +71,8 @@ while [ $# -gt 0 ]; do
         --require-previous) require_previous=1; shift ;;
         --bridge) bridges="$bridges $(cd "$(dirname "$2")" && pwd)/$(basename "$2")"; shift 2 ;;
         --require-bridge) require_bridge=1; shift ;;
-        --size-reference) size_reference=$2; shift 2 ;;
+        --size-reference-name) size_reference_name=$2; shift 2 ;;
+        --size-reference-bytes) size_reference_bytes=$2; shift 2 ;;
         --server-components) server_components=1; shift ;;
         *) echo "qualify.sh: unknown argument: $1" >&2; exit 2 ;;
     esac
@@ -88,9 +91,6 @@ runtime_archive=$(absolute "$runtime_archive")
 examples=$(cd "$examples" && pwd)
 if [ -n "$previous" ]; then
     previous=$(absolute "$previous")
-fi
-if [ -n "$size_reference" ]; then
-    size_reference=$(absolute "$size_reference")
 fi
 # The tools of each component (docs/design/Products030.md), as
 # src/cli/tool_registry.cpp lists them.
@@ -455,25 +455,23 @@ legacy_size=$(size_of "$archive")
 echo "size: $(basename "$sdk_archive") $sdk_size bytes; $(basename "$runtime_archive") $runtime_size bytes; $(basename "$archive") $legacy_size bytes"
 reason=""
 [ "$runtime_size" -lt "$sdk_size" ] || reason="the runtime archive is not smaller than the SDK archive;"
-# The growth each target's SDK and legacy archives may have over the
-# reference, in percent (docs/ReleaseProcess.md, check 14; the 0.3.0 budget
-# in docs/design/Release030.md). A target without a budget fails.
-case "$triple" in
-    x86_64-linux-gnu) growth=165 ;;
-    aarch64-linux-gnu) growth=200 ;;
-    aarch64-apple-darwin) growth=295 ;;
-    x86_64-apple-darwin) growth=265 ;;
-    *) growth="" ;;
+# Every target's SDK and legacy archives may be at most 10% larger than the previous published release's SDK
+# archive for the target (docs/ReleaseProcess.md, check 14). The reference is the release's own metadata, so
+# without it the check fails rather than passes.
+growth=10
+case "$size_reference_bytes" in
+    "" | *[!0-9]* | 0*) reason="$reason the size reference is missing or not a positive number of bytes (--size-reference-name and --size-reference-bytes, from packaging/previous-sdk-size.sh);" ;;
+    *)
+        if [ -z "$size_reference_name" ]; then
+            reason="$reason the size reference has no name;"
+        else
+            limit=$((size_reference_bytes + size_reference_bytes * growth / 100))
+            echo "size: the reference $size_reference_name is $size_reference_bytes bytes; $triple may grow $growth%; the limit is $limit"
+            [ "$sdk_size" -le "$limit" ] || reason="$reason the SDK archive is more than $growth% larger than the reference;"
+            [ "$legacy_size" -le "$limit" ] || reason="$reason the legacy archive is more than $growth% larger than the reference;"
+        fi
+        ;;
 esac
-if [ -n "$size_reference" ] && [ -z "$growth" ]; then
-    reason="$reason no size budget is set for $triple;"
-elif [ -n "$size_reference" ]; then
-    reference=$(size_of "$size_reference")
-    limit=$((reference + reference * growth / 100))
-    echo "size: the reference $(basename "$size_reference") is $reference bytes; $triple may grow $growth%; the limit is $limit"
-    [ "$sdk_size" -le "$limit" ] || reason="$reason the SDK archive is more than $growth% larger than the reference;"
-    [ "$legacy_size" -le "$limit" ] || reason="$reason the legacy archive is more than $growth% larger than the reference;"
-fi
 if [ -z "$reason" ]; then
     pass 14 "archive sizes"
 else

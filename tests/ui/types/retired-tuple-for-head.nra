@@ -1,0 +1,11 @@
+// A tuple type in square brackets in the head of a three-part `for` is
+// retired (E0276) and reported once: the parser reads the head as a
+// for-each first and reads it again when it is not one.
+let count = func() -> int32 {
+    let total = 0;
+    for (let t: [int32, int32] = (0, 0); t[0] < 3; t = (t[0] + 1, 0)) {
+        total += 1;
+    }
+    for (const u: [bool] = (true,); false;) { }
+    return total;
+};

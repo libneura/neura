@@ -5,7 +5,7 @@ import Std.Reflect.Internal.Model as model;
 /// @brief Tags as runtime attributes (docs/design/Reflect030.md, The packages). Every tag written on a type,
 /// field, variant, method or parameter is kept in the type's descriptor with its arguments as written. The
 /// builtin tags `#SerialName`, `#Skip` and `#Sensitive` are the ones `Std.Reflect.Codec` reads.
-/// @see [Std.Reflect.Attribute.Attributes](https://github.com/Kayyo321/neura/wiki/Stdlib-Reflect-Attribute-Attributes)
+/// @see [Std.Reflect.Attribute.Attributes](https://github.com/libneura/neura/wiki/Stdlib-Reflect-Attribute-Attributes)
 .Since("0.3.0")
 export let Attributes = module (
     /// @brief A tag and its arguments.

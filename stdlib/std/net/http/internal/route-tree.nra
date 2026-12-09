@@ -5,7 +5,7 @@
 /// with its method and an index into the router's route list. Lookup walks the segments depth first, trying the
 /// literal child before the parameter child and backtracking, so a literal segment beats a parameter at every
 /// depth and matching is exact on segment count.
-/// @see [Std.Net.Http](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Http)
+/// @see [Std.Net.Http](https://github.com/libneura/neura/wiki/Stdlib-Net-Http)
 .Since("0.3.0")
 export let RouteTree = module (
     /// @brief One node: the routes ending here and the children below.

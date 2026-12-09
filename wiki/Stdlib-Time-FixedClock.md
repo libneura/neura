@@ -2,7 +2,7 @@
 
 [Standard library index](Stdlib) · [Standard library specification](Stdlib-Design) · [Language status](Status)
 
-Import this module as `Std.Time.FixedClock`. Its [source](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/fixed-clock.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
+Import this module as `Std.Time.FixedClock`. Its [source](https://github.com/libneura/neura/blob/main/stdlib/std/time/fixed-clock.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
 
 ## API and shared contracts
 
@@ -17,23 +17,23 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **FixedClock** · [`export let FixedClock = class implements Clock`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/fixed-clock.nra#L14)
+- **FixedClock** · [`export let FixedClock = class implements Clock`](https://github.com/libneura/neura/blob/main/stdlib/std/time/fixed-clock.nra#L14)
   A manually controlled clock with independent wall and monotonic readings. Tagged `.NotThreadSafe`.
-- **FixedClock.FixedClock** · [`export let init = func(start: instant.Instant)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/fixed-clock.nra#L21)
+- **FixedClock.FixedClock** · [`export let init = func(start: instant.Instant)`](https://github.com/libneura/neura/blob/main/stdlib/std/time/fixed-clock.nra#L21)
   Starts at the supplied instant with a zero monotonic reading.
-- **FixedClock.FixedClock** · [`export let now = func -> result.Result<instant.Instant>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/fixed-clock.nra#L27)
+- **FixedClock.FixedClock** · [`export let now = func -> result.Result<instant.Instant>`](https://github.com/libneura/neura/blob/main/stdlib/std/time/fixed-clock.nra#L27)
   Returns the current simulated wall-clock reading. Tagged `.NoDiscard`, `.Pure`.
-- **FixedClock.FixedClock** · [`export let monotonic = func -> result.Result<Duration>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/fixed-clock.nra#L31)
+- **FixedClock.FixedClock** · [`export let monotonic = func -> result.Result<Duration>`](https://github.com/libneura/neura/blob/main/stdlib/std/time/fixed-clock.nra#L31)
   Starts at zero and grows only with advance and sleep, so set never moves it. Tagged `.NoDiscard`, `.Pure`.
-- **FixedClock.FixedClock** · [`export let sleep = func(span: Duration) -> result.Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/fixed-clock.nra#L35)
+- **FixedClock.FixedClock** · [`export let sleep = func(span: Duration) -> result.Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/time/fixed-clock.nra#L35)
   Advances by a positive duration and returns at once; a zero or negative duration does nothing.
-- **FixedClock.FixedClock** · [`export let set = func(moment: instant.Instant)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/fixed-clock.nra#L43)
+- **FixedClock.FixedClock** · [`export let set = func(moment: instant.Instant)`](https://github.com/libneura/neura/blob/main/stdlib/std/time/fixed-clock.nra#L43)
   Replaces the instant; the monotonic reading does not change.
-- **FixedClock.FixedClock** · [`export let advance = func(span: Duration)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/fixed-clock.nra#L49)
+- **FixedClock.FixedClock** · [`export let advance = func(span: Duration)`](https://github.com/libneura/neura/blob/main/stdlib/std/time/fixed-clock.nra#L49)
   Moves the instant and the monotonic reading forward. A negative duration traps with "invalid argument: negative duration", since the monotonic reading never decreases.
-- **FixedClock.FixedClock** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/fixed-clock.nra#L58)
+- **FixedClock.FixedClock** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/time/fixed-clock.nra#L58)
   Names the clock and its current reading.
-- **FixedClock** · [`export let of = func(start: instant.Instant) -> FixedClock`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/fixed-clock.nra#L63)
+- **FixedClock** · [`export let of = func(start: instant.Instant) -> FixedClock`](https://github.com/libneura/neura/blob/main/stdlib/std/time/fixed-clock.nra#L63)
   Creates a clock starting at the supplied instant. Tagged `.Pure`, `.ThreadSafe`.
 <!-- END SOURCE API -->
 
@@ -86,4 +86,4 @@ There is no time zone database, no named zones, and no daylight-saving rules. Co
 
 ### Task safety
 
-A function that a spawned task calls must be task-safe ([Concurrency, section 5.2](https://github.com/Kayyo321/neura/blob/main/docs/lang/Concurrency.md#52-task-safe-calls)). `of` and every member are task-safe. A `FixedClock` is an object and not transferable, so a task creates its own and cannot be given one. [Task safety of the library](StandardLibrary#task-safety) lists every exception, and `neura check --task-safety` reports the answer for any function.
+A function that a spawned task calls must be task-safe ([Concurrency, section 5.2](https://github.com/libneura/neura/blob/main/docs/lang/Concurrency.md#52-task-safe-calls)). `of` and every member are task-safe. A `FixedClock` is an object and not transferable, so a task creates its own and cannot be given one. [Task safety of the library](StandardLibrary#task-safety) lists every exception, and `neura check --task-safety` reports the answer for any function.

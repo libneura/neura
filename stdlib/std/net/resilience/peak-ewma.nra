@@ -21,7 +21,7 @@ import * from Std.Core.Unit;
 /// latency at the current time, so an idle estimate decays toward zero with time constant `tau`, and the cost is
 /// `rtt * (pending + 1)`. `pick` draws two distinct endpoints as `PowerOfTwoChoices` does and takes the one with the
 /// lower cost; a tie goes to the first draw. One endpoint is picked without drawing.
-/// @see [Std.Net.Resilience.PeakEwma](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Resilience-PeakEwma)
+/// @see [Std.Net.Resilience.PeakEwma](https://github.com/libneura/neura/wiki/Stdlib-Net-Resilience-PeakEwma)
 .Since("0.3.0")
 export let PeakEwma = module (
     /// @brief P2C over Peak EWMA cost.

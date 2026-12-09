@@ -19,9 +19,9 @@ import Std.Net.Rpc.Status as statuses;
 /// `Std.Net.Rpc.ProtoWire`; `register` installs `Check` and `Watch` on a `GrpcServer`. The `Watch` RPC answers a typed
 /// UNIMPLEMENTED (`WatchUnavailable`): a server serves a connection's calls one at a time, so a watch would hold the
 /// connection's other calls for as long as it runs; a client polls `Check` instead ([Stdlib
-/// 11.4](https://github.com/Kayyo321/neura/wiki/Stdlib-Design#114-stdnet) lists the limit). In process, watchers are
+/// 11.4](https://github.com/libneura/neura/wiki/Stdlib-Design#114-stdnet) lists the limit). In process, watchers are
 /// callbacks.
-/// @see [Std.Net.Rpc.Health](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Rpc-Health)
+/// @see [Std.Net.Rpc.Health](https://github.com/libneura/neura/wiki/Stdlib-Net-Rpc-Health)
 .Since("0.3.0")
 export let Health = module (
     /// @brief The service name of the protocol.

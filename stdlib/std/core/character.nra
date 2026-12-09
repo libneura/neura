@@ -20,7 +20,7 @@ import Std.Core.Internal.UnicodeNameLookup as unicode_names;
 /// the simple one-to-one mapping of UnicodeData.txt; to_upper_string and to_lower_string give the full
 /// mappings that String.to_upper_case and to_lower_case use, which can expand a character, such as U+00DF to
 /// "SS".
-/// @see [Std.Core.Character](https://github.com/Kayyo321/neura/wiki/Stdlib-Core-Character)
+/// @see [Std.Core.Character](https://github.com/libneura/neura/wiki/Stdlib-Core-Character)
 .Since("0.3.0")
 export let Character = module (
     /// @brief The smallest code point, U+0000.

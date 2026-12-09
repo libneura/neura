@@ -3,7 +3,7 @@ import Std.Collections.List as list;
 /// @brief Helpers for built-in lists (Stdlib.md section 9.11) and the comparison of
 /// list collections of different classes (section 9.10). An index outside a
 /// list is the language's bounds trap.
-/// @see [Std.Collections.Lists](https://github.com/Kayyo321/neura/wiki/Stdlib-Collections-Lists)
+/// @see [Std.Collections.Lists](https://github.com/libneura/neura/wiki/Stdlib-Collections-Lists)
 .Since("0.1.0")
 export let Lists = module (
     /// @brief A new list with the same elements.

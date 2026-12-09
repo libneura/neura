@@ -7,7 +7,7 @@ import * from Std.Collections.Queue;
 /// @brief Binary min-heaps that dequeue a least element under the supplied comparator.
 /// Equal-priority elements have no FIFO guarantee. The comparator must leave the queue structure
 /// unchanged. Structural changes during a comparison trap. Equality and hashing use identity.
-/// @see [Std.Collections.PriorityQueue](https://github.com/Kayyo321/neura/wiki/Stdlib-Collections-PriorityQueue)
+/// @see [Std.Collections.PriorityQueue](https://github.com/libneura/neura/wiki/Stdlib-Collections-PriorityQueue)
 .Since("0.1.0")
 export let PriorityQueue = module (
     /// @brief A min-heap that exposes the least element according to its comparator.

@@ -19,7 +19,7 @@ import * from Std.Core.Unit;
 /// host's `neura.net.unix.datagram`.
 /// After close every operation except close fails with Closed. Windows has no Unix-domain datagram sockets (its
 /// `AF_UNIX` implements streams only), so there `bind` and `unbound` fail with Unsupported for every address.
-/// @see [Std.Net.Socket.UnixDatagram](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Socket-UnixDatagram)
+/// @see [Std.Net.Socket.UnixDatagram](https://github.com/libneura/neura/wiki/Stdlib-Net-Socket-UnixDatagram)
 .Since("0.3.0")
 export let UnixDatagram = module (
     /// @brief One Unix-domain datagram socket.

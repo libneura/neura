@@ -3,7 +3,7 @@ import Std.Core.Optional as optional;
 
 /// @brief A read-only association of keys to values (HashMap, TreeMap, IntMap,
 /// StringMap, OrdinalMap, ImmutableMap). Iteration yields [K, V] entries.
-/// @see [Std.Collections.Map](https://github.com/Kayyo321/neura/wiki/Stdlib-Collections-Map)
+/// @see [Std.Collections.Map](https://github.com/libneura/neura/wiki/Stdlib-Collections-Map)
 .Since("0.1.0")
 export let Map = module (
     /// @brief Read-only associations that iterate as `[key, value]` tuples.

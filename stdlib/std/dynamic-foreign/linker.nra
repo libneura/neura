@@ -14,7 +14,7 @@ import Std.Text.Strings as strings;
 /// @brief Links native functions for calls from Neura (ForeignInterop.md), the counterpart of Java's Linker.
 ///
 /// There is one linker, for the runner's platform C ABI. Needs the native capability.
-/// @see [Std.DynamicForeign.Linker](https://github.com/Kayyo321/neura/wiki/Stdlib-DynamicForeign-Linker)
+/// @see [Std.DynamicForeign.Linker](https://github.com/libneura/neura/wiki/Stdlib-DynamicForeign-Linker)
 .Since("0.1.0")
 export let Linker = module (
     /// @brief The platform's C calling convention.

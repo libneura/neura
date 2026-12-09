@@ -28,7 +28,7 @@
 /// dead entries, whose tombstones stay in the index. Rule 1 therefore also
 /// compacts when live entries plus tombstones fill E slots, so at least half
 /// of the index is always Empty and every probe terminates.
-/// @see [Standard library design](https://github.com/Kayyo321/neura/wiki/Stdlib-Design#96-hash-collections)
+/// @see [Standard library design](https://github.com/libneura/neura/wiki/Stdlib-Design#96-hash-collections)
 export let HashCore = module (
     /// @brief An index slot that ends a lookup probe.
     export const Empty: int = -1;

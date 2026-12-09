@@ -17,7 +17,7 @@ import * from Std.Net.Service;
 /// when `sample_new` is set; this is the "restart" the spec recommends and it drops any `tracestate`. The span id
 /// is drawn from the injected `Std.Random.Random`, so tests are deterministic; use `Random.from_entropy()` in
 /// production. The filter records the context it sent last, for the application's own spans and logs.
-/// @see [Std.Net.Mesh.TracePropagationFilter](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Mesh-TracePropagationFilter)
+/// @see [Std.Net.Mesh.TracePropagationFilter](https://github.com/libneura/neura/wiki/Stdlib-Net-Mesh-TracePropagationFilter)
 .Since("0.3.0")
 export let TracePropagationFilter = module (
     /// @brief Propagates the trace context of each request to the next service.

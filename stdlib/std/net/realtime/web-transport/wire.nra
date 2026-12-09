@@ -15,7 +15,7 @@ import Std.Encoding.Utf8 as utf8;
 /// message of at most 1024 bytes (draft section 6); and the mapping of 32-bit application error codes into the
 /// WT_APPLICATION_ERROR range (draft section 4.4). The draft is not final; its codepoints may change. Failures
 /// are Parse errors at the offending offset.
-/// @see [Std.Net.Realtime.WebTransport.Wire](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Realtime-WebTransport-Wire)
+/// @see [Std.Net.Realtime.WebTransport.Wire](https://github.com/libneura/neura/wiki/Stdlib-Net-Realtime-WebTransport-Wire)
 .Since("0.3.0")
 export let Wire = module (
     /// @brief The largest QUIC variable-length integer, 2^62 - 1.

@@ -3,7 +3,7 @@ import Std.Collections.Iterator as iterators;
 import * from Std.Collections.MutableSet;
 
 /// @brief Sets of non-negative integers stored as packed 32-bit words. Iteration is in ascending order.
-/// @see [Std.Collections.BitSet](https://github.com/Kayyo321/neura/wiki/Stdlib-Collections-BitSet)
+/// @see [Std.Collections.BitSet](https://github.com/libneura/neura/wiki/Stdlib-Collections-BitSet)
 .Since("0.1.0")
 export let BitSet = module (
     /// @brief A mask with every bit set in a 32-bit word.

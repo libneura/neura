@@ -47,6 +47,9 @@ jobs:
       - name: Check the diagnostic codes, their pages, and their tests
         run: python3 scripts/check-diagnostics.py
 
+      - name: Check the generated collection sources
+        run: python3 -I tests/stdlib/hash-map/generators/gen_maps.py --check
+
       - name: Check the standard library reference pages
         run: python3 scripts/update-stdlib-wiki-api.py --check
 
@@ -101,9 +104,20 @@ jobs:
         if: ${{ steps.server-components.outputs.cache-hit != 'true' }}
         run: sh packaging/build-server-components.sh --jobs "$(nproc)" "$HOME/server-components"
 
+      # The DOM adapter's browser tests (app-ui-dom-browser) run in the Chrome
+      # and Firefox of the runner image; their versions go into the job's log.
+      - name: Find Chrome and Firefox
+        run: |
+          for browser in /usr/bin/google-chrome /usr/bin/firefox; do
+            test -x "$browser" || { echo "::error::Missing browser: $browser"; exit 1; }
+            echo "$("$browser" --version): $browser"
+          done
+          echo "NEURA_TEST_BROWSERS=/usr/bin/google-chrome;/usr/bin/firefox" >> "$GITHUB_ENV"
+
       - name: Configure
         run: >
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DNEURA_TEST_FRAME_HOOKS=ON
+          "-DNEURA_TEST_BROWSERS=$NEURA_TEST_BROWSERS"
           -DNEURA_ENABLE_SERVER_TLS=ON "-DOPENSSL_ROOT_DIR=$HOME/server-components/openssl"
           -DNEURA_ENABLE_SERVER_HTTP2=ON "-DNEURA_NGHTTP2_ROOT=$HOME/server-components/nghttp2"
           -DNEURA_ENABLE_POSTGRES=ON "-DNEURA_LIBPQ_SOURCE=$HOME/server-components/postgresql"

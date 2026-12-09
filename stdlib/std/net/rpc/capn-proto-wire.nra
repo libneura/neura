@@ -26,7 +26,7 @@ import Std.Text.Strings as strings;
 /// pointer fields, unions and groups other than by their offsets, lists of lists, and reading a list of
 /// primitives as a list of structs. A builder misused by the program (an offset outside the data section, an index
 /// outside the pointer section or the list) traps with "invalid argument".
-/// @see [Std.Net.Rpc.CapnProtoWire](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Rpc-CapnProtoWire)
+/// @see [Std.Net.Rpc.CapnProtoWire](https://github.com/libneura/neura/wiki/Stdlib-Net-Rpc-CapnProtoWire)
 .Since("0.3.1")
 export let CapnProtoWire = module (
     /// @brief The deepest nesting a reader follows.

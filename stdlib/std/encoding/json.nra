@@ -20,7 +20,7 @@ import * from Std.Collections.StringMap;
 /// slices strings and numbers out of the text. The writer builds one uint8 list, escaping string payloads while
 /// it copies them, and converts it once (string concatenation and StringBuilder.append also copy every byte, so
 /// they would add a second pass).
-/// @see [Std.Encoding.Json](https://github.com/Kayyo321/neura/wiki/Stdlib-Encoding-Json)
+/// @see [Std.Encoding.Json](https://github.com/libneura/neura/wiki/Stdlib-Encoding-Json)
 .Since("0.1.0")
 export let Json = module (
     /// @brief Represents null, booleans, number text, strings, arrays, and ordered object members.

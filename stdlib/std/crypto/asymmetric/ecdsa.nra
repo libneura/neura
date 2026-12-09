@@ -29,7 +29,7 @@ import Std.Crypto.Internal.Words as words;
 /// SHA-256 for the four curves; any SHA-2 or SHA-3 hash can be chosen. For secp256k1 a signer can normalize
 /// s to the lower half (`low_s`) and a verifier can require it, as Bitcoin does. The point arithmetic uses
 /// complete formulas and is branch-free in source; the runtime does not guarantee constant time.
-/// @see [Std.Crypto.Asymmetric.Ecdsa](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Asymmetric-Ecdsa)
+/// @see [Std.Crypto.Asymmetric.Ecdsa](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Asymmetric-Ecdsa)
 .Since("0.3.0")
 export let Ecdsa = module (
     /// @brief The curves.

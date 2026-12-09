@@ -1,7 +1,7 @@
 <!-- Generated from docs/lang/Testing.md by scripts/generate-wiki.py. Edit that file, not this one. -->
 # Testing
 
-[Wiki home](https://github.com/Kayyo321/neura/wiki) · [Language overview](https://github.com/Kayyo321/neura/wiki/Overview) · [Feature status and open decisions](https://github.com/Kayyo321/neura/wiki/Status)
+[Wiki home](https://github.com/libneura/neura/wiki) · [Language overview](https://github.com/libneura/neura/wiki/Overview) · [Feature status and open decisions](https://github.com/libneura/neura/wiki/Status)
 
 `neura test` builds and runs tests. A test is an exported, zero-argument function returning `void` whose name starts with `test_`, declared in a module of one of the files listed on the command line. Imported files contribute no tests. Functions that are not exported, take arguments, or return a value are not tests.
 
@@ -56,4 +56,4 @@ There is no assertion that expects a trap: a trap cannot be caught. Code that mu
 
 The built-in `Test` module and its host services `neura.test.assert` and `neura.test.assert_equal_int32` are retired; importing `Test` is an error that names `Std.Test`.
 
-`neura test` has no wall-clock test timeouts, fixtures, mocking, parameterized or property tests, coverage, or parallel test execution. The step limit bounds what a test computes. It does not bound a test parked on a real timer or socket; `--virtual-time` removes the wait for timers. See [the example tests](https://github.com/Kayyo321/neura/blob/main/examples/testing/math-tests.nra), which import [Core](https://github.com/Kayyo321/neura/blob/main/examples/guide/core.nra).
+`neura test` has no wall-clock test timeouts, fixtures, mocking, parameterized or property tests, coverage, or parallel test execution. The step limit bounds what a test computes. It does not bound a test parked on a real timer or socket; `--virtual-time` removes the wait for timers. See [the example tests](https://github.com/libneura/neura/blob/main/examples/testing/math-tests.nra), which import [Core](https://github.com/libneura/neura/blob/main/examples/guide/core.nra).

@@ -17,7 +17,7 @@ import Std.Net.Http.Wire as wire;
 /// UTF-8. Data is passed on as it arrives, holding back only bytes that could begin a delimiter, so a large part
 /// never needs to be buffered. Errors use the "http.status.NNN" codes of `Wire.rejection`: 415 for a media type
 /// that is not multipart, 413 past a limit (part count, header bytes, header fields), 400 otherwise.
-/// @see [Std.Net.Http.Multipart](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Http-Multipart)
+/// @see [Std.Net.Http.Multipart](https://github.com/libneura/neura/wiki/Stdlib-Net-Http-Multipart)
 .Since("0.3.0")
 export let Multipart = module (
     /// @brief What the parser found, in order: each part is PartStart, zero or more Data, PartEnd; Done follows the

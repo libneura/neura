@@ -25,7 +25,7 @@ import Std.Core.Result as result;
 /// machine keeps one thread per instruction and position, a new iteration of a loop whose body can match empty
 /// can merge with the unfinished previous iteration; the match can then differ from every backtracking order.
 /// Loops whose body cannot match empty are exact.
-/// @see [Std.Text.Regex](https://github.com/Kayyo321/neura/wiki/Stdlib-Text-Regex)
+/// @see [Std.Text.Regex](https://github.com/libneura/neura/wiki/Stdlib-Text-Regex)
 .Since("0.1.0")
 export let Regex = module (
     /// @brief Stores three matching options whose values participate in equality and hashing.

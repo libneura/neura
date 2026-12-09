@@ -154,9 +154,13 @@ Diagnostic Lowering::any_operation(const Span& span, const std::string& what) co
 }
 
 bool Lowering::lowers_to_any(const Expr& expr, Context& context) {
+    // It failed to lower just now, inside the guard that asks.
+    if (failed_guards_.contains(&expr)) return false;
     SpeculativeDiagnostics speculative;
     try {
         return expression(expr, context).type.kind == TypeKind::Any;
+    } catch (const MissingPrimitiveWrapper&) {
+        throw;
     } catch (const Diagnostic&) {
         return false;
     }
@@ -201,12 +205,17 @@ IrNode Lowering::any_guard(const Expr& expr, Context& context, const std::functi
     IrNode result;
     try {
         result = lower();
+    } catch (const MissingPrimitiveWrapper&) {
+        // The loader adds a library file and lowers again from the start.
+        throw;
     } catch (const Diagnostic& error) {
         if (error.code() == "E0493") throw;
         for (const auto* operand : operands)
             if (lowers_to_any(*operand, context)) throw any_operation(expr.span, what);
+        failed_guards_.insert(&expr);
         throw;
     }
+    if (!failed_guards_.empty()) failed_guards_.clear();
     if (expr.kind == ExprKind::Binary || expr.kind == ExprKind::Unary || expr.kind == ExprKind::ComparisonChain)
         for (const auto& operand : result.operands)
             if (operand.type.kind == TypeKind::Any) throw any_operation(expr.span, what);

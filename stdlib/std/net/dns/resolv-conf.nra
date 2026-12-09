@@ -30,7 +30,7 @@ import Std.Net.Core.Ipv4Addr as v4;
 /// return before the line feed is ignored. Windows has no `resolv.conf`: it keeps its name servers in the
 /// network adapter settings, which this module does not read, so a Windows program builds its configuration
 /// with `parse` or the constructor and names its servers itself.
-/// @see [Std.Net.Dns.ResolvConf](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Dns-ResolvConf)
+/// @see [Std.Net.Dns.ResolvConf](https://github.com/libneura/neura/wiki/Stdlib-Net-Dns-ResolvConf)
 .Since("0.3.0")
 export let ResolvConf = module (
     /// @brief The usual location of the file on Linux and macOS. On Windows this constant names

@@ -128,6 +128,12 @@ jobs:
       - name: Test the eBPF provider as root
         run: |
           sudo ./build/neura_backend_tests host "$PWD" ebpf_services_check_their_groups
+          sudo ./build/neura_backend_tests host "$PWD" ebpf_services_check_the_kind_of_the_handle > build/ebpf-kinds.log
+          cat build/ebpf-kinds.log
+          if grep -q "no CAP_BPF" build/ebpf-kinds.log; then
+            echo "the kind checks over a real map and program were skipped"
+            exit 1
+          fi
           sudo python3 tests/stdlib/net-socket/loopback/optional.py --neura build/neura --feature ebpf \
             | tee build/ebpf.log
           grep -q "ebpf: strict path" build/ebpf.log

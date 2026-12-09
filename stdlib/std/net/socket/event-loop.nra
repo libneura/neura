@@ -15,7 +15,7 @@ import * from Std.Core.Unit;
 /// on Linux 5.1 and later when enabled, `epoll` on Linux, `kqueue` on macOS and the BSDs, and `poll` or
 /// `WSAPoll` everywhere). `select` takes the first available backend of a preference list, falling back to
 /// `IoUring`, `Epoll`, `Kqueue`, `Poll`. `install` selects a backend for the current native execution.
-/// @see [Std.Net.Socket.EventLoop](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Socket-EventLoop)
+/// @see [Std.Net.Socket.EventLoop](https://github.com/libneura/neura/wiki/Stdlib-Net-Socket-EventLoop)
 .Since("0.3.0")
 export let EventLoop = module (
     /// @brief A kernel interface the driver can wait with.

@@ -12,7 +12,7 @@ import * from Std.Net.Service;
 /// and the message "rate limit exceeded; retry after <duration>", the duration in ISO 8601 form. A limiter error
 /// (clock or store) is returned as is. `last_decision` reports the decision for the latest request, for a server
 /// that sets `RateLimit` or `Retry-After` headers.
-/// @see [Std.Net.Resilience.RateLimitFilter](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Resilience-RateLimitFilter)
+/// @see [Std.Net.Resilience.RateLimitFilter](https://github.com/libneura/neura/wiki/Stdlib-Net-Resilience-RateLimitFilter)
 .Since("0.3.0")
 export let RateLimitFilter = module (
     /// @brief The error code of a request the limiter denied.

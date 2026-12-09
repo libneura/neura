@@ -16,7 +16,7 @@ import Std.DynamicForeign.Internal.Scope as scopes;
 /// `invoke` converts each argument to the layout the descriptor gives it and traps with "invalid argument: ..."
 /// when one does not fit, so a mismatch never reaches native code. A struct result is copied into memory owned by
 /// the allocator arena, the global arena unless `invoke_with` names one. Needs the native capability.
-/// @see [Std.DynamicForeign.MethodHandle](https://github.com/Kayyo321/neura/wiki/Stdlib-DynamicForeign-MethodHandle)
+/// @see [Std.DynamicForeign.MethodHandle](https://github.com/libneura/neura/wiki/Stdlib-DynamicForeign-MethodHandle)
 .Since("0.1.0")
 export let MethodHandle = module (
     /// @brief A native function address bound to a descriptor.

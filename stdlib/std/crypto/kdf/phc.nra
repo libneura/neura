@@ -11,7 +11,7 @@ import * from Std.Core.Result;
 /// Identifiers and parameter names are 1 to 32 characters of a-z, 0-9 and '-'; parameter values are 1 or
 /// more characters of a-z, A-Z, 0-9, '/', '+', '.' and '-'; salt and hash are standard Base64 without
 /// padding ("B64" of the PHC specification).
-/// @see [Std.Crypto.Kdf.Phc](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Kdf-Phc)
+/// @see [Std.Crypto.Kdf.Phc](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Kdf-Phc)
 .Since("0.3.0")
 export let Phc = module (
     /// @brief One parsed or built PHC string. A version of -1 means none; an empty salt or hash means the field

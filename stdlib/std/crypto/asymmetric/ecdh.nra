@@ -18,7 +18,7 @@ import Std.Crypto.Internal.Words as words;
 /// when it was parsed (the "full public-key validation" of SP 800-56A, section 5.6.2.3.3: the curves have
 /// cofactor 1). The scalar multiplication is branch-free in source; the runtime does not guarantee constant
 /// time.
-/// @see [Std.Crypto.Asymmetric.Ecdh](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Asymmetric-Ecdh)
+/// @see [Std.Crypto.Asymmetric.Ecdh](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Asymmetric-Ecdh)
 .Since("0.3.0")
 export let Ecdh = module (
     /// @brief The ECDH primitive of one curve, for the policy.

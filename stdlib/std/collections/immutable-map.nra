@@ -5,7 +5,7 @@ import Std.Core.Optional as optional;
 
 /// @brief Maps whose associations are fixed at construction. Keys use `equals` and
 /// `hash_code`. Iteration follows the order of entries supplied to `of`.
-/// @see [Std.Collections.ImmutableMap](https://github.com/Kayyo321/neura/wiki/Stdlib-Collections-ImmutableMap)
+/// @see [Std.Collections.ImmutableMap](https://github.com/libneura/neura/wiki/Stdlib-Collections-ImmutableMap)
 .Since("0.1.0")
 export let ImmutableMap = module (
     /// @brief A private token type that restricts construction to module factories.

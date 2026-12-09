@@ -7,7 +7,7 @@ import Std.Core.Result as result;
 /// @brief A signed count of nanoseconds in one int64, about 292 years either way (Stdlib.md section 12.1).
 ///
 /// Every factory and member uses checked arithmetic: a result outside int64 traps with reason 1.
-/// @see [Std.Time.Duration](https://github.com/Kayyo321/neura/wiki/Stdlib-Time-Duration)
+/// @see [Std.Time.Duration](https://github.com/libneura/neura/wiki/Stdlib-Time-Duration)
 .Since("0.1.0")
 export let Duration = module (
     /// @brief An immutable signed duration represented as an exact count of nanoseconds.

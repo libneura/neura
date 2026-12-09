@@ -8,7 +8,7 @@ import * from Std.Crypto.Pki.PublicKeyInfo;
 /// bytes and the signature bytes. A verifier answers `Valid`, `Invalid`, or `UnsupportedAlgorithm` when it has
 /// no implementation for the algorithm or key, so that "cannot check" is never mistaken for "checked and bad",
 /// and neither is ever taken for valid.
-/// @see [Std.Crypto.Pki.SignatureVerifier](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pki-SignatureVerifier)
+/// @see [Std.Crypto.Pki.SignatureVerifier](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Pki-SignatureVerifier)
 .Since("0.3.0")
 export let SignatureVerifier = module (
     /// @brief The outcome of one signature check.

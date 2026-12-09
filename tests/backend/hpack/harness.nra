@@ -45,7 +45,7 @@ export let HpackHarness = module (
                     fs.write_bytes(path.of(fields[2]), bytes)?;
                 },
                 Result.Err(failure) => {
-                    fs.write_text(path.of(fields[2] .. ".error"), describe(failure))?;
+                    fs.write_text(path.of(fields[2] + ".error"), describe(failure))?;
                 },
             }
             count++;
@@ -68,17 +68,17 @@ export let HpackHarness = module (
             for (let block in frames(input)) {
                 match (decoder.decode(block, limit)) {
                     Result.Ok(list) => {
-                        out ..= "ok" .. field_text(list) .. " | " .. decoder.table_octets().to_string() .. "/"
-                            .. decoder.table_limit().to_string();
+                        out += "ok" + field_text(list) + " | " + decoder.table_octets().to_string() + "/"
+                            + decoder.table_limit().to_string();
                         for (let i = 1; i <= decoder.entries(); i++) {
                             let (name, value) = decoder.entry(i);
-                            out ..= " " .. hex_of(name) .. ":" .. hex_of(value);
+                            out += " " + hex_of(name) + ":" + hex_of(value);
                         }
-                        out ..= "\n";
+                        out += "\n";
                     },
                     Result.Err(failure) => {
                         last code = code_of(failure);
-                        out ..= "error " .. code .. "\n";
+                        out += "error " + code + "\n";
                         if (code == hpack.CompressionErrorCode) {
                             break;
                         }
@@ -112,16 +112,16 @@ export let HpackHarness = module (
             for (let block in frames(input)) {
                 match (h2.hpack_decode_fields(block)) {
                     Result.Ok(list) => {
-                        out ..= "ok" .. field_text(list) .. "\n";
+                        out += "ok" + field_text(list) + "\n";
                     },
                     Result.Err(failure) => {
-                        out ..= "error " .. code_of(failure) .. "\n";
+                        out += "error " + code_of(failure) + "\n";
                     },
                 }
             }
             return Result<Result<uint8[list]>>.Ok(Result<uint8[list]>.Ok(strings.to_bytes(out)));
         }
-        return Result<Result<uint8[list]>>.Err(custom("test.hpack", "unknown operation " .. operation));
+        return Result<Result<uint8[list]>>.Err(custom("test.hpack", "unknown operation " + operation));
     };
 
     /// @brief " NAME:VALUE" in hex for each field.
@@ -129,7 +129,7 @@ export let HpackHarness = module (
         let out = "";
         for (let field in list) {
             let (name, value) = field;
-            out ..= " " .. hex_of(name) .. ":" .. hex_of(value);
+            out += " " + hex_of(name) + ":" + hex_of(value);
         }
         return out;
     };
@@ -186,8 +186,8 @@ export let HpackHarness = module (
 
     /// @brief The failure as one line for the driver.
     let describe = func(failure: Error) -> string => match (failure) {
-        Error.Encoding { offset, message } => "encoding " .. offset.to_string() .. " " .. message,
-        Error.Custom(detail) => "custom " .. detail.code() .. " " .. detail.message(),
-        _ => "other " .. failure.to_string(),
+        Error.Encoding { offset, message } => "encoding " + offset.to_string() + " " + message,
+        Error.Custom(detail) => "custom " + detail.code() + " " + detail.message(),
+        _ => "other " + failure.to_string(),
     };
 );

@@ -1,5 +1,7 @@
 import Std.Encoding.Hex as hex;
 import Std.Net.Rpc.ProtoWire as proto;
+import Std.Core.Error as errors;
+import Std.Core.Result as result;
 import Std.Test as test;
 import Std.Core.Unit as unit;
 
@@ -176,5 +178,47 @@ let ProtoWireTests = module (
         test.assert_equal_int64(-1, proto.bits_int64(18446744073709551615));
         test.assert_equal_int64(-9223372036854775807 - 1, proto.bits_int64(9223372036854775808));
         test.assert_equal_int32(-1, proto.low_int32(18446744073709551615));
+    };
+
+    // `count` messages, each the field 1 of the one around it.
+    let nested = func(count: int) -> uint8[list] {
+        let inner = new proto.ProtoWriter();
+        for (let i = 0; i < count; i++) {
+            last outer = new proto.ProtoWriter();
+            outer.write_message(1, inner);
+            inner = outer;
+        }
+        return inner.to_bytes();
+    };
+
+    // Follows field 1 down as far as it goes; the number of levels entered.
+    let descend = func(reader: proto.ProtoReader) -> result.Result<int> {
+        let levels = 0;
+        let current = reader;
+        while (current.has_next()) {
+            current.read_key()?;
+            current = current.read_message()?;
+            levels++;
+        }
+        return result.Result<int>.Ok(levels);
+    };
+
+    export let test_nesting_is_limited = func {
+        last fine = nested(100);
+        test.assert_equal<int>(100, test.assert_ok<int>(descend(new proto.ProtoReader(fine, 0, fine.length))));
+        last deep = nested(101);
+        last problem = test.assert_err<int>(descend(new proto.ProtoReader(deep, 0, deep.length)));
+        match (problem) {
+            errors.Error.Parse { kind, offset, message } => {
+                test.assert(kind == errors.ParseErrorKind.OutOfRange);
+            },
+            _ => {
+                test.fail("expected a Parse error");
+            },
+        }
+        // A limit of the program's choice.
+        test.assert_err<int>(descend(new proto.ProtoReader(fine, 0, fine.length, 3)));
+        last three = nested(3);
+        test.assert_equal<int>(3, test.assert_ok<int>(descend(new proto.ProtoReader(three, 0, three.length, 3))));
     };
 );

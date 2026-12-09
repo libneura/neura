@@ -5,6 +5,7 @@
 
 #include "providers.hpp"
 
+#include <chrono>
 #include <cstdint>
 #include <climits>
 #include <functional>
@@ -13,12 +14,16 @@
 #include <optional>
 #include <string>
 #include <utility>
+#include <vector>
 
 #ifdef _WIN32
 #include "platform/file.hpp"
 #include "platform/socket.hpp"
 
 #include <string_view>
+#else
+#include <fcntl.h>
+#include <unistd.h>
 #endif
 
 namespace neura::nvm {
@@ -235,7 +240,76 @@ using OverlapAdder = std::function<void(HostSignature, FunctionService::Handler,
 inline std::int64_t deadline_after(std::int64_t now, std::int64_t nanos) {
     return nanos > INT64_MAX - now ? INT64_MAX - 1 : now + nanos;
 }
+// The steady-clock point `nanos` (at least 0) after `now`, or the clock's
+// last point when the sum would pass it: a timeout near INT64_MAX means no
+// practical limit, not an overflow.
+inline std::chrono::steady_clock::time_point steady_deadline(std::chrono::steady_clock::time_point now,
+                                                             std::int64_t nanos) {
+    using Clock = std::chrono::steady_clock;
+    const auto span = std::chrono::duration_cast<Clock::duration>(std::chrono::nanoseconds(nanos));
+    return span > Clock::time_point::max() - now ? Clock::time_point::max() : now + span;
+}
 inline HostCompletion cancelled_answer() { return fail(host_error::cancelled); }
+
+#ifndef _WIN32
+// A path argument checked against the fs capability and the prefixes once,
+// for a service to use without resolving it again: the services hand
+// `directory` and `name` to the *at calls. Without prefixes they are
+// AT_FDCWD and the argument. Under prefixes the argument is resolved by
+// resolve_path and checked; `directory` is then opened by walking the
+// resolved components from the directory above the granted prefix, each
+// with O_NOFOLLOW, so a component replaced by a link after the check is
+// refused (capability_denied) instead of followed, and `name` is the last
+// resolved component, which a service opens without following
+// (`restricted`; nofollow_failure gives the code of such an open). `name`
+// is "." for the root itself under the prefix "/".
+class CheckedPath {
+public:
+    CheckedPath() = default;
+    CheckedPath(CheckedPath&& other) noexcept
+        : directory(std::exchange(other.directory, AT_FDCWD)), name(std::move(other.name)), error(other.error),
+          restricted(other.restricted) {}
+    CheckedPath& operator=(CheckedPath&& other) noexcept {
+        if (this != &other) {
+            if (directory >= 0) ::close(directory);
+            directory = std::exchange(other.directory, AT_FDCWD);
+            name = std::move(other.name);
+            error = other.error;
+            restricted = other.restricted;
+        }
+        return *this;
+    }
+    ~CheckedPath() {
+        if (directory >= 0) ::close(directory);
+    }
+
+    // For a caller that must pass a path, not a descriptor, such as bind(2)
+    // and connect(2) of a Unix-domain socket: the name below the verified
+    // directory through that directory's descriptor, "/proc/self/fd/N/name"
+    // on Linux, so that the name is looked up from the checked directory
+    // and its ancestors are not resolved again. macOS has no such form: the
+    // text is the directory's current path (F_GETPATH) and the name, so its
+    // ancestors are resolved again at the call; empty where neither exists.
+    // Without prefixes, the argument. Valid while this object lives.
+    std::string descriptor_path() const;
+
+    int directory = AT_FDCWD;
+    std::string name;
+    std::uint32_t error = 0;
+    bool restricted = false;
+};
+// With `walk` false, only the capability and prefix check: the result holds
+// the error and no directory, for a service that checks every path it takes
+// before it uses any of them.
+CheckedPath check_path_at(const Capabilities& capabilities, const std::vector<ResolvedPath>& prefixes,
+                          const std::string& path, bool follow_last, bool walk = true);
+// openat(2) with O_CLOEXEC, retried after EINTR.
+int retry_openat(int directory, const char* name, int flags);
+// The code of a failed open of `name` in `directory` with O_NOFOLLOW: a link
+// where the resolution saw none was put there after the check and answers
+// capability_denied.
+std::uint32_t nofollow_failure(int directory, const char* name, int error);
+#endif
 
 void add_fs_services(const Adder& add, StandardServices::Tables& tables, const Capabilities& capabilities,
                      const std::vector<ResolvedPath>& prefixes);
@@ -247,6 +321,13 @@ using QuicOverlapAdder =
 void add_quic_services(const QuicAdder& add, const QuicOverlapAdder& overlap, StandardServices::Tables& tables,
                        const Capabilities& capabilities, const std::vector<ResolvedPath>& prefixes);
 void close_quic(StandardServices::Tables& tables);
+// A test seam: how many connections an endpoint holds in their handshake
+// (quic_provider.cpp, HandshakeLimits); -1 for an ID that is not a live
+// endpoint, and in a build without QUIC.
+std::int64_t quic_handshakes_for_testing(StandardServices::Tables& tables, std::int64_t endpoint);
+// A test seam: how many streams a connection holds (not released); -1 for
+// an ID that is not a live connection.
+std::int64_t quic_streams_for_testing(StandardServices::Tables& tables, std::int64_t connection);
 void add_net_services(const Adder& add, const OverlapAdder& overlap, StandardServices::Tables& tables,
                       const Capabilities& capabilities);
 void add_ffi_services(const Adder& add, StandardServices::Tables& tables, const Capabilities& capabilities);
@@ -308,8 +389,9 @@ inline constexpr std::size_t max_ebpf_attachments = 64;
 
 // The cgroup directory (target 0) or network namespace file (target 2) of
 // neura.net.ebpf.prog_attach, opened: the descriptor and the file's identity,
-// or the error. The path needs the file grant as a Unix socket path does
-// (granted_path, which is where a descriptor-based check plugs in); it is
+// or the error. The path needs the file grant as a Unix socket path does:
+// under prefixes it is walked with check_path_at and opened from the checked
+// directory; it is
 // opened without blocking (a FIFO cannot stall the call) and must be a
 // cgroup v2 directory or an nsfs file (4 otherwise). A /proc/<pid>/ns link,
 // which resolves to no path, is checked at its own place in procfs. Linux

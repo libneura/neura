@@ -253,11 +253,15 @@ records-codecs
 records-equivalence
 reflect-boundary
 reflect-json-bridge-check
+server-decoder-fuzz-http1
+server-decoder-fuzz-worker-messages
+server-decoder-fuzz-worker-wire
 server-host
 server-http-connection
 server-http-listeners
 server-http-wire
 server-sql
+server-worker-call-fuzz
 server-worker-channel
 server-worker-wire
 service-cli-options
@@ -290,6 +294,7 @@ stdlib-character-exhaustive
 stdlib-character-names
 stdlib-clock
 stdlib-collections-to-string
+stdlib-colliding-keys
 stdlib-comparators
 stdlib-concurrent
 stdlib-console
@@ -367,6 +372,12 @@ stdlib-net-contracts
 stdlib-net-core
 stdlib-net-dns
 stdlib-net-dns-deadline
+stdlib-net-fuzz
+stdlib-net-fuzz-grpc
+stdlib-net-fuzz-h2
+stdlib-net-fuzz-multipart
+stdlib-net-fuzz-sse
+stdlib-net-fuzz-ws
 stdlib-net-http
 stdlib-net-http-app
 stdlib-net-http-cache

@@ -18,21 +18,23 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **QuicStream** · [`export let QuicStream = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/quic-stream.nra#L28)
+- **QuicStream** · [`export let QuicStream = class implements Closeable`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/quic-stream.nra#L51)
   A stream of a connection. Made by `QuicConnection.open` and `QuicConnection.accept`; its constructor is internal. Tagged `.Final`, `.Immutable`.
-- **QuicStream.QuicStream** · [`export last id: int64`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/quic-stream.nra#L32)
+- **QuicStream.QuicStream** · [`export last id: int64`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/quic-stream.nra#L55)
   The QUIC stream ID (RFC 9000 section 2.1).
-- **QuicStream.QuicStream** · [`export last local: bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/quic-stream.nra#L34)
+- **QuicStream.QuicStream** · [`export last local: bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/quic-stream.nra#L57)
   True when this side opened the stream.
-- **QuicStream.QuicStream** · [`export let bidirectional = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/quic-stream.nra#L52)
+- **QuicStream.QuicStream** · [`export let bidirectional = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/quic-stream.nra#L75)
   Whether data can flow both ways on this stream.
-- **QuicStream.QuicStream** · [`export let read = func(maximum: int) -> Result<Optional<uint8[list]>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/quic-stream.nra#L57)
+- **QuicStream.QuicStream** · [`export let read = func(maximum: int) -> Result<Optional<uint8[list]>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/quic-stream.nra#L80)
   Up to `maximum` (1 or more) bytes, or `None` once the peer finished the stream. Uses the connection's default timeout, or `timeout` (zero: none). Tagged `.NoDiscard`.
-- **QuicStream.QuicStream** · [`export let write = func(data: uint8[list]) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/quic-stream.nra#L64)
+- **QuicStream.QuicStream** · [`export let write = func(data: uint8[list]) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/quic-stream.nra#L87)
   Sends all of `data`; complete once the provider has accepted every byte for sending. Uses the connection's default timeout, or `timeout`. Tagged `.NoDiscard`.
-- **QuicStream.QuicStream** · [`export let finish = func -> Result<bool>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/quic-stream.nra#L72)
+- **QuicStream.QuicStream** · [`export let finish = func -> Result<bool>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/quic-stream.nra#L95)
   Finishes this side of the stream (a STREAM frame with FIN) and waits, within the default timeout or `timeout`, until the peer has acknowledged every byte written to it. `true` when it did, `false` when the timeout passed first (the FIN is still sent). Without a timeout it waits for the acknowledgment. Tagged `.NoDiscard`.
-- **QuicStream.QuicStream** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/quic-stream.nra#L76)
+- **QuicStream.QuicStream** · [`export let close = func -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/quic-stream.nra#L101)
+  Releases the stream in the provider (`Closeable`); see the module documentation. Closing a stream that is already closed, or whose connection is closed, returns Ok. Since 0.3.1.
+- **QuicStream.QuicStream** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/quic-stream.nra#L111)
   Text such as "QuicStream(4, 127.0.0.1:4433)".
 <!-- END SOURCE API -->
 

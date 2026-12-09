@@ -7,7 +7,10 @@
 //    refuses it.
 // 3. A server that requires a client certificate (a client CA file) refuses
 //    a client that presents none, and accepts one that presents a certificate
-//    the CA issued (the control).
+//    the CA issued (the control). The refused client's handshake may complete
+//    first (TLS 1.3); its next operation then fails with the closed
+//    connection and the server's TLS alert. A Custom error is printed with
+//    its message, which names the alert.
 //
 // Arguments: server certificate, server key, another CA's certificate, the
 // client CA's certificate, a client certificate and its key.
@@ -30,7 +33,7 @@ import Std.Net.Tls.TlsConfig as tls;
 
 let describe = func(failure: errors.Error) -> string => match (failure) {
     errors.Error.Io { kind, message: _, path: _ } => errors.io_kind_name(kind),
-    errors.Error.Custom(detail) => detail.code(),
+    errors.Error.Custom(detail) => detail.code() + ": " + errors.message(failure),
     _ => errors.message(failure),
 };
 

@@ -1,0 +1,140 @@
+// test-options: --max-steps 160000000
+import Std.Net.Rpc.Framing as framing;
+import Std.Net.Rpc.Metadata as meta;
+import Mutator as mutator;
+import Std.Core.Optional as optional;
+import Std.Core.Result as results;
+import Std.Net.Rpc.Status as statuses;
+import Std.Text.Strings as strings;
+import Std.Test as test;
+import Std.Net.Rpc.Timeout as timeouts;
+import Std.Net.Rpc.GrpcWeb as web;
+
+// Mutation fuzzing of gRPC message framing (length-prefixed in random pieces, gzip messages, gRPC-Web trailer
+// frames and text, varint-delimited) and of metadata: header lines into Metadata, binary values, the status
+// trailers and grpc-timeout (support/mutator.nra). Each input must give Ok or Err, never a trap.
+let GrpcFuzzTests = module (
+    const MaxMessage: int = 4096;
+
+    const Trailers: string = "grpc-status: 3\r\ngrpc-message: bad%20value%E2%9C%93\r\n"
+        + "grpc-status-details-bin: CAMSA2JhZA==\r\nx-trace-bin: AAH+/w,AAH+/w==\r\ngrpc-timeout: 250m\r\n"
+        + "x-plain: value with spaces\r\n";
+
+    // A plain message, an empty one, a gzip message, and a gRPC-Web trailer frame.
+    let framed = func -> uint8[list] {
+        last out: uint8[list] = new;
+        framing.append_frame(out, 0, strings.to_bytes("hello"));
+        framing.append_frame(out, 0, new);
+        last packed = test.assert_ok<uint8[list]>(framing.compress(framing.Compression.Gzip,
+            strings.to_bytes(strings.repeat("gzip ", 20))));
+        framing.append_frame(out, 1, packed);
+        framing.append_frame(out, 128, strings.to_bytes(Trailers));
+        return out;
+    };
+
+    // Every frame in random pieces, decompressing compressed ones; gRPC-Web trailers parsed.
+    let read_framed = func(bytes: uint8[list]) -> bool {
+        last decoder = new framing.MessageDecoder(MaxMessage, true);
+        last random = new mutator.Random(bytes.length as int64);
+        for (let piece in mutator.pieces(bytes, random)) {
+            decoder.push(piece);
+            while (true) {
+                match (decoder.next()) {
+                    results.Result.Ok(next) => {
+                        match (next) {
+                            optional.Optional.Some(frame) => {
+                                if (frame.is_trailer()) {
+                                    if (results.is_err(web.parse_trailer_block(frame.payload))) {
+                                        return false;
+                                    }
+                                } else if (results.is_err(framing.message_of(frame, framing.Compression.Gzip,
+                                    MaxMessage))) {
+                                    return false;
+                                }
+                            },
+                            optional.Optional.None => {
+                                break;
+                            },
+                        }
+                    },
+                    results.Result.Err(_) => {
+                        return false;
+                    },
+                }
+            }
+        }
+        return results.is_ok(decoder.finish());
+    };
+
+    let whole_body = func(bytes: uint8[list]) -> bool => results.is_ok(web.decode_body(bytes, MaxMessage))
+        && results.is_ok(framing.decode_all(bytes, MaxMessage, false));
+
+    let text_body = func(bytes: uint8[list]) -> bool => results.is_ok(web.decode_text(strings.from_bytes_lossy(bytes)));
+
+    let delimited = func(bytes: uint8[list]) -> bool {
+        last decoder = new framing.DelimitedDecoder(MaxMessage);
+        decoder.push(bytes);
+        while (true) {
+            match (decoder.next()) {
+                results.Result.Ok(next) => {
+                    if (!optional.is_some<uint8[list]>(next)) {
+                        return true;
+                    }
+                },
+                results.Result.Err(_) => {
+                    return false;
+                },
+            }
+        }
+        return true;
+    };
+
+    // Header lines into metadata as received, then every binary value, the status and the timeout.
+    let metadata = func(bytes: uint8[list]) -> bool {
+        last pairs: (string, string)[list] = new;
+        for (let line in strings.split(strings.from_bytes_lossy(bytes), "\r\n")) {
+            last colon = strings.index_of(line, ":");
+            if (colon > 0) {
+                pairs.append((line.slice(0, colon), line.slice(colon + 1, line.byte_length)));
+            }
+        }
+        last received = meta.from_entries(pairs);
+        let clean = true;
+        for (let entry in received.entries()) {
+            let (name, value) = entry;
+            if (meta.is_binary_name(name) && results.is_err(received.get_binary(name))) {
+                clean = false;
+            }
+            if (name == "grpc-timeout" && results.is_err(timeouts.parse(value))) {
+                clean = false;
+            }
+        }
+        let _ = statuses.from_trailers(received, 200);
+        return clean;
+    };
+
+    export let test_framed_messages = func {
+        last seed = framed();
+        test.assert(read_framed(seed));
+        test.assert(mutator.run(seed, 1, 1500, 51, read_framed) > 0);
+        let _ = mutator.run(seed, 3, 800, 52, whole_body);
+    };
+
+    export let test_text_and_delimited = func {
+        last text = strings.to_bytes(web.encode_text(framed()));
+        test.assert(text_body(text));
+        test.assert(mutator.run(text, 3, 800, 53, text_body) > 0);
+        last seed = framing.encode_delimited(strings.to_bytes("one"));
+        for (let b in framing.encode_delimited(strings.to_bytes(strings.repeat("x", 200)))) {
+            seed.append(b);
+        }
+        test.assert(delimited(seed));
+        test.assert(mutator.run(seed, 1, 800, 54, delimited) > 0);
+    };
+
+    export let test_metadata = func {
+        last seed = strings.to_bytes(Trailers);
+        test.assert(metadata(seed));
+        test.assert(mutator.run(seed, 1, 2000, 55, metadata) > 0);
+    };
+);

@@ -1,0 +1,56 @@
+// run-options: --deny-all --replay @AREA_DIR@/programs/stream-close.trace
+// QuicStream.close releases the stream in the provider: closing again, from
+// a handle of the same stream or through QuicConnection.close_stream,
+// returns Ok (the provider's NotFound), and an operation on a closed stream
+// fails with Closed. The trace is
+// written, not recorded: a client connects to 127.0.0.1:4433 and opens two
+// streams, 0 and 4; the provider answers 1 (NotFound) for each stream once
+// it is released.
+import Std.Net.Quic.QuicConfig as config;
+import Std.Net.Quic.QuicConnection as connections;
+import Std.Io.Console as console;
+import Std.Time.Duration as durations;
+import Std.Core.Error as errors;
+import Std.Net.Core.Ipv4Addr as ipv4;
+import Std.Core.Optional as optional;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Net.Core.SocketAddr as socket_addr;
+import Std.Net.Quic.QuicStream as streams;
+import Std.Net.Quic.SessionTicket as tickets;
+import Std.Net.Tls.TlsConfig as tls;
+import Std.Core.Unit as unit;
+
+let done = func(outcome: result.Result<unit.Unit>) -> string => match (outcome) {
+    result.Result.Ok(_) => "Ok",
+    result.Result.Err(failure) => errors.message(failure),
+};
+
+let read_text = func(outcome: result.Result<optional.Optional<uint8[list]>>) -> string => match (outcome) {
+    result.Result.Ok(_) => "Ok",
+    result.Result.Err(failure) => errors.message(failure),
+};
+
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let builder = tls.builder();
+        builder.set_versions(tls.TlsVersion.Tls13, tls.TlsVersion.Tls13);
+        builder.set_alpn(new(["probe"]));
+        builder.set_server_name("localhost");
+        last settings = result.expect<config.QuicConfig>(config.create(result.expect<tls.TlsConfig>(
+            builder.build_client(), "TLS configuration"), connections.StackStreamLimit, connections.StackStreamLimit,
+            0u64, durations.of_seconds(30), 1200, config.CongestionAlgorithm.NewReno, false), "QUIC configuration");
+        let connection = result.expect<connections.QuicConnection>(connections.connect(socket_addr.of_v4(
+            ipv4.localhost(), 4433), settings, optional.Optional<tickets.SessionTicket>.None, new), "connect");
+        let stream = result.expect<streams.QuicStream>(connection.open(true), "open");
+        console.print_line("close: " + done(stream.close()));
+        console.print_line("close again: " + done(stream.close()));
+        console.print_line("read after close: " + read_text(stream.read(4)));
+        console.print_line("write after close: " + done(stream.write(new([1 as uint8]))));
+        let second = result.expect<streams.QuicStream>(connection.open(true), "open");
+        console.print_line("close_stream " + second.id.to_string() + ": " + done(connection.close_stream(second.id)));
+        console.print_line("close after close_stream: " + done(second.close()));
+        let _ = connection.close();
+        return program.ExitCode.Ok;
+    };
+);

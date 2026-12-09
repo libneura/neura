@@ -27,25 +27,25 @@ The following public declarations are taken from the module source; each links t
   Configures the logger's name, destination, threshold, and optional time source.
 - **Logger.Logger** · [`export let is_enabled = func(level: LogLevel) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/log/logger.nra#L40)
   True when a record at `level` would reach the sink: the level is not Off and is at least the logger's level. Tagged `.Pure`.
-- **Logger.Logger** · [`export let log = func(level: LogLevel, message: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/log/logger.nra#L45)
-  Sends one record when the level is enabled: with a clock, the instant's text (or - when the clock fails) and a space; then the level in uppercase, a space, the name, ": ", and the message.
-- **Logger.Logger** · [`export let log_lazy = func(level: LogLevel, make: func() -> string)`](https://github.com/libneura/neura/blob/main/stdlib/std/log/logger.nra#L52)
+- **Logger.Logger** · [`export let log = func(level: LogLevel, message: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/log/logger.nra#L48)
+  Sends one record when the level is enabled: with a clock, the instant's text (or - when the clock fails) and a space; then the level in uppercase, a space, the name, ": ", and the message. In the name and the message each control character (U+0000 to U+001F and U+007F) and each line or paragraph separator (U+2028, U+2029) is written as `\u` and four uppercase hexadecimal digits, such as `\u000A`, so the record is one line.
+- **Logger.Logger** · [`export let log_lazy = func(level: LogLevel, make: func() -> string)`](https://github.com/libneura/neura/blob/main/stdlib/std/log/logger.nra#L55)
   Calls `make` only when the level is enabled.
-- **Logger.Logger** · [`export let trace = func(message: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/log/logger.nra#L59)
+- **Logger.Logger** · [`export let trace = func(message: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/log/logger.nra#L62)
   Logs a Trace record if that level is enabled.
-- **Logger.Logger** · [`export let debug = func(message: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/log/logger.nra#L62)
+- **Logger.Logger** · [`export let debug = func(message: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/log/logger.nra#L65)
   Logs a Debug record if that level is enabled.
-- **Logger.Logger** · [`export let info = func(message: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/log/logger.nra#L65)
+- **Logger.Logger** · [`export let info = func(message: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/log/logger.nra#L68)
   Logs an Info record if that level is enabled.
-- **Logger.Logger** · [`export let warn = func(message: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/log/logger.nra#L68)
+- **Logger.Logger** · [`export let warn = func(message: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/log/logger.nra#L71)
   Logs a Warn record if that level is enabled.
-- **Logger.Logger** · [`export let error = func(message: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/log/logger.nra#L71)
+- **Logger.Logger** · [`export let error = func(message: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/log/logger.nra#L74)
   Logs an Error record if that level is enabled.
-- **Logger.Logger** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/log/logger.nra#L85)
+- **Logger.Logger** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/log/logger.nra#L88)
   Names the logger.
-- **Logger** · [`export let create = func(name: string, sink: func(string) -> void, level: LogLevel) -> Logger`](https://github.com/libneura/neura/blob/main/stdlib/std/log/logger.nra#L90)
+- **Logger** · [`export let create = func(name: string, sink: func(string) -> void, level: LogLevel) -> Logger`](https://github.com/libneura/neura/blob/main/stdlib/std/log/logger.nra#L93)
   A logger without timestamps. Tagged `.Pure`, `.ThreadSafe`.
-- **Logger** · [`export let create_timed = func(name: string, sink: func(string) -> void, level: LogLevel, source: Clock) -> Logger`](https://github.com/libneura/neura/blob/main/stdlib/std/log/logger.nra#L95)
+- **Logger** · [`export let create_timed = func(name: string, sink: func(string) -> void, level: LogLevel, source: Clock) -> Logger`](https://github.com/libneura/neura/blob/main/stdlib/std/log/logger.nra#L98)
   A logger whose records start with the clock's instant. Tagged `.Pure`, `.ThreadSafe`.
 <!-- END SOURCE API -->
 
@@ -88,6 +88,7 @@ These are the intended source-module contracts. Compiler support for the operati
 - **The sink is a function value** of type `(string) → void`, called once per accepted record with the finished line, without a line terminator. `Console.print_line` is a sink. A closure that appends to a captured list is a sink for tests; because a captured list is shared, the test reads the list afterwards. A sink that can fail handles its own failure, typically by counting it in a captured `Cell`.
 - Module functions `create(name: string, sink, level: LogLevel)` and `create_timed(name, sink, level, clock: Clock)`.
 - Each record is one line: with a clock, the instant's text and a space; then the level in uppercase, a space, the name, `: `, and the message. If the clock fails, the timestamp is `-`.
+- In the name and the message, each control character (U+0000 to U+001F and U+007F) and the line and paragraph separators U+2028 and U+2029 are written as `\u` and four uppercase hexadecimal digits, so `"a\nb"` is logged as `a\u000Ab`, and a message cannot begin a record of its own. A backslash is written as `\\`, so `\u000A` in a message is logged as `\\u000A` and cannot pass for an escaped line break. Other text is written as it is.
 - Without a clock there is no timestamp, so log output is deterministic by default.
 - Members: `trace`, `debug`, `info`, `warn`, `error` (each taking a message), `log(level, message)`, `log_lazy(level, make: () → string)` (the function runs only when the level is enabled), `is_enabled(level)`, and the field `level`, which a program assigns to change the logger's level.
 - There is no global logger registry. A logger is passed to the code that uses it.

@@ -113,13 +113,16 @@ neura-server-host [options] <image.nvr>
 | `--max-head-bytes N` | S-5, request line and fields; beyond it, 431 | 16,384 |
 | `--max-body-bytes N` | S-6, request body after decoding; beyond it, 413 | 1,048,576 |
 | `--max-response-bytes N` | S-7, a complete (buffered) response body; beyond it, 500. A streamed body is not buffered and not counted | 8,388,608 |
+| `--body-idle-timeout SECONDS` | S-15, the longest wait for a request body byte (1 to 3,600); past it, 408 and the connection closes | 10 |
+| `--min-body-rate BYTES` | S-15, the slowest request body: once a body has waited the idle timeout in all, it must have sent this many bytes per second of waiting; below it, 408. 0 turns the rate off | 1,024 |
+| `--max-client-workers N` | S-16, the S-1 slots requests from one client address may hold (1 to 1,024); its other requests wait in S-3 | half of S-1, rounded up |
 | `--request-timeout SECONDS` | S-8, from the end of the request head to the last byte of the response; beyond it the worker is killed, and the answer is 504 if nothing was sent, or the connection is closed | 30 |
 | `--drain-timeout SECONDS` | S-12, how long a drain waits for requests in flight | 30 |
 | `--max-steps N` | NVM steps one request's execution may take (1 to 2^62); past it the execution traps and the answer is 500 | 100,000,000 |
 | `--worker-tier 0\|1\|2`, `--worker-jit off\|on\|auto` | The highest execution tier and the native compilation of each worker, as `neura run --tier` and `--jit` | 2, auto |
 | `--worker-start zygote\|exec` | How workers start (below): forked from a zygote that loaded the image once, or each with `exec` | `zygote` on Linux, `exec` elsewhere |
 | `--admin-listen <address>:<port>` | The admin listener (below). Repeatable; give it a loopback address | none |
-| `--allow-fs[=prefix,...]`, `--allow-net`, `--allow-http-client[=origin,...]`, `--deny-http-client`, `--allow-env` | Grant the workers the named group. HTTP client access enables outgoing `neura.http.fetch` requests, to the listed origins only when a list is given ([HTTP client origins](NVM.md#http-client-services)) | denied |
+| `--allow-fs[=prefix,...]`, `--allow-net`, `--allow-http-client[=origin,...]`, `--deny-http-client`, `--allow-env` | Grant the workers the named group. With `--allow-env` a worker's environment is the host's without its secrets ([Worker environment](#worker-environment)). HTTP client access enables outgoing `neura.http.fetch` requests, to the listed origins only when a list is given ([HTTP client origins](NVM.md#http-client-services)) | denied |
 | `--record-dir <directory>` | Record each request's host requests to `<request id>.trace` | |
 | `--no-startup-check` | Listen without running the startup check | |
 | `--sql-pool <name>=<url>` | An SQL pool for `Std.Data.Sql`: `sqlite:<path>`, `sqlite::memory:`, or a `postgresql://` URL without a password. Its settings and password are `sql.<name>.*` configuration keys ([SQL](Sql.md#configuring-pools)). Repeatable | |
@@ -145,7 +148,7 @@ A worker holds its S-1 slot from its assignment until the host has reaped it, so
 
 The host rejects before any worker runs: a malformed request line or field, a folded field, a missing or repeated `Host`, both `Content-Length` and `Transfer-Encoding` (400); a transfer coding other than `chunked` or an unknown method (501); a head over S-5 (431); a `Content-Length` over S-6 (413). It answers `Expect: 100-continue` before it reads the body. Requests on one connection are served one at a time, in order, with keep-alive.
 
-A request is given to a worker at the end of its head, and its body streams to the worker as the client sends it; the worker starts running at once. A chunked body that grows past S-6, or whose chunk syntax is wrong, is found while it streams: the worker is killed and the answer is 413 or 400 if nothing was sent. The response streams back to the client as the worker produces it, once the request body has been received; a handler that answers before reading the body has the rest read and discarded, and the connection is kept. A client that stops reading slows the worker down: each write waits for the client (backpressure), within S-8.
+A request without a body is given to a worker at the end of its head; a request with a body, when its first body byte arrives (a head whose body never starts holds a connection, not a worker). Its body streams to the worker as the client sends it; the worker starts running at once. A chunked body that grows past S-6, or whose chunk syntax is wrong, is found while it streams: the worker is killed and the answer is 413 or 400 if nothing was sent. The response streams back to the client as the worker produces it, once the request body has been received; a handler that answers before reading the body has the rest read and discarded, and the connection is kept. A client that stops reading slows the worker down: each write waits for the client (backpressure), within S-8.
 
 A ready worker whose process has ended is never given a request: the host discards it and uses another, and logs it. The same holds for a worker whose channel refuses the assignment itself; when its replacement refuses too, the answer is 500 and no third worker is tried. Because a worker runs no Neura code before it takes its assignment, this never runs a request twice; a worker that ends after its assignment is not replaced, and its request is answered as below.
 
@@ -156,11 +159,44 @@ A ready worker whose process has ended is never given a request: the host discar
 | The program traps, or the worker ends without a response | 500 `{"error":"internal"}`; the trap is on standard error and the failure in the log with the request identifier |
 | A complete response body exceeds S-7 | 500 |
 | The execution passes `--max-steps` | 500; the step-limit trap is on standard error |
+| The body sends no byte for `--body-idle-timeout`, or falls below `--min-body-rate` (S-15) | 408 and the connection closes (HTTP/2: the stream's answer is 408); the worker is killed |
 | S-8 passes | The worker is killed, 504 `{"error":"timeout"}`, or, inside a streamed response, the connection is closed. A host call (an SQL statement) that the deadline interrupts ends the request the same way, even when the worker answers or exits first |
 | The program traps or a producer fails inside a streamed response | The connection is closed without the last chunk: the client sees a truncated body |
 | The host is draining | 503 |
 
 A failed request affects no other request: each runs in its own process.
+
+A worker's response frames carry no request identifier, and need none: each worker channel serves exactly one request. The host gives a worker one Assign in its life and never puts it back among the ready workers; when the exchange ends (at the worker's `Done`, a second response head, a broken frame, the deadline, or a failed client) the host closes the channel and hands the process to the reaper. Whatever a worker sends after that is read by no one, so a second response cannot reach the next request on the connection, which gets a new worker. The channel's frame checks (`ChannelSequence` in `src/server/worker_wire.cpp`) also refuse a second Head, a second Done and any response frame before the Assign, as a broken protocol. A ready worker whose channel is readable before its Assign is discarded. A worker the host starts for a request is not checked that way: whatever it sent before its Assign is read as its answer to that one request, which is the only request it can answer. The worker is the program under the host's limits, so a wrong answer to its own request is a program bug, not a crossing between requests. `server_host_test.py` checks both cases with a worker that sends two whole responses, and with workers that send one before any Assign.
+
+The time limits only bound what one connection holds; a server reachable by untrusted clients should sit behind a reverse proxy that buffers request bodies and limits connections per client. S-16 counts the client address the host sees: behind a proxy every request has the proxy's address, so raise `--max-client-workers` to S-1 there.
+
+| Limit | Bounds | Default |
+| --- | --- | --- |
+| S-5 head bytes, head timeout | A request head: its size and the time to send it (10 s) | 16,384, 10 s |
+| S-15 body idle timeout and rate | Each request body's pace, counted only while the host waits for the client | 10 s, 1,024 bytes a second |
+| S-8 request timeout | One request, from its head to its last response byte | 30 s |
+| S-1, S-16 | Requests executing at once, all and per client address | 8, 4 |
+| S-3 | Requests waiting for a slot | 64 |
+| S-4 | Open connections; past the descriptor limit new connections are closed at once | 1,024 |
+
+At start the host raises its soft descriptor limit (`RLIMIT_NOFILE`) toward about three descriptors per S-4 connection and per worker slot, and logs a warning naming the limit when the hard limit is lower. A host that runs out of descriptors accepts each pending connection with a reserved descriptor and closes it at once, waits 100 ms before it accepts again, and logs the failure at most once every 10 seconds, with the count of repeats.
+
+### Worker environment
+
+A worker (and the zygote) gets an explicit environment. With `--allow-env` it is the host's; without it, only the variables the runtime and its libraries read: `NEURA_*`, `PATH`, `HOME`, `TMPDIR`, `TZ`, `LANG`, `LC_*`, `LD_LIBRARY_PATH`, `DYLD_LIBRARY_PATH`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, the sanitizers' `*SAN_OPTIONS` and `LLVM_PROFILE_FILE`. Either way the variables named by a pool's `sql.<pool>.password_env` setting are left out, and so is every `PG*` variable when a PostgreSQL pool is configured, so a pool password stays in the host. `--config-env-prefix` does not read those variables. On Windows the host's variables are kept without `--allow-env` too, since a process there needs system variables; the secrets are still left out.
+
+### Process confinement
+
+Workers are not sandboxed. A worker runs as the host's user, sees the host's file system and network, and is held by the capability checks of the runtime, its environment and the limits above. What the host does besides:
+
+| Measure | Where |
+| --- | --- |
+| The host is not dumpable: another process of the same user, a worker included, cannot attach to it or read its memory, and it writes no core file | Linux (`PR_SET_DUMPABLE` 0); FreeBSD (`PROC_TRACE_CTL`). Not on macOS or Windows |
+| Workers and the zygote set `no_new_privs`, so no exec of theirs gains privileges | Linux; FreeBSD 14 (`PROC_NO_NEW_PRIVS_CTL`) |
+| With a TLS key or an SQL pool loaded, the host and its workers write no core files (`RLIMIT_CORE` 0) and the workers are not dumpable | POSIX; not dumpable on Linux and FreeBSD |
+| A worker inherits only descriptors 0 to 3: the host opens every descriptor close-on-exec from creation (`SOCK_CLOEXEC`, `accept4`, `O_CLOEXEC`), and on Apple `posix_spawn` uses `POSIX_SPAWN_CLOEXEC_DEFAULT` | Linux and the BSDs; Apple (checked by CI only); Windows lists the inherited handles |
+
+A worker can still read every file and reach every address the host's user can, through a runtime bug, even without the capability to; run the host as a user that owns nothing else. [A design note](../design/WorkerSandbox031.md) describes a seccomp or separate-user sandbox.
 
 Each worker runs the image with the limits of `neura run`: `--max-steps` (default 100,000,000), 10,000 frames, and the default heap. The step limit is one value for every request: neither design note defines a per-route limit, and the host does not know the routes, which the program's router resolves. Each worker always has the console, clock and entropy services and the application services. Files, network and environment are denied unless the host grants them; native code is always denied. A worker's console output goes to the host's standard error.
 
@@ -174,6 +210,9 @@ In builds with `NEURA_ENABLE_SERVER_HTTP2` (the pinned nghttp2 1.71.0, linked st
 - S-5 bounds the decoded header list (each field counts its name, its value and 32 bytes), advertised as `SETTINGS_MAX_HEADER_LIST_SIZE`; past it the answer is 431. The HPACK table is 4,096 bytes.
 - Flow control is the backpressure: a client that stops reading stops that stream's worker, within S-8, and not the other streams. The host reopens a stream's receive window only as its worker reads the body.
 - A client that resets a stream (`RST_STREAM`), or closes the connection, before the stream's response has ended cancels the request: its worker is killed at once and the request is not retried. A connection that closes after a response has ended leaves that worker to finish, as under HTTP/1.1 (writing its `--record-dir` trace, for one).
+- A stream's header block must end within the head timeout (`HEADERS` and its `CONTINUATION` frames, at most 8 of them), even while other streams run; past it the connection ends with `GOAWAY(NO_ERROR)`. A connection error, such as another frame inside a header block, sends `GOAWAY` and closes the connection at once.
+- Frames that ask for work and serve no request (PING, SETTINGS, PRIORITY, empty DATA without END_STREAM, WINDOW_UPDATE under 1,024 bytes) spend a budget of 500 per connection, refilled at 100 a second; past it the connection ends with `GOAWAY(ENHANCE_YOUR_CALM)`. nghttp2 also ends a connection past 1,000 queued ACKs, 32 entries in one SETTINGS frame, 5,000 queued frames, RST_STREAM beyond 1,000 then 33 a second, or protocol glitches beyond 1,000 then 100 a second.
+- A request field whose value has CR, LF, NUL or surrounding whitespace, or whose name is invalid, resets its stream with `RST_STREAM(PROTOCOL_ERROR)`; a value that is not UTF-8 is answered 400, as over HTTP/1.1. A `:path` that is not origin form (`/...`, or `*` for OPTIONS) is answered 400.
 - On `SIGTERM` each connection sends `GOAWAY`; the streams already accepted finish within S-12, new ones are refused. An idle connection is closed with `GOAWAY` after the keep-alive time. `SIGHUP` reloads the certificate and keeps offering `h2`. The admin listener speaks HTTP/1.1 only.
 
 A build without the option speaks HTTP/1.1 only: TLS listeners select `http/1.1`, and `--h2c` fails the start.
@@ -201,7 +240,7 @@ The Windows archives carry HTTP/1.1 and SQLite. TLS, HTTP/2 and PostgreSQL quali
 
 `Context.config(key)` reads the environment variable `<prefix><key>` when `--config-env-prefix` is set, then the `--config` values, then the configuration file. The worker asks the host for each value over its channel; it never receives the whole configuration. Keys that start with `sql.` are pool settings: the host removes them before any worker starts and answers `None` for them.
 
-The host and its workers write JSON lines on standard error: `time_ms`, `level`, `request_id` when there is one, `message`, and named fields. A record longer than 16 KiB keeps its first 2 KiB of message and gains `"truncated":"true"`.
+The host and its workers write JSON lines on standard error: `time_ms`, `level`, `request_id` when there is one, `message`, and named fields. A program's `neura.app.log` call whose fields include one of the names `time_ms`, `level`, `request_id`, `message` or `truncated` fails with `InvalidInput` (4) and writes nothing, so a field cannot stand in for the record's own keys. A record longer than 16 KiB keeps its first 2 KiB of message and gains `"truncated":"true"`.
 
 `SIGTERM` and `SIGINT` stop accepting, answer 503 to new requests, wait up to S-12 for the requests in flight and for the worker of each answered request to exit (with `--record-dir`, after its trace is written; a worker past its grace period is still killed), kill the remaining workers and exit (status 0, or 1 when a request was still running). `SIGHUP` rereads the certificate and key; a failed reload keeps the previous pair. When the host itself is killed, its workers see their channel close and exit.
 

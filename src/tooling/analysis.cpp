@@ -796,6 +796,114 @@ const std::map<std::string, std::string, std::less<>> &AnalysisSession::library_
     }
     return *library_sources_;
 }
+// The uses of a library declaration in the library file `path`, read from
+// that file's syntax alone, without lowering anything: a bare name that
+// resolves to the declaration in its own file, or to a name an
+// `import { ... }` of the declaring module lists, or that no binding takes
+// where the file writes `import * from` that module; and a name after `.`
+// whose qualifier is an import of the declaring module, the module's own
+// path, or, in the declaring file, the declaration's owner. A member
+// reached through a value is not found, since that needs its type.
+std::vector<Span> AnalysisSession::library_uses(const std::string &path, std::string_view name,
+                                                const std::string &target_file, std::size_t target_offset) {
+    std::vector<Span> uses;
+    auto *found = document(path_uri(path));
+    if (!found)
+        return uses;
+    auto &doc = *found;
+    doc.library = true;
+    // The file's own symbols, indexed alone; the session's are put back.
+    struct Restore {
+        AnalysisSession &session;
+        std::vector<EditorSymbol> symbols;
+        std::map<std::pair<std::string, std::string>, std::vector<std::size_t>> names;
+        ~Restore() {
+            session.symbols = std::move(symbols);
+            session.symbol_names_ = std::move(names);
+        }
+    } restore{*this, std::move(symbols), std::move(symbol_names_)};
+    symbols.clear();
+    symbol_names_.clear();
+    index_syntax(doc);
+    rebuild_symbol_index();
+    const auto names_target = [&](std::string_view module) {
+        if (!module.starts_with("Std."))
+            return false;
+        std::error_code error;
+        return fs::weakly_canonical(library / module_path(module), error).generic_string() == target_file;
+    };
+    std::set<std::string, std::less<>> aliases, listed;
+    bool everything = false;
+    for (const auto &statement : doc.syntax.statements) {
+        const auto *declaration = statement.declaration ? &*statement.declaration : nullptr;
+        if (!declaration || !declaration->initializer || !names_target(declaration->initializer->text))
+            continue;
+        switch (declaration->import_form) {
+        case Declaration::ImportForm::Module:
+        case Declaration::ImportForm::Path:
+            aliases.insert(declaration->name);
+            break;
+        case Declaration::ImportForm::All:
+            everything = true;
+            break;
+        case Declaration::ImportForm::Items:
+            for (const auto &item : declaration->import_items)
+                if (item.name == name) {
+                    listed.insert(item.alias);
+                    uses.push_back(item.name_span);
+                }
+            break;
+        default:
+            break;
+        }
+    }
+    std::optional<std::size_t> target, owner;
+    if (doc.path == target_file)
+        for (std::size_t i = 0; i < symbols.size(); ++i)
+            if (symbols[i].file == doc.path && symbols[i].selection.offset == target_offset) {
+                target = i;
+                if (symbols[i].parent < symbols.size())
+                    owner = symbols[i].parent;
+                break;
+            }
+    const auto &tokens = doc.tokens;
+    for (std::size_t i = 0; i < tokens.size(); ++i) {
+        const auto &token = tokens[i];
+        if (token.kind != TokenKind::Identifier || token.text != name)
+            continue;
+        if (doc.path == target_file && token.span.offset == target_offset)
+            continue;
+        if (i >= 2 && (tokens[i - 1].text == "." || tokens[i - 1].text == "?.")) {
+            const auto &qualifier = tokens[i - 2];
+            if (qualifier.kind != TokenKind::Identifier)
+                continue;
+            const auto bound = resolve_name(doc, qualifier.text, qualifier.span.offset);
+            bool match = false;
+            if (bound && aliases.contains(symbols[*bound].name) && symbols[*bound].declaration &&
+                symbols[*bound].declaration->import_form != Declaration::ImportForm::None)
+                match = true;
+            if (bound && owner && *bound == *owner)
+                match = true;
+            if (!match && !bound) {
+                // `Std.Time.Duration.of_seconds`: the path before the name.
+                std::string written(qualifier.text);
+                for (std::size_t j = i - 2;
+                     j >= 2 && tokens[j - 1].text == "." && tokens[j - 2].kind == TokenKind::Identifier; j -= 2)
+                    written = std::string(tokens[j - 2].text) + "." + written;
+                match = names_target(written);
+            }
+            if (match)
+                uses.push_back(token.span);
+            continue;
+        }
+        const auto bound = resolve_name(doc, name, token.span.offset);
+        if ((bound && target && *bound == *target) ||
+            (bound && symbols[*bound].import_item && listed.contains(symbols[*bound].name)) ||
+            (!bound && everything))
+            uses.push_back(token.span);
+    }
+    return uses;
+}
 void AnalysisSession::analyze(std::string_view uri) {
     auto *active = document(uri);
     if (!active)
@@ -1967,7 +2075,8 @@ Json AnalysisSession::semantic_tokens(const EditorDocument &doc) const {
 // gets no words.
 // `broken` says that a string left open, which the lexer ends at the line's
 // end, stands before the word: the word begins a new statement.
-static std::vector<std::string_view> completion_words(const std::vector<const Token *> &preceding, bool broken) {
+static std::vector<std::string_view> completion_words(const std::vector<const Token *> &preceding, bool broken,
+                                                      std::string_view following) {
     const auto text = [&](std::size_t index) -> std::string_view { return preceding[index]->text; };
     const auto opener = [](std::string_view t) { return t == "(" || t == "[" || t == "{"; };
     const auto closer = [](std::string_view t) { return t == ")" || t == "]" || t == "}"; };
@@ -2284,14 +2393,32 @@ static std::vector<std::string_view> completion_words(const std::vector<const To
     }
     // After `.` or `?.` comes a member, and after `#` a tag's name.
     const bool member_access = previous == "." || previous == "?." || previous == "#";
-    if (member_access || after_value || previous == ":" || previous == "->" || previous == "<" ||
-        (previous_kind == TokenKind::Keyword && previous != "return" && previous != "else"))
+    // A type argument closed by the `>` or `,` after the place, as in
+    // `open<§>(1)`, begins a type: of the words only `func`, a function
+    // type. Before anything else a `<` may compare, which no word here
+    // is offered for.
+    if (previous == "<") {
+        if (count >= 2 && preceding[count - 2]->kind == TokenKind::Identifier && (following == ">" || following == ","))
+            add("func");
         return words;
-    if (container_word == "(" &&
+    }
+    // The iterable of `for (let x in §)` is a value.
+    const bool iterable = previous == "in" && container_word == "(" && head == "for";
+    // The value of a match arm, `pattern => §`, in the braces of a `match`.
+    const auto match_body = [&](std::size_t brace) {
+        if (brace == 0 || text(brace - 1) != ")") return false;
+        const auto open = matching(brace - 1);
+        return open != std::string_view::npos && open > 0 && text(open - 1) == "match";
+    };
+    const bool arm_value = previous == "=>" && container_word == "{" && match_body(container);
+    if (!iterable && (member_access || after_value || previous == ":" || previous == "->" ||
+                      (previous_kind == TokenKind::Keyword && previous != "return" && previous != "else")))
+        return words;
+    if (!iterable && container_word == "(" &&
         (head == "func" || head == "iterator" || head == "enum" || head == "record" || head == "law" ||
          (members && previous == "(") || head == "for" || head == "using"))
         return words;
-    if (container_word == "{" && statements == Block::None) return words;
+    if (!arm_value && container_word == "{" && statements == Block::None) return words;
     // A tag's arguments are literals and names (E0910): of the words, only
     // `true` and `false`.
     if (container_word == "(" && tag_arguments(container)) {
@@ -3439,7 +3566,17 @@ Json AnalysisSession::completion(const EditorDocument &doc, std::size_t offset, 
                    token.span.offset + token.span.length > start;
         });
         if (!inside)
-            for (const auto word : completion_words(preceding, broken)) add(std::string(word), 14);
+        {
+            // The token after the place, past the word being typed.
+            std::string_view following;
+            for (const auto &token : doc.tokens)
+                if (token.kind != TokenKind::End && token.span.offset >= offset &&
+                    !(token.span.offset == start && token.kind == TokenKind::Identifier)) {
+                    following = token.text;
+                    break;
+                }
+            for (const auto word : completion_words(preceding, broken, following)) add(std::string(word), 14);
+        }
     }
     return Json{{"isIncomplete", false}, {"items", items}};
 }

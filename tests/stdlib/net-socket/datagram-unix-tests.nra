@@ -108,6 +108,37 @@ let DatagramUnixTests = module (
         test.assert_ok<unit.Unit>(receiver.close());
     };
 
+    // One IPv6 datagram longer than the largest IPv4 payload (65,507 bytes) is one datagram of a coalesced receive;
+    // the kernel reports no segment size for it, so its size became the segment size, which split refused with a
+    // trap. Where the host has no IPv6 loopback the bind fails and there is nothing to check.
+    export let test_udp_long_ipv6_datagram_through_coalesced_receive = func {
+        match (udp.bind(address("[::1]:0"))) {
+            result.Result.Ok(receiver) => {
+                receiver.set_read_timeout(duration.of_seconds(5));
+                last sender = test.assert_ok<udp.UdpSocket>(udp.bind(address("[::1]:0")));
+                last target = test.assert_ok<socket_addr.SocketAddr>(receiver.local_address());
+                last payload: uint8[list] = new;
+                for (let i = 0; i < 65527; i++) {
+                    payload.append((i % 251) as uint8);
+                }
+                for (let size in [65508, 65527]) {
+                    last part: uint8[list] = new;
+                    for (let i = 0; i < size; i++) {
+                        part.append(payload[i]);
+                    }
+                    test.assert_equal<int>(size, test.assert_ok<int>(sender.send_to(part, target)));
+                    last received = test.assert_ok<uint8[list][list]>(receiver.receive_coalesced(65527));
+                    test.assert_equal<int>(1, received.length);
+                    test.assert_equal<int>(size, received[0].length);
+                    test.assert_equal<uint8>(part[size - 1], received[0][size - 1]);
+                }
+                test.assert_ok<unit.Unit>(sender.close());
+                test.assert_ok<unit.Unit>(receiver.close());
+            },
+            result.Result.Err(_) => {},
+        }
+    };
+
     export let test_udp_receive_times_out = func {
         last socket = udp_socket();
         socket.set_read_timeout(duration.of_millis(50));

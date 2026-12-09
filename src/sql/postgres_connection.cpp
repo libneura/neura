@@ -14,6 +14,13 @@
 #include <libpq-fe.h>
 #endif
 
+#include <cstdlib>
+#include <string>
+#include <vector>
+#if defined(NEURA_SQL_POSTGRES) && !defined(_WIN32)
+extern char** environ;
+#endif
+
 #include <charconv>
 #include <cmath>
 #include <cstring>
@@ -27,6 +34,38 @@ namespace neura::sql {
 
 namespace host_error = nvm::host_error;
 
+Status classify_postgres_error(const PostgresError& error) {
+    const auto& state = error.state;
+    const auto& message = error.message;
+    if (state.starts_with("23")) {
+        return Status::failure(host_error::constraint_violation, error.constraint.empty() ? message : error.constraint);
+    }
+    if (state == "40001" || state == "40P01") return Status::failure(host_error::serialization, message);
+    if (state == "57014") return Status::failure(host_error::cancelled, message);
+    if (state == "25P02") {
+        return Status::failure(host_error::invalid_input, "a statement of the transaction failed; roll it back");
+    }
+    if (state == "08P01") return Status::failure(host_error::invalid_input, message);
+    if (state.starts_with("08") || state == "57P01" || state == "57P02" || state == "57P03") {
+        return Status::failure(host_error::connection_reset, message);
+    }
+    if (state.starts_with("53")) return Status::failure(host_error::busy, message);
+    if (state.starts_with("28") || state == "42501") return Status::failure(host_error::permission_denied, message);
+    if (state.starts_with("22")) {
+        // A data exception's message quotes the value that failed, such as
+        // `invalid input syntax for type uuid: "..."`: the detail is the
+        // SQLSTATE and a fixed text, with the column when the server names
+        // one, and never the value (docs/runtime/Sql.md, "Errors").
+        std::string detail = "invalid data value";
+        if (!error.column.empty()) detail += " for column " + error.column;
+        return Status::failure(host_error::invalid_input, detail + " (SQLSTATE " + state + ")");
+    }
+    if (state.starts_with("42") || state.starts_with("0A") || state.starts_with("2")) {
+        return Status::failure(host_error::invalid_input, message);
+    }
+    return Status::failure(host_error::other, message);
+}
+
 #ifndef NEURA_SQL_POSTGRES
 
 #ifdef _WIN32
@@ -34,6 +73,8 @@ constexpr auto postgres_unavailable = "this build has no PostgreSQL adapter (a W
 #endif
 
 bool postgres_available() { return false; }
+
+void forget_postgres_environment() {}
 
 Status check_postgres_url(const PoolConfig& config) {
     if (config.url.starts_with("postgresql://") || config.url.starts_with("postgres://") ||
@@ -60,10 +101,55 @@ Status open_postgres(const PoolConfig&, const Wait&, std::unique_ptr<Connection>
 
 bool postgres_available() { return true; }
 
+// Connection parameters come from the pool's URL only. libpq fills every
+// parameter the URL leaves out from a PG* environment variable (PGHOST,
+// PGHOSTADDR, PGPORT, PGSERVICE, PGSSLMODE, PGSSLROOTCERT, PGSSLCERT,
+// PGSSLKEY, PGPASSFILE, PGOPTIONS, ...), reads PGREQUIRESSL, finds service
+// files through PGSERVICEFILE and PGSYSCONFDIR, and sends PGDATESTYLE, PGTZ
+// and PGGEQO to the server at startup. The provider removes the variables
+// instead of passing each parameter explicitly, because libpq takes an empty
+// value as "not given" and falls back to the environment: a parameter
+// without a compiled default (hostaddr, service, passfile, sslcert, sslkey,
+// sslrootcert, options, ...) cannot be held unset by an explicit value.
+// Every variable whose name starts with PG is removed, so one that a later
+// libpq reads is covered as well. The engine does this when it is built,
+// which neura run, neura test and the server host do before the program
+// runs and before they start threads that serve it, since changing the
+// environment while another thread reads it is a data race. A
+// password_env setting is read before that. The program's env service, and
+// any process the host starts afterwards, no longer see those variables.
+// libpq still reads the files it finds through the home directory
+// (~/.pgpass, ~/.postgresql/, ~/.pg_service.conf) unless the URL names
+// others: they are the host user's own configuration, not the environment.
+// open_postgres refuses to connect if one has come back.
+void forget_postgres_environment() {
+    std::vector<std::string> names;
+#ifdef _WIN32
+    char** entries = _environ;
+#else
+    char** entries = environ;
+#endif
+    for (char** entry = entries; entry && *entry; ++entry) {
+        const std::string_view text(*entry);
+        if (!text.starts_with("PG")) continue;
+        names.emplace_back(text.substr(0, text.find('=')));
+    }
+    for (const auto& name : names) {
+#ifdef _WIN32
+        _putenv_s(name.c_str(), "");
+#else
+        unsetenv(name.c_str());
+#endif
+    }
+}
+
+
 namespace {
 
+// A loopback address or a Unix socket directory. An empty entry is not:
+// libpq fills it from PGHOST or a service file, which may name any host.
 bool loopback(std::string_view host) {
-    return host.empty() || host == "localhost" || host == "127.0.0.1" || host == "::1" || host.starts_with('/');
+    return host == "localhost" || host == "127.0.0.1" || host == "::1" || host.starts_with('/');
 }
 
 struct ParsedOptions {
@@ -86,11 +172,15 @@ Status parse_url(const std::string& url, ParsedOptions& parsed) {
     return Status::success();
 }
 
-// Every host of a comma-separated list is a loopback address.
+// Whether the URL itself names only loopback hosts: a host or hostaddr list
+// whose every entry is a loopback address or a socket directory. A URL that
+// names none is not, since the environment or a service file then decides.
 bool all_loopback(const ParsedOptions& parsed) {
+    bool named = false;
     for (const auto* key : {"host", "hostaddr"}) {
         const auto found = parsed.values.find(key);
         if (found == parsed.values.end()) continue;
+        named = true;
         std::string_view rest = found->second;
         while (true) {
             const auto comma = rest.find(',');
@@ -99,7 +189,7 @@ bool all_loopback(const ParsedOptions& parsed) {
             rest.remove_prefix(comma + 1);
         }
     }
-    return true;
+    return named;
 }
 
 // Waits for the connection's socket: 1 ready, 0 when the wait ended, -1 on
@@ -443,29 +533,15 @@ public:
         default:
             break;
         }
-        const std::string state = PQresultErrorField(result, PG_DIAG_SQLSTATE) ? PQresultErrorField(result, PG_DIAG_SQLSTATE) : "";
-        const std::string message = trimmed(PQresultErrorField(result, PG_DIAG_MESSAGE_PRIMARY)
-                                                ? PQresultErrorField(result, PG_DIAG_MESSAGE_PRIMARY)
-                                                : PQresultErrorMessage(result));
-        if (state.starts_with("23")) {
-            const char* constraint = PQresultErrorField(result, PG_DIAG_CONSTRAINT_NAME);
-            return Status::failure(host_error::constraint_violation, constraint ? constraint : message);
-        }
-        if (state == "40001" || state == "40P01") return Status::failure(host_error::serialization, message);
-        if (state == "57014") return wait.interrupted();
-        if (state == "25P02") {
-            return Status::failure(host_error::invalid_input, "a statement of the transaction failed; roll it back");
-        }
-        if (state == "08P01") return Status::failure(host_error::invalid_input, message);
-        if (state.starts_with("08") || state == "57P01" || state == "57P02" || state == "57P03") {
-            return Status::failure(host_error::connection_reset, message);
-        }
-        if (state.starts_with("53")) return Status::failure(host_error::busy, message);
-        if (state.starts_with("28") || state == "42501") return Status::failure(host_error::permission_denied, message);
-        if (state.starts_with("42") || state.starts_with("22") || state.starts_with("0A") || state.starts_with("2")) {
-            return Status::failure(host_error::invalid_input, message);
-        }
-        return Status::failure(host_error::other, message);
+        const auto field = [result](int code) -> const char* { return PQresultErrorField(result, code); };
+        PostgresError error;
+        error.state = field(PG_DIAG_SQLSTATE) ? field(PG_DIAG_SQLSTATE) : "";
+        error.message = trimmed(field(PG_DIAG_MESSAGE_PRIMARY) ? field(PG_DIAG_MESSAGE_PRIMARY)
+                                                               : PQresultErrorMessage(result));
+        error.constraint = field(PG_DIAG_CONSTRAINT_NAME) ? field(PG_DIAG_CONSTRAINT_NAME) : "";
+        error.column = field(PG_DIAG_COLUMN_NAME) ? field(PG_DIAG_COLUMN_NAME) : "";
+        if (error.state == "57014") return wait.interrupted();
+        return classify_postgres_error(error);
     }
 
     void cursor_opened() { open_cursor_ = true; }
@@ -676,14 +752,34 @@ Status check_postgres_url(const PoolConfig& config) {
                                "host's configuration");
     }
     const auto mode = parsed.values.find("sslmode");
-    if (mode != parsed.values.end() && mode->second != "verify-full" && !all_loopback(parsed)) {
-        return Status::failure(host_error::invalid_input,
-                               "sslmode=" + mode->second + " is allowed only for a loopback host; use verify-full");
+    if (mode != parsed.values.end() && mode->second != "verify-full") {
+        if (parsed.values.contains("service")) {
+            return Status::failure(host_error::invalid_input,
+                                   "sslmode=" + mode->second + " is not allowed with service=; use verify-full");
+        }
+        if (!all_loopback(parsed)) {
+            return Status::failure(host_error::invalid_input,
+                                   "sslmode=" + mode->second +
+                                       " is allowed only when the url names only loopback hosts; use verify-full");
+        }
     }
     return Status::success();
 }
 
 Status open_postgres(const PoolConfig& config, const Wait& wait, std::unique_ptr<Connection>& connection) {
+#ifdef _WIN32
+    char** entries = _environ;
+#else
+    char** entries = environ;
+#endif
+    for (char** entry = entries; entry && *entry; ++entry) {
+        if (std::string_view(*entry).starts_with("PG")) {
+            return Status::failure(host_error::connection_refused,
+                                   "cannot connect to " + config.redacted_url() +
+                                       ": a PG* environment variable was set after the pools were configured; "
+                                       "libpq would read it");
+        }
+    }
     ParsedOptions parsed;
     if (auto status = parse_url(config.url, parsed); !status.ok()) return status;
     std::vector<const char*> keywords{"dbname", "client_encoding", "application_name"};

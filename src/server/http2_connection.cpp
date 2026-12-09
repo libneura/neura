@@ -52,6 +52,32 @@ constexpr std::uint32_t header_table_bytes = 4096;
 // The initial stream window the host advertises (the protocol default).
 constexpr std::int64_t stream_window = 65535;
 
+// Flood limits (docs/runtime/ServerHost.md, "HTTP/2"). nghttp2's own, set
+// explicitly so an upgrade of the library cannot change them: CONTINUATION
+// frames after one HEADERS, RST_STREAM frames received (burst, then per
+// second), glitches (invalid or unknown frames, empty DATA, PRIORITY:
+// burst, then per second), queued ACKs of PING and SETTINGS, entries in one
+// SETTINGS frame, and frames queued to send.
+constexpr std::size_t max_continuations = 8;
+constexpr std::uint64_t reset_burst = 1000;
+constexpr std::uint64_t reset_rate = 33;
+constexpr std::uint64_t glitch_burst = 1000;
+constexpr std::uint64_t glitch_rate = 100;
+constexpr std::size_t max_outbound_ack = 1000;
+constexpr std::size_t max_settings_entries = 32;
+constexpr std::size_t max_outbound_queue = 5000;
+// The host's own budget of frames that ask for work and serve no request:
+// PING and SETTINGS (each answered with an ACK), PRIORITY, WINDOW_UPDATE
+// below `small_window_update` bytes, and DATA with no payload and no
+// END_STREAM. A peer that reads its ACKs is not stopped by nghttp2's ACK
+// queue, so past this burst, refilled at the rate per second, the
+// connection ends with GOAWAY(ENHANCE_YOUR_CALM). The burst is below
+// `max_outbound_ack`, so a peer that does not read meets this budget
+// (and its GOAWAY) before nghttp2's queue limit closes without one.
+constexpr double control_burst = 500;
+constexpr double control_rate = 100;
+constexpr std::uint32_t small_window_update = 1024;
+
 #ifdef _WIN32
 // A non-blocking socket pair whose first end a poll can wait on: WSAPoll
 // waits on sockets only (W27).
@@ -171,6 +197,11 @@ struct Stream {
     std::vector<std::string> cookies;
     std::size_t header_list_bytes = 0;
     bool too_large = false;
+    // The end of the head timeout for this stream's header block, from its
+    // first HEADERS frame; `begun` once the block ended (and the stream was
+    // given to a responder, answered or refused).
+    Deadline head_deadline{};
+    bool begun = false;
     Deadline deadline{};
     bool responder = false; // A responder thread serves it (not answered by the connection).
 
@@ -227,10 +258,17 @@ public:
         nghttp2_session_callbacks_set_on_data_chunk_recv_callback(callbacks, on_data_chunk_recv);
         nghttp2_session_callbacks_set_on_stream_close_callback(callbacks, on_stream_close);
         nghttp2_session_callbacks_set_on_frame_send_callback(callbacks, on_frame_send);
+        nghttp2_session_callbacks_set_on_invalid_header_callback2(callbacks, on_invalid_header);
         // The responder's reads open the window (nghttp2_session_consume),
         // so a stream buffers at most its window, not S-6.
         nghttp2_option_set_no_auto_window_update(option, 1);
         nghttp2_option_set_max_deflate_dynamic_table_size(option, header_table_bytes);
+        nghttp2_option_set_max_continuations(option, max_continuations);
+        nghttp2_option_set_stream_reset_rate_limit(option, reset_burst, reset_rate);
+        nghttp2_option_set_glitch_rate_limit(option, glitch_burst, glitch_rate);
+        nghttp2_option_set_max_outbound_ack(option, max_outbound_ack);
+        nghttp2_option_set_max_settings(option, max_settings_entries);
+        nghttp2_option_set_max_outbound_queue_size(option, max_outbound_queue);
         if (nghttp2_session_server_new2(&session_, callbacks, this, option) != 0) session_ = nullptr;
         nghttp2_option_del(option);
         nghttp2_session_callbacks_del(callbacks);
@@ -266,6 +304,8 @@ public:
         }
         std::array<char, 16 * 1024> buffer;
         auto idle_since = Clock::now();
+        control_tokens_ = control_burst;
+        control_since_ = idle_since;
         for (;;) {
             process();
             if (!flush()) {
@@ -280,12 +320,34 @@ public:
                 goaway_sent_ = true;
                 continue;
             }
-            const bool active = !streams_.empty();
-            if (!active && !nghttp2_session_want_read(session_) && !nghttp2_session_want_write(session_)) {
+            // A session that wants neither to read nor to write (it ended
+            // with GOAWAY, after a protocol error for one) is over, whatever
+            // streams remain: shutdown() gives them up.
+            if (!nghttp2_session_want_read(session_) && !nghttp2_session_want_write(session_)) {
                 end = goaway_sent_ ? ConnectionEnd::ResponseClosed : ConnectionEnd::PeerClosed;
                 break;
             }
+            // Only a stream with a responder keeps the connection from being
+            // idle. A header block still open is bounded by its own head
+            // timeout: past it the connection ends, as an HTTP/1.1 head would.
+            bool active = false;
+            auto head_by = Deadline::max();
+            for (const auto& [id, stream] : streams_) {
+                if (stream->responder) active = true;
+                else if (!stream->begun) head_by = std::min(head_by, stream->head_deadline);
+            }
             const auto now = Clock::now();
+            if (now >= head_by) {
+                if (!goaway_sent_) {
+                    (void)nghttp2_submit_goaway(session_, NGHTTP2_FLAG_NONE,
+                                                nghttp2_session_get_last_proc_stream_id(session_), NGHTTP2_NO_ERROR,
+                                                nullptr, 0);
+                    goaway_sent_ = true;
+                }
+                (void)flush();
+                end = ConnectionEnd::HeadTimeout;
+                break;
+            }
             if (active) {
                 idle_since = now;
             } else if (now - idle_since >= limits_.head_timeout) {
@@ -300,7 +362,7 @@ public:
                 end = ConnectionEnd::HeadTimeout;
                 break;
             }
-            auto deadline = now + tick;
+            auto deadline = std::min(now + tick, head_by);
             if (!active) deadline = std::min(deadline, idle_since + limits_.head_timeout);
             const auto input = io_.read(buffer, deadline, wake_.descriptor());
             if (input.status == StreamStatus::Ready) {
@@ -495,6 +557,7 @@ private:
     // to a responder thread, answered, or refused.
     void begin(Stream& stream, bool end_stream) {
         const auto id = stream.id;
+        stream.begun = true;
         if (stream.too_large) return answer(id, 431);
         auto& head = stream.head;
         // Cookie crumbs (RFC 9113, 8.2.3) become the one field HTTP/1.1 sends.
@@ -550,8 +613,37 @@ private:
     static int on_begin_headers(nghttp2_session*, const nghttp2_frame* frame, void* user) {
         if (frame->hd.type != NGHTTP2_HEADERS || frame->headers.cat != NGHTTP2_HCAT_REQUEST) return 0;
         auto& connection = of(user);
-        connection.streams_[frame->hd.stream_id] = std::make_shared<Stream>(frame->hd.stream_id);
+        auto stream = std::make_shared<Stream>(frame->hd.stream_id);
+        stream->head_deadline = Clock::now() + connection.limits_.head_timeout;
+        connection.streams_[frame->hd.stream_id] = std::move(stream);
         return 0;
+    }
+
+    // A field nghttp2 finds invalid (RFC 9113, 8.2.1: CR, LF or NUL in a
+    // value, a forbidden character in a name, or white space around a
+    // value) resets the stream, as HTTP/1.1 answers 400 for the same bytes;
+    // it is not silently dropped.
+    static int on_invalid_header(nghttp2_session* session, const nghttp2_frame* frame, nghttp2_rcbuf*, nghttp2_rcbuf*,
+                                 std::uint8_t, void*) {
+        (void)nghttp2_submit_rst_stream(session, NGHTTP2_FLAG_NONE, frame->hd.stream_id, NGHTTP2_PROTOCOL_ERROR);
+        return NGHTTP2_ERR_TEMPORAL_CALLBACK_FAILURE;
+    }
+
+    // Spends one token of the control-frame budget; past it the session
+    // ends with GOAWAY(ENHANCE_YOUR_CALM).
+    void spend_control_token() {
+        const auto now = Clock::now();
+        const std::chrono::duration<double> elapsed = now - control_since_;
+        control_since_ = now;
+        control_tokens_ = std::min(control_burst, control_tokens_ + elapsed.count() * control_rate);
+        if (control_tokens_ >= 1) {
+            control_tokens_ -= 1;
+            return;
+        }
+        if (!goaway_sent_) {
+            (void)nghttp2_session_terminate_session(session_, NGHTTP2_ENHANCE_YOUR_CALM);
+            goaway_sent_ = true;
+        }
     }
 
     static int on_header(nghttp2_session*, const nghttp2_frame* frame, const std::uint8_t* name_bytes,
@@ -582,6 +674,14 @@ private:
 
     static int on_frame_recv(nghttp2_session*, const nghttp2_frame* frame, void* user) {
         auto& connection = of(user);
+        const bool ack = (frame->hd.flags & NGHTTP2_FLAG_ACK) != 0;
+        if ((frame->hd.type == NGHTTP2_PING && !ack) || (frame->hd.type == NGHTTP2_SETTINGS && !ack) ||
+            frame->hd.type == NGHTTP2_PRIORITY ||
+            (frame->hd.type == NGHTTP2_WINDOW_UPDATE &&
+             frame->window_update.window_size_increment < static_cast<std::int32_t>(small_window_update)) ||
+            (frame->hd.type == NGHTTP2_DATA && frame->hd.length == 0 && !(frame->hd.flags & NGHTTP2_FLAG_END_STREAM))) {
+            connection.spend_control_token();
+        }
         if (frame->hd.type != NGHTTP2_HEADERS && frame->hd.type != NGHTTP2_DATA) return 0;
         auto* stream = connection.find(frame->hd.stream_id);
         if (!stream) return 0;
@@ -688,6 +788,8 @@ private:
     nghttp2_session* session_ = nullptr;
     WakePipe wake_;
     bool goaway_sent_ = false;
+    double control_tokens_ = control_burst;
+    Deadline control_since_{};
     // The map is changed only on the connection thread; the shared fields of
     // its streams, consume_ and running_ are guarded by mutex_.
     std::map<std::int32_t, std::shared_ptr<Stream>> streams_;
@@ -699,35 +801,53 @@ private:
 // The body of one stream, as the responder reads it.
 class StreamBody final : public RequestBody {
 public:
-    StreamBody(Connection& connection, Stream& stream) : connection_(connection), stream_(stream) {}
+    StreamBody(Connection& connection, Stream& stream)
+        : connection_(connection), stream_(stream), pace_(connection.limits_) {}
 
+    // S-15 counts the time this read waits for the client, from
+    // `waiting_since_`. The stream's window is open while it waits: the
+    // responder has taken everything that arrived.
     Piece read() override {
         if (ended_) return last_;
         std::unique_lock lock(connection_.mutex_);
         for (;;) {
+            const auto now = Clock::now();
             if (stream_.reset) return end({Status::Failed});
             if (stream_.body_rejected) return end({Status::Rejected, {}, 413});
             if (!stream_.inbound.empty()) {
                 current_.clear();
                 current_.swap(stream_.inbound);
                 stream_.to_consume += current_.size();
+                pace_.waited(waiting_since_.value_or(now), now, current_.size());
+                waiting_since_.reset();
                 connection_.wake_.signal();
                 return {Status::Data, current_};
             }
             if (stream_.inbound_end) return end({Status::End});
-            if (Clock::now() >= stream_.deadline) return end({Status::TimedOut});
+            if (now >= stream_.deadline) return end({Status::TimedOut});
+            if (!waiting_since_) waiting_since_ = now;
+            const auto paced = pace_.limit(*waiting_since_);
+            if (now >= paced) {
+                pace_.waited(*waiting_since_, now, 0);
+                return end({Status::Stalled});
+            }
+            const auto until = std::min(stream_.deadline, paced);
             if (wake_ == no_wake) {
-                stream_.changed.wait_until(lock, stream_.deadline);
+                stream_.changed.wait_until(lock, until);
                 continue;
             }
             if (!stream_.pipe) stream_.pipe.emplace();
             if (!stream_.pipe->valid()) return end({Status::Failed});
             pollfd entries[2] = {{stream_.pipe->descriptor(), POLLIN, 0}, {wake_, POLLIN, 0}};
             lock.unlock();
-            const int ready = socket_io::poll_until(std::span(entries, 2), stream_.deadline);
+            const int ready = socket_io::poll_until(std::span(entries, 2), until);
             lock.lock();
             stream_.pipe->drain();
-            if (ready > 0 && entries[0].revents == 0 && entries[1].revents != 0) return {Status::Woken};
+            if (ready > 0 && entries[0].revents == 0 && entries[1].revents != 0) {
+                pace_.waited(*waiting_since_, Clock::now(), 0);
+                waiting_since_.reset();
+                return {Status::Woken};
+            }
         }
     }
 
@@ -745,6 +865,8 @@ private:
 
     Connection& connection_;
     Stream& stream_;
+    BodyPace pace_;
+    std::optional<Deadline> waiting_since_;
     std::string current_;
     WakeDescriptor wake_ = no_wake;
     bool ended_ = false;
@@ -909,6 +1031,7 @@ void Connection::serve(Stream& stream) {
         int status = 0;
         if (body.ended() && body.outcome() == RequestBody::Status::Rejected) status = body.rejection();
         else if (body.ended() && body.outcome() == RequestBody::Status::TimedOut) status = 504;
+        else if (body.ended() && body.outcome() == RequestBody::Status::Stalled) status = 408;
         else if (!(body.ended() && body.outcome() == RequestBody::Status::Failed)) {
             status = Clock::now() >= stream.deadline ? 504 : 500;
         }

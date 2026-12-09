@@ -112,6 +112,7 @@ pages = [
   { source = "docs/runtime/Service.md", label = "Runtime service" },
   { source = "docs/runtime/NVR.md", label = "NVR format" },
   { source = "docs/runtime/ServerHost.md", label = "Server host" },
+  { source = "docs/design/WorkerSandbox031.md", label = "Sandboxing server workers" },
   { source = "docs/runtime/Sql.md", label = "SQL" },
   { source = "docs/runtime/Kernels.md", label = "Kernels" },
   { source = "docs/runtime/Providers.md", label = "Application host providers" },

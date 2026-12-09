@@ -19,9 +19,9 @@ import Std.Test as test;
 // definitions in the module documentation (token-period units for the bucket; TAT, T, and tau for GCRA).
 let RateLimitTests = module (
     let decision = func(allowed: bool, remaining: int, retry_millis: int64, reset_millis: int64)
-            -> limiters.RateDecision =>
-        new limiters.RateDecision(allowed, remaining, durations.of_millis(retry_millis),
-            durations.of_millis(reset_millis));
+        -> limiters.RateDecision =>
+            new limiters.RateDecision(allowed, remaining, durations.of_millis(retry_millis),
+                durations.of_millis(reset_millis));
 
     let expect = func(expected: limiters.RateDecision, actual: result.Result<limiters.RateDecision>) {
         last got = test.assert_ok<limiters.RateDecision>(actual);
@@ -114,7 +114,7 @@ let RateLimitTests = module (
 
     export let test_gcra_shared_store = func {
         last clock = fixed_clock.of(instant.of_epoch_seconds(1700000000, 0));
-        last store = memory_stores.create();
+        last store = memory_stores.create(clock);
         // Two limiters (two processes) share one store and therefore one limit per key.
         last first = gcra.distributed(10, durations.of_seconds(1), 2, store, clock);
         last second = gcra.distributed(10, durations.of_seconds(1), 2, store, clock);
@@ -126,6 +126,120 @@ let RateLimitTests = module (
         // The TAT is t + 200 ms; at t + 300 ms it has expired.
         test.assert_equal<int>(0, store.remove_expired(1700000000000000000 + 100000000));
         test.assert_equal<int>(1, store.remove_expired(1700000000000000000 + 200000000));
+    };
+
+    let none = optional.Optional<int64>.None;
+
+    let some = func(value: int64) -> optional.Optional<int64> => optional.Optional<int64>.Some(value);
+
+    let read = func(store: memory_stores.InMemoryRateStore, key: string) -> optional.Optional<int64> =>
+        test.assert_ok<optional.Optional<int64>>(store.get(key));
+
+    let write = func(store: memory_stores.InMemoryRateStore, key: string, expected: optional.Optional<int64>,
+        value: int64, ttl_millis: int64) -> bool =>
+            test.assert_ok<bool>(store.compare_and_set(key, expected, value, durations.of_millis(ttl_millis)));
+
+    export let test_store_and_limiter_defaults = func {
+        test.assert_equal<int>(65536, memory_stores.DefaultMaxKeys);
+        test.assert_equal<int>(memory_stores.DefaultMaxKeys, memory_stores.create().max_keys);
+        last clock = fixed_clock.of(instant.Epoch);
+        test.assert_equal<int>(memory_stores.DefaultMaxKeys, memory_stores.create(clock).max_keys);
+        test.assert_equal<int>(65536, bucket_limiters.DefaultMaxKeys);
+        last limiter = new bucket_limiters.TokenBucketLimiter(2, 1, durations.of_seconds(1), clock);
+        test.assert_equal<int>(bucket_limiters.DefaultMaxKeys, limiter.max_keys);
+    };
+
+    export let test_store_honours_ttl = func {
+        last clock = fixed_clock.of(instant.of_epoch_seconds(1700000000, 0));
+        last store = memory_stores.create(clock, 4);
+        test.assert(write(store, "a", none, 5, 1000));
+        test.assert_equal<int64>(5, test.assert_some<int64>(read(store, "a")));
+        clock.advance(durations.of_millis(999));
+        test.assert_equal<int64>(5, test.assert_some<int64>(read(store, "a")));
+        // Expired: it reads as absent and the read drops it.
+        clock.advance(durations.of_millis(1));
+        test.assert_none<int64>(read(store, "a"));
+        test.assert_equal<int>(0, store.size());
+        // A write of a new key drops expired keys without a read of them.
+        test.assert(write(store, "b", none, 1, 1000));
+        test.assert(write(store, "c", none, 1, 1000));
+        clock.advance(durations.of_seconds(2));
+        test.assert(write(store, "d", none, 1, 1000));
+        test.assert_equal<int>(1, store.size());
+        // A write without a positive ttl has expired at once.
+        test.assert(write(store, "e", none, 1, 0));
+        test.assert_none<int64>(read(store, "e"));
+    };
+
+    export let test_store_expired_key_matches_what_was_read = func {
+        last clock = fixed_clock.of(instant.of_epoch_seconds(1700000000, 0));
+        last store = memory_stores.create(clock, 4);
+        test.assert(write(store, "k", none, 7, 1000));
+        last seen = read(store, "k");
+        // The key expires between the read and the write: the write still succeeds, as it would have.
+        clock.advance(durations.of_seconds(1));
+        test.assert(write(store, "k", seen, 8, 1000));
+        test.assert_equal<int64>(8, test.assert_some<int64>(read(store, "k")));
+        clock.advance(durations.of_seconds(1));
+        test.assert(write(store, "k", none, 9, 1000));
+        // A value the key never held does not match.
+        test.assert(!write(store, "k", some(1), 10, 1000));
+        test.assert(!write(store, "k", none, 10, 1000));
+    };
+
+    export let test_store_growth_is_bounded = func {
+        last clock = fixed_clock.of(instant.of_epoch_seconds(1700000000, 0));
+        last store = memory_stores.create(clock, 8);
+        for (let i = 0; i < 1000; i++) {
+            test.assert(write(store, "key-" + i.to_string(), none, 1, 60000));
+            test.assert(store.size() <= 8);
+        }
+        test.assert_equal<int>(8, store.size());
+        // The oldest go first among keys that expire together.
+        test.assert_none<int64>(read(store, "key-991"));
+        test.assert_equal<int64>(1, test.assert_some<int64>(read(store, "key-992")));
+    };
+
+    export let test_limited_key_survives_other_keys_in_the_store = func {
+        last clock = fixed_clock.of(instant.of_epoch_seconds(1700000000, 0));
+        last store = memory_stores.create(clock, 8);
+        // 10 per second with bursts of 3: the victim spends its burst and is refused for 100 ms.
+        last limiter = gcra.distributed(10, durations.of_seconds(1), 3, store, clock);
+        for (let i = 0; i < 3; i++) {
+            test.assert(test.assert_ok<limiters.RateDecision>(limiter.try_acquire("victim", 1)).allowed);
+        }
+        test.assert(!test.assert_ok<limiters.RateDecision>(limiter.try_acquire("victim", 1)).allowed);
+        // Many more keys than the store holds, one request each, within the victim's window.
+        for (let i = 0; i < 200; i++) {
+            test.assert(test.assert_ok<limiters.RateDecision>(limiter.try_acquire("other-" + i.to_string(), 1)).allowed);
+            test.assert(store.size() <= 8);
+        }
+        clock.advance(durations.of_millis(50));
+        test.assert(!test.assert_ok<limiters.RateDecision>(limiter.try_acquire("victim", 1)).allowed);
+    };
+
+    export let test_limiter_growth_is_bounded = func {
+        last clock = fixed_clock.of(instant.Epoch);
+        last limiter = new bucket_limiters.TokenBucketLimiter(2, 1, durations.of_seconds(1), clock, 8);
+        // The victim empties its bucket, which is full again in 2 s.
+        test.assert(test.assert_ok<limiters.RateDecision>(limiter.try_acquire("victim", 2)).allowed);
+        for (let i = 0; i < 1000; i++) {
+            test.assert(test.assert_ok<limiters.RateDecision>(limiter.try_acquire("other-" + i.to_string(), 1)).allowed);
+            test.assert(limiter.size() <= 8);
+        }
+        test.assert_equal<int>(8, limiter.size());
+        // Others full again in 1 s left first, so the victim is still limited.
+        test.assert(!test.assert_ok<limiters.RateDecision>(limiter.try_acquire("victim", 1)).allowed);
+        clock.advance(durations.of_millis(500));
+        test.assert(!test.assert_ok<limiters.RateDecision>(limiter.try_acquire("victim", 1)).allowed);
+        // Buckets full for a whole period are dropped by the next new key.
+        clock.advance(durations.of_seconds(10));
+        test.assert(test.assert_ok<limiters.RateDecision>(limiter.try_acquire("late", 1)).allowed);
+        test.assert_equal<int>(7, limiter.size());
+        test.assert(limiter.forget("late"));
+        test.assert_equal<int>(6, limiter.size());
+        limiter.clear();
+        test.assert_equal<int>(0, limiter.size());
     };
 
     // A store whose first `losses` compare-and-sets fail, as when another process wins the race.
@@ -141,7 +255,7 @@ let RateLimitTests = module (
         export let get = func(key: string) -> result.Result<optional.Optional<int64>> => inner.get(key);
 
         export let compare_and_set = func(key: string, expected: optional.Optional<int64>, value: int64,
-                ttl: durations.Duration) -> result.Result<bool> {
+            ttl: durations.Duration) -> result.Result<bool> {
             attempts++;
             if (losses > 0) {
                 losses--;
@@ -164,6 +278,39 @@ let RateLimitTests = module (
         last e = test.assert_err<limiters.RateDecision>(failing.try_acquire("k", 1));
         test.assert_equal_string(gcra.ContentionCode, code_of(e));
         test.assert_equal<int>(8, hopeless.attempts);
+    };
+
+    // A shared store whose every key holds `value`, and that accepts every write.
+    .[Final, NotThreadSafe]
+    let Hostile = class implements stores.RateStore (
+        last value: int64;
+
+        export let init = func(held: int64) {
+            value = held;
+        };
+
+        export let get = func(key: string) -> result.Result<optional.Optional<int64>> =>
+            result.Result<optional.Optional<int64>>.Ok(optional.Optional<int64>.Some(value));
+
+        export let compare_and_set = func(key: string, expected: optional.Optional<int64>, value: int64,
+            ttl: durations.Duration) -> result.Result<bool> => result.Result<bool>.Ok(true);
+
+        export override let to_string = func -> string => "Hostile";
+    );
+
+    // A stored arrival time no granted request can leave, up to the largest int64, neither traps nor asks for a
+    // wait longer than the burst: it reads as now + burst intervals.
+    export let test_gcra_distrusts_its_store = func {
+        last clock = fixed_clock.of(instant.of_epoch_seconds(1700000000, 0));
+        last now: int64 = 1700000000000000000;
+        last held_values: int64[] = [9223372036854775807, now + 315360000000000000, now + 5000000000];
+        for (let held in held_values) {
+            last limiter = gcra.distributed(10, durations.of_seconds(1), 2, new Hostile(held), clock);
+            last decision = test.assert_ok<limiters.RateDecision>(limiter.try_acquire("k", 1));
+            test.assert(!decision.allowed);
+            test.assert_equal<int64>(100000000, decision.retry_after.to_nanos());
+            test.assert_equal<int64>(200000000, decision.reset_after.to_nanos());
+        }
     };
 
     let echo = func(request: string) -> result.Result<string> => result.Result<string>.Ok("ok " + request);

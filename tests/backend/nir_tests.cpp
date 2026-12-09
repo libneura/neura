@@ -5162,9 +5162,27 @@ export let Main = module : program.Entry (
         const auto current = member(program, "Component", "current_view");
         const auto render = member(program, "Component", "render_now");
         check(current != no_symbol && render != no_symbol, "the Component methods are in the program");
+        // current_view gives `View?` and render_now a `View`: the forged
+        // call is lifted into the optional the honest one gave, as lowering
+        // lifts a `View` where a `View?` is expected.
         return program_body(program, in, [&](IrNode& node) {
             if (node.symbol != current) return false;
             node.symbol = render;
+            if (node.type.kind != TypeKind::Enum || node.type.arguments.size() != 1) return true;
+            SymbolId some = no_symbol;
+            for (SymbolId id = 0; id < program.symbols.size() && some == no_symbol; ++id) {
+                const auto& item = program.symbols[id];
+                if (item.kind == SymbolKind::Variant && item.owner == node.type.symbol && item.name == "Some") some = id;
+            }
+            check(some != no_symbol, "the optional result has a Some variant");
+            IrNode lifted{};
+            lifted.op = IrOp::EnumConstruct;
+            lifted.symbol = some;
+            lifted.type = node.type;
+            lifted.span = node.span;
+            node.type = node.type.arguments.front();
+            lifted.operands.push_back(std::move(node));
+            node = std::move(lifted);
             return true;
         });
     };

@@ -143,6 +143,13 @@ with tempfile.TemporaryDirectory(prefix="neura-optn-") as scratch:
     captures = sorted((record["sub"], record["mayBeNil"]) for record in listed["records"]
                       if record["kind"] == "field" and record.get("name", "").startswith("$capture"))
     assert (0, True) in captures and (1, False) in captures, captures
+    # The frame line marks a parameter's slot from its record and every
+    # other reference slot as unknown.
+    frame = text.splitlines()[text.splitlines().index(measure_line(text)) + 1]
+    assert re.search(r"frame: s0:L\d+\(box\) s1:L\d+\?\(spare\) ", frame), frame
+    main = next(line for line in text.splitlines() if line.startswith("function ") and line.endswith("provenance: Main.main"))
+    frame = text.splitlines()[text.splitlines().index(main) + 1]
+    assert re.search(r" s\d+:L\d+\(holder\) /\* nullability unknown \*/", frame), frame
     holder = next(line for line in text.splitlines() if line.startswith("layout") and line.endswith("Holder"))
     assert re.search(r"\{ field0: L\d+, field1: L\d+\? \}", holder), holder
 
@@ -158,6 +165,11 @@ with tempfile.TemporaryDirectory(prefix="neura-optn-") as scratch:
     without = run("decompile", stripped).stdout
     line = measure_line(without)
     assert line.count(UNKNOWN) == 3 and "?" not in line, line
+    # Without the section no reference is printed bare: every reference
+    # slot of a frame line is marked unknown.
+    slots = [match for frame in without.splitlines() if frame.startswith("  frame:")
+             for match in re.finditer(r"s\d+:L\d+(\?)?(\([^)]*\))?( /\* nullability unknown \*/)?", frame)]
+    assert slots and all(match[3] and not match[1] for match in slots), [match[0] for match in slots if not match[3]]
     plain = run("decompile", "--no-provenance", built).stdout
     assert plain == run("decompile", "--no-provenance", stripped).stdout, "metadata changed a decompilation without it"
     # With every optional section removed, decompile prints what

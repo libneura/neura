@@ -4358,7 +4358,7 @@ SymbolId Lowering::select_overload(SymbolId group, const Expr& expr, std::size_t
         }
     }
     // Packing into `any` ranks below every other match (docs/design/Matching030.md).
-    enum class Rank { Exact, Assignable, ReferenceBinding, Contextual, Cast, Packed };
+    enum class Rank { Exact, Assignable, ReferenceBinding, Contextual, Packed };
     struct Match {
         SymbolId branch;
         std::vector<Rank> ranks;
@@ -4390,7 +4390,10 @@ SymbolId Lowering::select_overload(SymbolId group, const Expr& expr, std::size_t
                 } else if (assignable(argument.type, expected)) {
                     rank = Rank::Assignable;
                 } else if ((conversion = cast_method(argument.type, expected)) != no_symbol) {
-                    rank = Rank::Cast;
+                    // A conversion has no rank of its own: an alternative
+                    // that needs one is chosen only where none applies
+                    // without (below), and then ranks it last.
+                    rank = Rank::Packed;
                 } else if (expected.kind == TypeKind::Any &&
                            (any_holdable(argument.type) || argument.type.kind == TypeKind::TypeParameter)) {
                     rank = Rank::Packed;

@@ -551,7 +551,7 @@ def test_postgres(args):
                   f"{label}: a password in the URL is refused: {result.stderr}")
             result = run_host(args, probe, "--listen", "127.0.0.1:0", "--sql-pool",
                               "main=postgresql://postgres@db.example.com/probe?sslmode=disable")
-            check(result.returncode == 1 and "allowed only for a loopback host" in result.stderr,
+            check(result.returncode == 1 and "allowed only when the url names only loopback hosts" in result.stderr,
                   f"{label}: sslmode lowered for a remote host: {result.stderr}")
             result = run_host(args, probe, "--listen", "127.0.0.1:0", "--sql-pool",
                               f"main=postgresql://postgres@127.0.0.1:{server.port}/probe",

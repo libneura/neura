@@ -114,6 +114,7 @@ expressions-range-loop-stack
 expressions-string-joins
 expressions-returned-conditionals
 frontend
+fs-prefix-race
 hook-operations
 hook-references
 host-mdns-admission
@@ -301,6 +302,7 @@ stdlib-character-exhaustive
 stdlib-character-names
 stdlib-clock
 stdlib-collections-to-string
+stdlib-colliding-keys
 stdlib-comparators
 stdlib-concurrent
 stdlib-console

@@ -1,5 +1,7 @@
 #include "dispatch.hpp"
 
+#include "conversion.hpp"
+
 #include <algorithm>
 
 namespace neura {
@@ -8,12 +10,11 @@ DispatchTargets::DispatchTargets(const IrProgram& program) : program_(program) {
     for (SymbolId id = 0; id < program.symbols.size(); ++id) {
         const auto& item = program.symbols[id];
         if (item.kind == SymbolKind::Function && valid(item.owner)) by_name_[{item.owner, item.name}].push_back(id);
-        // An alternative of a class's `convert` answers to the group's name
-        // too: each one implements a requirement of that name (a different
-        // Convertible<T>, whose requirement it overrides).
+        // An alternative that implements a Convertible<T> conformance
+        // answers to its group's name too, as the requirement it implements
+        // is named (conversion.hpp); of() keeps those whose result fits.
         if (item.kind == SymbolKind::Function && valid(item.owner) && valid(item.overload_group) &&
-            valid(item.overrides) && program.symbols[item.overload_group].name == "convert" &&
-            program.symbols[item.overload_group].name != item.name)
+            program.symbols[item.overload_group].name != item.name && conversion_member(program, id))
             by_name_[{item.owner, program.symbols[item.overload_group].name}].push_back(id);
         if (item.kind == SymbolKind::Class || item.kind == SymbolKind::Module) types_.push_back(id);
         if (item.kind == SymbolKind::Variant && valid(item.owner)) variants_[item.owner].push_back(id);
@@ -87,7 +88,13 @@ std::vector<SymbolId> DispatchTargets::of(const IrNode& call) const {
         const auto& receiver = call.operands.front().type;
         if ((receiver.kind == TypeKind::Object || receiver.kind == TypeKind::Module) && valid(receiver.symbol)) {
             const auto& found = members(receiver.symbol, program_.symbols[call.symbol].name);
-            result.insert(found.begin(), found.end());
+            // A call of Convertible's requirement, or of an alternative that
+            // implements it, runs only the alternatives with its result type.
+            const bool conversion = conversion_member(program_, call.symbol);
+            for (const auto id : found)
+                if (!conversion || !conversion_member(program_, id) ||
+                    conversion_answers(program_.symbols[id].type, call.type))
+                    result.insert(id);
         }
     }
     return {result.begin(), result.end()};

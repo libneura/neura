@@ -23,6 +23,7 @@
 #include "pointer_safety.hpp"
 #include "frozen.hpp"
 #include "nil_narrowing.hpp"
+#include "conversion.hpp"
 #include "nominal.hpp"
 #include "purity.hpp"
 #include "reference_initialization.hpp"
@@ -619,7 +620,16 @@ private:
     // interface, and the `convert` that `source as target` calls.
     bool convertible_interface(SymbolId id) const;
     bool convertible_view(const IrType& view) const;
-    bool converts(SymbolId owner) const;
+    // Whether `group` is the member of a class or interface that implements
+    // Convertible's requirement for each of its Convertible<T>: its
+    // alternatives differ by result alone.
+    bool conversion_group(SymbolId group) const;
+    // The instance of Convertible<T> through which a call of its
+    // requirement on `receiver` goes: the receiver's view of `owner` whose
+    // requirement returns `wanted`, where it has several views of it.
+    std::optional<IrType> conversion_view(const IrType& receiver, SymbolId requirement, const IrType* wanted,
+                                          const Span& span) const;
+    IrNode through_view(IrNode receiver, const IrType& view, const Span& span);
     SymbolId cast_method(const IrType& source, const IrType& target);
     IrNode cast_call(SymbolId target, IrNode source, const IrType& type, const Span& span);
     // An argument that converts to its parameter's type only through a
@@ -2665,11 +2675,41 @@ void Lowering::resolve(SymbolId id) {
     if (decl.kind == DeclKind::Function) prepare_nil_defaults(id);
 }
 
-// Whether the class `owner` conforms to a Convertible<T>.
-bool Lowering::converts(SymbolId owner) const {
-    if (owner >= program_.symbols.size() || symbol(owner).kind != SymbolKind::Class) return false;
-    return std::ranges::any_of(nominal_views(program_, symbol(owner).type),
-                               [&](const IrType& view) { return convertible_view(view); });
+bool Lowering::conversion_group(SymbolId group) const {
+    const auto owner = symbol(group).owner;
+    if (owner >= program_.symbols.size() || !class_or_interface(symbol(owner).kind)) return false;
+    return std::ranges::any_of(nominal_views(program_, symbol(owner).type), [&](const IrType& view) {
+        return convertible_view(view) && own_member(view.symbol, symbol(group).name) != no_symbol;
+    });
+}
+
+std::optional<IrType> Lowering::conversion_view(const IrType& receiver, SymbolId requirement,
+                                                const IrType* wanted, const Span& span) const {
+    const auto owner = symbol(requirement).owner;
+    if (!convertible_interface(owner)) return std::nullopt;
+    std::vector<IrType> views;
+    for (auto& view : nominal_views(program_, receiver))
+        if (view.symbol == owner && std::ranges::find(views, view) == views.end()) views.push_back(std::move(view));
+    if (views.size() < 2) return std::nullopt;
+    for (const auto& view : views)
+        if (wanted && substitute(symbol(requirement).type, receiver_arguments(view, owner)) == *wanted) return view;
+    std::string targets;
+    for (std::size_t i = 0; i < views.size(); ++i)
+        targets += (i == 0 ? "" : i + 1 == views.size() ? " and " : ", ") + describe(views[i].arguments.front());
+    throw Diagnostic(span, "ambiguous call of '" + symbol(requirement).name + "'")
+        .with_code("E0409")
+        .label(describe(receiver) + " conforms to Convertible<T> for " + targets)
+        .note("the requirement of each Convertible<T> returns its T: write 'value as T', or call it where a T is "
+              "expected");
+}
+
+// The receiver of a call of Convertible's requirement, as the instance
+// `view` it goes through: a cast that always holds, which states the
+// instance the call's type comes from.
+IrNode Lowering::through_view(IrNode receiver, const IrType& view, const Span& span) {
+    auto result = node(IrOp::ClassCast, span, view);
+    result.operands.push_back(std::move(receiver));
+    return result;
 }
 
 // A text that names a type exactly, for keying types in a map.
@@ -2696,7 +2736,7 @@ static std::string type_key(const IrType& type) {
 void Lowering::check_overloads(SymbolId id) {
     const auto branches = entries_[id].overloads;
     if (branches.empty()) return;
-    const bool conversions = symbol(id).name == "convert" && converts(symbol(id).owner);
+    const bool conversions = conversion_group(id);
     std::vector<SymbolId> seen{id};
     for (const auto branch : branches) {
         resolve(branch);
@@ -3284,11 +3324,7 @@ void Lowering::arguments(IrNode& call, const Expr& expr, std::size_t first, Symb
 // The interface Std.Core.Convertible.Convertible<T>, which the trusted
 // library declares in its own module file.
 bool Lowering::convertible_interface(SymbolId id) const {
-    if (id >= program_.symbols.size() || symbol(id).kind != SymbolKind::Interface ||
-        symbol(id).name != "Convertible" || symbol(id).generics.size() != 1)
-        return false;
-    const auto file = source_file(program_, id);
-    return file != no_symbol && symbol(file).library_path == "std/core/convertible.nra";
+    return neura::convertible_interface(program_, id) && symbol(id).generics.size() == 1;
 }
 
 bool Lowering::convertible_view(const IrType& view) const {
@@ -3328,6 +3364,8 @@ SymbolId Lowering::cast_method(const IrType& source, const IrType& target) {
 }
 
 IrNode Lowering::cast_call(SymbolId target, IrNode source, const IrType& type, const Span& span) {
+    if (const auto view = conversion_view(source.type, target, &type, span))
+        source = through_view(std::move(source), *view, span);
     auto result = node(IrOp::VirtualCall, span, type);
     result.symbol = target;
     result.operands.push_back(std::move(source));
@@ -3786,6 +3824,11 @@ IrNode Lowering::call(const Expr& expr, Context& context, const IrType* expected
     if (!callee.operands.empty() && symbol(target).owner != callee.operands.front().type.symbol)
         inherit_interface_nil_defaults(target, callee.operands.front().type);
     auto qualifier = static_qualifier(callee);
+    // A receiver with several instances of Convertible<T> calls the
+    // requirement of the one whose T is expected.
+    if (!callee.operands.empty())
+        if (const auto view = conversion_view(callee.operands.front().type, target, expected, expr.span))
+            callee.operands.front() = through_view(std::move(callee.operands.front()), *view, expr.span);
     auto replacements = callee.operands.empty() ? Substitution{}
         : receiver_arguments(callee.operands.front().type, symbol(target).owner);
     auto generics = symbol(target).generics;
@@ -4244,7 +4287,7 @@ SymbolId Lowering::select_overload(SymbolId group, const Expr& expr, std::size_t
     }
     // The alternatives of a class's `convert` differ by result alone: the
     // type the call is expected to have selects one (Types.md, Conversions).
-    const bool conversion = symbol(group).name == "convert";
+    const bool conversion = conversion_group(group);
     if (best.size() > 1 && conversion && call_result_) {
         std::vector<const Match*> fitting;
         for (const auto* match : best)

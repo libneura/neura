@@ -28,7 +28,6 @@ let classify = func(value: class) -> int => match.is (value) {
     shape: Shape => 2,
     item: Box<int> => item.count,
     named: Labelled => 5,
-    nil => 6,
     _ => 7,
 };
 let guarded = func(value: Shape) -> int => match.is (value) {

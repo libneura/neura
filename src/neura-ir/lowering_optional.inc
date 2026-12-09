@@ -157,12 +157,14 @@ IrNode Lowering::fit_optional(IrNode value, const IrType& expected_type, const S
 // Narrowing). `target`: whether the member is assigned to, where `?.`
 // cannot stand (E0233). The enclosing expressions extend or withdraw the
 // `?.` fix as the error passes them (extend_optional_chain).
-Diagnostic Lowering::member_through_optional(const Expr& member, const IrType& optional, bool testable, bool target) {
+Diagnostic Lowering::member_through_optional(const Expr& member, const IrType& optional, bool testable, bool target,
+                                            const Context& context) {
     const auto& operand = member.operands.front();
     const auto& payload = optional.arguments.front();
     auto error = Diagnostic(member.span, "a member read or call through an optional").with_code("E0592")
         .label(operand.span, "this has type " + describe(optional) + ", which may be absent");
     optional_chain_ = nullptr;
+    optional_chain_fits_ = false;
     if (const auto dot = member_dot(member)) {
         optional_chain_ = &member;
         if (!target) error.suggest(std::string(optional_access_fix), *dot, "?.", Applicability::MaybeIncorrect);
@@ -172,7 +174,18 @@ Diagnostic Lowering::member_through_optional(const Expr& member, const IrType& o
                              operand.kind == ExprKind::Index || operand.kind == ExprKind::Call;
         const auto open = source_span(member.span.file, operand.span.offset, 0);
         const auto close = source_span(member.span.file, operand.span.offset + operand.span.length, 0);
-        if (postfix && source_text(operand.span) && open && close)
+        // `as` names the payload as written here: a class or interface
+        // whose name finds it where the member stands.
+        const bool named = [&] {
+            if (payload.kind != TypeKind::Object || !payload.arguments.empty() || payload.symbol == no_symbol)
+                return false;
+            try {
+                return find_unrecorded(describe(payload), context, member.span) == payload.symbol;
+            } catch (const Diagnostic&) {
+                return false;
+            }
+        }();
+        if (postfix && named && source_text(operand.span) && open && close)
             error.suggest(std::string(optional_unwrap_fix), {{*open, "("}, {*close, " as " + describe(payload) + ")"}},
                           Applicability::MaybeIncorrect);
     }
@@ -201,12 +214,14 @@ std::optional<Span> Lowering::member_dot(const Expr& member) const {
 // The fixes of E0592 depend on what encloses `x.m`. As the error leaves
 // each enclosing expression of the postfix chain that begins with `x.m`,
 // that expression adjusts them. The `?.` fix gives an optional, so a further
-// `.n` or `.n(...)` becomes `?.n` too (`x.m.n()` is offered as `x?.m?.n()`),
-// and an index (`x.m[0]`, which has no optional form), an assignment to the
-// chain, an operator other than an equality or `??`, or an expected type
-// that is not optional withdraws it. The unwrap fix gives a value that is
-// never absent, so the left operand of `??` withdraws it.
-// `optional_chain_` is the outermost expression of the chain so far.
+// `.n` or `.n(...)` becomes `?.n` too (`x.m.n()` is offered as `x?.m?.n()`);
+// an index (`x.m[0]`, which has no optional form) or an assignment to the
+// chain withdraws it, and so does any other expression that has the chain
+// as an operand, such as an argument, a cast or an operator other than an
+// equality or `??`, unless the type expected of the chain is optional. The
+// unwrap fix gives a value that is never absent, so the left operand of `??`
+// withdraws it. `optional_chain_` is the outermost expression of the chain
+// so far, and `optional_chain_fits_` whether an optional was expected there.
 void Lowering::extend_optional_chain(const Expr& expr, const IrType* expected, Diagnostic& error) {
     const auto drop = [&](std::string_view message) {
         if (!error.data()) return;
@@ -227,37 +242,39 @@ void Lowering::extend_optional_chain(const Expr& expr, const IrType* expected, D
         access()->edits.push_back({*dot, "?."});
     };
     const auto* first = expr.operands.empty() ? nullptr : &expr.operands.front();
-    const bool operand = std::ranges::any_of(expr.operands, [&](const Expr& item) { return &item == optional_chain_; });
-    if (expr.kind == ExprKind::Coalesce) {
-        if (first == optional_chain_) drop(optional_unwrap_fix);
-        optional_chain_ = nullptr;
-        return;
-    }
-    if (expr.kind == ExprKind::Binary || expr.kind == ExprKind::Unary || expr.kind == ExprKind::ComparisonChain) {
-        const bool equality = expr.kind == ExprKind::Binary &&
-            (expr.text == "==" || expr.text == "!=" || expr.text == "===" || expr.text == "!==");
-        if (operand && !equality) drop(optional_access_fix);
-        optional_chain_ = nullptr;
-        return;
-    }
-    if (first && first == optional_chain_) {
-        if (expr.kind == ExprKind::Member) {
-            extend(expr);
-        } else if (expr.kind == ExprKind::Call) {
-            optional_chain_ = &expr;
-        } else if (expr.kind == ExprKind::Index) {
-            drop(optional_access_fix);
-            optional_chain_ = &expr;
-        } else {
-            if (expr.kind == ExprKind::PrefixUpdate || expr.kind == ExprKind::PostfixUpdate) drop(optional_access_fix);
-            optional_chain_ = nullptr;
-            return;
-        }
+    if (first && first == optional_chain_ &&
+        (expr.kind == ExprKind::Member || expr.kind == ExprKind::Call || expr.kind == ExprKind::Index)) {
+        if (expr.kind == ExprKind::Member) extend(expr);
+        else optional_chain_ = &expr;
+        if (expr.kind == ExprKind::Index) drop(optional_access_fix);
     } else if (first && expr.kind == ExprKind::Call && first->kind == ExprKind::Member && !first->operands.empty() &&
                &first->operands.front() == optional_chain_) {
         extend(*first);
+    } else if (expr.kind == ExprKind::Coalesce && first == optional_chain_) {
+        drop(optional_unwrap_fix);
+        optional_chain_ = nullptr;
+        return;
+    } else if (expr.kind == ExprKind::Binary && optional_chain_ != &expr &&
+               (expr.text == "==" || expr.text == "!=" || expr.text == "===" || expr.text == "!==")) {
+        optional_chain_ = nullptr;
+        return;
+    } else if (optional_chain_ != &expr) {
+        for (const auto& operand : expr.operands) optional_chain_operand(operand, error);
+        optional_chain_ = nullptr;
+        return;
     }
-    if (optional_chain_ == &expr && expected && !optional_payload(*expected)) drop(optional_access_fix);
+    // `expr` is now the chain: what is expected of it decides.
+    optional_chain_fits_ = expected && optional_payload(*expected);
+    if (expected && !optional_chain_fits_) drop(optional_access_fix);
+}
+
+// `operand`, when it is the chain, stands where its parent takes it as a
+// value: `?.` stays only if an optional was expected of it.
+void Lowering::optional_chain_operand(const Expr& operand, Diagnostic& error) {
+    if (&operand != optional_chain_) return;
+    if (!optional_chain_fits_ && error.data())
+        std::erase_if(error.edit().suggestions, [](const auto& item) { return item.message == optional_access_fix; });
+    optional_chain_ = nullptr;
 }
 
 // Whether an optional value is absent (or, with `absent` false, present).

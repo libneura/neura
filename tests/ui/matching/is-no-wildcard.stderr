@@ -8,7 +8,7 @@ error[E0410]: non-exhaustive match.is on a value of type class
    = help: add a final '_' arm
 help: insert the '_' arm before the closing brace
    |
-18 |     _ => <value>,
+17 |     _ => <value>,
    |     +++++++++++++
 
 For more information about this error, try `neura explain E0410`.

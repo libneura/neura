@@ -5,5 +5,4 @@ let Shape = class ( export let sides: int = 0; );
 let Leaf = class ( export let value: int = 0; );
 let classify = func(value: Leaf) -> int => match.is (value) {
     leaf: Leaf => leaf.value,
-    nil => 0,
 };

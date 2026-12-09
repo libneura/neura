@@ -712,9 +712,11 @@ private:
     bool library_enum_type(const IrType& type, std::string_view path, std::string_view module) const;
     IrType generic_enum(SymbolId enumeration, const IrType& argument) const;
     IrType optional_type(IrType payload, const Span& span, const Context& context);
-    Diagnostic member_through_optional(const Expr& member, const IrType& optional, bool testable, bool target);
+    Diagnostic member_through_optional(const Expr& member, const IrType& optional, bool testable, bool target,
+                                       const Context& context);
     std::optional<Span> member_dot(const Expr& member) const;
     void extend_optional_chain(const Expr& expr, const IrType* expected, Diagnostic& error);
+    void optional_chain_operand(const Expr& operand, Diagnostic& error);
     IrNode propagate_absence(const Expr& expr, const IrType& result_type, Context& context);
     const IrType* optional_payload(const IrType& type) const;
     IrNode absent_value(const IrType& optional, const Span& span);
@@ -870,6 +872,8 @@ private:
     // rewrites so far, or null when that fix has been withdrawn
     // (lowering_optional.inc, extend_optional_chain).
     const Expr* optional_chain_ = nullptr;
+    // Whether the expected type where the chain stands is optional.
+    bool optional_chain_fits_ = false;
     void check_accessor_member(const Declaration& decl, SymbolId owner) const;
     void declare_accessors(const Declaration& decl, SymbolId field);
     void lower_accessors(SymbolId field);
@@ -3095,7 +3099,7 @@ IrNode Lowering::select(const Expr& expr, Context& context, bool for_call) {
     // a member of an optional through `?.`, a test or `as` (E0592).
     const bool derived_value_member = expr.implicit && intrinsic_value_member(expr.text);
     if (!names_type && !derived_value_member && optional_payload(receiver.type))
-        throw member_through_optional(expr, receiver.type, stable_place(receiver, true), place_expr_ == &expr);
+        throw member_through_optional(expr, receiver.type, stable_place(receiver, true), place_expr_ == &expr, context);
     auto nominal = receiver_type(receiver.type);
     if (nominal.kind != TypeKind::Object &&
         (receiver.op != IrOp::Reference ||
@@ -6669,7 +6673,14 @@ IrNode Lowering::for_each(const Statement& stmt, Context& context) {
     // A range literal source is counted, not built (for_each_range); only a
     // string chain comes back as a value.
     const bool counted = source.kind == ExprKind::Range;
-    auto items = counted ? range(source, context, nullptr, &stmt) : value(source, context);
+    auto items = [&] {
+        try {
+            return counted ? range(source, context, nullptr, &stmt) : value(source, context);
+        } catch (Diagnostic& error) {
+            if (optional_chain_ && error.code() == "E0592") optional_chain_operand(source, error);
+            throw;
+        }
+    }();
     if (counted && items.type.kind != TypeKind::String) return items;
     if (!collection(items.type))
         return for_each_iterable(stmt, context, std::move(items));

@@ -10,7 +10,8 @@ keeps it busy without ever answering it:
 2. TCP: the peer accepts, reads the query, and sends a valid framed answer
    one byte every 0.1 s, which would take SECONDS in all.
 3. DoT: as TCP, over TLS (one record per byte), with a certificate made by
-   the `openssl` command; skipped when there is none.
+   the `openssl` command; skipped when there is none, and without --tls
+   (a build without TLS, where the client refuses DoT before it connects).
 4. DoH: the peer accepts an HTTP POST and sends a 200 response with the
    answer one byte every 0.1 s, head and body alike. The deadline here is the
    one `neura.http.fetch` enforces in the host over the whole fetch, so it
@@ -45,8 +46,17 @@ ANSWER = bytes.fromhex(
     "c00c000100010000012c0004c0000201")
 
 
+# Every wait of a peer has a limit (PEER_WAIT past its run): a client that
+# never sends, or never connects, ends the peer instead of holding the test
+# until CTest's own timeout.
+PEER_WAIT = 30.0
+
+
 def udp_peer(sock, seconds, counter, stop):
-    data, peer = sock.recvfrom(4096)
+    try:
+        data, peer = sock.recvfrom(4096)
+    except OSError:
+        return
     end = time.monotonic() + seconds
     while time.monotonic() < end and not stop.is_set():
         try:
@@ -58,7 +68,11 @@ def udp_peer(sock, seconds, counter, stop):
 
 
 def tcp_peer(listener, seconds, counter, stop, context=None):
-    connection, _ = listener.accept()
+    try:
+        connection, _ = listener.accept()
+        connection.settimeout(seconds + PEER_WAIT)
+    except OSError:
+        return
     if context is not None:
         try:
             connection = context.wrap_socket(connection, server_side=True)
@@ -66,8 +80,11 @@ def tcp_peer(listener, seconds, counter, stop, context=None):
             connection.close()
             return
     with connection:
-        length = connection.recv(2)
-        connection.recv(int.from_bytes(length, "big") if len(length) == 2 else 0)
+        try:
+            length = connection.recv(2)
+            connection.recv(int.from_bytes(length, "big") if len(length) == 2 else 0)
+        except OSError:
+            return
         framed = len(ANSWER).to_bytes(2, "big") + ANSWER
         # Spread the answer over `seconds`: at most one byte per interval.
         steps = min(len(framed), int(seconds / INTERVAL))
@@ -82,26 +99,41 @@ def tcp_peer(listener, seconds, counter, stop, context=None):
             time.sleep(INTERVAL)
 
 
+def read_request(connection):
+    """The whole HTTP request, or None when the client closes first."""
+    received = b""
+    while b"\r\n\r\n" not in received:
+        chunk = connection.recv(4096)
+        if not chunk:
+            return None
+        received += chunk
+    head, _, body = received.partition(b"\r\n\r\n")
+    length = 0
+    for line in head.split(b"\r\n")[1:]:
+        name, _, value = line.partition(b":")
+        if name.strip().lower() == b"content-length":
+            length = int(value.strip())
+    while len(body) < length:
+        chunk = connection.recv(4096)
+        if not chunk:
+            return None
+        body += chunk
+    return received
+
+
 def doh_peer(listener, seconds, counter, stop):
-    connection, _ = listener.accept()
+    try:
+        connection, _ = listener.accept()
+        connection.settimeout(seconds + PEER_WAIT)
+    except OSError:
+        return
     with connection:
-        received = b""
-        while b"\r\n\r\n" not in received:
-            chunk = connection.recv(4096)
-            if not chunk:
-                return
-            received += chunk
-        head, _, body = received.partition(b"\r\n\r\n")
-        length = 0
-        for line in head.split(b"\r\n")[1:]:
-            name, _, value = line.partition(b":")
-            if name.strip().lower() == b"content-length":
-                length = int(value.strip())
-        while len(body) < length:
-            chunk = connection.recv(4096)
-            if not chunk:
-                return
-            body += chunk
+        try:
+            request = read_request(connection)
+        except OSError:
+            return
+        if request is None:
+            return
         response = (b"HTTP/1.1 200 OK\r\nContent-Type: application/dns-message\r\nContent-Length: "
                     + str(len(ANSWER)).encode() + b"\r\n\r\n" + ANSWER)
         steps = min(len(response), int(seconds / INTERVAL))
@@ -125,6 +157,7 @@ def run(neura, image, mode, seconds, clock=True, tls=None):
     sock.bind(("127.0.0.1", 0))
     if mode != "udp":
         sock.listen(1)
+    sock.settimeout(seconds + PEER_WAIT)
     port = sock.getsockname()[1]
     counter = [0]
     stop = threading.Event()
@@ -143,12 +176,14 @@ def run(neura, image, mode, seconds, clock=True, tls=None):
     if mode == "dot":
         grants.append("--allow-fs")
         extra = [str(tls[1])]
-    result = subprocess.run([neura, "run", *grants, str(image), "--", mode, str(port), *extra],
-                            capture_output=True, text=True, timeout=seconds + 60)
-    sent = counter[0]
-    stop.set()
-    peer.join()
-    sock.close()
+    try:
+        result = subprocess.run([neura, "run", *grants, str(image), "--", mode, str(port), *extra],
+                                capture_output=True, text=True, timeout=seconds + 60)
+        sent = counter[0]
+    finally:
+        stop.set()
+        peer.join()
+        sock.close()
     return result, sent
 
 
@@ -156,6 +191,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--neura", required=True)
     parser.add_argument("--seconds", type=float, default=4.0)
+    parser.add_argument("--tls", action="store_true", help="the build has TLS: run the DoT exchange too")
     args = parser.parse_args()
     failures = []
     with tempfile.TemporaryDirectory() as scratch:
@@ -163,7 +199,7 @@ def main():
         subprocess.run([args.neura, "build", str(HERE / "client.nra"), "-o", str(image)], check=True)
         modes = ["udp", "tcp", "doh"]
         tls = None
-        openssl = shutil.which("openssl")
+        openssl = shutil.which("openssl") if args.tls else None
         if openssl:
             certificate = pathlib.Path(scratch) / "certificate.pem"
             key = pathlib.Path(scratch) / "key.pem"
@@ -175,14 +211,15 @@ def main():
             tls = (context, certificate)
             modes.append("dot")
         else:
-            print("SKIP dot: no openssl command to make a certificate")
+            print("SKIP dot: " + ("no openssl command to make a certificate" if args.tls
+                                  else "a build without TLS has no DNS over TLS"), flush=True)
         for mode in modes:
             counts = []
             for seconds in (args.seconds, 4 * args.seconds):
                 result, sent = run(args.neura, image, mode, seconds, tls=tls)
                 output = result.stdout.strip()
                 would = int(seconds / INTERVAL)
-                print(f"{mode} peer for {seconds:g} s: {output!r}, the peer sent {sent} of {would}")
+                print(f"{mode} peer for {seconds:g} s: {output!r}, the peer sent {sent} of {would}", flush=True)
                 if result.returncode != 0 or output != "error TimedOut":
                     failures.append(f"{mode}: expected 'error TimedOut', got {output!r} {result.stderr.strip()!r}")
                 if sent * 3 >= would:
@@ -195,7 +232,7 @@ def main():
             # the bound of the runs above.
             result, sent = run(args.neura, image, mode, 6.0, clock=False, tls=tls)
             output = result.stdout.strip()
-            print(f"{mode} peer for 6 s, clock denied: {output!r}, the peer sent {sent}")
+            print(f"{mode} peer for 6 s, clock denied: {output!r}, the peer sent {sent}", flush=True)
             bound = int(6.0 / INTERVAL) // 3 if mode == "doh" else WAITS_WITHOUT_CLOCK + 1
             if output != "error TimedOut" or sent > bound:
                 failures.append(f"{mode}, clock denied: {output!r} after {sent} peer steps")

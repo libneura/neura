@@ -401,7 +401,9 @@ int serve_assignment(const WorkerOptions& options, const PreparedImage& prepared
                                                                        encoded.size())) +
                                raw_frame(FrameKind::BodyChunk, text) + raw_frame(FrameKind::BodyEnd, {}) +
                                raw_frame(FrameKind::Done, {}));
-        (void)channel.receive(forever);
+        // It stays until the host closes the channel: leaving after the
+        // Assign frame alone would break the host's next send on some runs.
+        while (channel.receive(forever)) {}
         return 0;
     }
 

@@ -528,6 +528,7 @@ constexpr Classified cancellable_table[] = {
     {"neura.net.quic.accept_stream", 1, CancelledAnswer::Own},
     {"neura.net.quic.close", 1, CancelledAnswer::Own},
     {"neura.net.quic.connect", 1, CancelledAnswer::Own},
+    {"neura.net.quic.connect", 2, CancelledAnswer::Own},
     {"neura.net.quic.stream_read", 1, CancelledAnswer::Own},
     {"neura.net.quic.stream_read", 2, CancelledAnswer::Own},
     {"neura.net.quic.stream_write", 1, CancelledAnswer::Own},

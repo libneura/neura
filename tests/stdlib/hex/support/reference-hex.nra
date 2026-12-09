@@ -8,7 +8,7 @@ import * from Std.Core.Result;
 
 /// @brief Base 16 (Stdlib.md section 13.1). The encoder writes lowercase digits; the decoder accepts either
 /// case.
-/// @see [Std.Encoding.Hex](https://github.com/Kayyo321/neura/wiki/Stdlib-Encoding-Hex)
+/// @see [Std.Encoding.Hex](https://github.com/libneura/neura/wiki/Stdlib-Encoding-Hex)
 export let ReferenceHex = module (
     /// @brief The value of each byte as a hex digit, or 255. Built by the first decode that needs it.
     let digit_values: uint8[list] = new;

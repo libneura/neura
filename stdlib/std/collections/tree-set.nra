@@ -11,7 +11,7 @@ import Std.Core.Unit as unit;
 /// when the comparator returns `Equal`. Iteration is
 /// ascending. Iterators and callbacks fail fast with "collection modified
 /// during iteration".
-/// @see [Std.Collections.TreeSet](https://github.com/Kayyo321/neura/wiki/Stdlib-Collections-TreeSet)
+/// @see [Std.Collections.TreeSet](https://github.com/libneura/neura/wiki/Stdlib-Collections-TreeSet)
 .Since("0.1.0")
 export let TreeSet = module (
     /// @brief A private token type that restricts construction to module factories.

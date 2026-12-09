@@ -19,7 +19,7 @@ import Std.Text.Strings as strings;
 /// when it has one. `parse` never fails: an element that does not fit the grammar is recorded as malformed
 /// (`is_malformed`); an element with a valid name keeps its directive, with the raw rest of the element as its
 /// argument, so an invalid `max-age` stays visible. `parse_strict` returns Err for such a text instead.
-/// @see [Std.Net.Http.CacheControl](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Http-CacheControl)
+/// @see [Std.Net.Http.CacheControl](https://github.com/libneura/neura/wiki/Stdlib-Net-Http-CacheControl)
 .Since("0.3.0")
 export let CacheControl = module (
     /// @brief The value a delta-seconds that does not fit is read as: 2^31 (RFC 9111 section 1.2.2).

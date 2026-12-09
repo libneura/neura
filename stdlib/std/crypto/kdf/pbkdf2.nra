@@ -6,7 +6,7 @@ import Std.Crypto.Internal.Words as words;
 
 /// @brief PBKDF2 of RFC 8018, section 5.2 (NIST SP 800-132), with HMAC over any digest (Stdlib.md section
 /// 20.6).
-/// @see [Std.Crypto.Kdf.Pbkdf2](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Kdf-Pbkdf2)
+/// @see [Std.Crypto.Kdf.Pbkdf2](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Kdf-Pbkdf2)
 .Since("0.3.0")
 export let Pbkdf2 = module (
     /// @brief `length` bytes derived from the password and salt with `iterations` rounds of HMAC-H. Fewer than

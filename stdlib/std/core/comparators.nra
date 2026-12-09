@@ -2,7 +2,7 @@ import * from Std.Core.Ordering;
 
 /// @brief Comparator combinators (Stdlib.md section 5.3). A comparator is a native function value of type (T,
 /// T) -> Ordering that defines a total order.
-/// @see [Std.Core.Comparators](https://github.com/Kayyo321/neura/wiki/Stdlib-Core-Comparators)
+/// @see [Std.Core.Comparators](https://github.com/libneura/neura/wiki/Stdlib-Core-Comparators)
 .Since("0.1.0")
 export let Comparators = module (
     /// @brief The opposite order of `c`.

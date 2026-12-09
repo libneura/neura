@@ -15,7 +15,7 @@ import Std.Text.Strings as strings;
 /// replacement rules to a terminal one, at most `MaxRewrites` steps. The REGEXP field is returned as text and not
 /// evaluated (Neura 0.3.0 has no POSIX ERE engine): `follow` skips rules that use a regexp instead of a
 /// replacement and says so in its error when nothing else matches.
-/// @see [Std.Net.Dns.NaptrLookup](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Dns-NaptrLookup)
+/// @see [Std.Net.Dns.NaptrLookup](https://github.com/libneura/neura/wiki/Stdlib-Net-Dns-NaptrLookup)
 .Since("0.3.0")
 export let NaptrLookup = module (
     /// @brief The most non-terminal rewrites `follow` makes.

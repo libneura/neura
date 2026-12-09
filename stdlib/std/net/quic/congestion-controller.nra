@@ -9,7 +9,7 @@
 /// state machines: the pinned QUIC stack exposes no congestion-control hook, so a connection's sending is the
 /// stack's own NewReno whatever controller a program builds. `delay_nanos` of an acknowledgment is
 /// the latest round-trip time for loss-based controllers and the latest one-way delay for LEDBAT.
-/// @see [Std.Net.Quic.CongestionController](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Quic-CongestionController)
+/// @see [Std.Net.Quic.CongestionController](https://github.com/libneura/neura/wiki/Stdlib-Net-Quic-CongestionController)
 .Since("0.3.0")
 export let CongestionController = module (
     /// @brief The largest congestion window, 1,000,000,000 bytes, which keeps the window arithmetic in 64 bits.

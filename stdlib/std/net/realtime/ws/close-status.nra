@@ -12,7 +12,7 @@ import Std.Encoding.Utf8 as utf8;
 /// section 7.4.1 defines for use in a frame (1000 to 1003 and 1007 to 1011) and the ranges 3000 to 4999 of
 /// section 7.4.2; 0 to 999, the reserved 1004, 1005, 1006 and 1015, and the other codes of 1000 to 2999 are
 /// rejected. A failure the connection reports carries the status it closes with, as a `ProtocolFailure` detail.
-/// @see [Std.Net.Realtime.Ws.CloseStatus](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Realtime-Ws-CloseStatus)
+/// @see [Std.Net.Realtime.Ws.CloseStatus](https://github.com/libneura/neura/wiki/Stdlib-Net-Realtime-Ws-CloseStatus)
 .Since("0.3.0")
 export let CloseStatus = module (
     /// @brief 1000: the purpose of the connection was fulfilled.

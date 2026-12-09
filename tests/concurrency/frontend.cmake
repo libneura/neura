@@ -1220,17 +1220,17 @@ let start_mine = func(nanos: int64) -> started.Started<int64> host("neura.clock.
 ]=] "3:8" "error\\[E0702\\]: cannot import internal standard library module 'Std.Concurrent.Internal.Started'")
 
 # A program cannot build a Pending around a handle it chose: its constructor and
-# `of` take Std.Concurrent.Internal.Started.Seal, which no program can import
-# (E0702 above), so `of` and `new` without it are refused; a subclass is
-# refused as generic inheritance; re-wrapping a real Pending's
-# select_handle() needs the seal as well.
+# `of` are internal to the library (E0911), and they take
+# Std.Concurrent.Internal.Started.Seal, which no program can import (E0702
+# above); a subclass is refused as generic inheritance; re-wrapping a real
+# Pending's select_handle() is a call of `of` as well.
 check_rejection(pending_of_without_seal "import Std.Concurrent.Pending as pending;\n" [=[
         last forged = pending.of<int>(2u64, func -> int => 1);
-]=] "6:23" "error\\[E0407\\]: expected 3 argument\\(s\\)")
+]=] "6:23" "error\\[E0911\\]: function 'of' is internal to its library")
 
 check_rejection(pending_new_without_seal "import Std.Concurrent.Pending as pending;\n" [=[
         last forged = new pending.Pending<int>(2u64, func -> int => 1);
-]=] "6:23" "error\\[E0407\\]: expected 3 argument\\(s\\)")
+]=] "6:23" "error\\[E0911\\]: the constructor of 'Pending' is internal to its library")
 
 check_rejection(pending_subclass [=[
 import Std.Concurrent.Pending as pending;
@@ -1242,7 +1242,7 @@ let Mine = class : pending.Pending<int> ( export let init = func { }; );
 check_rejection(pending_rewrapped_handle "${pending_import}" [=[
         last real = pending.start_sleep(durations.of_millis(1));
         last copy = pending.of<result.Result<Unit>>(real.select_handle(), func -> result.Result<Unit> => real.wait());
-]=] "10:21" "error\\[E0407\\]: expected 3 argument\\(s\\)")
+]=] "10:21" "error\\[E0911\\]: function 'of' is internal to its library")
 
 # A wait arm's receiver is a Std.Concurrent.Timer or a Pending; a program
 # class whose select_handle() gives an object, which would otherwise trap at

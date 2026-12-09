@@ -5,7 +5,7 @@ import * from Std.Core.Result;
 ///
 /// There is no global registry: a logger is passed to the code that uses it. Without a clock records carry no
 /// timestamp, so output is deterministic by default.
-/// @see [Std.Log.Logger](https://github.com/Kayyo321/neura/wiki/Stdlib-Log-Logger)
+/// @see [Std.Log.Logger](https://github.com/libneura/neura/wiki/Stdlib-Log-Logger)
 .Since("0.1.0")
 export let Logger = module (
     /// @brief In order; levels compare by ordinal. Off disables a logger and is never a record's level.

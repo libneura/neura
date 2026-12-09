@@ -11,7 +11,7 @@ import * from Std.Core.Result;
 /// failures are Custom errors with the codes `quic.stream_limit` (the endpoint would exceed a limit; the
 /// transport error for a peer is STREAM_LIMIT_ERROR) and `quic.stream_state` (a peer used an ID of a type it
 /// cannot open). An ID outside 0 through 2^62 - 1 traps with "invalid argument: stream ID".
-/// @see [Std.Net.Quic.StreamId](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Quic-StreamId)
+/// @see [Std.Net.Quic.StreamId](https://github.com/libneura/neura/wiki/Stdlib-Net-Quic-StreamId)
 .Since("0.3.0")
 export let StreamId = module (
     /// @brief The largest stream ID, 2^62 - 1.

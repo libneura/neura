@@ -13,7 +13,7 @@ import * from Std.Core.Unit;
 /// version 2 of its host service, so cancelling the task's scope while it sleeps ends it with an Io error of
 /// kind Cancelled, unless the time had already passed. A cancelled sleep has no effect other than ending early.
 /// `now` and `monotonic` read the clock at once and are not cancellable. Without tasks `sleep` waits as before.
-/// @see [Std.Time.SystemClock](https://github.com/Kayyo321/neura/wiki/Stdlib-Time-SystemClock)
+/// @see [Std.Time.SystemClock](https://github.com/libneura/neura/wiki/Stdlib-Time-SystemClock)
 .Since("0.1.0")
 export let SystemClock = module (
     /// @brief Carries the provider's UTC epoch seconds and nanosecond fraction or an error code.

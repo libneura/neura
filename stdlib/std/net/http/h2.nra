@@ -49,7 +49,7 @@ import * from Std.Core.Unit;
 /// accept_handle`) so they do not delay each other. `H2Settings` holds what a connection advertises and enforces:
 /// the header-list limit (16 KiB by default, at most 64 KiB), concurrent streams, the stream window and the body
 /// limit. Each connection belongs to one task and reads no clock; its waits are its transport's timeouts.
-/// @see [Std.Net.Http.H2](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Http-H2)
+/// @see [Std.Net.Http.H2](https://github.com/libneura/neura/wiki/Stdlib-Net-Http-H2)
 .Since("0.3.0")
 export let H2 = module (
     /// @brief The client connection preface, "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n" (section 3.4).
@@ -357,6 +357,7 @@ export let H2 = module (
 
     /// @brief A low-level HTTP/2 frame sender over a verified TLS connection. It does not read peer frames,
     /// acknowledge their settings, enforce stream lifecycle, or multiplex requests; `Http.Fetch` owns that driver.
+    /// Made by `connect` of this module; its constructor is internal.
     .[Final, NotThreadSafe]
     export let H2Connection = class (
         /// @brief The authority the connection was opened to.
@@ -366,6 +367,7 @@ export let H2 = module (
         let open_now: bool = true;
 
         /// @brief Created only by `connect` or `connect_with`.
+        .Internal
         export let init = func(seal: Seal, target: string, stream: int64, timeout: int64) {
             authority = target;
             id = stream;

@@ -6,7 +6,7 @@ import Std.Crypto.Core.CryptoPolicy as crypto_policy;
 import Std.Crypto.Internal.Words as words;
 
 /// @brief AES-CMAC (NIST SP 800-38B, RFC 4493) with 128-, 192- and 256-bit keys (Stdlib.md section 21.5).
-/// @see [Std.Crypto.Mac.AesCmac](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Mac-AesCmac)
+/// @see [Std.Crypto.Mac.AesCmac](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Mac-AesCmac)
 .Since("0.3.0")
 export let AesCmac = module (
     /// @brief The block doubled in GF(2^128): shifted left one bit, with 0x87 folded in when the top bit was set

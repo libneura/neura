@@ -13,7 +13,7 @@ import Std.Collections.StringMap as string_maps;
 /// both forward pointers and loops; an expanded name above 255 bytes is rejected too. `WireWriter` compresses a
 /// name against every name it wrote before at offsets below 16384 (the reach of a 14-bit pointer), comparing
 /// suffixes without regard to ASCII case.
-/// @see [Std.Net.Dns.Wire](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Dns-Wire)
+/// @see [Std.Net.Dns.Wire](https://github.com/libneura/neura/wiki/Stdlib-Net-Dns-Wire)
 .Since("0.3.0")
 export let Wire = module (
     /// @brief The largest offset a compression pointer can hold.

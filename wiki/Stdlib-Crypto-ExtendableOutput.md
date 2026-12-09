@@ -2,7 +2,7 @@
 
 [Standard library index](Stdlib) · [Standard library specification](Stdlib-Design) · [Language status](Status)
 
-Import this module as `Std.Crypto.ExtendableOutput`. Its [source](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/extendable-output.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
+Import this module as `Std.Crypto.ExtendableOutput`. Its [source](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/extendable-output.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
 
 ## API and shared contracts
 
@@ -17,7 +17,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **ExtendableOutput** · [`export let ExtendableOutput = interface<D>:StreamingDigest<D>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/extendable-output.nra#L13)
+- **ExtendableOutput** · [`export let ExtendableOutput = interface<D>:StreamingDigest<D>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/extendable-output.nra#L13)
   A digest whose output is a stream. `finish` returns the first `output_length` bytes; `squeeze` continues the stream. `read` has the reader shape of Std.Io (`func(int) -> Result<uint8[list]>`), so `reader()` can feed Std.Io.BufferedReader. Since 0.3.0.
 <!-- END SOURCE API -->
 

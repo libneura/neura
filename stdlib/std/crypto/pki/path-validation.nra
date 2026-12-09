@@ -38,7 +38,7 @@ import Std.Crypto.Internal.PkiPolicyTree as policy_tree;
 /// subjectAltName when the subject is empty, authority and subject key identifiers present where required and
 /// never critical, critical basicConstraints in CA certificates, critical nameConstraints only in CA certificates,
 /// critical policyConstraints, a non-critical authorityInfoAccess, and keyCertSign only with cA.
-/// @see [Std.Crypto.Pki.PathValidation](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pki-PathValidation)
+/// @see [Std.Crypto.Pki.PathValidation](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Pki-PathValidation)
 .Since("0.3.0")
 export let PathValidation = module (
     /// @brief The most comparisons of names against name-constraint subtrees for one certificate; a certificate
@@ -76,7 +76,7 @@ export let PathValidation = module (
         export let min_rsa_bits: int = 2048;
 
         /// @brief Options for validation at the instant using the library verifier or a supplied verifier.
-        /// @see [Std.Crypto.Pki.PathValidation](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pki-PathValidation)
+        /// @see [Std.Crypto.Pki.PathValidation](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Pki-PathValidation)
         .Since("0.3.0")
         export let init = func(at: instant.Instant) {
             time = at;

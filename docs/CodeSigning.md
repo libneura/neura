@@ -4,14 +4,14 @@ This page states how Neura's release files are produced, what a user can verify 
 
 ## How release files are produced
 
-Every file on a [release page](https://github.com/Kayyo321/neura/releases) is built by the [release workflow](../.github/workflows/release.yml) on GitHub-hosted runners, from the commit a `v*` tag names. No release file is built on a maintainer's machine. The workflow builds and tests each target, packs the archive, and runs the [lifecycle checks](ReleaseProcess.md#what-the-release-workflow-checks) on the packed archive on a second runner. The job that publishes runs only after those pass and after a maintainer approves it.
+Every file on a [release page](https://github.com/libneura/neura/releases) is built by the [release workflow](../.github/workflows/release.yml) on GitHub-hosted runners, from the commit a `v*` tag names. No release file is built on a maintainer's machine. The workflow builds and tests each target, packs the archive, and runs the [lifecycle checks](ReleaseProcess.md#what-the-release-workflow-checks) on the packed archive on a second runner. The job that publishes runs only after those pass and after a maintainer approves it.
 
 ## What a user can verify
 
 | Evidence | What it establishes | How to check it |
 | --- | --- | --- |
 | `SHA256SUMS` | The archive is the file the release workflow uploaded. | `sha256sum --check --ignore-missing SHA256SUMS` |
-| Build provenance attestation | The archive was built by this repository's release workflow from the tagged commit. The attestation is signed through Sigstore with the workflow's identity, not with a key a maintainer holds. | `gh attestation verify <archive> --repo Kayyo321/neura` |
+| Build provenance attestation | The archive was built by this repository's release workflow from the tagged commit. The attestation is signed through Sigstore with the workflow's identity, not with a key a maintainer holds. | `gh attestation verify <archive> --repo libneura/neura` |
 
 `neura update` checks the size and SHA-256 of what it downloads against the release's `neura-components.txt` and checks the attestation when the GitHub CLI is installed and signed in. The Windows archives and the PowerShell bootstrap are included in `SHA256SUMS` and the release's build-provenance attestations. Use `Get-FileHash -Algorithm SHA256 <file>` on Windows to compare a downloaded file with `SHA256SUMS`. See [Install and update](Install.md#what-is-verified) for the conditions of each check.
 

@@ -2,7 +2,7 @@
 
 [Standard library index](Stdlib) · [Standard library specification](Stdlib-Design) · [Language status](Status)
 
-Import this module as `Std.Fs.Fs`. Its [source](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/fs.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
+Import this module as `Std.Fs.Fs`. Its [source](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
 
 ## API and shared contracts
 
@@ -17,55 +17,55 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Fs** · [`export let FileKind = enum (File, Directory, Other)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/fs.nra#L19)
+- **Fs** · [`export let FileKind = enum (File, Directory, Other)`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L19)
   Distinguishes regular files, directories, and other entries.
-- **Fs** · [`export let FileMetadata = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/fs.nra#L24)
+- **Fs** · [`export let FileMetadata = class`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L24)
   What metadata reports about an entry. A link is followed; an entry that is neither a file nor a directory is of kind Other. The fields are read-only. Tagged `.Final`, `.Immutable`, `.ThreadSafe`.
-- **Fs.FileMetadata** · [`export last kind: FileKind`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/fs.nra#L26)
+- **Fs.FileMetadata** · [`export last kind: FileKind`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L26)
   The classification reported by the filesystem provider.
-- **Fs.FileMetadata** · [`export last size: int64`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/fs.nra#L28)
+- **Fs.FileMetadata** · [`export last size: int64`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L28)
   The reported size in bytes.
-- **Fs.FileMetadata** · [`export last modified: instant.Instant`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/fs.nra#L30)
+- **Fs.FileMetadata** · [`export last modified: instant.Instant`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L30)
   The last modification instant, or nil when unavailable.
-- **Fs.FileMetadata** · [`export let init = func(entry_kind: FileKind, byte_size: int64, modified_at: instant.Instant = nil)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/fs.nra#L33)
+- **Fs.FileMetadata** · [`export let init = func(entry_kind: FileKind, byte_size: int64, modified_at: instant.Instant = nil)`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L33)
   Stores the entry's kind, size, and modification time.
-- **Fs.FileMetadata** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/fs.nra#L41)
+- **Fs.FileMetadata** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L41)
   Tests equality of the kind, size, and modification time. Reading the argument can run its class hook.
-- **Fs.FileMetadata** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/fs.nra#L51)
+- **Fs.FileMetadata** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L51)
   Combines the hashes of the kind, size, and modification time. Tagged `.Pure`.
-- **Fs.FileMetadata** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/fs.nra#L57)
+- **Fs.FileMetadata** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L57)
   Formats the metadata as Kind(size, modified), with nil for an absent timestamp. Tagged `.Pure`.
-- **Fs** · [`export const CopyBufferSize: int = 65536`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/fs.nra#L80)
+- **Fs** · [`export const CopyBufferSize: int = 65536`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L80)
   Bytes per read and write of copy_file and read_bytes.
-- **Fs** · [`export let read_bytes = func(path: Path) -> result.Result<uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/fs.nra#L84)
+- **Fs** · [`export let read_bytes = func(path: Path) -> result.Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L84)
   Reads all bytes from the path and closes the file before returning. Tagged `.NoDiscard`.
-- **Fs** · [`export let read_text = func(path: Path) -> result.Result<string>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/fs.nra#L97)
+- **Fs** · [`export let read_text = func(path: Path) -> result.Result<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L97)
   The file's text; invalid UTF-8 fails with InvalidData. Tagged `.NoDiscard`.
-- **Fs** · [`export let write_bytes = func(path: Path, data: uint8[list]) -> result.Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/fs.nra#L112)
+- **Fs** · [`export let write_bytes = func(path: Path, data: uint8[list]) -> result.Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L112)
   Creates or truncates the file and writes the bytes. Tagged `.NoDiscard`.
-- **Fs** · [`export let write_text = func(path: Path, text: string) -> result.Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/fs.nra#L118)
+- **Fs** · [`export let write_text = func(path: Path, text: string) -> result.Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L118)
   Creates or truncates the file and writes the UTF-8 bytes of the text. Tagged `.NoDiscard`.
-- **Fs** · [`export let append_text = func(path: Path, text: string) -> result.Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/fs.nra#L124)
+- **Fs** · [`export let append_text = func(path: Path, text: string) -> result.Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L124)
   Creates the file if needed and writes the text at its end. Tagged `.NoDiscard`.
-- **Fs** · [`export let exists = func(path: Path) -> result.Result<bool>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/fs.nra#L130)
+- **Fs** · [`export let exists = func(path: Path) -> result.Result<bool>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L130)
   Ok(false) for NotFound; other failures are errors. Follows links. Tagged `.NoDiscard`.
-- **Fs** · [`export let metadata = func(path: Path) -> result.Result<FileMetadata>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/fs.nra#L139)
+- **Fs** · [`export let metadata = func(path: Path) -> result.Result<FileMetadata>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L139)
   The kind, size in bytes, and last modification time of an entry, following links. Tagged `.NoDiscard`.
-- **Fs** · [`export let list = func(path: Path) -> result.Result<Path[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/fs.nra#L148)
+- **Fs** · [`export let list = func(path: Path) -> result.Result<Path[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L148)
   The directory's entries joined to `path`, sorted by name bytes. Tagged `.NoDiscard`.
-- **Fs** · [`export let create_directory = func(path: Path) -> result.Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/fs.nra#L165)
+- **Fs** · [`export let create_directory = func(path: Path) -> result.Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L165)
   Creates a single directory. Missing parents and an existing entry are reported as errors. Tagged `.NoDiscard`.
-- **Fs** · [`export let create_directories = func(path: Path) -> result.Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/fs.nra#L171)
+- **Fs** · [`export let create_directories = func(path: Path) -> result.Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L171)
   Creates the directory and any missing parents; succeeds when the directory already exists. Tagged `.NoDiscard`.
-- **Fs** · [`export let remove_file = func(path: Path) -> result.Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/fs.nra#L202)
+- **Fs** · [`export let remove_file = func(path: Path) -> result.Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L202)
   Removes a file or another entry that is not a directory, such as a link (the link, not its target). Tagged `.NoDiscard`.
-- **Fs** · [`export let remove_directory = func(path: Path) -> result.Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/fs.nra#L208)
+- **Fs** · [`export let remove_directory = func(path: Path) -> result.Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L208)
   Removes an empty directory. Tagged `.NoDiscard`.
-- **Fs** · [`export let remove_tree = func(path: Path) -> result.Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/fs.nra#L217)
+- **Fs** · [`export let remove_tree = func(path: Path) -> result.Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L217)
   Removes `path` and, for a directory, everything below it: depth first, in sorted order. Links and other entries of kind Other are removed without descending into them. Stops at the first error. Tagged `.NoDiscard`.
-- **Fs** · [`export let rename = func(from: Path, to: Path) -> result.Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/fs.nra#L249)
+- **Fs** · [`export let rename = func(from: Path, to: Path) -> result.Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L249)
   Renames or moves an entry, replacing an existing file at `to`. Tagged `.NoDiscard`.
-- **Fs** · [`export let copy_file = func(from: Path, to: Path) -> result.Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/fs.nra#L256)
+- **Fs** · [`export let copy_file = func(from: Path, to: Path) -> result.Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L256)
   Copies a file's bytes through a 65,536-byte buffer, replacing an existing target. Both files are closed on every path. Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 
@@ -85,7 +85,7 @@ The following sections are taken from the [standard library specification](Stdli
   - A file is closed even when the body closed it already, which reports no error. `with_connection` connects without a time limit.
   - A trap in the body ends the run without cleanup; the runner then closes what the run left open.
 - **`Closeable.release<T>(resource: Closeable, outcome: Result<T>) → Result<T>`** is the closing rule on its own: it closes the resource and combines the result with the outcome of the work, as `with_open` does. A program that owns another kind of closeable resource calls it exactly once, after the work, on every ordinary completion.
-- A [`using`](CoreLanguage#using) block applies the same rule to the value a `return` carries out of it, for a close that has already run ([design](https://github.com/Kayyo321/neura/blob/main/docs/design/Lifetime030.md), implemented, proposed). The rule is held by `close_outcome` in an internal module, `std/io/internal/close-outcome.nra`, which only a program that writes `using` loads, so that the programs that do not keep their images.
+- A [`using`](CoreLanguage#using) block applies the same rule to the value a `return` carries out of it, for a close that has already run ([design](https://github.com/libneura/neura/blob/main/docs/design/Lifetime030.md), implemented, proposed). The rule is held by `close_outcome` in an internal module, `std/io/internal/close-outcome.nra`, which only a program that writes `using` loads, so that the programs that do not keep their images.
 - Where a wrapper owns a closeable resource, it can use the `Closeable` interface. A wrapper over a bare function value does not own or close the function's receiver.
 - **Frame slots keep storage alive.** A reference in a local stays reachable until the local is overwritten or the function returns ([NVM](NVM#garbage-collection)). The rule for library code: an operation that replaces a large structure (a hash rebuild, a sort buffer, a deque rebalance) does the work in a helper function and returns the new structure, so the old one's last frame reference dies when the helper returns and not when the caller's loop ends.
 

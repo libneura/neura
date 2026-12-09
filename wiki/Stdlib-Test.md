@@ -2,7 +2,7 @@
 
 [Standard library index](Stdlib) · [Shared contracts and implementation decisions](Stdlib-Design) · [Language status](Status)
 
-Import this module as `Std.Test`. Its [source](https://github.com/Kayyo321/neura/blob/main/stdlib/std/test.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
+Import this module as `Std.Test`. Its [source](https://github.com/libneura/neura/blob/main/stdlib/std/test.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
 
 ## API and shared contracts
 
@@ -17,37 +17,37 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Test** · [`export let assert = func(condition: bool)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/test.nra#L15)
+- **Test** · [`export let assert = func(condition: bool)`](https://github.com/libneura/neura/blob/main/stdlib/std/test.nra#L15)
   Traps with the default assertion diagnostic when the condition is false. Tagged `.Pure`, `.ThreadSafe`.
-- **Test** · [`export let assert_with = func(condition: bool, message: string)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/test.nra#L23)
+- **Test** · [`export let assert_with = func(condition: bool, message: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/test.nra#L23)
   Traps with the supplied diagnostic when the condition is false. Tagged `.Pure`, `.ThreadSafe`.
-- **Test** · [`export let fail = func(message: string)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/test.nra#L31)
+- **Test** · [`export let fail = func(message: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/test.nra#L31)
   Fails the current test with the supplied diagnostic. Tagged `.Pure`, `.ThreadSafe`.
-- **Test** · [`export let assert_equal_int32 = func(expected: int32, actual: int32)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/test.nra#L39)
+- **Test** · [`export let assert_equal_int32 = func(expected: int32, actual: int32)`](https://github.com/libneura/neura/blob/main/stdlib/std/test.nra#L39)
   Checks exact signed 32-bit equality. Tagged `.Pure`, `.ThreadSafe`.
-- **Test** · [`export let assert_equal_int64 = func(expected: int64, actual: int64)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/test.nra#L47)
+- **Test** · [`export let assert_equal_int64 = func(expected: int64, actual: int64)`](https://github.com/libneura/neura/blob/main/stdlib/std/test.nra#L47)
   Checks exact signed 64-bit equality. Tagged `.Pure`, `.ThreadSafe`.
-- **Test** · [`export let assert_equal_uint64 = func(expected: uint64, actual: uint64)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/test.nra#L55)
+- **Test** · [`export let assert_equal_uint64 = func(expected: uint64, actual: uint64)`](https://github.com/libneura/neura/blob/main/stdlib/std/test.nra#L55)
   Checks exact unsigned 64-bit equality. Tagged `.Pure`, `.ThreadSafe`.
-- **Test** · [`export let assert_equal_bool = func(expected: bool, actual: bool)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/test.nra#L63)
+- **Test** · [`export let assert_equal_bool = func(expected: bool, actual: bool)`](https://github.com/libneura/neura/blob/main/stdlib/std/test.nra#L63)
   Checks that both Boolean values agree. Tagged `.Pure`, `.ThreadSafe`.
-- **Test** · [`export let assert_equal_string = func(expected: string, actual: string)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/test.nra#L71)
+- **Test** · [`export let assert_equal_string = func(expected: string, actual: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/test.nra#L71)
   Checks that both strings contain the same UTF-8 bytes. Tagged `.Pure`, `.ThreadSafe`.
-- **Test** · [`export let assert_equal_float64 = func(expected: float64, actual: float64)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/test.nra#L80)
+- **Test** · [`export let assert_equal_float64 = func(expected: float64, actual: float64)`](https://github.com/libneura/neura/blob/main/stdlib/std/test.nra#L80)
   Equal bit patterns, except that every NaN equals every NaN; 0.0 and -0.0 differ (Stdlib.md section 5.2). Tagged `.Pure`, `.ThreadSafe`.
-- **Test** · [`export let assert_float_near = func(expected: float64, actual: float64, tolerance: float64)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/test.nra#L88)
+- **Test** · [`export let assert_float_near = func(expected: float64, actual: float64, tolerance: float64)`](https://github.com/libneura/neura/blob/main/stdlib/std/test.nra#L88)
   Fails when the absolute difference exceeds the tolerance or either value is NaN. Tagged `.Pure`, `.ThreadSafe`.
-- **Test** · [`export let assert_equal = func<T>(expected: T, actual: T)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/test.nra#L99)
+- **Test** · [`export let assert_equal = func<T>(expected: T, actual: T)`](https://github.com/libneura/neura/blob/main/stdlib/std/test.nra#L99)
   Checks equality with the type's equals operation.
-- **Test** · [`export let assert_not_equal = func<T>(unexpected: T, actual: T)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/test.nra#L106)
+- **Test** · [`export let assert_not_equal = func<T>(unexpected: T, actual: T)`](https://github.com/libneura/neura/blob/main/stdlib/std/test.nra#L106)
   Fails when the type's equals operation reports equality.
-- **Test** · [`export let assert_some = func<T>(o: optional.Optional<T>) -> T`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/test.nra#L113)
+- **Test** · [`export let assert_some = func<T>(o: optional.Optional<T>) -> T`](https://github.com/libneura/neura/blob/main/stdlib/std/test.nra#L113)
   Returns the payload of Some or fails the test on None.
-- **Test** · [`export let assert_none = func<T>(o: optional.Optional<T>)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/test.nra#L125)
+- **Test** · [`export let assert_none = func<T>(o: optional.Optional<T>)`](https://github.com/libneura/neura/blob/main/stdlib/std/test.nra#L125)
   Fails the test if the optional contains a payload.
-- **Test** · [`export let assert_ok = func<T>(r: Result<T>) -> T`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/test.nra#L132)
+- **Test** · [`export let assert_ok = func<T>(r: Result<T>) -> T`](https://github.com/libneura/neura/blob/main/stdlib/std/test.nra#L132)
   Returns a successful payload or fails the test with the error.
-- **Test** · [`export let assert_err = func<T>(r: Result<T>) -> error.Error`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/test.nra#L144)
+- **Test** · [`export let assert_err = func<T>(r: Result<T>) -> error.Error`](https://github.com/libneura/neura/blob/main/stdlib/std/test.nra#L144)
   Returns the error payload or fails the test on success.
 <!-- END SOURCE API -->
 

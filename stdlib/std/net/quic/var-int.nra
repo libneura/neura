@@ -9,7 +9,7 @@ import * from Std.Core.Result;
 /// every field except a frame type (section 12.4). `decode` accepts any form, as the A.1 algorithm does, and
 /// returns the value and the number of bytes read. Values are `uint64` from 0 through `MaxValue` (2^62 - 1);
 /// a larger value traps with "invalid argument: varint above 2^62-1".
-/// @see [Std.Net.Quic.VarInt](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Quic-VarInt)
+/// @see [Std.Net.Quic.VarInt](https://github.com/libneura/neura/wiki/Stdlib-Net-Quic-VarInt)
 .Since("0.3.0")
 export let VarInt = module (
     /// @brief The largest encodable value, 2^62 - 1.

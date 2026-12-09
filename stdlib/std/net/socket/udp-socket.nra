@@ -19,7 +19,7 @@ import * from Std.Core.Unit;
 /// after bind. `send_segmented` uses kernel segmentation when available. To receive datagrams as coalesced
 /// groups, enable receive coalescing and use `receive_coalesced`. Addresses are numeric. After close every
 /// operation except close fails with Closed.
-/// @see [Std.Net.Socket.UdpSocket](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Socket-UdpSocket)
+/// @see [Std.Net.Socket.UdpSocket](https://github.com/libneura/neura/wiki/Stdlib-Net-Socket-UdpSocket)
 .Since("0.3.0")
 export let UdpSocket = module (
     /// @brief One bound UDP socket.

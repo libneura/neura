@@ -22,7 +22,7 @@ import Std.Math.Math as maths;
 ///
 /// Netflix's version also re-probes `rtt_noload` after a random number of samples; this one re-probes only when
 /// `reset_rtt_noload` is called, so its behavior is deterministic.
-/// @see [Std.Net.Resilience.VegasLimit](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Resilience-VegasLimit)
+/// @see [Std.Net.Resilience.VegasLimit](https://github.com/libneura/neura/wiki/Stdlib-Net-Resilience-VegasLimit)
 .Since("0.3.0")
 export let VegasLimit = module (
     /// @brief A TCP Vegas style adaptive limit.

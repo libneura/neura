@@ -245,14 +245,6 @@ let SqlTests = module (
         test.assert(kind(test.assert_err<int64>(connection.execute("SELECT 1"))) == sql.ErrorKind.InvalidInput);
     };
 
-    export let test_forged_handle_is_refused = func() -> void {
-        last forged = new sql.Connection("main", 987654321);
-        last problem = test.assert_err<int64>(forged.execute("SELECT 1"));
-        test.assert(kind(problem) == sql.ErrorKind.InvalidInput);
-        test.assert(strings.contains(detail(problem), "unknown connection handle"));
-        test.assert(kind(test.assert_err<Unit>(forged.close())) == sql.ErrorKind.InvalidInput);
-    };
-
     export let test_unicode_text_and_empty_bytes = func() -> void {
         last pool = main();
         last empty: uint8[list] = new;

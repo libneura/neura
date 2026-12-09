@@ -1,7 +1,7 @@
 import * from Std.Crypto.Algorithm;
 
 /// @brief The root contract of every algorithm implementation (Stdlib.md section 21.1).
-/// @see [Std.Crypto.CryptographicPrimitive](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-CryptographicPrimitive)
+/// @see [Std.Crypto.CryptographicPrimitive](https://github.com/libneura/neura/wiki/Stdlib-Crypto-CryptographicPrimitive)
 .Since("0.3.0")
 export let CryptographicPrimitive = module (
     /// @brief An algorithm implementation. `Alg` names the algorithm at the type level: the implementing class

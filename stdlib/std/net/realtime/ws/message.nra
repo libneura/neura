@@ -19,7 +19,7 @@ import Std.Encoding.Utf8 as utf8;
 /// a continuation frame, or without the extension, fails with status 1002. A compressed message is
 /// decompressed when it completes, and the size limit applies to the decompressed bytes with the same 1009
 /// failure; the compressed bytes may exceed it by an eighth plus 64 bytes, room for DEFLATE's own overhead.
-/// @see [Std.Net.Realtime.Ws.Message](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Realtime-Ws-Message)
+/// @see [Std.Net.Realtime.Ws.Message](https://github.com/libneura/neura/wiki/Stdlib-Net-Realtime-Ws-Message)
 .Since("0.3.0")
 export let Message = module (
     /// @brief A whole data message.

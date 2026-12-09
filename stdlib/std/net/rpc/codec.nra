@@ -15,7 +15,7 @@ import Std.Text.Strings as strings;
 /// `Std.Encoding.Json.Codec<T>` of docs/design/Records030.md is not available in this release); `ProtoCodec<T>`
 /// maps a type through functions over `Std.Net.Rpc.ProtoWire`, and `FlatBuffersCodec<T>` through functions over
 /// `Std.Net.Rpc.FlatBuffersWire`, and `CapnProtoCodec<T>` through functions over `Std.Net.Rpc.CapnProtoWire`.
-/// @see [Std.Net.Rpc.Codec](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Rpc-Codec)
+/// @see [Std.Net.Rpc.Codec](https://github.com/libneura/neura/wiki/Stdlib-Net-Rpc-Codec)
 .Since("0.3.0")
 export let Codec = module (
     /// @brief Encodes messages of type `T` to bytes and decodes them back.

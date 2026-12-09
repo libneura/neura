@@ -10,7 +10,7 @@ import Std.Net.Core.IoSlice as slices;
 /// bytes. Hand them to `IoSlice.write_gather` and then `skip` the count written. The ring is an ordinary
 /// heap object reclaimed by the tracing collector; nothing is reference-counted. It is not synchronized:
 /// share it between tasks only behind a lock.
-/// @see [Std.Net.Core.ByteRing](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Core-ByteRing)
+/// @see [Std.Net.Core.ByteRing](https://github.com/libneura/neura/wiki/Stdlib-Net-Core-ByteRing)
 .Since("0.3.0")
 export let ByteRing = module (
     /// @brief A mutable ring buffer of bytes with a fixed capacity.

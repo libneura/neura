@@ -1,6 +1,6 @@
 # Neura coding style
 
-The conventions of [Coding style](https://github.com/Kayyo321/neura/blob/main/docs/style/CodingStyle.md), which the standard library follows. Follow them in every `.nra` file.
+The conventions of [Coding style](https://github.com/libneura/neura/blob/main/docs/style/CodingStyle.md), which the standard library follows. Follow them in every `.nra` file.
 
 ## Naming
 

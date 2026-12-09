@@ -1,6 +1,6 @@
 /// @brief Mutable state that tasks may share, one at a time (Concurrency.md section 8). The guard owns the
 /// state; a task reaches it only inside `with`, and nothing that refers to it can leave.
-/// @see [Std.Concurrent.Guarded](https://github.com/Kayyo321/neura/wiki/Stdlib-Concurrent-Guarded)
+/// @see [Std.Concurrent.Guarded](https://github.com/libneura/neura/wiki/Stdlib-Concurrent-Guarded)
 .Since("0.1.0")
 export let Guarded = module (
     /// @brief A guard around one mutable T.

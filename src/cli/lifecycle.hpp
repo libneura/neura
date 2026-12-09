@@ -22,7 +22,7 @@ inline constexpr int exit_unmanaged = 3;
 // `update --check` found a newer version.
 inline constexpr int exit_update_available = 4;
 
-inline constexpr const char* default_release_source = "https://github.com/Kayyo321/neura/releases/latest/download";
+inline constexpr const char* default_release_source = "https://github.com/libneura/neura/releases/latest/download";
 
 // The line `neura --version` prints, without the newline.
 std::string version_line();

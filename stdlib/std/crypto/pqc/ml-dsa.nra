@@ -25,7 +25,7 @@ import Std.Crypto.Internal.Words as words;
 /// representative mu computed elsewhere) is offered for protocols and tests that need it. Only the comparison
 /// of the commitment hash c-tilde in verification is branch-free in source; signing branches on secret values
 /// (reduction, norm checks, rejection), and the runtime does not guarantee constant time in any case.
-/// @see [Std.Crypto.Pqc.MlDsa](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pqc-MlDsa)
+/// @see [Std.Crypto.Pqc.MlDsa](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Pqc-MlDsa)
 .Since("0.3.0")
 export let MlDsa = module (
     /// @brief The parameter sets of FIPS 204, section 4: ML-DSA-44, ML-DSA-65 and ML-DSA-87.

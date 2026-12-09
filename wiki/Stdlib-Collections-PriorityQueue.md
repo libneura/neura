@@ -2,7 +2,7 @@
 
 [Standard library index](Stdlib) · [Standard library specification](Stdlib-Design) · [Language status](Status)
 
-Import this module as `Std.Collections.PriorityQueue`. Its [source](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/priority-queue.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
+Import this module as `Std.Collections.PriorityQueue`. Its [source](https://github.com/libneura/neura/blob/main/stdlib/std/collections/priority-queue.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
 
 ## API and shared contracts
 
@@ -17,41 +17,41 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **PriorityQueue** · [`export let PriorityQueue = class<T> implements Queue<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/priority-queue.nra#L15)
+- **PriorityQueue** · [`export let PriorityQueue = class<T> implements Queue<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/priority-queue.nra#L15)
   A min-heap that exposes the least element according to its comparator. Tagged `.NotThreadSafe`.
-- **PriorityQueue.PriorityQueue** · [`export let init = func(items: T[list], c: func(T, T) -> ordering.Ordering)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/priority-queue.nra#L27)
+- **PriorityQueue.PriorityQueue** · [`export let init = func(items: T[list], c: func(T, T) -> ordering.Ordering)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/priority-queue.nra#L27)
   Copies `items` and heapifies the copy in linear time. The comparator defines a total order and leaves the queue structure unchanged.
-- **PriorityQueue.PriorityQueue** · [`export let size = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/priority-queue.nra#L96)
+- **PriorityQueue.PriorityQueue** · [`export let size = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/priority-queue.nra#L96)
   Returns the number of elements.
-- **PriorityQueue.PriorityQueue** · [`export let is_empty = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/priority-queue.nra#L99)
+- **PriorityQueue.PriorityQueue** · [`export let is_empty = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/priority-queue.nra#L99)
   Returns true when there are no elements.
-- **PriorityQueue.PriorityQueue** · [`export let enqueue = func(value: T)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/priority-queue.nra#L102)
+- **PriorityQueue.PriorityQueue** · [`export let enqueue = func(value: T)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/priority-queue.nra#L102)
   Adds `value` and sifts it up to restore heap order.
-- **PriorityQueue.PriorityQueue** · [`export let dequeue = func -> T`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/priority-queue.nra#L111)
+- **PriorityQueue.PriorityQueue** · [`export let dequeue = func -> T`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/priority-queue.nra#L111)
   Removes and returns a least element. Traps with "no such element" when empty.
-- **PriorityQueue.PriorityQueue** · [`export let peek = func -> optional.Optional<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/priority-queue.nra#L129)
+- **PriorityQueue.PriorityQueue** · [`export let peek = func -> optional.Optional<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/priority-queue.nra#L129)
   A least element, or None when empty. Tagged `.NoDiscard`.
-- **PriorityQueue.PriorityQueue** · [`export let try_dequeue = func -> optional.Optional<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/priority-queue.nra#L137)
+- **PriorityQueue.PriorityQueue** · [`export let try_dequeue = func -> optional.Optional<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/priority-queue.nra#L137)
   Removes a least element and returns it as `Some`, or returns `None` when empty.
-- **PriorityQueue.PriorityQueue** · [`export let clear = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/priority-queue.nra#L145)
+- **PriorityQueue.PriorityQueue** · [`export let clear = func`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/priority-queue.nra#L145)
   Removes all queued elements.
-- **PriorityQueue.PriorityQueue** · [`export let drain_sorted = func -> T[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/priority-queue.nra#L152)
+- **PriorityQueue.PriorityQueue** · [`export let drain_sorted = func -> T[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/priority-queue.nra#L152)
   Dequeues everything into a new built-in list, least first.
-- **PriorityQueue.PriorityQueue** · [`export let contains = func(value: T) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/priority-queue.nra#L161)
+- **PriorityQueue.PriorityQueue** · [`export let contains = func(value: T) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/priority-queue.nra#L161)
   Tests membership with `value.equals(element)`.
-- **PriorityQueue.PriorityQueue** · [`export let to_list = func -> T[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/priority-queue.nra#L171)
+- **PriorityQueue.PriorityQueue** · [`export let to_list = func -> T[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/priority-queue.nra#L171)
   A new built-in list in heap order, which is not sorted.
-- **PriorityQueue.PriorityQueue** · [`export let iterator = func -> iterators.Iterator<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/priority-queue.nra#L180)
+- **PriorityQueue.PriorityQueue** · [`export let iterator = func -> iterators.Iterator<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/priority-queue.nra#L180)
   Returns a fail-fast iterator in heap order.
-- **PriorityQueue.PriorityQueue** · [`export let for_each = func(action: func(T) -> void)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/priority-queue.nra#L185)
+- **PriorityQueue.PriorityQueue** · [`export let for_each = func(action: func(T) -> void)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/priority-queue.nra#L185)
   Calls `action` in heap order. The action leaves the queue structure unchanged.
-- **PriorityQueue.PriorityQueue** · [`export let validate = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/priority-queue.nra#L199)
+- **PriorityQueue.PriorityQueue** · [`export let validate = func`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/priority-queue.nra#L199)
   Traps with "invalid state: heap order" when an element is Less than its parent.
-- **PriorityQueue.PriorityQueue** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/priority-queue.nra#L212)
+- **PriorityQueue.PriorityQueue** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/priority-queue.nra#L212)
   Formats elements as `[a, b, c]` in heap order. The queue prints "(this collection)" where its own text reaches it again.
-- **PriorityQueue** · [`export let create = func<T>(c: func(T, T) -> ordering.Ordering) -> PriorityQueue<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/priority-queue.nra#L269)
+- **PriorityQueue** · [`export let create = func<T>(c: func(T, T) -> ordering.Ordering) -> PriorityQueue<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/priority-queue.nra#L269)
   Creates an empty queue using the total order defined by `c`.
-- **PriorityQueue** · [`export let from_list = func<T>(items: T[list], c: func(T, T) -> ordering.Ordering) -> PriorityQueue<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/priority-queue.nra#L275)
+- **PriorityQueue** · [`export let from_list = func<T>(items: T[list], c: func(T, T) -> ordering.Ordering) -> PriorityQueue<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/priority-queue.nra#L275)
   Copies and heapifies `items` in linear time using the total order defined by `c`.
 <!-- END SOURCE API -->
 

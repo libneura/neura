@@ -18,7 +18,7 @@ import Std.Net.Rpc.Timeout as timeouts;
 /// client's halves, `decode_request` and `encode_response` the server's; `Std.Net.Rpc.Grpc` runs them over an
 /// injected transport. A response with no messages and a non-OK status is sent Trailers-Only (the status in the
 /// header block, no body, no trailers).
-/// @see [Std.Net.Rpc.Call](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Rpc-Call)
+/// @see [Std.Net.Rpc.Call](https://github.com/libneura/neura/wiki/Stdlib-Net-Rpc-Call)
 .Since("0.3.0")
 export let Call = module (
     /// @brief The content type prefix of native gRPC.

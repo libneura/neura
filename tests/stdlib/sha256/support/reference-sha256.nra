@@ -8,7 +8,7 @@
 /// Words are uint32 values, so a rotation is two shifts and an or. A sum modulo 2^32 follows the wrapping
 /// recipe of Stdlib.md section 7.2: widen each term to uint64, add, mask with 4294967295, and convert back. The
 /// mask is a literal because a named constant is a global read, which costs an NVM step at every use.
-/// @see [Std.Digest.Sha256](https://github.com/Kayyo321/neura/wiki/Stdlib-Digest-Sha256)
+/// @see [Std.Digest.Sha256](https://github.com/libneura/neura/wiki/Stdlib-Digest-Sha256)
 export let ReferenceSha256 = module (
     /// @brief The round constants: the first 32 bits of the fractional parts of the cube roots of the first 64
     /// primes.

@@ -1,7 +1,7 @@
 /// @brief Task-local events: an owner emits a payload to the handlers subscribed to it, synchronously and in
 /// registration order (docs/design/Lifetime030.md, Events). An owner keeps the Event and exports its view, which
 /// can only subscribe. A subscription is removed with its token.
-/// @see [Std.Events.Event](https://github.com/Kayyo321/neura/wiki/Stdlib-Events-Event)
+/// @see [Std.Events.Event](https://github.com/libneura/neura/wiki/Stdlib-Events-Event)
 .Since("0.3.0")
 export let Event = module (
     /// @brief The token of one registration. Unsubscribing removes that registration; doing it again does

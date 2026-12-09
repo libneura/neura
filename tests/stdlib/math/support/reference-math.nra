@@ -40,7 +40,7 @@ import ReferenceMathTrig as trig;
 import ReferenceMathWords as words;
 
 /// @brief Provides deterministic elementary functions and constants for float64.
-/// @see [Std.Math.Math](https://github.com/Kayyo321/neura/wiki/Stdlib-Math-Math)
+/// @see [Std.Math.Math](https://github.com/libneura/neura/wiki/Stdlib-Math-Math)
 export let ReferenceMath = module (
     /// @brief The nearest float64 approximation to pi.
     export const Pi: float64 = float64.from_bits(4614256656552045848); // 0x400921FB54442D18 3.141592653589793

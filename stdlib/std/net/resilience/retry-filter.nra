@@ -13,7 +13,7 @@ import * from Std.Net.Service;
 /// sleeps `backoff.delay(n)` through the injected clock for retry `n`, and calls the service again. It returns the
 /// last result. The default predicate retries every `Err`; a caller retrying non-idempotent requests supplies a
 /// narrower one. A clock failure during the sleep is returned as the request's error.
-/// @see [Std.Net.Resilience.RetryFilter](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Resilience-RetryFilter)
+/// @see [Std.Net.Resilience.RetryFilter](https://github.com/libneura/neura/wiki/Stdlib-Net-Resilience-RetryFilter)
 .Since("0.3.0")
 export let RetryFilter = module (
     /// @brief Retries the next service with backoff under a budget.

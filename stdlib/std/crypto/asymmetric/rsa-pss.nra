@@ -21,7 +21,7 @@ import Std.Crypto.Internal.Words as words;
 /// the signer, or else from `Entropy.os_bytes`; `sign_with_salt` takes it directly for known-answer tests.
 /// Verification takes a fixed salt length, or any length with `RsaPssVerifier(key, hash, -1)`. A signature
 /// is exactly the modulus length; any other length is false.
-/// @see [Std.Crypto.Asymmetric.RsaPss](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Asymmetric-RsaPss)
+/// @see [Std.Crypto.Asymmetric.RsaPss](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Asymmetric-RsaPss)
 .Since("0.3.0")
 export let RsaPss = module (
     /// @brief Signs with RSASSA-PSS; it also verifies against the matching public key.
@@ -131,7 +131,7 @@ export let RsaPss = module (
         /// @brief The hash of the message.
         export last hash: Algorithm;
         /// @brief The digest used by MGF1.
-        /// @see [Std.Crypto.Asymmetric.RsaPss](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Asymmetric-RsaPss)
+        /// @see [Std.Crypto.Asymmetric.RsaPss](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Asymmetric-RsaPss)
         .Since("0.3.0")
         export last mask_hash: Algorithm;
         /// @brief The salt length, or -1 for any.
@@ -139,7 +139,7 @@ export let RsaPss = module (
 
         /// @brief A verifier with SHA-256 and a 32-byte salt, or the given digest and salt length (-1 accepts
         /// any). MGF1 uses the message digest unless an explicit MGF1 digest is supplied.
-        /// @see [Std.Crypto.Asymmetric.RsaPss](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Asymmetric-RsaPss)
+        /// @see [Std.Crypto.Asymmetric.RsaPss](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Asymmetric-RsaPss)
         .Since("0.3.0")
         export let init = func(public_key: rsa.RsaPublicKey) {
             key = public_key;

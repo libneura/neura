@@ -8,7 +8,7 @@ import Std.Core.Optional as optional;
 /// entry index or -1 when absent. Deletion fills the gap with the last dense entry.
 /// Individual key lookup, insertion, and removal take constant time. Traversal scans
 /// the key range in ascending order. Out-of-range keys cause a bounds trap.
-/// @see [Std.Collections.OrdinalMap](https://github.com/Kayyo321/neura/wiki/Stdlib-Collections-OrdinalMap)
+/// @see [Std.Collections.OrdinalMap](https://github.com/libneura/neura/wiki/Stdlib-Collections-OrdinalMap)
 .Since("0.1.0")
 export let OrdinalMap = module (
     /// @brief A mutable map for a fixed range of integer keys. A key outside that range causes a bounds trap.

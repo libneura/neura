@@ -1,0 +1,13 @@
+error[E0911]: method 'request' is internal to its library
+   --> $DIR/internal-desktop-request.nra:8:12
+    |
+  8 |     return host.request("neura.desktop.clipboard.read", args);
+    |            ^^^^^^^^^^^^ used outside the library that declares it
+   ::: $ROOT/stdlib/std/desktop.nra:387:19
+    |
+387 |         .[Hidden, Internal]
+    |                   -------- 'request' is marked internal here
+    |
+    = note: an .Internal declaration of the standard library is usable only inside the standard library
+
+For more information about this error, try `neura explain E0911`.

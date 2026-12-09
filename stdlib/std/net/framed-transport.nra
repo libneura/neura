@@ -5,7 +5,7 @@ import * from Std.Net.Transport;
 /// Each `receive` yields one whole frame and each `send` writes one; framing (length prefixes, WebSocket
 /// headers, gRPC message prefixes) is the implementation's business. `Std.Net.Realtime.Ws` and
 /// `Std.Net.Rpc` provide codecs that implementations use.
-/// @see [Std.Net.FramedTransport](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-FramedTransport)
+/// @see [Std.Net.FramedTransport](https://github.com/libneura/neura/wiki/Stdlib-Net-FramedTransport)
 .Since("0.3.0")
 export let FramedTransport = module (
     /// @brief A transport whose input and output units are both `Frame`.

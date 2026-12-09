@@ -11,7 +11,7 @@ import Std.Crypto.Internal.Words as words;
 /// to_int reads the first 8 bytes of a digest little-endian. No standard test vectors exist; the tests compare
 /// with an independent Python reference (scripts/crypto-vectors/balloon_reference.py), and the output matches
 /// another implementation only if it makes the same choices.
-/// @see [Std.Crypto.Kdf.Balloon](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Kdf-Balloon)
+/// @see [Std.Crypto.Kdf.Balloon](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Kdf-Balloon)
 .Since("0.3.0")
 export let Balloon = module (
     /// @brief The H-length Balloon hash of the password and salt with `space_cost` blocks of memory and

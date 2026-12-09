@@ -13,7 +13,7 @@ import Std.Crypto.Internal.RsaCore as rsa_core;
 /// and new signatures should use RsaPss. The check rebuilds the expected encoding EMSA-PKCS1-v1_5(M) with the
 /// DigestInfo of the chosen hash and compares it with the recovered block byte for byte; it never parses the
 /// block, so the forgeries against lenient parsers (Bleichenbacher 2006) do not apply.
-/// @see [Std.Crypto.Asymmetric.RsaPkcs1v15](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Asymmetric-RsaPkcs1v15)
+/// @see [Std.Crypto.Asymmetric.RsaPkcs1v15](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Asymmetric-RsaPkcs1v15)
 .Since("0.3.0")
 export let RsaPkcs1v15 = module (
     /// @brief Verifies RSASSA-PKCS1-v1_5 signatures under a public key with one hash.

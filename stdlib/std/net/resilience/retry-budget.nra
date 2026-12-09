@@ -5,7 +5,7 @@
 /// retries. Each request deposits `percent` hundredths; each retry withdraws 100 hundredths and is refused when the
 /// balance is below 100. Over a long run at most `percent` retries per 100 requests are allowed, plus the initial
 /// reserve, which lets a quiet client retry its first failures. `unlimited` never refuses.
-/// @see [Std.Net.Resilience.RetryBudget](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Resilience-RetryBudget)
+/// @see [Std.Net.Resilience.RetryBudget](https://github.com/libneura/neura/wiki/Stdlib-Net-Resilience-RetryBudget)
 .Since("0.3.0")
 export let RetryBudget = module (
     /// @brief A ratio budget of retries to requests.

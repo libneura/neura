@@ -13,7 +13,7 @@ import Std.Net.Dns.DnsTransport as transports;
 /// needs a build configured with `NEURA_ENABLE_SERVER_TLS`; in another build `exchange` fails with Unsupported. The configuration should name the
 /// server (`set_server_name`) so the certificate is checked against it; RFC 7858 itself names no ALPN token, so
 /// none is set here.
-/// @see [Std.Net.Dns.DotTransport](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Dns-DotTransport)
+/// @see [Std.Net.Dns.DotTransport](https://github.com/libneura/neura/wiki/Stdlib-Net-Dns-DotTransport)
 .Since("0.3.0")
 export let DotTransport = module (
     /// @brief The DoT port (RFC 7858 section 3.1).

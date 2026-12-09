@@ -5,7 +5,7 @@ import Std.Reflect.Type.TypeKind as kinds;
 /// the exported fields a Variant can hold of a class or record, the elements of a list or tuple, and the payloads of an enum's active variant.
 /// A visitor sees each value before its children and may skip them or stop the walk; an object reached again
 /// while it is being walked is reported as a cycle instead of being entered.
-/// @see [Std.Reflect.Codec.Walk](https://github.com/Kayyo321/neura/wiki/Stdlib-Reflect-Codec-Walk)
+/// @see [Std.Reflect.Codec.Walk](https://github.com/libneura/neura/wiki/Stdlib-Reflect-Codec-Walk)
 .Since("0.3.0")
 export let Walk = module (
     /// @brief What a visitor asks for after seeing a value, and how a walk ended.

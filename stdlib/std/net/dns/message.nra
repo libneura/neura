@@ -21,7 +21,7 @@ import Std.Net.Dns.Wire as wire;
 /// accepted wherever a name appears in a known type. Classes and TTLs are kept raw (class as 16 bits, TTL as an
 /// unsigned 32-bit value in an `int64`), so mDNS can use the top class bit. Each record's rdata must use exactly
 /// its RDLENGTH; any violation is a `Parse` error with the offset, never a trap.
-/// @see [Std.Net.Dns.Message](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Dns-Message)
+/// @see [Std.Net.Dns.Message](https://github.com/libneura/neura/wiki/Stdlib-Net-Dns-Message)
 .Since("0.3.0")
 export let Message = module (
     /// @brief Type A, an IPv4 address.

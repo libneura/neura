@@ -7,7 +7,7 @@ import * from Std.Net.Transport;
 ///
 /// As a `Std.Net.Transport`, each `receive` yields exactly one record the peer sent and each `send` sends one.
 /// `Std.Net.Socket.UnixSeqPacketSocket` implements it over Unix-domain sockets on Linux (since 0.3.1).
-/// @see [Std.Net.Socket.SeqPacketSocket](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Socket-SeqPacketSocket)
+/// @see [Std.Net.Socket.SeqPacketSocket](https://github.com/libneura/neura/wiki/Stdlib-Net-Socket-SeqPacketSocket)
 .Since("0.3.0")
 export let SeqPacketSocket = module (
     /// @brief A connected record-oriented socket between addresses of type `Addr`.

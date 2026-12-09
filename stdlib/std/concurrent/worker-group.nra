@@ -5,7 +5,7 @@ import Std.Concurrent.Channel as channels;
 /// its in-flight work with a group and a queue long before it reaches the run-wide limits of section 10.3.
 /// Because tasks need a scope, a group exists only inside with_workers, which starts the workers, runs the body
 /// that submits the jobs, and drains the queue before it returns.
-/// @see [Std.Concurrent.WorkerGroup](https://github.com/Kayyo321/neura/wiki/Stdlib-Concurrent-WorkerGroup)
+/// @see [Std.Concurrent.WorkerGroup](https://github.com/libneura/neura/wiki/Stdlib-Concurrent-WorkerGroup)
 .Since("0.1.0")
 export let WorkerGroup = module (
     /// @brief What submit reports. Closure and cancellation are expected events, not errors.

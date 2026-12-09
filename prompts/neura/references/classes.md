@@ -1,6 +1,6 @@
 # Classes: fields, `last`, accessors, construction, and anonymous classes
 
-How 0.2.0 writes classes. [syntax.md](syntax.md#classes) has the basics (members, `init`, `instance`, inheritance, interfaces); this page covers the features that change how a class is written. Specification: [Types, Accessors](https://github.com/Kayyo321/neura/blob/main/docs/lang/Types.md#accessors), [Anonymous classes](https://github.com/Kayyo321/neura/blob/main/docs/lang/Types.md#anonymous-classes), [Object lifecycle](https://github.com/Kayyo321/neura/blob/main/docs/lang/ObjectLifecycle.md).
+How 0.2.0 writes classes. [syntax.md](syntax.md#classes) has the basics (members, `init`, `instance`, inheritance, interfaces); this page covers the features that change how a class is written. Specification: [Types, Accessors](https://github.com/libneura/neura/blob/main/docs/lang/Types.md#accessors), [Anonymous classes](https://github.com/libneura/neura/blob/main/docs/lang/Types.md#anonymous-classes), [Object lifecycle](https://github.com/libneura/neura/blob/main/docs/lang/ObjectLifecycle.md).
 
 ## Contents
 

@@ -1,6 +1,6 @@
 # Errors, traps, and compiler diagnostics
 
-Neura separates **expected failures**, which are ordinary return values (`Result<T>`, `Optional<T>`, or your own enum), from **runtime failures** (traps), which end the run immediately. There are no exceptions, no `try`/`catch`, and nothing unwinds. Specification: [Errors](https://github.com/Kayyo321/neura/blob/main/docs/lang/Errors.md); diagnostics: [Tooling, Diagnostics](https://github.com/Kayyo321/neura/blob/main/docs/lang/Tooling.md#diagnostics).
+Neura separates **expected failures**, which are ordinary return values (`Result<T>`, `Optional<T>`, or your own enum), from **runtime failures** (traps), which end the run immediately. There are no exceptions, no `try`/`catch`, and nothing unwinds. Specification: [Errors](https://github.com/libneura/neura/blob/main/docs/lang/Errors.md); diagnostics: [Tooling, Diagnostics](https://github.com/libneura/neura/blob/main/docs/lang/Tooling.md#diagnostics).
 
 ## Contents
 

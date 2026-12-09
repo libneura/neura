@@ -23,7 +23,7 @@ import Std.Crypto.Internal.Words as words;
 /// key is made from bytes. Only the comparison of the re-encryption and the choice of the implicit-rejection
 /// key are branch-free in source; the sampling, reduction and decoding code branches on secret values, and
 /// the runtime does not guarantee constant time in any case.
-/// @see [Std.Crypto.Pqc.MlKem](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pqc-MlKem)
+/// @see [Std.Crypto.Pqc.MlKem](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Pqc-MlKem)
 .Since("0.3.0")
 export let MlKem = module (
     /// @brief The parameter sets of FIPS 203, section 8: ML-KEM-512, ML-KEM-768 and ML-KEM-1024.

@@ -12,7 +12,7 @@ import Std.Collections.Sorting as sorting;
 /// Traversal is sequential and pull-based. An intermediate operation claims its input immediately
 /// but defers evaluation until elements are requested. A second traversal operation on the same
 /// sequence traps with `invalid state: sequence already used`. Equality and hashing use identity.
-/// @see [Std.Collections.Sequence](https://github.com/Kayyo321/neura/wiki/Stdlib-Collections-Sequence)
+/// @see [Std.Collections.Sequence](https://github.com/libneura/neura/wiki/Stdlib-Collections-Sequence)
 .Since("0.1.0")
 export let Sequence = module (
     /// @brief The argument of the library's own availability checks and element pulls. Their function types take

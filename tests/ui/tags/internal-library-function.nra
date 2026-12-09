@@ -1,0 +1,5 @@
+// The members one library module calls on another are .Internal (E0911), module-level functions among them:
+// only the library makes a Pending around a started request.
+import Std.Concurrent.Pending as pending;
+
+let make = func(request: uint64) -> pending.Pending<int> => pending.of<int>(request, request, new func() -> int => 0);

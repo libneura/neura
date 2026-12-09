@@ -2,7 +2,7 @@
 
 [Standard library index](Stdlib) · [Standard library specification](Stdlib-Design) · [Language status](Status)
 
-Import this module as `Std.Core.Error`. Its [source](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/error.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
+Import this module as `Std.Core.Error`. Its [source](https://github.com/libneura/neura/blob/main/stdlib/std/core/error.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
 
 ## API and shared contracts
 
@@ -17,75 +17,75 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Error** · [`export let IoErrorKind = enum ( NotFound, PermissionDenied, AlreadyExists, InvalidInput, Interrupted, UnexpectedEnd, NotADirectory, IsADirectory, DirectoryNotEmpty, ConnectionRefused, ConnectionReset, TimedOut, Unsupported, CapabilityDenied, Closed, InvalidData, Other, Cancelled )`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/error.nra#L13)
+- **Error** · [`export let IoErrorKind = enum ( NotFound, PermissionDenied, AlreadyExists, InvalidInput, Interrupted, UnexpectedEnd, NotADirectory, IsADirectory, DirectoryNotEmpty, ConnectionRefused, ConnectionReset, TimedOut, Unsupported, CapabilityDenied, Closed, InvalidData, Other, Cancelled )`](https://github.com/libneura/neura/blob/main/stdlib/std/core/error.nra#L13)
   Host error codes 1 through 14 map to the first fourteen kinds in order. The library produces Closed and InvalidData itself. Host error code 15 maps to Cancelled, the answer of a cancellable host request (a read, write, accept, connect, or sleep in a task whose scope was cancelled) that was cancelled before it finished. Cancelled comes last so that the kinds before it keep their order. Since 0.1.0.
-- **Error** · [`export let ParseErrorKind = enum (Empty, InvalidCharacter, OutOfRange, UnexpectedEnd, Syntax)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/error.nra#L21)
+- **Error** · [`export let ParseErrorKind = enum (Empty, InvalidCharacter, OutOfRange, UnexpectedEnd, Syntax)`](https://github.com/libneura/neura/blob/main/stdlib/std/core/error.nra#L21)
   Classifies malformed text, premature endings, and out-of-range values. Since 0.1.0.
-- **Error** · [`export let ErrorDetail = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/error.nra#L26)
+- **Error** · [`export let ErrorDetail = class`](https://github.com/libneura/neura/blob/main/stdlib/std/core/error.nra#L26)
   The base of errors defined outside the library. `code` is a stable identifier such as billing.card_declined. Since 0.1.0.
-- **Error.ErrorDetail** · [`export let code = func() -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/error.nra#L28)
+- **Error.ErrorDetail** · [`export let code = func() -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/error.nra#L28)
   Returns the detail's application-defined code.
-- **Error.ErrorDetail** · [`export let message = func() -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/error.nra#L30)
+- **Error.ErrorDetail** · [`export let message = func() -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/error.nra#L30)
   Returns the detail's human-readable message.
-- **Error.ErrorDetail** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/error.nra#L33)
+- **Error.ErrorDetail** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/error.nra#L33)
   Formats the detail as its code and message.
-- **Error** · [`export let SimpleDetail = class:ErrorDetail`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/error.nra#L38)
+- **Error** · [`export let SimpleDetail = class:ErrorDetail`](https://github.com/libneura/neura/blob/main/stdlib/std/core/error.nra#L38)
   Stores a custom error's code and message as strings. Tagged `.Final`. Since 0.1.0.
-- **Error.SimpleDetail** · [`export let init = func(code_value: string, message_value: string)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/error.nra#L45)
+- **Error.SimpleDetail** · [`export let init = func(code_value: string, message_value: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/core/error.nra#L45)
   Initializes both parts of the error detail.
-- **Error.SimpleDetail** · [`export override let code = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/error.nra#L53)
+- **Error.SimpleDetail** · [`export override let code = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/error.nra#L53)
   Returns the stored error code. Tagged `.Pure`.
-- **Error.SimpleDetail** · [`export override let message = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/error.nra#L57)
+- **Error.SimpleDetail** · [`export override let message = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/error.nra#L57)
   Returns the stored detail message. Tagged `.Pure`.
-- **Error.SimpleDetail** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/error.nra#L61)
+- **Error.SimpleDetail** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/error.nra#L61)
   Two simple details are equal when their code and message are. Reading the argument can run its class hook.
-- **Error.SimpleDetail** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/error.nra#L70)
+- **Error.SimpleDetail** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/core/error.nra#L70)
   Combines the hashes of the code and message. Tagged `.Pure`.
-- **Error.SimpleDetail** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/error.nra#L75)
+- **Error.SimpleDetail** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/error.nra#L75)
   Returns the formatted custom error detail. Tagged `.Pure`.
-- **Error** · [`export let ErrorLink = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/error.nra#L81)
+- **Error** · [`export let ErrorLink = class`](https://github.com/libneura/neura/blob/main/stdlib/std/core/error.nra#L81)
   The link from a Context error to the error that caused it. An enum value is stored inline, so an Error cannot hold another Error directly; the class holds it by reference instead. Tagged `.Final`. Since 0.3.0.
-- **Error.ErrorLink** · [`export last cause: Error`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/error.nra#L83)
+- **Error.ErrorLink** · [`export last cause: Error`](https://github.com/libneura/neura/blob/main/stdlib/std/core/error.nra#L83)
   The error that the context describes.
-- **Error.ErrorLink** · [`export let init = func(value: Error)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/error.nra#L86)
+- **Error.ErrorLink** · [`export let init = func(value: Error)`](https://github.com/libneura/neura/blob/main/stdlib/std/core/error.nra#L86)
   Links to the given cause.
-- **Error.ErrorLink** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/error.nra#L91)
+- **Error.ErrorLink** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/error.nra#L91)
   Names the link and shows its cause's message.
-- **Error** · [`export let PortableErrorLink = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/error.nra#L97)
+- **Error** · [`export let PortableErrorLink = class`](https://github.com/libneura/neura/blob/main/stdlib/std/core/error.nra#L97)
   The link from a PortableError context to its cause. It is #Immutable, like PortableError, so that a portable error stays transferable. Tagged `.Final`, `.Immutable`, `.ThreadSafe`. Since 0.3.0.
-- **Error.PortableErrorLink** · [`export last cause: PortableError`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/error.nra#L99)
+- **Error.PortableErrorLink** · [`export last cause: PortableError`](https://github.com/libneura/neura/blob/main/stdlib/std/core/error.nra#L99)
   The portable error that the context describes.
-- **Error.PortableErrorLink** · [`export let init = func(value: PortableError)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/error.nra#L102)
+- **Error.PortableErrorLink** · [`export let init = func(value: PortableError)`](https://github.com/libneura/neura/blob/main/stdlib/std/core/error.nra#L102)
   Links to the given cause.
-- **Error.PortableErrorLink** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/error.nra#L107)
+- **Error.PortableErrorLink** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/error.nra#L107)
   Names the link and shows its cause's message.
-- **Error** · [`export let Error = enum ( Io { kind: IoErrorKind, message: string, path: string }, Parse { kind: ParseErrorKind, offset: int, message: string }, Encoding { offset: int, message: string }, Custom(ErrorDetail), Context { message: string, cause: ErrorLink } )`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/error.nra#L114)
+- **Error** · [`export let Error = enum ( Io { kind: IoErrorKind, message: string, path: string }, Parse { kind: ParseErrorKind, offset: int, message: string }, Encoding { offset: int, message: string }, Custom(ErrorDetail), Context { message: string, cause: ErrorLink } )`](https://github.com/libneura/neura/blob/main/stdlib/std/core/error.nra#L114)
   Represents an expected failure and its category-specific context. A Context error reaches its cause through an ErrorLink: match Context { message, cause } and read cause.cause. Since 0.1.0.
-- **Error** · [`export let PortableError = enum ( Io { kind: IoErrorKind, message: string, path: string }, Parse { kind: ParseErrorKind, offset: int, message: string }, Encoding { offset: int, message: string }, Custom { code: string, message: string }, Context { message: string, cause: PortableErrorLink } )`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/error.nra#L127)
+- **Error** · [`export let PortableError = enum ( Io { kind: IoErrorKind, message: string, path: string }, Parse { kind: ParseErrorKind, offset: int, message: string }, Encoding { offset: int, message: string }, Custom { code: string, message: string }, Context { message: string, cause: PortableErrorLink } )`](https://github.com/libneura/neura/blob/main/stdlib/std/core/error.nra#L127)
   A transferable copy of an Error, so that a failure can cross a channel or a spawn (Concurrency.md section 5.1). It mirrors Error with one change: Custom, which holds an ErrorDetail object, is flattened to the detail's code and message texts. Convert with to_portable before sending and from_portable after receiving. Since 0.1.0.
-- **Error** · [`export let custom = func(code: string, text: string) -> Error`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/error.nra#L137)
+- **Error** · [`export let custom = func(code: string, text: string) -> Error`](https://github.com/libneura/neura/blob/main/stdlib/std/core/error.nra#L137)
   A Custom error holding a SimpleDetail. Tagged `.Pure`, `.ThreadSafe`.
-- **Error** · [`export let context = func(cause: Error, text: string) -> Error`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/error.nra#L142)
+- **Error** · [`export let context = func(cause: Error, text: string) -> Error`](https://github.com/libneura/neura/blob/main/stdlib/std/core/error.nra#L142)
   Wraps an error with a message that describes the operation that failed. Tagged `.Pure`, `.ThreadSafe`.
-- **Error** · [`export let to_portable = func(e: Error) -> PortableError`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/error.nra#L147)
+- **Error** · [`export let to_portable = func(e: Error) -> PortableError`](https://github.com/libneura/neura/blob/main/stdlib/std/core/error.nra#L147)
   The transferable copy of an error. A Custom error keeps its code and message but loses its ErrorDetail object, so a subclass's other members are gone; every other variant is copied as it is.
-- **Error** · [`export let from_portable = func(p: PortableError) -> Error`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/error.nra#L160)
+- **Error** · [`export let from_portable = func(p: PortableError) -> Error`](https://github.com/libneura/neura/blob/main/stdlib/std/core/error.nra#L160)
   The error a portable copy stands for. A Custom copy comes back holding a SimpleDetail with the same code and message, so message(from_portable(to_portable(e))) equals message(e). Tagged `.Pure`, `.ThreadSafe`.
-- **Error** · [`export let io_kind_name = func(kind: IoErrorKind) -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/error.nra#L172)
+- **Error** · [`export let io_kind_name = func(kind: IoErrorKind) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/error.nra#L172)
   Returns the spelling of an I/O error category. Tagged `.Pure`, `.ThreadSafe`.
-- **Error** · [`export let parse_kind_name = func(kind: ParseErrorKind) -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/error.nra#L176)
+- **Error** · [`export let parse_kind_name = func(kind: ParseErrorKind) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/error.nra#L176)
   Returns the spelling of a parse error category. Tagged `.Pure`, `.ThreadSafe`.
-- **Error** · [`export let message = func(e: Error) -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/error.nra#L179)
+- **Error** · [`export let message = func(e: Error) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/error.nra#L179)
   Formats an error with its category and context.
-- **Error** · [`export let root_cause = func(e: Error) -> Error`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/error.nra#L197)
+- **Error** · [`export let root_cause = func(e: Error) -> Error`](https://github.com/libneura/neura/blob/main/stdlib/std/core/error.nra#L197)
   Follows Context causes to the end. Tagged `.Pure`, `.ThreadSafe`.
-- **Error** · [`export let chain = func(e: Error) -> Error[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/error.nra#L213)
+- **Error** · [`export let chain = func(e: Error) -> Error[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/core/error.nra#L213)
   The error, then each cause in order. Tagged `.Pure`, `.ThreadSafe`.
-- **Error** · [`export let equals = func(a: Error, b: Error) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/error.nra#L232)
+- **Error** · [`export let equals = func(a: Error, b: Error) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/error.nra#L232)
   Structural equality. Custom details compare with their equals member.
-- **Error** · [`export let hash = func(e: Error) -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/error.nra#L288)
+- **Error** · [`export let hash = func(e: Error) -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/core/error.nra#L288)
   Starts from the variant's position and combines each field's hash.
-- **Error** · [`export let to_string = func(e: Error) -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/error.nra#L301)
+- **Error** · [`export let to_string = func(e: Error) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/error.nra#L301)
   The same text as message.
 <!-- END SOURCE API -->
 

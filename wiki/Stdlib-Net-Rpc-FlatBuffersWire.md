@@ -2,7 +2,7 @@
 
 [Standard library index](Stdlib) · [Standard library specification](Stdlib-Design) · [Language status](Status)
 
-Import this module as `Std.Net.Rpc.FlatBuffersWire`. Its [source](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
+Import this module as `Std.Net.Rpc.FlatBuffersWire`. Its [source](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
 
 ## API and shared contracts
 
@@ -18,129 +18,129 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **FlatBuffersWire** · [`export const MaxBufferBytes: int64 = 2147483647`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L28)
+- **FlatBuffersWire** · [`export const MaxBufferBytes: int64 = 2147483647`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L28)
   The largest buffer, in bytes: 2^31 - 1, as FlatBuffers allows.
-- **FlatBuffersWire** · [`export let FlatBuilder = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L32)
+- **FlatBuffersWire** · [`export let FlatBuilder = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L32)
   Builds one FlatBuffers buffer back to front. Tagged `.Final`, `.NotThreadSafe`.
-- **FlatBuffersWire.FlatBuilder** · [`export let init = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L45)
+- **FlatBuffersWire.FlatBuilder** · [`export let init = func`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L45)
   An empty builder.
-- **FlatBuffersWire.FlatBuilder** · [`export let size = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L50)
+- **FlatBuffersWire.FlatBuilder** · [`export let size = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L50)
   The current size, which is also the offset of the object written last. Tagged `.NoDiscard`.
-- **FlatBuffersWire.FlatBuilder** · [`export let create_string = func(value: string) -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L53)
+- **FlatBuffersWire.FlatBuilder** · [`export let create_string = func(value: string) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L53)
   Writes `value` as a string and returns its offset.
-- **FlatBuffersWire.FlatBuilder** · [`export let create_bytes = func(values: uint8[list]) -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L66)
+- **FlatBuffersWire.FlatBuilder** · [`export let create_bytes = func(values: uint8[list]) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L66)
   Writes a vector of bytes (`[ubyte]`) and returns its offset.
-- **FlatBuffersWire.FlatBuilder** · [`export let create_int32_vector = func(values: int32[list]) -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L77)
+- **FlatBuffersWire.FlatBuilder** · [`export let create_int32_vector = func(values: int32[list]) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L77)
   Writes a vector of `int32` and returns its offset.
-- **FlatBuffersWire.FlatBuilder** · [`export let create_uint32_vector = func(values: uint32[list]) -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L86)
+- **FlatBuffersWire.FlatBuilder** · [`export let create_uint32_vector = func(values: uint32[list]) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L86)
   Writes a vector of `uint32` and returns its offset.
-- **FlatBuffersWire.FlatBuilder** · [`export let create_int64_vector = func(values: int64[list]) -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L95)
+- **FlatBuffersWire.FlatBuilder** · [`export let create_int64_vector = func(values: int64[list]) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L95)
   Writes a vector of `int64` and returns its offset.
-- **FlatBuffersWire.FlatBuilder** · [`export let create_uint64_vector = func(values: uint64[list]) -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L104)
+- **FlatBuffersWire.FlatBuilder** · [`export let create_uint64_vector = func(values: uint64[list]) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L104)
   Writes a vector of `uint64` and returns its offset.
-- **FlatBuffersWire.FlatBuilder** · [`export let create_float64_vector = func(values: float64[list]) -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L107)
+- **FlatBuffersWire.FlatBuilder** · [`export let create_float64_vector = func(values: float64[list]) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L107)
   Writes a vector of `float64` and returns its offset.
-- **FlatBuffersWire.FlatBuilder** · [`export let create_offset_vector = func(offsets: int[list]) -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L117)
+- **FlatBuffersWire.FlatBuilder** · [`export let create_offset_vector = func(offsets: int[list]) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L117)
   Writes a vector of references to strings, vectors or tables written earlier and returns its offset.
-- **FlatBuffersWire.FlatBuilder** · [`export let start_table = func(field_count: int)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L129)
+- **FlatBuffersWire.FlatBuilder** · [`export let start_table = func(field_count: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L129)
   Opens a table with `field_count` slots; a table already open traps with "invalid argument: nested table".
-- **FlatBuffersWire.FlatBuilder** · [`export let add_bool = func(slot: int, value: bool, default_value: bool)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L143)
+- **FlatBuffersWire.FlatBuilder** · [`export let add_bool = func(slot: int, value: bool, default_value: bool)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L143)
   Adds a `bool` field unless it equals `default_value`.
-- **FlatBuffersWire.FlatBuilder** · [`export let add_int8 = func(slot: int, value: int8, default_value: int8)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L147)
+- **FlatBuffersWire.FlatBuilder** · [`export let add_int8 = func(slot: int, value: int8, default_value: int8)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L147)
   Adds an `int8` field unless it equals `default_value`.
-- **FlatBuffersWire.FlatBuilder** · [`export let add_uint8 = func(slot: int, value: uint8, default_value: uint8)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L151)
+- **FlatBuffersWire.FlatBuilder** · [`export let add_uint8 = func(slot: int, value: uint8, default_value: uint8)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L151)
   Adds a `uint8` field unless it equals `default_value`.
-- **FlatBuffersWire.FlatBuilder** · [`export let add_int16 = func(slot: int, value: int16, default_value: int16)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L155)
+- **FlatBuffersWire.FlatBuilder** · [`export let add_int16 = func(slot: int, value: int16, default_value: int16)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L155)
   Adds an `int16` field unless it equals `default_value`.
-- **FlatBuffersWire.FlatBuilder** · [`export let add_uint16 = func(slot: int, value: uint16, default_value: uint16)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L160)
+- **FlatBuffersWire.FlatBuilder** · [`export let add_uint16 = func(slot: int, value: uint16, default_value: uint16)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L160)
   Adds a `uint16` field unless it equals `default_value`.
-- **FlatBuffersWire.FlatBuilder** · [`export let add_int32 = func(slot: int, value: int32, default_value: int32)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L164)
+- **FlatBuffersWire.FlatBuilder** · [`export let add_int32 = func(slot: int, value: int32, default_value: int32)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L164)
   Adds an `int32` field unless it equals `default_value`.
-- **FlatBuffersWire.FlatBuilder** · [`export let add_uint32 = func(slot: int, value: uint32, default_value: uint32)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L169)
+- **FlatBuffersWire.FlatBuilder** · [`export let add_uint32 = func(slot: int, value: uint32, default_value: uint32)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L169)
   Adds a `uint32` field unless it equals `default_value`.
-- **FlatBuffersWire.FlatBuilder** · [`export let add_int64 = func(slot: int, value: int64, default_value: int64)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L173)
+- **FlatBuffersWire.FlatBuilder** · [`export let add_int64 = func(slot: int, value: int64, default_value: int64)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L173)
   Adds an `int64` field unless it equals `default_value`.
-- **FlatBuffersWire.FlatBuilder** · [`export let add_uint64 = func(slot: int, value: uint64, default_value: uint64)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L177)
+- **FlatBuffersWire.FlatBuilder** · [`export let add_uint64 = func(slot: int, value: uint64, default_value: uint64)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L177)
   Adds a `uint64` field unless it equals `default_value`.
-- **FlatBuffersWire.FlatBuilder** · [`export let add_float32 = func(slot: int, value: float32, default_value: float32)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L181)
+- **FlatBuffersWire.FlatBuilder** · [`export let add_float32 = func(slot: int, value: float32, default_value: float32)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L181)
   Adds a `float32` field unless its bits equal those of `default_value`.
-- **FlatBuffersWire.FlatBuilder** · [`export let add_float64 = func(slot: int, value: float64, default_value: float64)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L185)
+- **FlatBuffersWire.FlatBuilder** · [`export let add_float64 = func(slot: int, value: float64, default_value: float64)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L185)
   Adds a `float64` field unless its bits equal those of `default_value`.
-- **FlatBuffersWire.FlatBuilder** · [`export let add_offset = func(slot: int, offset: int)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L189)
+- **FlatBuffersWire.FlatBuilder** · [`export let add_offset = func(slot: int, offset: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L189)
   Adds a reference to a string, vector or table written before the table was opened.
-- **FlatBuffersWire.FlatBuilder** · [`export let end_table = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L197)
+- **FlatBuffersWire.FlatBuilder** · [`export let end_table = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L197)
   Closes the open table, writes its vtable and returns the table's offset. With no table open it traps with "invalid argument: no table".
-- **FlatBuffersWire.FlatBuilder** · [`export let finish = func(root: int) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L224)
+- **FlatBuffersWire.FlatBuilder** · [`export let finish = func(root: int) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L224)
   The finished buffer whose root is the table at `root`. Tagged `.NoDiscard`.
-- **FlatBuffersWire.FlatBuilder** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L236)
+- **FlatBuffersWire.FlatBuilder** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L236)
   `FlatBuilder(N bytes)`.
-- **FlatBuffersWire** · [`export let root = func(buffer: uint8[list]) -> Result<FlatTable>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L312)
+- **FlatBuffersWire** · [`export let root = func(buffer: uint8[list]) -> Result<FlatTable>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L312)
   The root table of a finished buffer, after checking that the root offset, the table and its vtable lie inside it. Tagged `.NoDiscard`.
-- **FlatBuffersWire** · [`export let FlatTable = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L324)
+- **FlatBuffersWire** · [`export let FlatTable = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L324)
   One table of a buffer; every read checks the buffer's bounds. Tagged `.Final`, `.NotThreadSafe`.
-- **FlatBuffersWire.FlatTable** · [`export last position: int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L328)
+- **FlatBuffersWire.FlatTable** · [`export last position: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L328)
   The table's position.
-- **FlatBuffersWire.FlatTable** · [`export let init = func(bytes: uint8[list], at: int, table_vtable: int, vtable_bytes: int, inline_bytes: int)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L337)
+- **FlatBuffersWire.FlatTable** · [`export let init = func(bytes: uint8[list], at: int, table_vtable: int, vtable_bytes: int, inline_bytes: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L337)
   Use `root` or a reader; the positions come from a checked buffer.
-- **FlatBuffersWire.FlatTable** · [`export let has = func(slot: int) -> Result<bool>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L347)
+- **FlatBuffersWire.FlatTable** · [`export let has = func(slot: int) -> Result<bool>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L347)
   Whether the field in `slot` is present. Tagged `.NoDiscard`.
-- **FlatBuffersWire.FlatTable** · [`export let bool_at = func(slot: int, default_value: bool) -> Result<bool>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L351)
+- **FlatBuffersWire.FlatTable** · [`export let bool_at = func(slot: int, default_value: bool) -> Result<bool>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L351)
   A `bool` field, or `default_value` when absent. Tagged `.NoDiscard`.
-- **FlatBuffersWire.FlatTable** · [`export let int8_at = func(slot: int, default_value: int8) -> Result<int8>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L360)
+- **FlatBuffersWire.FlatTable** · [`export let int8_at = func(slot: int, default_value: int8) -> Result<int8>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L360)
   An `int8` field, or `default_value` when absent. Tagged `.NoDiscard`.
-- **FlatBuffersWire.FlatTable** · [`export let uint8_at = func(slot: int, default_value: uint8) -> Result<uint8>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L369)
+- **FlatBuffersWire.FlatTable** · [`export let uint8_at = func(slot: int, default_value: uint8) -> Result<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L369)
   A `uint8` field, or `default_value` when absent. Tagged `.NoDiscard`.
-- **FlatBuffersWire.FlatTable** · [`export let int16_at = func(slot: int, default_value: int16) -> Result<int16>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L378)
+- **FlatBuffersWire.FlatTable** · [`export let int16_at = func(slot: int, default_value: int16) -> Result<int16>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L378)
   An `int16` field, or `default_value` when absent. Tagged `.NoDiscard`.
-- **FlatBuffersWire.FlatTable** · [`export let uint16_at = func(slot: int, default_value: uint16) -> Result<uint16>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L387)
+- **FlatBuffersWire.FlatTable** · [`export let uint16_at = func(slot: int, default_value: uint16) -> Result<uint16>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L387)
   A `uint16` field, or `default_value` when absent. Tagged `.NoDiscard`.
-- **FlatBuffersWire.FlatTable** · [`export let int32_at = func(slot: int, default_value: int32) -> Result<int32>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L396)
+- **FlatBuffersWire.FlatTable** · [`export let int32_at = func(slot: int, default_value: int32) -> Result<int32>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L396)
   An `int32` field, or `default_value` when absent. Tagged `.NoDiscard`.
-- **FlatBuffersWire.FlatTable** · [`export let uint32_at = func(slot: int, default_value: uint32) -> Result<uint32>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L405)
+- **FlatBuffersWire.FlatTable** · [`export let uint32_at = func(slot: int, default_value: uint32) -> Result<uint32>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L405)
   A `uint32` field, or `default_value` when absent. Tagged `.NoDiscard`.
-- **FlatBuffersWire.FlatTable** · [`export let int64_at = func(slot: int, default_value: int64) -> Result<int64>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L414)
+- **FlatBuffersWire.FlatTable** · [`export let int64_at = func(slot: int, default_value: int64) -> Result<int64>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L414)
   An `int64` field, or `default_value` when absent. Tagged `.NoDiscard`.
-- **FlatBuffersWire.FlatTable** · [`export let uint64_at = func(slot: int, default_value: uint64) -> Result<uint64>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L423)
+- **FlatBuffersWire.FlatTable** · [`export let uint64_at = func(slot: int, default_value: uint64) -> Result<uint64>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L423)
   A `uint64` field, or `default_value` when absent. Tagged `.NoDiscard`.
-- **FlatBuffersWire.FlatTable** · [`export let float32_at = func(slot: int, default_value: float32) -> Result<float32>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L432)
+- **FlatBuffersWire.FlatTable** · [`export let float32_at = func(slot: int, default_value: float32) -> Result<float32>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L432)
   A `float32` field, or `default_value` when absent. Tagged `.NoDiscard`.
-- **FlatBuffersWire.FlatTable** · [`export let float64_at = func(slot: int, default_value: float64) -> Result<float64>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L441)
+- **FlatBuffersWire.FlatTable** · [`export let float64_at = func(slot: int, default_value: float64) -> Result<float64>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L441)
   A `float64` field, or `default_value` when absent. Tagged `.NoDiscard`.
-- **FlatBuffersWire.FlatTable** · [`export let string_at = func(slot: int) -> Result<Optional<string>>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L450)
+- **FlatBuffersWire.FlatTable** · [`export let string_at = func(slot: int) -> Result<Optional<string>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L450)
   A string field, or `None` when absent. Tagged `.NoDiscard`.
-- **FlatBuffersWire.FlatTable** · [`export let bytes_at = func(slot: int) -> Result<Optional<uint8[list]>>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L459)
+- **FlatBuffersWire.FlatTable** · [`export let bytes_at = func(slot: int) -> Result<Optional<uint8[list]>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L459)
   A `[ubyte]` field, or `None` when absent. Tagged `.NoDiscard`.
-- **FlatBuffersWire.FlatTable** · [`export let table_at = func(slot: int) -> Result<Optional<FlatTable>>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L468)
+- **FlatBuffersWire.FlatTable** · [`export let table_at = func(slot: int) -> Result<Optional<FlatTable>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L468)
   A table field, or `None` when absent. Tagged `.NoDiscard`.
-- **FlatBuffersWire.FlatTable** · [`export let vector_at = func(slot: int) -> Result<Optional<FlatVector>>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L478)
+- **FlatBuffersWire.FlatTable** · [`export let vector_at = func(slot: int) -> Result<Optional<FlatVector>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L478)
   A vector field, or `None` when absent. Tagged `.NoDiscard`.
-- **FlatBuffersWire.FlatTable** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L487)
+- **FlatBuffersWire.FlatTable** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L487)
   `FlatTable(at N)`.
-- **FlatBuffersWire** · [`export let FlatVector = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L534)
+- **FlatBuffersWire** · [`export let FlatVector = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L534)
   A vector of a buffer: its length and checked element reads. Tagged `.Final`, `.NotThreadSafe`.
-- **FlatBuffersWire.FlatVector** · [`export last length: int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L540)
+- **FlatBuffersWire.FlatVector** · [`export last length: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L540)
   The number of elements.
-- **FlatBuffersWire.FlatVector** · [`export let init = func(bytes: uint8[list], first: int, count: int)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L543)
+- **FlatBuffersWire.FlatVector** · [`export let init = func(bytes: uint8[list], first: int, count: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L543)
   Use a reader; the positions come from a checked buffer.
-- **FlatBuffersWire.FlatVector** · [`export let uint8_at = func(index: int) -> Result<uint8>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L551)
+- **FlatBuffersWire.FlatVector** · [`export let uint8_at = func(index: int) -> Result<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L551)
   Element `index` as `uint8`. Tagged `.NoDiscard`.
-- **FlatBuffersWire.FlatVector** · [`export let int32_at = func(index: int) -> Result<int32>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L555)
+- **FlatBuffersWire.FlatVector** · [`export let int32_at = func(index: int) -> Result<int32>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L555)
   Element `index` as `int32`. Tagged `.NoDiscard`.
-- **FlatBuffersWire.FlatVector** · [`export let uint32_at = func(index: int) -> Result<uint32>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L559)
+- **FlatBuffersWire.FlatVector** · [`export let uint32_at = func(index: int) -> Result<uint32>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L559)
   Element `index` as `uint32`. Tagged `.NoDiscard`.
-- **FlatBuffersWire.FlatVector** · [`export let int64_at = func(index: int) -> Result<int64>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L563)
+- **FlatBuffersWire.FlatVector** · [`export let int64_at = func(index: int) -> Result<int64>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L563)
   Element `index` as `int64`. Tagged `.NoDiscard`.
-- **FlatBuffersWire.FlatVector** · [`export let uint64_at = func(index: int) -> Result<uint64>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L567)
+- **FlatBuffersWire.FlatVector** · [`export let uint64_at = func(index: int) -> Result<uint64>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L567)
   Element `index` as `uint64`. Tagged `.NoDiscard`.
-- **FlatBuffersWire.FlatVector** · [`export let float64_at = func(index: int) -> Result<float64>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L571)
+- **FlatBuffersWire.FlatVector** · [`export let float64_at = func(index: int) -> Result<float64>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L571)
   Element `index` as `float64`. Tagged `.NoDiscard`.
-- **FlatBuffersWire.FlatVector** · [`export let string_at = func(index: int) -> Result<string>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L576)
+- **FlatBuffersWire.FlatVector** · [`export let string_at = func(index: int) -> Result<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L576)
   Element `index` as a string reference. Tagged `.NoDiscard`.
-- **FlatBuffersWire.FlatVector** · [`export let table_at = func(index: int) -> Result<FlatTable>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L580)
+- **FlatBuffersWire.FlatVector** · [`export let table_at = func(index: int) -> Result<FlatTable>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L580)
   Element `index` as a table reference. Tagged `.NoDiscard`.
-- **FlatBuffersWire.FlatVector** · [`export let to_bytes = func -> Result<uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L584)
+- **FlatBuffersWire.FlatVector** · [`export let to_bytes = func -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L584)
   The elements as bytes, for a `[ubyte]` vector. Tagged `.NoDiscard`.
-- **FlatBuffersWire.FlatVector** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L594)
+- **FlatBuffersWire.FlatVector** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L594)
   `FlatVector(N elements)`.
 <!-- END SOURCE API -->
 

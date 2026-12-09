@@ -1,7 +1,7 @@
 <!-- Generated from docs/runtime/NVR.md by scripts/generate-wiki.py. Edit that file, not this one. -->
 # Neura Virtual Runtime image format
 
-[Wiki home](https://github.com/Kayyo321/neura/wiki) · [Language overview](https://github.com/Kayyo321/neura/wiki/Overview) · [Feature status and open decisions](https://github.com/Kayyo321/neura/wiki/Status)
+[Wiki home](https://github.com/libneura/neura/wiki) · [Language overview](https://github.com/libneura/neura/wiki/Overview) · [Feature status and open decisions](https://github.com/libneura/neura/wiki/Status)
 
 An NVR image is a binary executable for the [Neura Virtual Machine](NVM). The file extension is `.nvr`. The image is the output of `IRtoNeuronConversion` and serialization. Its executable records contain everything needed to evaluate the compiled program with a compatible NVM and its declared host services.
 
@@ -360,7 +360,7 @@ A collection of `k`-component aggregates stores `k` words per element, one after
 
 ### Storage regions (1.7)
 
-A region owns entries in the runtime's existing entry format: objects, arrays and lists (aggregate collections included), so every access to a field or element, in every tier, is the access to a heap entry. What differs is who frees it and what it costs: the collector never sweeps a region entry, the region frees it, and its cells are stack cells, not heap cells. The compiler does not emit regions yet; the format and the runtime carry them first ([design](https://github.com/Kayyo321/neura/blob/main/docs/design/Storage030.md#regions)).
+A region owns entries in the runtime's existing entry format: objects, arrays and lists (aggregate collections included), so every access to a field or element, in every tier, is the access to a heap entry. What differs is who frees it and what it costs: the collector never sweeps a region entry, the region frees it, and its cells are stack cells, not heap cells. The compiler does not emit regions yet; the format and the runtime carry them first ([design](https://github.com/libneura/neura/blob/main/docs/design/Storage030.md#regions)).
 
 - **Tokens.** `enter-region` (27) opens a region of the running task and yields its token, a `uint64` from a counter that never repeats within a run. Regions nest: a region opened after another, in the same task, is inside it, and a frame's regions end with the frame. A token is valid in the task that opened it, while the region is open, and in any frame of that task that was handed it, as a parameter or otherwise. The token has no type of its own. The loader requires every token operand to be `uint64`, and the result slot of `enter-region` to be `uint64`; it follows the slots that `enter-region` writes in a function, and the slots they are assigned to, and rejects them as an operand of any scheduler exit, so a token is not a task argument, a channel value or a select operand. A token that reaches another task by another way (a global, say) names no region there, and using it traps.
 - **Release.** `release-region` (28) frees every entry the region owns, in creation order, and closes the region together with any region opened after it in the same frame, innermost first. Only the frame that entered a region releases it: another frame's release traps. Handles are never reused: afterwards every access to a released entry finds no entry and traps `released storage accessed`, in every tier. The runtime also releases a region the image leaves open: when its frame is popped by a return, when the run ends in a trap or a completion, and when its task finishes. Every exit therefore frees what it leaves; an image that releases explicitly only frees it earlier.
@@ -396,7 +396,7 @@ A class reference that carries policy occupies two words wherever it is stored. 
 
 The optional NAME section gives an aggregate used for a collection of policy-carrying class references the layout name `$reference`. A debugger checks the two field types and renders the stored handle and nil policy as one element. Execution uses the aggregate layout and its fields.
 
-Ordinary reads of hooked storage are strict. Only the hidden previous-value read for an admission supplies a fallback. This lets a first assignment pass nil to its setter without making an uninitialized source read legal. Tiers 2 and 3 leave blocks with these extended forms to the interpreter. [Class hooks and startup blocks](https://github.com/Kayyo321/neura/blob/main/docs/design/Hooks030.md)
+Ordinary reads of hooked storage are strict. Only the hidden previous-value read for an admission supplies a fallback. This lets a first assignment pass nil to its setter without making an uninitialized source read legal. Tiers 2 and 3 leave blocks with these extended forms to the interpreter. [Class hooks and startup blocks](https://github.com/libneura/neura/blob/main/docs/design/Hooks030.md)
 
 ### Text concatenation (1.9)
 

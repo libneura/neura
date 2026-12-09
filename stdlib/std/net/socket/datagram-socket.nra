@@ -8,7 +8,7 @@ import * from Std.Core.Result;
 ///
 /// `UdpSocket` (`Std.Net.Core.SocketAddr`) and `UnixDatagram` (`Std.Net.Core.UnixAddr`) implement it. Each
 /// `receive_from` returns one whole datagram, truncated to the maximum the caller passes.
-/// @see [Std.Net.Socket.DatagramSocket](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Socket-DatagramSocket)
+/// @see [Std.Net.Socket.DatagramSocket](https://github.com/libneura/neura/wiki/Stdlib-Net-Socket-DatagramSocket)
 .Since("0.3.0")
 export let DatagramSocket = module (
     /// @brief One received datagram and the address of its sender, when it has one.

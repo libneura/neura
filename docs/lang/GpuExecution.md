@@ -148,7 +148,7 @@ The integer circuit suite passed on the RTX 5080 and the integrated Radeon. On b
 
 ### 4.8 Design measurements
 
-The constants of section 11 were chosen from measurements with prototypes on the same host, taken on 2026-11-10 and recorded in [revision 9325d45 of this page](https://github.com/Kayyo321/neura/blob/9325d45cedddb806185f8fce196ddc4179c767c4/docs/lang/GpuExecution.md#4-measurements-behind-the-design). They are observations on one machine, not guarantees for other hardware. The facts the later sections rely on:
+The constants of section 11 were chosen from measurements with prototypes on the same host, taken on 2026-11-10 and recorded in [revision 9325d45 of this page](https://github.com/libneura/neura/blob/9325d45cedddb806185f8fce196ddc4179c767c4/docs/lang/GpuExecution.md#4-measurements-behind-the-design). They are observations on one machine, not guarantees for other hardware. The facts the later sections rely on:
 
 - A dispatch costs almost the same for one request as for several hundred, then grows in proportion to the requests it holds. On the discrete GPU the device overtakes the CPU between about 25 and 550 requests per dispatch, depending on the graph, and ends 4 to 29 times faster per request. A single request is 22 to 309 times slower than the CPU.
 - The five-parameter model of section 11.2, fitted by the probes of section 11.6, gave these parameters (microseconds):

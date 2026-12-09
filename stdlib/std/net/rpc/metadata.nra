@@ -15,7 +15,7 @@ import * from Std.Core.Unit;
 /// the protocol requires. Entries keep their order; repeated names keep the order of their values. Received
 /// headers whose ASCII value is outside the range are dropped rather than failing the call (the protocol leaves
 /// the behavior open and forbids an error).
-/// @see [Std.Net.Rpc.Metadata](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Rpc-Metadata)
+/// @see [Std.Net.Rpc.Metadata](https://github.com/libneura/neura/wiki/Stdlib-Net-Rpc-Metadata)
 .Since("0.3.0")
 export let Metadata = module (
     /// @brief The suffix of a binary header name.

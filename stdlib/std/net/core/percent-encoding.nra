@@ -8,7 +8,7 @@ import * from Std.Core.Result;
 /// becomes `%` and two uppercase hex digits (RFC 3986 section 2.1 recommends uppercase). In the Form set a space
 /// becomes `+`. Decoding is strict: a `%` must be followed by two hex digits, and the decoded bytes must be
 /// well-formed UTF-8.
-/// @see [Std.Net.Core.PercentEncoding](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Core-PercentEncoding)
+/// @see [Std.Net.Core.PercentEncoding](https://github.com/libneura/neura/wiki/Stdlib-Net-Core-PercentEncoding)
 .Since("0.3.0")
 export let PercentEncoding = module (
     /// @brief The bytes a component keeps unencoded, from the RFC 3986 appendix A grammar.

@@ -3,7 +3,7 @@ import * from Std.Core.Result;
 import * from Std.Crypto.StreamingDigest;
 
 /// @brief The contract of an extendable-output function (Stdlib.md section 21.1).
-/// @see [Std.Crypto.ExtendableOutput](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-ExtendableOutput)
+/// @see [Std.Crypto.ExtendableOutput](https://github.com/libneura/neura/wiki/Stdlib-Crypto-ExtendableOutput)
 .Since("0.3.0")
 export let ExtendableOutput = module (
     /// @brief A digest whose output is a stream. `finish` returns the first `output_length` bytes; `squeeze`

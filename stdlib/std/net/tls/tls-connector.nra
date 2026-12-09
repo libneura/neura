@@ -19,7 +19,7 @@ import * from Std.Net.Tls.TlsStream;
 /// (`neura.net.tls.connect`), which a build configured with `NEURA_ENABLE_SERVER_TLS` has; in another build
 /// `connect` fails with Unsupported. The extended provider supports mutual TLS, narrowed version ranges,
 /// and a request for kernel TLS record processing.
-/// @see [Std.Net.Tls.TlsConnector](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Tls-TlsConnector)
+/// @see [Std.Net.Tls.TlsConnector](https://github.com/libneura/neura/wiki/Stdlib-Net-Tls-TlsConnector)
 .Since("0.3.0")
 export let TlsConnector = module (
     /// @brief Dials `address()` and completes a TLS client handshake for each `connect`.

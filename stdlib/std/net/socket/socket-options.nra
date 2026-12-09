@@ -26,7 +26,7 @@ import * from Std.Core.Result;
 /// sizes). On Windows, `reuse_address` gives the semantics of `SO_EXCLUSIVEADDRUSE`, because `SO_REUSEADDR` there
 /// lets another socket take over a bound port, and `reuse_port`, `user_timeout` and multipath fail with
 /// Unsupported; the others set the Windows option of the same name.
-/// @see [Std.Net.Socket.SocketOptions](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Socket-SocketOptions)
+/// @see [Std.Net.Socket.SocketOptions](https://github.com/libneura/neura/wiki/Stdlib-Net-Socket-SocketOptions)
 .Since("0.3.0")
 export let SocketOptions = module (
     /// @brief The kind of socket an option set is built for.

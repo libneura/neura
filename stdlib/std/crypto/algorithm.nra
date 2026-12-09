@@ -4,7 +4,7 @@
 /// Std.Crypto.Core.CryptoPolicy decides by identifier whether the primitive may run. The list also names
 /// algorithms that Std.Crypto does not implement (Sha1, Md5, Rsa1024) so that a policy can deny them, and
 /// the public-key and post-quantum algorithms of the later Std.Crypto packages.
-/// @see [Std.Crypto.Algorithm](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Algorithm)
+/// @see [Std.Crypto.Algorithm](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Algorithm)
 .Since("0.3.0")
 export let Algorithm = module (
     /// @brief One algorithm. `to_string` gives the variant name.

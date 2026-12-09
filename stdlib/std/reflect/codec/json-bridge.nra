@@ -35,7 +35,7 @@ import Std.Reflect.Type.TypeKind as kinds;
 /// arguments and then sets each writable exported field; a `#Sensitive` or `#Skip` field keeps the value that
 /// constructor gave it, and a record with such a component cannot be decoded (`reflect.json.missing`). A reference
 /// cycle traps.
-/// @see [Std.Reflect.Codec.JsonBridge](https://github.com/Kayyo321/neura/wiki/Stdlib-Reflect-Codec-JsonBridge)
+/// @see [Std.Reflect.Codec.JsonBridge](https://github.com/libneura/neura/wiki/Stdlib-Reflect-Codec-JsonBridge)
 .Since("0.3.0")
 export let JsonBridge = module (
     /// @brief The placeholder written for a `#Sensitive` field.

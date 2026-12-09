@@ -43,7 +43,7 @@ import Std.Net.Dns.UdpDnsTransport as udp_dns;
 /// - **Waiting.** Every call waits for its result. Exchanges over `TcpDnsTransport` overlap with other tasks
 ///   (the TCP services are overlapping); the datagram and system services, once merged, block every task while
 ///   they wait (Std.Net.Internal.Sockets says none of its calls overlaps).
-/// @see [Std.Net.Dns.StubResolver](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Dns-StubResolver)
+/// @see [Std.Net.Dns.StubResolver](https://github.com/libneura/neura/wiki/Stdlib-Net-Dns-StubResolver)
 .Since("0.3.0")
 export let StubResolver = module (
     /// @brief The most CNAME links followed for one question.

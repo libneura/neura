@@ -217,6 +217,7 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 - `Std.Net.Quic.QuicConfig.create` refuses, with the typed `Unsupported` that `connect` and `bind` gave before, every setting the pinned QUIC stack cannot honour: a `max_datagram_frame_size` above 0, `early_data`, a congestion controller other than `NewReno`, stream limits other than 100 and kernel TLS offload. `new_controller` therefore gives NewReno; `Cubic` and `Ledbat` are made directly.
 - `EventSourceClient` uses at most 5 minutes from a `retry` field unless `max_retry_millis` is raised.
 - `ProtoReader.read_message` fails on a message nested more than 100 deep unless the reader is made with a larger limit.
+- `DnsCache` with a TTL clamp above 2^32 - 1 seconds now traps when it is made.
 
 ### Removed
 
@@ -364,6 +365,8 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 - `Rpc.ProtoWire.ProtoReader.read_message` follows embedded messages at most `DefaultMaxNesting` (100) deep, or the depth given to the new four-argument constructor; one deeper is a Parse error of kind `OutOfRange`, so a peer cannot lead a recursive decoder arbitrarily deep.
 - `Resilience.CircuitBreaker` stops its window counts at the largest int and computes the failure-rate test in 64 bits; a time window with more than 2^31 / threshold calls trapped (about 21.5 million at threshold 100).
 - `Resilience.GcraLimiter` treats arrival times read from its store as untrusted: one past `now + tau + T`, which no granted request leaves, reads as that bound, and the arithmetic saturates, so a value such as the largest int64 in a shared store no longer traps the limiter or makes it ask for a wait of years.
+- `Dns.SrvLookup.order_targets` sums SRV weights in 64 bits and picks each target in logarithmic time: a DNS-over-HTTPS answer of more than 32,768 records of weight 65,535 trapped, and every answer with many records or priorities took quadratic time. A trap repeated from the cache until the TTL ran out.
+- `Dns.DnsCache` refuses TTL clamps above `MaxTtl` (2^32 - 1 seconds) with "invalid argument: cache", since a larger minimum overflowed when an answer was stored; its hit, miss and eviction counts stop at the largest int, and `StubResolver`'s rotation counter wraps instead of overflowing.
 
 ### Known limitations
 

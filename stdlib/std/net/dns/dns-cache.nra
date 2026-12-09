@@ -32,6 +32,9 @@ export let DnsCache = module (
     export const DefaultMaxTtl: int64 = 86400;
     /// @brief The default cap on negative TTLs in seconds (three hours, the upper end RFC 2308 section 5 suggests).
     export const DefaultMaxNegativeTtl: int64 = 10800;
+    /// @brief The largest TTL clamp a cache takes, in seconds: 2^32 - 1, the largest TTL a record carries.
+    .Since("0.3.1")
+    export const MaxTtl: int64 = 4294967295;
 
     /// @brief What a lookup found.
     export let CacheResult = enum (
@@ -79,7 +82,7 @@ export let DnsCache = module (
         last entries: string_maps.StringMap<Entry> = string_maps.create<Entry>();
         /// @brief The keys from least to most recently used.
         let recency: string[list] = new;
-        /// @brief Lookups that found an entry.
+        /// @brief Lookups that found an entry; this and the other counts stop at the largest int.
         let hit_count: int = 0;
         /// @brief Lookups that found none.
         let miss_count: int = 0;
@@ -87,7 +90,8 @@ export let DnsCache = module (
         let eviction_count: int = 0;
 
         /// @brief A cache over `time` with the defaults; or with a capacity and TTL clamps (seconds). A capacity
-        /// below 1, a negative clamp or `min` above `max` traps with "invalid argument: cache".
+        /// below 1, a negative clamp, `min` above `max`, or a clamp above `MaxTtl` (2^32 - 1, the largest TTL a
+        /// record carries) traps with "invalid argument: cache".
         export let init = func(time: Clock) {
             clock = time;
             capacity = DefaultCapacity;
@@ -95,7 +99,8 @@ export let DnsCache = module (
             max_ttl = DefaultMaxTtl;
             max_negative_ttl = DefaultMaxNegativeTtl;
         } or func(time: Clock, most: int, lowest_ttl: int64, highest_ttl: int64, highest_negative_ttl: int64) {
-            if (most < 1 || lowest_ttl < 0 || highest_ttl < lowest_ttl || highest_negative_ttl < 0) {
+            if (most < 1 || lowest_ttl < 0 || highest_ttl < lowest_ttl || highest_negative_ttl < 0
+                || highest_ttl > MaxTtl || highest_negative_ttl > MaxTtl) {
                 trap_with_message("invalid argument: cache");
             }
             clock = time;
@@ -127,14 +132,14 @@ export let DnsCache = module (
         export let get = func(question: messages.Question) -> CacheResult {
             last now = now_nanos();
             if (now < 0) {
-                miss_count++;
+                miss_count = more(miss_count);
                 return CacheResult.Miss;
             }
             last name_key = name_error_key(question);
             match (live(name_key, now)) {
                 Optional.Some(entry) => {
                     touch(name_key);
-                    hit_count++;
+                    hit_count = more(hit_count);
                     return entry.result;
                 },
                 Optional.None => {
@@ -144,7 +149,7 @@ export let DnsCache = module (
             match (live(type_key, now)) {
                 Optional.Some(entry) => {
                     touch(type_key);
-                    hit_count++;
+                    hit_count = more(hit_count);
                     return match (entry.result) {
                         CacheResult.Answer(records) => CacheResult.Answer(aged(records, now - entry.stored_at)),
                         _ => entry.result,
@@ -153,7 +158,7 @@ export let DnsCache = module (
                 Optional.None => {
                 },
             }
-            miss_count++;
+            miss_count = more(miss_count);
             return CacheResult.Miss;
         };
 
@@ -238,7 +243,7 @@ export let DnsCache = module (
             while (entries.size() >= capacity && recency.length > 0) {
                 last oldest = recency[0];
                 drop(oldest);
-                eviction_count++;
+                eviction_count = more(eviction_count);
             }
             entries.set(key, new Entry(found, now, now + ttl * 1000000000));
             recency.append(key);
@@ -336,4 +341,7 @@ export let DnsCache = module (
     /// @brief The key of a name-error entry.
     let name_error_key = func(question: messages.Question) -> string =>
         question.name.key() + " NXDOMAIN " + question.qclass.to_string();
+
+    /// @brief `count` plus one, stopping at the largest int.
+    let more = func(count: int) -> int => if (count == 2147483647) count else count + 1;
 );

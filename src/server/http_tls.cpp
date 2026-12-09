@@ -1,5 +1,6 @@
 #include "server/http_tls.hpp"
 #include "server/http_socket.hpp"
+#include "server/tls_policy.hpp"
 #ifdef NEURA_SERVER_HTTP2_ENABLED
 #include "server/http2_connection.hpp"
 #endif
@@ -236,8 +237,7 @@ TlsContextHandle load_tls_context(const std::filesystem::path& certificate_chain
     ERR_clear_error();
     SslContext context(SSL_CTX_new(TLS_server_method()), SSL_CTX_free);
     if (!context) fail_context("could not create the server TLS context");
-    if (!SSL_CTX_set_min_proto_version(context.get(), TLS1_2_VERSION) ||
-        !SSL_CTX_set_max_proto_version(context.get(), TLS1_3_VERSION)) fail_context("could not enable TLS 1.2 and 1.3");
+    if (!tls_policy::apply(context.get())) fail_context("could not apply the TLS policy (TLS 1.2 and 1.3, ECDHE+AEAD)");
     SSL_CTX_set_default_passwd_cb(context.get(), refuse_password);
     if (SSL_CTX_use_certificate_chain_file(context.get(), file_name(certificate_chain).c_str()) != 1) {
         fail_context("could not load the server TLS certificate chain");

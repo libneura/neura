@@ -1,5 +1,10 @@
+import Std.Crypto.Pki.AlgorithmVerifier as algorithm_verifier;
 import Std.Crypto.Pki.Certificate as certificates;
 import Std.Crypto.Pki.Csr as csr;
+import Std.Crypto.Pki.GeneralName as general_names;
+import Std.Crypto.Pki.HostName as host_names;
+import Std.Crypto.Pki.Pem as pem;
+import Std.Crypto.Pki.SignatureVerifier as signature_verifier;
 import Std.Net.Core.SocketAddr as addresses;
 import Std.Net.Http.Chunked as chunked;
 import Std.Net.Http.Headers as headers;
@@ -29,12 +34,19 @@ import Std.Text.Strings as strings;
 /// critical `id-pe-acmeIdentifier` extension, an OCTET STRING holding that digest (RFC 8737 section 3).
 /// base64url is without padding throughout. A token must be non-empty base64url text (sections 8.3 and 8.4:
 /// it MUST NOT contain characters outside the base64url alphabet); otherwise the functions return a Custom
-/// error with the code `acme.token`.
+/// error with the code `acme.token`. The thumbprint functions accept only canonical base64url key members
+/// (`acme.key`), and `dns01_record_name` only a host name (`acme.identifier`).
 ///
 /// `AcmeClient` uses a verified, non-redirecting HTTPS transport by default. A caller-supplied transport
 /// must preserve the signed request URL, verify the peer and reject redirects. The account signer holds the public JWK and signs JWS inputs;
 /// private key storage and HTTPS trust are chosen by the caller. Automatic polling and provisioning the
-/// challenge response are the caller's responsibility.
+/// challenge response are the caller's responsibility; the client neither reads `Retry-After` nor waits.
+///
+/// The client acts only on orders it placed itself: it remembers each order's identifiers and authorization
+/// URLs, the challenges of the authorizations fetched with `fetch_authorization`, and the key of the
+/// certificate request sent with `finalize`. It answers only those challenges, finalizes only a `ready` order,
+/// and returns a downloaded chain only when the leaf carries the request's key and exactly the order's names
+/// and each certificate is issued and signed by the next.
 /// @see [Std.Net.Tls.Acme](https://github.com/libneura/neura/wiki/Stdlib-Net-Tls-Acme)
 .Since("0.3.0")
 export let Acme = module (
@@ -50,16 +62,26 @@ export let Acme = module (
         else if (challenge == ChallengeType.Dns01) "dns-01" else "tls-alpn-01";
 
     /// @brief The RFC 7638 thumbprint of an RSA public key given as the base64url `n` and `e` members:
-    /// base64url(SHA-256 of `{"e":..,"kty":"RSA","n":..}`).
+    /// base64url(SHA-256 of `{"e":..,"kty":"RSA","n":..}`). Each member must be non-empty canonical base64url
+    /// without padding whose integer has no leading zero octet (RFC 7518 section 6.3.1); otherwise `acme.key`.
     .NoDiscard
-    export let rsa_thumbprint = func(modulus: string, exponent: string) -> string =>
-        digest_text("{\"e\":\"" + exponent + "\",\"kty\":\"RSA\",\"n\":\"" + modulus + "\"}");
+    export let rsa_thumbprint = func(modulus: string, exponent: string) -> Result<string> {
+        key_integer(modulus, "n")?;
+        key_integer(exponent, "e")?;
+        return Result<string>.Ok(digest_text("{\"e\":\"" + exponent + "\",\"kty\":\"RSA\",\"n\":\"" + modulus + "\"}"));
+    };
 
     /// @brief The RFC 7638 thumbprint of an EC public key given as `crv` and the base64url `x` and `y` members:
-    /// base64url(SHA-256 of `{"crv":..,"kty":"EC","x":..,"y":..}`).
+    /// base64url(SHA-256 of `{"crv":..,"kty":"EC","x":..,"y":..}`). The curve must be P-256, P-384 or P-521 and
+    /// each coordinate canonical base64url without padding of 32, 48 or 66 bytes (RFC 7518 section 6.2.1);
+    /// otherwise `acme.key`.
     .NoDiscard
-    export let ec_thumbprint = func(curve: string, x: string, y: string) -> string =>
-        digest_text("{\"crv\":\"" + curve + "\",\"kty\":\"EC\",\"x\":\"" + x + "\",\"y\":\"" + y + "\"}");
+    export let ec_thumbprint = func(curve: string, x: string, y: string) -> Result<string> {
+        last size = coordinate_size(curve)?;
+        key_coordinate(x, "x", size)?;
+        key_coordinate(y, "y", size)?;
+        return Result<string>.Ok(digest_text("{\"crv\":\"" + curve + "\",\"kty\":\"EC\",\"x\":\"" + x + "\",\"y\":\"" + y + "\"}"));
+    };
 
     /// @brief The key authorization `token.thumbprint` (RFC 8555 section 8.1).
     .NoDiscard
@@ -76,9 +98,22 @@ export let Acme = module (
         return Result<string>.Ok("/.well-known/acme-challenge/" + token);
     };
 
-    /// @brief The DNS-01 record name `_acme-challenge.<domain>` (RFC 8555 section 8.4). A trailing dot is kept.
-    .Pure
-    export let dns01_record_name = func(domain: string) -> string => "_acme-challenge." + domain;
+    /// @brief The DNS-01 record name `_acme-challenge.<domain>` (RFC 8555 section 8.4). A leading `*.` of a
+    /// wildcard identifier is removed first. The rest must be a host name of letters, digits and hyphens, each
+    /// label 1 to 63 bytes, with no trailing dot, and the record name at most 253 bytes; otherwise
+    /// `acme.identifier`.
+    .NoDiscard
+    export let dns01_record_name = func(domain: string) -> Result<string> {
+        last base = if (strings.starts_with(domain, "*.")) domain.slice(2, domain.byte_length) else domain;
+        if (!host_names.is_dns_name(base, false)) {
+            return fail<string>("acme.identifier", "a DNS-01 identifier must be a host name");
+        }
+        last name = "_acme-challenge." + base;
+        if (name.byte_length > 253) {
+            return fail<string>("acme.identifier", "the DNS-01 record name exceeds 253 bytes");
+        }
+        return Result<string>.Ok(name);
+    };
 
     /// @brief The DNS-01 TXT value: base64url(SHA-256(key authorization)) (RFC 8555 section 8.4).
     .NoDiscard
@@ -254,6 +289,36 @@ export let Acme = module (
         };
     );
 
+    /// @brief What the client knows of an order it placed: the requested names in ASCII lower case, the
+    /// authorization URLs, the challenges of the authorizations it fetched, and the certificate request key.
+    .[Final, NotThreadSafe]
+    let OrderState = class (
+        export last url: string;
+        export last names: string[list];
+        export last authorizations: string[list];
+        export let challenge_urls: string[list] = new;
+        export let tokens: string[list] = new;
+        export let request_key: uint8[list] = new;
+
+        export let init = func(location: string, requested: string[list], authorization_urls: string[list]) {
+            url = location;
+            names = requested;
+            authorizations = authorization_urls;
+        };
+    );
+
+    /// @brief The account key members for the JWS `jwk` header and the length of its raw signatures.
+    .[Final, NotThreadSafe]
+    let AccountKey = class (
+        export last members: (string, json.JsonValue)[list];
+        export last signature_length: int;
+
+        export let init = func(fields: (string, json.JsonValue)[list], length: int) {
+            members = fields;
+            signature_length = length;
+        };
+    );
+
     /// @brief An ACME client bound to one HTTPS directory, verified transport and signing identity.
     .[Final, NotThreadSafe]
     export let AcmeClient = class (
@@ -268,9 +333,10 @@ export let Acme = module (
         let register_url: string = "";
         let order_url: string = "";
         let nonce: string = "";
+        let orders: OrderState[list] = new;
 
-        /// @brief A client for `directory`. A thumbprint-only client can compute challenges. The network
-        /// methods also need an account signer. Set `account` to resume a prior account.
+        /// @brief A client for `directory`. The network methods need an account signer. Set `account` to
+        /// resume a prior account; orders placed by another client object are not known to this one.
         export let init = func(directory: string, thumbprint: string, https: http.Transport = nil,
             signing_key: AccountSigner = nil, account: string = "") {
             directory_url = directory;
@@ -280,10 +346,18 @@ export let Acme = module (
             account_url = account;
         };
 
-        /// @brief The key authorization for `token` with this client's account key.
+        /// @brief The key authorization for `token` with this client's account key. The token must belong to a
+        /// challenge of an authorization fetched with `fetch_authorization`; otherwise `acme.challenge`.
         .NoDiscard
-        export let key_authorization_for = func(token: string) -> Result<string> =>
-            key_authorization(token, account_thumbprint);
+        export let key_authorization_for = func(token: string) -> Result<string> {
+            check_token(token)?;
+            for (let order in orders) {
+                if (contains_text(order.tokens, token)) {
+                    return key_authorization(token, account_thumbprint);
+                }
+            }
+            return fail<string>("acme.challenge", "the token is not a challenge of an order this client placed");
+        };
 
         /// @brief Registers or finds the account (RFC 8555 section 7.3) and remembers and returns its URL.
         .NoDiscard
@@ -300,67 +374,164 @@ export let Acme = module (
             return Result<string>.Ok(location);
         };
 
-        /// @brief Places an order for DNS identifiers (section 7.4) and returns the order URL.
+        /// @brief Places an order for DNS identifiers (section 7.4) and returns the order URL. Each identifier
+        /// must be a host name, optionally with a leading `*.`, and appear once. The order the server returns
+        /// must list exactly these identifiers (ASCII case ignored) and one to that many authorization URLs;
+        /// otherwise `acme.order`.
         .NoDiscard
         export let new_order = func(domains: string[list]) -> Result<string> {
             if (domains.length == 0) {
                 return fail<string>("acme.order", "at least one DNS identifier is required");
             }
             last identifiers: json.JsonValue[list] = new;
+            last requested: string[list] = new;
             for (let domain in domains) {
-                if (domain.byte_length == 0) {
-                    return fail<string>("acme.order", "a DNS identifier must not be empty");
+                if (!host_names.is_dns_name(domain, true)) {
+                    return fail<string>("acme.order", "a DNS identifier must be a host name, optionally with a leading \"*.\"");
                 }
+                last lower = strings.to_ascii_lower(domain);
+                if (contains_text(requested, lower)) {
+                    return fail<string>("acme.order", "a DNS identifier is repeated");
+                }
+                requested.append(lower);
                 identifiers.append(json.JsonValue.Object(new([
                     ("type", json.JsonValue.Text("dns")), ("value", json.JsonValue.Text(domain))
                 ])));
             }
             ready()?;
             last payload = json.write(json.JsonValue.Object(new([("identifiers", json.JsonValue.Array(identifiers))])));
-            last location = location_of(post(order_url, payload, false)?)?;
-            return checked_url(directory_url, location);
+            last response = post(order_url, payload, false)?;
+            last location = checked_url(directory_url, location_of(response)?)?;
+            last order = jose.parse_object(response_text(response)?, "acme.order")?;
+            same_identifiers(order, requested)?;
+            last authorizations = url_list(directory_url, order, "authorizations", requested.length)?;
+            for (let known in orders) {
+                if (known.url == location) {
+                    // A server may return an existing order for the same identifiers (section 7.4); keep what
+                    // the client learned of it.
+                    if (known.names.length != requested.length) {
+                        return fail<string>("acme.order", "the server returned an existing order for other identifiers");
+                    }
+                    for (let name in requested) {
+                        if (!contains_text(known.names, name)) {
+                            return fail<string>("acme.order", "the server returned an existing order for other identifiers");
+                        }
+                    }
+                    return Result<string>.Ok(location);
+                }
+            }
+            orders.append(new OrderState(location, requested, authorizations));
+            return Result<string>.Ok(location);
         };
 
-        /// @brief Fetches an account-owned ACME resource using POST-as-GET. Use this for order state and authorizations.
+        /// @brief Fetches an account-owned ACME resource using POST-as-GET, such as the state of an order. Use
+        /// `fetch_authorization` for an authorization whose challenges are to be answered.
         .[NoDiscard, Since("0.3.1")]
         export let fetch_resource = func(url: string) -> Result<string> => response_text(post(url, "", false)?);
 
-        /// @brief Tells the server a challenge is ready (section 7.5.1) and returns the resource body.
-        .NoDiscard
-        export let respond_to_challenge = func(challenge_url: string) -> Result<string> =>
-            response_text(post(challenge_url, "{}", false)?);
+        /// @brief Fetches an authorization of an order this client placed (section 7.5) and remembers its
+        /// challenges. The URL must be one the order listed and the identifier, with `"*."` when `wildcard` is
+        /// true, one of the order's; otherwise `acme.authorization`.
+        .[NoDiscard, Since("0.3.1")]
+        export let fetch_authorization = func(authorization_url: string) -> Result<string> {
+            let owner: OrderState = nil;
+            for (let order in orders) {
+                if (contains_text(order.authorizations, authorization_url)) {
+                    owner = order;
+                }
+            }
+            if (owner == nil) {
+                return fail<string>("acme.authorization", "the URL is not an authorization of an order this client placed");
+            }
+            last text = fetch_resource(authorization_url)?;
+            last members = jose.parse_object(text, "acme.authorization")?;
+            last name = authorization_name(members)?;
+            if (!contains_text(owner.names, name)) {
+                return fail<string>("acme.authorization", "the authorization is for an identifier the order does not hold");
+            }
+            last challenges = array_member(members, "challenges", MaxChallenges, "acme.authorization")?;
+            last found_urls: string[list] = new;
+            last found_tokens: string[list] = new;
+            for (let challenge in challenges) {
+                match (challenge) {
+                    json.JsonValue.Object(fields) => {
+                        last token = jose.text_member(fields, "token", "acme.authorization")?;
+                        if (token.byte_length != 0) {
+                            check_token(token)?;
+                            found_urls.append(checked_url(directory_url, jose.required_text(fields, "url", "acme.authorization")?)?);
+                            found_tokens.append(token);
+                        }
+                    },
+                    _ => {
+                        return fail<string>("acme.authorization", "a challenge must be a JSON object");
+                    },
+                }
+            }
+            for (let i in 0 .. found_urls.length) {
+                if (!contains_text(owner.challenge_urls, found_urls[i]) || !contains_text(owner.tokens, found_tokens[i])) {
+                    owner.challenge_urls.append(found_urls[i]);
+                    owner.tokens.append(found_tokens[i]);
+                }
+            }
+            return Result<string>.Ok(text);
+        };
 
-        /// @brief Reads the order's finalize URL and submits a DER certificate signing request (section 7.4).
+        /// @brief Tells the server a challenge is ready (section 7.5.1) and returns the resource body. The URL
+        /// must be a challenge of an authorization fetched with `fetch_authorization`; otherwise `acme.challenge`.
+        .NoDiscard
+        export let respond_to_challenge = func(challenge_url: string) -> Result<string> {
+            for (let order in orders) {
+                if (contains_text(order.challenge_urls, challenge_url)) {
+                    return response_text(post(challenge_url, "{}", false)?);
+                }
+            }
+            return fail<string>("acme.challenge", "the URL is not a challenge of an order this client placed");
+        };
+
+        /// @brief Submits a DER certificate signing request (section 7.4) for an order this client placed. The
+        /// order is fetched first: it must still list the requested identifiers and have the status `ready`;
+        /// otherwise `acme.order`. The request's public key is remembered for `download_certificate`
+        /// before the request is sent, so a lost answer can be followed by polling and the download.
         .NoDiscard
         export let finalize = func(order_url: string, csr_der: uint8[list]) -> Result<string> {
             if (csr_der.length == 0 || csr_der.length > 1048576) {
                 return fail<string>("acme.csr", "the certificate signing request must be between 1 byte and 1 MiB");
             }
+            last request: csr.CertificationRequest;
             match (csr.parse(csr_der)) {
-                Result.Ok(_) => {},
+                Result.Ok(parsed) => {
+                    request = parsed;
+                },
                 Result.Err(_) => {
                     return fail<string>("acme.csr", "the certificate signing request must be valid PKCS #10 DER");
                 },
             }
-            last order = jose.parse_object(fetch_resource(order_url)?, "acme.order")?;
+            last state = known_order(order_url)?;
+            last order = current_order(state, "ready")?;
             last target = jose.required_text(order, "finalize", "acme.order")?;
             last payload = json.write(json.JsonValue.Object(new([("csr", json.JsonValue.Text(jose.encode(csr_der)))])));
+            // Remembered before the request: the server may accept the request even if its answer is lost.
+            state.request_key = request.public_key.der_bytes;
             return response_text(post(target, payload, false)?);
         };
 
-        /// @brief Downloads the issued PEM certificate chain using POST-as-GET (section 7.4.2).
+        /// @brief Downloads the certificate of an order this client finalized (section 7.4.2): the order is
+        /// fetched, must have the status `valid`, and its `certificate` URL is read using POST-as-GET. The leaf
+        /// must carry the public key of the certificate request, not be a CA, and name in its subjectAltName
+        /// exactly the order's DNS identifiers (ASCII case ignored); each certificate's issuer must be the next
+        /// one's subject and its signature verify under the next one's key; at most 10 PEM blocks. Returns only
+        /// the CERTIFICATE blocks, re-encoded, leaf first. Any other result is an `acme.order` or
+        /// `acme.certificate` error.
         .NoDiscard
-        export let download_certificate = func(certificate_url: string) -> Result<string> {
-            last content = response_text(post(certificate_url, "", false)?)?;
-            match (certificates.parse_pem(content)) {
-                Result.Ok(chain) => {
-                    if (chain.length > 0) {
-                        return Result<string>.Ok(content);
-                    }
-                },
-                Result.Err(_) => {},
+        export let download_certificate = func(order_url: string) -> Result<string> {
+            last state = known_order(order_url)?;
+            if (state.request_key.length == 0) {
+                return fail<string>("acme.order", "finalize the order before downloading its certificate");
             }
-            return fail<string>("acme.certificate", "the server did not return a valid PEM certificate chain");
+            last order = current_order(state, "valid")?;
+            last location = jose.required_text(order, "certificate", "acme.order")?;
+            last content = response_text(post(location, "", false)?)?;
+            return certificate_chain(content, state.names, state.request_key);
         };
 
         /// @brief Text such as "AcmeClient(https://ca.example/directory)".
@@ -383,6 +554,25 @@ export let Acme = module (
             register_url = new_account;
             order_url = new_order;
             return Result<bool>.Ok(true);
+        };
+
+        let known_order = func(url: string) -> Result<OrderState> {
+            for (let order in orders) {
+                if (order.url == url) {
+                    return Result<OrderState>.Ok(order);
+                }
+            }
+            return fail<OrderState>("acme.order", "the URL is not an order this client placed");
+        };
+
+        /// @brief The order's members, fetched again; it must still list its identifiers and have the status.
+        let current_order = func(state: OrderState, status: string) -> Result<(string, json.JsonValue)[list]> {
+            last order = jose.parse_object(fetch_resource(state.url)?, "acme.order")?;
+            same_identifiers(order, state.names)?;
+            if (jose.required_text(order, "status", "acme.order")? != status) {
+                return fail<(string, json.JsonValue)[list]>("acme.order", "the order does not have the status \"" + status + "\"");
+            }
+            return Result<(string, json.JsonValue)[list]>.Ok(order);
         };
 
         let exchange = func(request: http.ClientRequest) -> Result<http.Response> {
@@ -421,15 +611,16 @@ export let Acme = module (
                     ("url", json.JsonValue.Text(url))
                 ]);
                 if (use_jwk) {
-                    protected_fields.append(("jwk", json.JsonValue.Object(account_key)));
+                    protected_fields.append(("jwk", json.JsonValue.Object(account_key.members)));
                 } else {
                     protected_fields.append(("kid", json.JsonValue.Text(account_url)));
                 }
                 last encoded_header = jose.encode(strings.to_bytes(json.write(json.JsonValue.Object(protected_fields))));
                 last encoded_body = jose.encode(strings.to_bytes(payload));
                 last signature = (signer.sign)(strings.to_bytes(encoded_header + "." + encoded_body))?;
-                if (signature.length == 0) {
-                    return fail<http.Response>("acme.signature", "the account signer returned an empty signature");
+                if (signature.length != account_key.signature_length) {
+                    return fail<http.Response>("acme.signature",
+                        "the account signer returned a signature of the wrong length for " + signer.algorithm);
                 }
                 last envelope = json.write(json.JsonValue.Object(new([
                     ("protected", json.JsonValue.Text(encoded_header)), ("payload", json.JsonValue.Text(encoded_body)),
@@ -488,45 +679,82 @@ export let Acme = module (
         return values;
     };
 
-    let public_fields = func(signer: AccountSigner, thumbprint: string) -> Result<(string, json.JsonValue)[list]> {
+    /// @brief The signer's public key members, checked against the algorithm and the thumbprint, and the raw
+    /// signature length: the modulus length for RSA (RFC 8017 section 8.2.1), twice the coordinate length for
+    /// ECDSA (RFC 7518 section 3.4).
+    let public_fields = func(signer: AccountSigner, thumbprint: string) -> Result<AccountKey> {
         last fields = jose.parse_object(signer.public_jwk, "acme.key")?;
         last kind = jose.required_text(fields, "kty", "acme.key")?;
         let result_fields: (string, json.JsonValue)[list] = new([("kty", json.JsonValue.Text(kind))]);
         let actual = "";
+        let length = 0;
         if (kind == "RSA" && (signer.algorithm == "RS256" || signer.algorithm == "RS384" || signer.algorithm == "RS512")) {
-            last n = key_part(fields, "n")?;
-            last e = key_part(fields, "e")?;
+            last n = jose.required_text(fields, "n", "acme.key")?;
+            last e = jose.required_text(fields, "e", "acme.key")?;
+            actual = rsa_thumbprint(n, e)?;
+            length = (key_integer(n, "n")?).length;
             result_fields.append(("n", json.JsonValue.Text(n)));
             result_fields.append(("e", json.JsonValue.Text(e)));
-            actual = rsa_thumbprint(n, e);
         } else if (kind == "EC") {
             last curve = jose.required_text(fields, "crv", "acme.key")?;
             if (!((curve == "P-256" && signer.algorithm == "ES256") || (curve == "P-384" && signer.algorithm == "ES384")
                 || (curve == "P-521" && signer.algorithm == "ES512"))) {
-                return fail<(string, json.JsonValue)[list]>("acme.key", "the account algorithm must match the public key curve");
+                return fail<AccountKey>("acme.key", "the account algorithm must match the public key curve");
             }
-            last x = key_part(fields, "x")?;
-            last y = key_part(fields, "y")?;
+            last x = jose.required_text(fields, "x", "acme.key")?;
+            last y = jose.required_text(fields, "y", "acme.key")?;
+            actual = ec_thumbprint(curve, x, y)?;
+            length = 2 * coordinate_size(curve)?;
             result_fields.append(("crv", json.JsonValue.Text(curve)));
             result_fields.append(("x", json.JsonValue.Text(x)));
             result_fields.append(("y", json.JsonValue.Text(y)));
-            actual = ec_thumbprint(curve, x, y);
         } else {
-            return fail<(string, json.JsonValue)[list]>("acme.key", "an RSA or EC account signing key is required");
+            return fail<AccountKey>("acme.key", "an RSA or EC account signing key is required");
         }
         if (actual != thumbprint) {
-            return fail<(string, json.JsonValue)[list]>("acme.key", "the supplied account thumbprint does not match the signer");
+            return fail<AccountKey>("acme.key", "the supplied account thumbprint does not match the signer");
         }
-        return Result<(string, json.JsonValue)[list]>.Ok(result_fields);
+        return Result<AccountKey>.Ok(new AccountKey(result_fields, length));
     };
 
-    let key_part = func(fields: (string, json.JsonValue)[list], name: string) -> Result<string> {
-        last value = jose.required_text(fields, name, "acme.key")?;
+    /// @brief The bytes of a non-empty key member in canonical unpadded base64url (the decoder refuses
+    /// non-zero trailing bits), else `acme.key`.
+    let key_bytes = func(value: string, name: string) -> Result<uint8[list]> {
         if (value.byte_length == 0) {
-            return fail<string>("acme.key", "empty public key parameter " + name);
+            return fail<uint8[list]>("acme.key", "empty public key parameter " + name);
         }
-        jose.decode(value, "acme.key", "public key parameters must be base64url")?;
-        return Result<string>.Ok(value);
+        return jose.decode(value, "acme.key", "public key parameter " + name + " must be base64url without padding");
+    };
+
+    /// @brief The bytes of an RSA integer member, which must have no leading zero octet.
+    let key_integer = func(value: string, name: string) -> Result<uint8[list]> {
+        last bytes = key_bytes(value, name)?;
+        if (bytes.length == 0 || bytes[0] == 0) {
+            return fail<uint8[list]>("acme.key", "public key parameter " + name + " must not start with a zero octet");
+        }
+        return Result<uint8[list]>.Ok(bytes);
+    };
+
+    /// @brief Checks an EC coordinate member of the curve's length.
+    let key_coordinate = func(value: string, name: string, size: int) -> Result<bool> {
+        if ((key_bytes(value, name)?).length != size) {
+            return fail<bool>("acme.key", "public key parameter " + name + " has the wrong length for the curve");
+        }
+        return Result<bool>.Ok(true);
+    };
+
+    /// @brief The coordinate length in bytes of P-256, P-384 or P-521.
+    let coordinate_size = func(curve: string) -> Result<int> {
+        if (curve == "P-256") {
+            return Result<int>.Ok(32);
+        }
+        if (curve == "P-384") {
+            return Result<int>.Ok(48);
+        }
+        if (curve == "P-521") {
+            return Result<int>.Ok(66);
+        }
+        return fail<int>("acme.key", "the curve must be P-256, P-384 or P-521");
     };
 
     let get_header = func(response: http.Response, name: string) -> string {
@@ -534,7 +762,16 @@ export let Acme = module (
         return if (values.length == 1) values[0] else "";
     };
 
-    let response_text = func(response: http.Response) -> Result<string> => strings.from_bytes(response.body());
+    let response_text = func(response: http.Response) -> Result<string> {
+        match (strings.from_bytes(response.body())) {
+            Result.Ok(text) => {
+                return Result<string>.Ok(text);
+            },
+            Result.Err(_) => {
+                return fail<string>("acme.response", "the ACME response body is not UTF-8");
+            },
+        }
+    };
 
     let is_bad_nonce = func(response: http.Response) -> bool {
         match (jose.parse_object(response.body_text(), "acme.problem")) {
@@ -569,6 +806,209 @@ export let Acme = module (
             return fail<string>("acme.location", "a single Location response header is required");
         }
         return Result<string>.Ok(location);
+    };
+
+    /// @brief At most this many PEM blocks in a downloaded certificate chain.
+    const MaxChainBlocks: int = 10;
+
+    /// @brief At most this many challenges in one authorization.
+    const MaxChallenges: int = 16;
+
+    let contains_text = func(items: string[list], text: string) -> bool {
+        for (let item in items) {
+            if (item == text) {
+                return true;
+            }
+        }
+        return false;
+    };
+
+    let same_bytes = func(a: uint8[list], b: uint8[list]) -> bool {
+        if (a.length != b.length) {
+            return false;
+        }
+        for (let i in 0 .. a.length) {
+            if (a[i] != b[i]) {
+                return false;
+            }
+        }
+        return true;
+    };
+
+    /// @brief The array member `name` of at most `maximum` elements, else `code`.
+    let array_member = func(members: (string, json.JsonValue)[list], name: string, maximum: int, code: string)
+        -> Result<json.JsonValue[list]> {
+        match (json.member(members, name)) {
+            Optional.Some(value) => {
+                match (value) {
+                    json.JsonValue.Array(items) => {
+                        if (items.length > maximum) {
+                            return fail<json.JsonValue[list]>(code, "member \"" + name + "\" has too many elements");
+                        }
+                        return Result<json.JsonValue[list]>.Ok(items);
+                    },
+                    _ => {},
+                }
+            },
+            Optional.None => {},
+        }
+        return fail<json.JsonValue[list]>(code, "member \"" + name + "\" must be an array");
+    };
+
+    /// @brief Checks that the order lists exactly the requested DNS identifiers, each once, ASCII case
+    /// ignored; `requested` holds distinct lower-case names.
+    let same_identifiers = func(order: (string, json.JsonValue)[list], requested: string[list]) -> Result<bool> {
+        last items = array_member(order, "identifiers", requested.length, "acme.order")?;
+        if (items.length != requested.length) {
+            return fail<bool>("acme.order", "the order does not list the requested identifiers");
+        }
+        last seen: string[list] = new;
+        for (let item in items) {
+            last name = match (item) {
+                json.JsonValue.Object(fields) => dns_identifier(fields, "acme.order")?,
+                _ => "",
+            };
+            if (!contains_text(requested, name) || contains_text(seen, name)) {
+                return fail<bool>("acme.order", "the order does not list the requested identifiers");
+            }
+            seen.append(name);
+        }
+        return Result<bool>.Ok(true);
+    };
+
+    /// @brief The lower-case value of a `{"type":"dns","value":..}` identifier, else `code`.
+    let dns_identifier = func(fields: (string, json.JsonValue)[list], code: string) -> Result<string> {
+        if (jose.required_text(fields, "type", code)? != "dns") {
+            return fail<string>(code, "only DNS identifiers are supported");
+        }
+        return Result<string>.Ok(strings.to_ascii_lower(jose.required_text(fields, "value", code)?));
+    };
+
+    /// @brief The identifier an authorization is for, with `*.` when its `wildcard` member is true (RFC 8555
+    /// section 7.1.4).
+    let authorization_name = func(members: (string, json.JsonValue)[list]) -> Result<string> {
+        last name = match (json.member(members, "identifier")) {
+            Optional.Some(value) => match (value) {
+                json.JsonValue.Object(fields) => dns_identifier(fields, "acme.authorization")?,
+                _ => "",
+            },
+            Optional.None => "",
+        };
+        if (name.byte_length == 0) {
+            return fail<string>("acme.authorization", "the authorization has no DNS identifier");
+        }
+        last wildcard = match (json.member(members, "wildcard")) {
+            Optional.Some(value) => match (value) {
+                json.JsonValue.Boolean(flag) => flag,
+                _ => false,
+            },
+            Optional.None => false,
+        };
+        return Result<string>.Ok(if (wildcard) "*." + name else name);
+    };
+
+    /// @brief The URLs of a string array member: one to `maximum` distinct URLs under the directory's origin.
+    let url_list = func(directory: string, members: (string, json.JsonValue)[list], name: string, maximum: int)
+        -> Result<string[list]> {
+        last urls: string[list] = new;
+        for (let item in array_member(members, name, maximum, "acme.order")?) {
+            match (item) {
+                json.JsonValue.Text(text) => {
+                    last url = checked_url(directory, text)?;
+                    if (contains_text(urls, url)) {
+                        return fail<string[list]>("acme.order", "member \"" + name + "\" repeats a URL");
+                    }
+                    urls.append(url);
+                },
+                _ => {
+                    return fail<string[list]>("acme.order", "member \"" + name + "\" must hold URLs");
+                },
+            }
+        }
+        if (urls.length == 0) {
+            return fail<string[list]>("acme.order", "member \"" + name + "\" is empty");
+        }
+        return Result<string[list]>.Ok(urls);
+    };
+
+    /// @brief The CERTIFICATE blocks of a downloaded chain, re-encoded leaf first, after the checks of
+    /// `download_certificate`.
+    let certificate_chain = func(text: string, names: string[list], request_key: uint8[list]) -> Result<string> {
+        let blocks = 0;
+        let at = strings.index_of(text, "-----BEGIN ");
+        while (at >= 0) {
+            blocks++;
+            if (blocks > MaxChainBlocks) {
+                return fail<string>("acme.certificate", "the certificate chain has more than 10 PEM blocks");
+            }
+            at = strings.index_of_from(text, "-----BEGIN ", at + 1);
+        }
+        let decoded: pem.PemBlock[list] = new;
+        match (pem.decode_all(text)) {
+            Result.Ok(found) => {
+                decoded = found;
+            },
+            Result.Err(_) => {
+                return fail<string>("acme.certificate", "the server did not return valid PEM");
+            },
+        }
+        last chain: certificates.Certificate[list] = new;
+        for (let block in decoded) {
+            if (block.label == "CERTIFICATE") {
+                match (certificates.parse(block.der)) {
+                    Result.Ok(parsed) => {
+                        chain.append(parsed);
+                    },
+                    Result.Err(_) => {
+                        return fail<string>("acme.certificate", "a certificate of the chain is not valid DER");
+                    },
+                }
+            }
+        }
+        if (chain.length == 0) {
+            return fail<string>("acme.certificate", "the server did not return a certificate");
+        }
+        last leaf = chain[0];
+        if (!same_bytes(leaf.public_key.der_bytes, request_key)) {
+            return fail<string>("acme.certificate", "the certificate does not carry the key of the certificate request");
+        }
+        if (leaf.is_ca()) {
+            return fail<string>("acme.certificate", "the certificate is a CA certificate");
+        }
+        last alternative_names = match (leaf.subject_alt_names) {
+            Optional.Some(found) => found,
+            Optional.None => new,
+        };
+        last covered: string[list] = new;
+        for (let alternative in alternative_names) {
+            last name = strings.to_ascii_lower(alternative.text);
+            if (alternative.kind != general_names.GeneralNameKind.DnsName || !contains_text(names, name)) {
+                return fail<string>("acme.certificate", "the certificate names a subject the order does not hold");
+            }
+            if (!contains_text(covered, name)) {
+                covered.append(name);
+            }
+        }
+        if (covered.length != names.length) {
+            return fail<string>("acme.certificate", "the certificate does not name every identifier of the order");
+        }
+        last verifier = new algorithm_verifier.AlgorithmVerifier();
+        for (let i in 0 .. chain.length - 1) {
+            last issued = chain[i];
+            last issuer = chain[i + 1];
+            if (!issued.issuer.equals(issuer.subject)) {
+                return fail<string>("acme.certificate", "a certificate of the chain is not issued by the next one");
+            }
+            if (verifier.verify_signature(issued.signature_algorithm, issuer.public_key, issued.tbs_bytes, issued.signature)
+                != signature_verifier.SignatureCheck.Valid) {
+                return fail<string>("acme.certificate", "a certificate of the chain is not signed by the next one");
+            }
+        }
+        let out = "";
+        for (let certificate in chain) {
+            out += pem.encode("CERTIFICATE", certificate.der_bytes);
+        }
+        return Result<string>.Ok(out);
     };
 
     let fail = func<T>(code: string, message: string) -> Result<T> => Result<T>.Err(errors.custom(code, message));

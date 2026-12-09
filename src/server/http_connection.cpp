@@ -120,8 +120,8 @@ ConnectionEnd write_failure(StreamStatus status) {
 class ConnectionBody final : public RequestBody {
 public:
     ConnectionBody(ConnectionStream& stream, RequestDecoder& decoder, std::span<char> buffer,
-                   std::string_view& unread, ConnectionClock::time_point deadline)
-        : stream_(stream), decoder_(decoder), buffer_(buffer), unread_(unread), deadline_(deadline) {}
+                   std::string_view& unread, ConnectionClock::time_point deadline, const ConnectionLimits& limits)
+        : stream_(stream), decoder_(decoder), buffer_(buffer), unread_(unread), deadline_(deadline), pace_(limits) {}
 
     Piece read() override {
         if (ended_) return last_;
@@ -138,7 +138,12 @@ public:
             case ReadEvent::Rejected:
                 return end({Status::Rejected, {}, result.status});
             case ReadEvent::NeedInput: {
-                const auto read = stream_.read(buffer_, deadline_, wake_);
+                // S-15 bounds this wait as well as S-8.
+                const auto start = ConnectionClock::now();
+                const auto paced = pace_.limit(start);
+                const auto read = stream_.read(buffer_, std::min(deadline_, paced), wake_);
+                const auto stop = ConnectionClock::now();
+                pace_.waited(start, stop, read.status == StreamStatus::Ready ? read.size : 0);
                 switch (read.status) {
                 case StreamStatus::Woken:
                     return {Status::Woken};
@@ -151,7 +156,7 @@ public:
                     truncated_ = true;
                     return end({Status::Failed});
                 case StreamStatus::TimedOut:
-                    return end({Status::TimedOut});
+                    return end({paced < deadline_ ? Status::Stalled : Status::TimedOut});
                 case StreamStatus::Failed:
                     return end({Status::Failed});
                 }
@@ -181,6 +186,7 @@ private:
     std::span<char> buffer_;
     std::string_view& unread_;
     ConnectionClock::time_point deadline_;
+    BodyPace pace_;
     bool ended_ = false;
     bool truncated_ = false;
     WakeDescriptor wake_ = no_wake;
@@ -392,7 +398,7 @@ ConnectionEnd serve_connection(ConnectionStream& stream, const Responder& respon
             if (sent != StreamStatus::Ready) return write_failure(sent);
         }
 
-        ConnectionBody body(stream, decoder, buffer, unread, deadline);
+        ConnectionBody body(stream, decoder, buffer, unread, deadline, limits);
         ConnectionWriter writer(stream, head.method == "HEAD", head.connection_close, deadline);
         {
             struct Finished {
@@ -410,6 +416,8 @@ ConnectionEnd serve_connection(ConnectionStream& stream, const Responder& respon
                         return close_with_status(stream, body.rejection(), ConnectionEnd::RejectedRequest);
                     case RequestBody::Status::TimedOut:
                         return close_with_status(stream, 504, ConnectionEnd::RequestTimeout);
+                    case RequestBody::Status::Stalled:
+                        return close_with_status(stream, 408, ConnectionEnd::RequestTimeout);
                     case RequestBody::Status::Failed:
                         return body.truncated() ? ConnectionEnd::TruncatedRequest : ConnectionEnd::StreamFailure;
                     default:

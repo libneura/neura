@@ -3627,6 +3627,17 @@ let Filler = class (
 .Since("0.3.0") export let PasswordHash = module (
 .[NoDiscard, Since("0.3.0")] export let hash_password = func(password: uint8[list], salt: uint8[list], params: argon2.Argon2Params) -> string
 .[NoDiscard, Since("0.3.0")] export let hash_password_scrypt = func(password: uint8[list], salt: uint8[list], log2_n: int, r: int, p: int, length: int) -> string
+.[Final, Since("0.3.1")] export let VerifyLimits = class (
+  export let max_encoded_length: int = 512
+  export let max_salt_length: int = 64
+  export let max_hash_length: int = 128
+  export let min_hash_length: int = 16
+  export let max_memory_kib: int = 262144
+  export let max_argon2_iterations: int = 16
+  export let max_argon2_parallelism: int = 64
+  export let max_scrypt_parallelism: int = 16
+  export let init = func {}
+  export override let to_string = func -> string
 .[NoDiscard, Since("0.3.0")] export let verify_password = func(password: uint8[list], encoded: string) -> Result<bool>
 .[NoDiscard, Since("0.3.0")] export let needs_rehash = func(encoded: string, wanted: argon2.Argon2Params) -> bool
 ```
@@ -5147,8 +5158,10 @@ export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"
 
 ```text
 .Since("0.3.0") export let OnlineCipher = module (
+.Since("0.3.1") export const HeaderLength: int = 33
 .[Final, Since("0.3.0")] export let StreamEncryptor = class<K> (
   export let init = func(aead: AeadCipher<K, uint8[list], uint8[list]>, nonce_prefix: uint8[list], associated_data: uint8[list])
+  .Since("0.3.1") export let header = func -> uint8[list]
   .NoDiscard export let seal_segment = func(plaintext: uint8[list], last_segment: bool) -> uint8[list]
   export let is_ended = func -> bool
   export override let to_string = func -> string
@@ -5159,6 +5172,11 @@ export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"
   export override let to_string = func -> string
 .[NoDiscard, Since("0.3.0")] export let seal_segments = func<K>(aead: AeadCipher<K, uint8[list], uint8[list]>, nonce_prefix: uint8[list], associated_data: uint8[list], plaintext: uint8[list], segment_length: int) -> uint8[list][list]
 .[NoDiscard, Since("0.3.0")] export let open_segments = func<K>(aead: AeadCipher<K, uint8[list], uint8[list]>, nonce_prefix: uint8[list], associated_data: uint8[list], segments: uint8[list][list]) -> Result<uint8[list]>
+.[NoDiscard, Since("0.3.1")] export let keyed_encryptor = func<K>(key: uint8[list], make: func(uint8[list]) -> AeadCipher<K, uint8[list], uint8[list]>, associated_data: uint8[list]) -> Result<StreamEncryptor<K>>
+.[NoDiscard, Since("0.3.1")] export let keyed_encryptor_with = func<K>(key: uint8[list], make: func(uint8[list]) -> AeadCipher<K, uint8[list], uint8[list]>, associated_data: uint8[list], random: drbg.ChaCha20Drbg) -> StreamEncryptor<K>
+.[NoDiscard, Since("0.3.1")] export let keyed_decryptor = func<K>(key: uint8[list], make: func(uint8[list]) -> AeadCipher<K, uint8[list], uint8[list]>, header_bytes: uint8[list], associated_data: uint8[list]) -> Result<StreamDecryptor<K>>
+.[NoDiscard, Since("0.3.1")] export let seal_segments_keyed = func<K>(key: uint8[list], make: func(uint8[list]) -> AeadCipher<K, uint8[list], uint8[list]>, associated_data: uint8[list], plaintext: uint8[list], segment_length: int, random: drbg.ChaCha20Drbg) -> uint8[list][list]
+.[NoDiscard, Since("0.3.1")] export let open_segments_keyed = func<K>(key: uint8[list], make: func(uint8[list]) -> AeadCipher<K, uint8[list], uint8[list]>, associated_data: uint8[list], items: uint8[list][list]) -> Result<uint8[list]>
 ```
 
 ## `Std.Crypto.Symmetric.XChaCha20Poly1305`
@@ -6597,6 +6615,12 @@ export const MaxNameLength: int = 253
 .ThreadSafe export let equals = func(a: IpAddr, b: IpAddr) -> bool
 .[Pure, ThreadSafe] export let hash = func(ip: IpAddr) -> uint32
 .[Pure, ThreadSafe] export let is_loopback = func(ip: IpAddr) -> bool
+.[NoDiscard, Pure, ThreadSafe, Since("0.3.1")] export let unmapped = func(ip: IpAddr) -> IpAddr
+.[Pure, ThreadSafe, Since("0.3.1")] export let is_unspecified = func(ip: IpAddr) -> bool
+.[Pure, ThreadSafe, Since("0.3.1")] export let is_private = func(ip: IpAddr) -> bool
+.[Pure, ThreadSafe, Since("0.3.1")] export let is_link_local = func(ip: IpAddr) -> bool
+.[Pure, ThreadSafe, Since("0.3.1")] export let is_multicast = func(ip: IpAddr) -> bool
+.[Pure, ThreadSafe, Since("0.3.1")] export let is_documentation = func(ip: IpAddr) -> bool
 ```
 
 ## `Std.Net.Core.Ipv4Addr`
@@ -6906,7 +6930,7 @@ export let CacheResult = enum (Miss, Answer(messages.ResourceRecord[list]), Name
   export let remove = func(question: messages.Question)
   export let clear = func
   export override let to_string = func -> string
-.NoDiscard export let negative_ttl = func(authority: messages.ResourceRecord[list]) -> int64
+.NoDiscard export let negative_ttl = func(name: names.DnsName, authority: messages.ResourceRecord[list]) -> int64
 ```
 
 ## `Std.Net.Dns.DnsTransport`
@@ -6929,6 +6953,11 @@ export let DnsTransport = interface (
   export let is_stream = func -> bool
   export let exchange = func(query: messages.Message) -> Result<messages.Message>
   export override let to_string = func -> string
+.Since("0.3.1") export const WaitsWithoutClock: int = 32
+.[Final, NotThreadSafe, Since("0.3.1")] export let ExchangeDeadline = class (
+  export let init = func(budget: durations.Duration, time: Clock)
+  .NoDiscard export let next_wait = func(what: string) -> Result<int64>
+  .NoDiscard export let next_wait_duration = func(what: string) -> Result<durations.Duration>
 ```
 
 ## `Std.Net.Dns.DohTransport`
@@ -6939,7 +6968,9 @@ export const MediaType = "application/dns-message"
 .[Final, NotThreadSafe] export let DohTransport = class implements transports.DnsTransport (
   export last url: string
   export last use_get: bool
+  .Since("0.3.1") export last limit: durations.Duration
   export let init = func(carrier: http.Client, endpoint: string, get: bool)
+  or func(carrier: http.Client, endpoint: string, get: bool, budget: durations.Duration)
   export let is_stream = func -> bool
   export let exchange = func(query: messages.Message) -> Result<messages.Message>
   export override let to_string = func -> string
@@ -6971,10 +7002,13 @@ export const Alpn = "doq"
 ```text
 .Since("0.3.0") export let DotTransport = module (
 export const DotPort: int = 853
+.Since("0.3.1") export const DefaultLimitSeconds: int = 30
 .[Final, NotThreadSafe] export let DotTransport = class implements transports.DnsTransport (
   export last server: SocketAddr
   export last config: TlsConfig
+  export last limit: durations.Duration
   export let init = func(address: SocketAddr, client: TlsConfig)
+  or func(address: SocketAddr, client: TlsConfig, budget: durations.Duration, time: Clock)
   export let is_stream = func -> bool
   export let exchange = func(query: messages.Message) -> Result<messages.Message>
   export override let to_string = func -> string
@@ -7261,13 +7295,13 @@ export const DnsPort: int = 53
   export override let hash_code = func -> uint32
   export override let to_string = func -> string
 .[Final, NotThreadSafe] export let SrvLookup = class (
-  export let init = func(stub: resolvers.StubResolver, source: Random)
+  export let init = func(stub: resolvers.StubResolver, source: RandomSource)
   .NoDiscard export let lookup = func(service: string, proto: string, domain: string) -> Result<SrvTarget[list]>
   .NoDiscard export let socket_addresses = func(service: string, proto: string, domain: string) -> Result<SocketAddr[list]>
   export override let to_string = func -> string
 .NoDiscard export let service_name = func(service: string, proto: string, domain: string) -> string
 .NoDiscard export let targets_from = func(records: messages.ResourceRecord[list]) -> SrvTarget[list]
-.NoDiscard export let order_targets = func(targets: SrvTarget[list], source: Random) -> SrvTarget[list]
+.NoDiscard export let order_targets = func(targets: SrvTarget[list], source: RandomSource) -> SrvTarget[list]
 ```
 
 ## `Std.Net.Dns.StubResolver`
@@ -7303,7 +7337,7 @@ export let Source = enum (Hosts, Cache, Network)
   export last config: resolv_confs.ResolvConf
   export last hosts: hosts_files.HostsFile
   export last cache: caches.DnsCache
-  export let init = func(settings: resolv_confs.ResolvConf, table: hosts_files.HostsFile, store: caches.DnsCache, upstreams: Upstream[list], random: Random)
+  export let init = func(settings: resolv_confs.ResolvConf, table: hosts_files.HostsFile, store: caches.DnsCache, upstreams: Upstream[list], random: RandomSource)
   export let add_route = func(suffix: string, upstreams: Upstream[list]) -> Result<int>
   .NoDiscard export let servers_for = func(name: names.DnsName) -> Upstream[list]
   .NoDiscard export let candidates = func(name: string) -> Result<names.DnsName[list]>
@@ -7312,7 +7346,7 @@ export let Source = enum (Hosts, Cache, Network)
   .NoDiscard export let lookup_name = func(name: names.DnsName, qtype: int) -> Result<Answer>
   export override let to_string = func -> string
 .NoDiscard export let upstreams_for = func(settings: resolv_confs.ResolvConf) -> Upstream[list]
-.NoDiscard export let from_config = func(settings: resolv_confs.ResolvConf, table: hosts_files.HostsFile, store: caches.DnsCache, random: Random) -> StubResolver
+.NoDiscard export let from_config = func(settings: resolv_confs.ResolvConf, table: hosts_files.HostsFile, store: caches.DnsCache, random: RandomSource) -> StubResolver
 .NoDiscard export let check_match = func(query: messages.Message, response: messages.Message) -> Result<int>
 ```
 
@@ -7336,6 +7370,7 @@ export const DnsPort: int = 53
   export last server: SocketAddr
   export last timeout: durations.Duration
   export let init = func(address: SocketAddr, limit: durations.Duration)
+  or func(address: SocketAddr, limit: durations.Duration, time: Clock)
   export let is_stream = func -> bool
   export let exchange = func(query: messages.Message) -> Result<messages.Message>
   export override let to_string = func -> string
@@ -7354,6 +7389,7 @@ export const MaxDatagram: int = 65535
   export last server: SocketAddr
   export last timeout: durations.Duration
   export let init = func(address: SocketAddr, limit: durations.Duration)
+  or func(address: SocketAddr, limit: durations.Duration, time: Clock)
   export let is_stream = func -> bool
   export let exchange = func(query: messages.Message) -> Result<messages.Message>
   export override let to_string = func -> string
@@ -8714,13 +8750,13 @@ export const InvalidCode = "mesh.proxy_header_invalid"
 .Since("0.3.0") export let ShadowFilter = module (
 export const AllBasisPoints: int = 10000
 .[Final, NotThreadSafe] export let ShadowFilter = class<Req, Resp> implements SimpleFilter<Req, Resp> (
-  export let init = func(queue: channels.Sender<Req>, basis_points: int, source: Random)
+  export let init = func(queue: channels.Sender<Req>, basis_points: int, source: RandomSource)
   export let apply = func(request: Req, next: Service<Req, Resp>) -> Result<Resp>
   .NoDiscard export let mirrored = func -> int64
   .NoDiscard export let dropped = func -> int64
   export override let to_string = func -> string
 .[Final, NotThreadSafe] export let ConcurrentShadowFilter = class<Req, Resp> implements SimpleFilter<Req, Resp> (
-  export let init = func(target: func(Req) -> Result<Resp>, basis_points: int, source: Random)
+  export let init = func(target: func(Req) -> Result<Resp>, basis_points: int, source: RandomSource)
   export let apply = func(request: Req, next: Service<Req, Resp>) -> Result<Resp>
   .NoDiscard export let mirrored = func -> int64
   .NoDiscard export let shadow_failures = func -> int64
@@ -8733,8 +8769,8 @@ export const AllBasisPoints: int = 10000
   export override let hash_code = func -> uint32
   export override let to_string = func -> string
 .NoDiscard export let run_worker = func<Req, Resp>(queue: channels.Receiver<Req>, shadow: func(Req) -> Result<Resp>)
-.NoDiscard export let of_percent = func<Req, Resp>(queue: channels.Sender<Req>, percent: int, random: Random)
-.NoDiscard export let concurrent_percent = func<Req, Resp>(shadow: func(Req) -> Result<Resp>, percent: int, random: Random)
+.NoDiscard export let of_percent = func<Req, Resp>(queue: channels.Sender<Req>, percent: int, random: RandomSource)
+.NoDiscard export let concurrent_percent = func<Req, Resp>(shadow: func(Req) -> Result<Resp>, percent: int, random: RandomSource) -> ConcurrentShadowFilter<Req, Resp>
 ```
 
 ## `Std.Net.Mesh.TraceContext`
@@ -8750,7 +8786,7 @@ export const BaggageHeader = "baggage"
   export last baggage: baggages.Baggage
   export let init = func(trace_parent: Optional<parents.TraceParent>, trace_state: states.TraceState, items: baggages.Baggage)
   .NoDiscard export let has_parent = func -> bool
-  .NoDiscard export let next_hop = func(random: Random, sample_new: bool) -> TraceContext
+  .NoDiscard export let next_hop = func(random: RandomSource, sample_new: bool) -> TraceContext
   export override let equals = func(other: class) -> bool
   export override let hash_code = func -> uint32
   export override let to_string = func -> string
@@ -8786,8 +8822,8 @@ export const ParentIdBytes: int = 8
   export override let hash_code = func -> uint32
   export override let to_string = func -> string
 .NoDiscard export let parse = func(text: string) -> Result<TraceParent>
-.NoDiscard export let random_id = func(random: Random, count: int) -> uint8[list]
-.NoDiscard export let start = func(random: Random, sample: bool) -> TraceParent
+.NoDiscard export let random_id = func(random: RandomSource, count: int) -> uint8[list]
+.NoDiscard export let start = func(random: RandomSource, sample: bool) -> TraceParent
 ```
 
 ## `Std.Net.Mesh.TracePropagationFilter`
@@ -8795,13 +8831,13 @@ export const ParentIdBytes: int = 8
 ```text
 .Since("0.3.0") export let TracePropagationFilter = module (
 .[Final, NotThreadSafe] export let TracePropagationFilter = class<Req, Resp> implements SimpleFilter<Req, Resp> (
-  export let init = func(reader: func(Req, string) -> Optional<string>, writer: func(Req, string, string) -> Req, source: Random, sample: bool)
+  export let init = func(reader: func(Req, string) -> Optional<string>, writer: func(Req, string, string) -> Req, source: RandomSource, sample: bool)
   export let apply = func(request: Req, next: Service<Req, Resp>) -> Result<Resp>
   .NoDiscard export let last_sent = func -> contexts.TraceContext
   .NoDiscard export let continued = func -> int64
   .NoDiscard export let started = func -> int64
   export override let to_string = func -> string
-.NoDiscard export let of = func<Req, Resp>(get_header: func(Req, string) -> Optional<string>, with_header: func(Req, string, string) -> Req, random: Random, sample_new: bool)
+.NoDiscard export let of = func<Req, Resp>(get_header: func(Req, string) -> Optional<string>, with_header: func(Req, string, string) -> Req, random: RandomSource, sample_new: bool)
 ```
 
 ## `Std.Net.Mesh.TraceState`
@@ -8985,6 +9021,7 @@ export let CongestionAlgorithm = enum (NewReno, Cubic, Ledbat, Bbr3)
   export override let to_string = func -> string
 .NoDiscard export let create = func(tls_config: tls.TlsConfig, max_bidirectional_streams: int64, max_unidirectional_streams: int64, max_datagram_frame_size: uint64, idle_timeout: Duration, max_datagram_size: int64, congestion: CongestionAlgorithm, early_data: bool) -> Result<QuicConfig>
   or func(tls_config: tls.TlsConfig, max_bidirectional_streams: int64, max_unidirectional_streams: int64, max_datagram_frame_size: uint64, idle_timeout: Duration, max_datagram_size: int64, congestion: CongestionAlgorithm, early_data: bool, read_timeout: Duration) -> Result<QuicConfig>
+export let stack_limits = func(tls_config: tls.TlsConfig, max_bidirectional_streams: int64, max_unidirectional_streams: int64, max_datagram_frame_size: uint64, congestion: CongestionAlgorithm, early_data: bool) -> Result<Unit>
 ```
 
 ## `Std.Net.Quic.QuicConnection`
@@ -9408,9 +9445,9 @@ export const ProtocolToken: string = "websocket"
 .NoDiscard export let validate_request = func(headers: handshake.Header[list]) -> Result<handshake.ClientOffer>
 .NoDiscard export let response_headers = func(protocol: Optional<string>, extensions: string) -> handshake.Header[list]
 .NoDiscard export let validate_response = func(offered_protocols: string[list], offered_extensions: string, headers: handshake.Header[list]) -> Result<handshake.ServerAcceptance>
-.[NoDiscard, Since("0.3.1")] export let connect_http2 = func(secure: bool, authority: string, path: string, protocols: string[list], random: Random, options: ws.WebSocketOptions) -> Result<ws.WebSocket>
-.[NoDiscard, Since("0.3.1")] export let connect_http2_on = func(client: h2.H2Client, path: string, protocols: string[list], random: Random, options: ws.WebSocketOptions) -> Result<ws.WebSocket>
-.NoDiscard export let connect_http3 = func(authority: string, path: string, protocols: string[list], random: Random, options: ws.WebSocketOptions) -> Result<ws.WebSocket>
+.[NoDiscard, Since("0.3.1")] export let connect_http2 = func(secure: bool, authority: string, path: string, protocols: string[list], random: RandomSource, options: ws.WebSocketOptions) -> Result<ws.WebSocket>
+.[NoDiscard, Since("0.3.1")] export let connect_http2_on = func(client: h2.H2Client, path: string, protocols: string[list], random: RandomSource, options: ws.WebSocketOptions) -> Result<ws.WebSocket>
+.NoDiscard export let connect_http3 = func(authority: string, path: string, protocols: string[list], random: RandomSource, options: ws.WebSocketOptions) -> Result<ws.WebSocket>
 ```
 
 ## `Std.Net.Realtime.Ws.Extensions`
@@ -9464,7 +9501,7 @@ export let Role = enum (Client, Server)
   export override let to_string = func -> string
 .NoDiscard export let of = func(opcode: int, payload: uint8[list]) -> Frame
 .NoDiscard export let encode = func(frame: Frame, mask: Optional<uint8[list]>) -> Result<uint8[list]>
-.NoDiscard export let encode_as = func(role: Role, frame: Frame, random: Random) -> Result<uint8[list]>
+.NoDiscard export let encode_as = func(role: Role, frame: Frame, random: RandomSource) -> Result<uint8[list]>
 .[Final, NotThreadSafe] export let FrameDecoder = class (
   export let init = func(role: Role, max_size: int, rsv_bits: int)
   .NoDiscard export let buffered = func -> int
@@ -9529,9 +9566,9 @@ export const ErrorCode: string = "ws.handshake"
   export override let to_string = func -> string
 .[NoDiscard, Pure] export let sha1 = func(bytes: uint8[list]) -> uint8[list]
 .[NoDiscard, Pure] export let accept_key = func(key: string) -> string
-.NoDiscard export let generate_key = func(random: Random) -> string
+.NoDiscard export let generate_key = func(random: RandomSource) -> string
 .[NoDiscard, Pure] export let is_valid_key = func(key: string) -> bool
-.NoDiscard export let client_request = func(host: string, path: string, random: Random, protocols: string[list], extensions: string) -> ClientRequest
+.NoDiscard export let client_request = func(host: string, path: string, random: RandomSource, protocols: string[list], extensions: string) -> ClientRequest
 .NoDiscard export let header_value = func(headers: Header[list], name: string) -> Optional<string>
 .[NoDiscard, Pure] export let split_list = func(value: string) -> string[list]
 .[NoDiscard, Pure] export let list_contains = func(value: string, token: string) -> bool
@@ -9650,7 +9687,7 @@ export let ReadyState = enum (Open, Closing, Closed)
   export let peer_close: Optional<close_status.CloseReason> = Optional<close_status.CloseReason>.None { get }
   export let pongs: int = 0 { get }
   export last deflate: Optional<permessage.DeflateParams>
-  export let init = func(bytes: Transport<uint8[list], uint8[list]>, endpoint: frames.Role, masks: Random, limits: WebSocketOptions, agreed: Optional<string>, leftover: uint8[list])
+  export let init = func(bytes: Transport<uint8[list], uint8[list]>, endpoint: frames.Role, masks: RandomSource, limits: WebSocketOptions, agreed: Optional<string>, leftover: uint8[list])
   .NoDiscard export let receive = func -> Result<Optional<Message>>
   .NoDiscard export let send = func(data: Message) -> Result<Unit>
   .NoDiscard export let ping = func(payload: uint8[list]) -> Result<Unit>
@@ -9660,10 +9697,10 @@ export let ReadyState = enum (Open, Closing, Closed)
   export let supervise = func(supervisor_value: heartbeat.Heartbeat, source: Clock)
   .NoDiscard export let check_heartbeat = func -> Result<heartbeat.HeartbeatAction>
   export override let to_string = func -> string
-.NoDiscard export let over_upgraded = func(bytes: Transport<uint8[list], uint8[list]>, role: frames.Role, random: Random, options: WebSocketOptions, protocol: Optional<string>) -> WebSocket
-  or func(bytes: Transport<uint8[list], uint8[list]>, role: frames.Role, random: Random, options: WebSocketOptions, protocol: Optional<string>, deflate_params: Optional<permessage.DeflateParams>)
-.NoDiscard export let connect = func(bytes: Transport<uint8[list], uint8[list]>, request: handshake.ClientRequest, random: Random, options: WebSocketOptions) -> Result<WebSocket>
-.NoDiscard export let accept = func(bytes: Transport<uint8[list], uint8[list]>, supported: string[list], random: Random, options: WebSocketOptions) -> Result<WebSocket>
+.NoDiscard export let over_upgraded = func(bytes: Transport<uint8[list], uint8[list]>, role: frames.Role, random: RandomSource, options: WebSocketOptions, protocol: Optional<string>) -> WebSocket
+  or func(bytes: Transport<uint8[list], uint8[list]>, role: frames.Role, random: RandomSource, options: WebSocketOptions, protocol: Optional<string>, deflate_params: Optional<permessage.DeflateParams>)
+.NoDiscard export let connect = func(bytes: Transport<uint8[list], uint8[list]>, request: handshake.ClientRequest, random: RandomSource, options: WebSocketOptions) -> Result<WebSocket>
+.NoDiscard export let accept = func(bytes: Transport<uint8[list], uint8[list]>, supported: string[list], random: RandomSource, options: WebSocketOptions) -> Result<WebSocket>
 ```
 
 ## `Std.Net.Resilience.AdaptiveLimit`
@@ -9681,11 +9718,11 @@ export let AdaptiveLimit = interface (
 .Since("0.3.0") export let Backoff = module (
 export let Jitter = enum (None, Full, Equal)
 .[Final, NotThreadSafe] export let Backoff = class (
-  export let init = func(initial: durations.Duration, maximum: durations.Duration, spread: Jitter, source: randoms.Random)
+  export let init = func(initial: durations.Duration, maximum: durations.Duration, spread: Jitter, source: RandomSource)
   export let ceiling = func(attempt: int) -> durations.Duration
   export let delay = func(attempt: int) -> durations.Duration
   export override let to_string = func -> string
-.NoDiscard export let exponential = func(initial: durations.Duration, maximum: durations.Duration, jitter: Jitter, random: randoms.Random) -> Backoff
+.NoDiscard export let exponential = func(initial: durations.Duration, maximum: durations.Duration, jitter: Jitter, random: RandomSource) -> Backoff
 ```
 
 ## `Std.Net.Resilience.CircuitBreaker`
@@ -9837,7 +9874,7 @@ export let LoadBalancer = interface<Endpoint> (
 ```text
 .Since("0.3.0") export let PeakEwma = module (
 .[Final, NotThreadSafe] export let PeakEwma = class<Endpoint> implements balancers.LoadBalancer<Endpoint> (
-  export let init = func(targets: Endpoint[list], decay: durations.Duration, default_rtt: durations.Duration, source: randoms.Random, time: Clock)
+  export let init = func(targets: Endpoint[list], decay: durations.Duration, default_rtt: durations.Duration, source: RandomSource, time: Clock)
   export let pick = func -> Result<balancers.Selection<Endpoint>>
   export let report = func(selection: balancers.Selection<Endpoint>, latency: durations.Duration, success: bool)
   .NoDiscard export let cost = func(index: int) -> Result<float64>
@@ -9845,7 +9882,7 @@ export let LoadBalancer = interface<Endpoint> (
   export let size = func -> int
   export let pending = func(index: int) -> int
   export override let to_string = func -> string
-.NoDiscard export let of = func<Endpoint>(endpoints: Endpoint[list], tau: durations.Duration, default_rtt: durations.Duration, random: randoms.Random, clock: Clock) -> PeakEwma<Endpoint>
+.NoDiscard export let of = func<Endpoint>(endpoints: Endpoint[list], tau: durations.Duration, default_rtt: durations.Duration, random: RandomSource, clock: Clock) -> PeakEwma<Endpoint>
 ```
 
 ## `Std.Net.Resilience.PowerOfTwoChoices`
@@ -9853,13 +9890,13 @@ export let LoadBalancer = interface<Endpoint> (
 ```text
 .Since("0.3.0") export let PowerOfTwoChoices = module (
 .[Final, NotThreadSafe] export let PowerOfTwoChoices = class<Endpoint> implements balancers.LoadBalancer<Endpoint> (
-  export let init = func(targets: Endpoint[list], source: randoms.Random)
+  export let init = func(targets: Endpoint[list], source: RandomSource)
   export let pick = func -> Result<balancers.Selection<Endpoint>>
   export let report = func(selection: balancers.Selection<Endpoint>, latency: durations.Duration, success: bool)
   export let size = func -> int
   export let pending = func(index: int) -> int
   export override let to_string = func -> string
-.NoDiscard export let of = func<Endpoint>(endpoints: Endpoint[list], random: randoms.Random) -> PowerOfTwoChoices<Endpoint>
+.NoDiscard export let of = func<Endpoint>(endpoints: Endpoint[list], random: RandomSource) -> PowerOfTwoChoices<Endpoint>
 ```
 
 ## `Std.Net.Resilience.RateLimitFilter`
@@ -11098,11 +11135,11 @@ export const MaxRecord: int = 65536
 export let ChallengeType = enum (Http01, Dns01, TlsAlpn01)
 export const AcmeTlsAlpn: string = "acme-tls/1"
 .Pure export let type_name = func(challenge: ChallengeType) -> string
-.NoDiscard export let rsa_thumbprint = func(modulus: string, exponent: string) -> string
-.NoDiscard export let ec_thumbprint = func(curve: string, x: string, y: string) -> string
+.NoDiscard export let rsa_thumbprint = func(modulus: string, exponent: string) -> Result<string>
+.NoDiscard export let ec_thumbprint = func(curve: string, x: string, y: string) -> Result<string>
 .NoDiscard export let key_authorization = func(token: string, thumbprint: string) -> Result<string>
 .NoDiscard export let http01_path = func(token: string) -> Result<string>
-.Pure export let dns01_record_name = func(domain: string) -> string
+.NoDiscard export let dns01_record_name = func(domain: string) -> Result<string>
 .NoDiscard export let dns01_txt_value = func(key_authorization: string) -> string
 .NoDiscard export let tls_alpn01_extension_value = func(key_authorization: string) -> uint8[list]
 .[Final, Since("0.3.1")] export let HttpsTransport = class implements http.Transport (
@@ -11113,6 +11150,18 @@ export const AcmeTlsAlpn: string = "acme-tls/1"
   export last public_jwk: string
   export last sign: func(uint8[list]) -> Result<uint8[list]>
   export let init = func(alg: string, jwk: string, sign_input: func(uint8[list]) -> Result<uint8[list]>)
+.[Final, NotThreadSafe] let OrderState = class (
+  export last url: string
+  export last names: string[list]
+  export last authorizations: string[list]
+  export let challenge_urls: string[list] = new
+  export let tokens: string[list] = new
+  export let request_key: uint8[list] = new
+  export let init = func(location: string, requested: string[list], authorization_urls: string[list])
+.[Final, NotThreadSafe] let AccountKey = class (
+  export last members: (string, json.JsonValue)[list]
+  export last signature_length: int
+  export let init = func(fields: (string, json.JsonValue)[list], length: int)
 .[Final, NotThreadSafe] export let AcmeClient = class (
   export last directory_url: string
   export last account_thumbprint: string
@@ -11121,9 +11170,10 @@ export const AcmeTlsAlpn: string = "acme-tls/1"
   .NoDiscard export let register_account = func(contacts: string[list], terms_agreed: bool) -> Result<string>
   .NoDiscard export let new_order = func(domains: string[list]) -> Result<string>
   .[NoDiscard, Since("0.3.1")] export let fetch_resource = func(url: string) -> Result<string>
+  .[NoDiscard, Since("0.3.1")] export let fetch_authorization = func(authorization_url: string) -> Result<string>
   .NoDiscard export let respond_to_challenge = func(challenge_url: string) -> Result<string>
   .NoDiscard export let finalize = func(order_url: string, csr_der: uint8[list]) -> Result<string>
-  .NoDiscard export let download_certificate = func(certificate_url: string) -> Result<string>
+  .NoDiscard export let download_certificate = func(order_url: string) -> Result<string>
   export override let to_string = func -> string
 ```
 
@@ -11325,7 +11375,7 @@ export let Process = module (
 
 ```text
 .Since("0.1.0") export let Random = module (
-.[Final, NotThreadSafe] export let Random = class (
+.[Final, NotThreadSafe] export let Random = class implements RandomSource (
   export let init = func(seal: Seal, a: uint64, b: uint64, c: uint64, d: uint64)
   export let next_uint64 = func -> uint64
   export let next_uint32 = func -> uint32
@@ -11342,6 +11392,32 @@ export let Process = module (
 .NoDiscard export let from_entropy = func -> Result<Random>
 ```
 
+## `Std.Random.RandomSource`
+
+```text
+.Since("0.3.1") export let RandomSource = module (
+.Since("0.3.1") export let RandomSource = interface (
+  let next_uint64 = func -> uint64
+  let next_int_below = func(bound: int) -> int
+  let next_float64 = func -> float64
+  let fill_bytes = func(count: int) -> uint8[list]
+```
+
+## `Std.Random.SecureRandom`
+
+```text
+.Since("0.3.1") export let SecureRandom = module (
+.[Final, NotThreadSafe, Since("0.3.1")] export let SecureRandom = class implements RandomSource (
+  export let init = func(seal: Seal, source: drbgs.ChaCha20Drbg)
+  export let next_uint64 = func -> uint64
+  export let next_uint32 = func -> uint32
+  export let next_int_below = func(bound: int) -> int
+  export let next_float64 = func -> float64
+  export let fill_bytes = func(count: int) -> uint8[list]
+  export override let to_string = func -> string
+.[NoDiscard, Since("0.3.1")] export let create = func -> Result<SecureRandom>
+```
+
 ## `Std.Random.Uuid`
 
 ```text
@@ -11353,7 +11429,7 @@ export let Process = module (
   export override let equals = func(other: class) -> bool
   .Pure export override let hash_code = func -> uint32
   .Pure export override let to_string = func -> string
-.ThreadSafe export let random = func(source: Random) -> Uuid
+.ThreadSafe export let random = func(source: RandomSource) -> Uuid
 .[NoDiscard, Pure, ThreadSafe] export let parse = func(text: string) -> Result<Uuid>
 ```
 

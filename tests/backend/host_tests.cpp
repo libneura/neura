@@ -2449,7 +2449,7 @@ NEURA_TEST(host, application_services_refuse_text_that_is_not_utf8) {
         return request;
     };
     std::vector<std::pair<std::string, nvm::ServerRequest>> cases;
-    for (const std::string bad : {std::string("caf\xc3\xa9\xff"), std::string("\xc0\xaf"), std::string("\xed\xa0\x80"),
+    for (const std::string& bad : {std::string("caf\xc3\xa9\xff"), std::string("\xc0\xaf"), std::string("\xed\xa0\x80"),
                                   std::string("\xf4\x90\x80\x80"), std::string("\xe2\x82")}) {
         auto value = base();
         value.headers.push_back({"x-a", bad});

@@ -346,10 +346,10 @@ void print_nodes(std::ostream& output, const IrProgram& program, const std::vect
         }
         output << " : ";
         print_type(output, node.type);
-        // A one-word C? read from a declaration that had it, a call that
-        // returns it, or the absent value itself.
-        const bool reads = node.op == IrOp::Load || node.op == IrOp::Reference || node.op == IrOp::Call ||
-                           node.op == IrOp::VirtualCall;
+        // A one-word C? read from a declaration or field that had it, a call
+        // that returns it, or the absent value itself.
+        const bool reads = node.op == IrOp::Load || node.op == IrOp::Field || node.op == IrOp::Reference ||
+                           node.op == IrOp::Call || node.op == IrOp::VirtualCall;
         if ((node.op == IrOp::Nil && node.type.kind == TypeKind::Object) || (reads && one_word_optional(program, node.symbol) &&
                                      node.type == program.symbols[node.symbol].type))
             output << '?';

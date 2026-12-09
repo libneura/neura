@@ -27,7 +27,9 @@ import * from Std.Core.Optional;
 export let Shelf = module (
     export let Box = class (
         export last name: string;
+        export let link: Box? = nil;
         export let init = func(name: string) => set;
+        export let linked = func -> Box? => link;
         export override let to_string = func -> string => "box " + name;
     );
     export let find = func(name: string) -> Box? {
@@ -122,6 +124,7 @@ class OptionalLayoutTests(unittest.TestCase):
             self.assertRegex(specialized.stdout, r'function "nested" : Optional<Optional<Box>>#\d+ ')
             self.assertRegex(specialized.stdout, r'class "Box" : Box#\d+ ')
             self.assertRegex(specialized.stdout, r'\n *nil : Box#\d+\? at ')
+            self.assertRegex(specialized.stdout, r'\n *field %\d+ : Box#\d+\? at ')
 
 if __name__ == '__main__':
     sys.argv = sys.argv[:1]

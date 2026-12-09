@@ -9,7 +9,7 @@
 /// shorter last one, and with GRO it hands back datagrams of one segment size joined end to end, which `split`
 /// takes apart the same way. The NVM copies host values at the boundary, so "zero-copy" here means the kernel
 /// side only; no runtime guarantee about the Neura heap is implied.
-/// @see [Std.Net.Socket.Offload](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Socket-Offload)
+/// @see [Std.Net.Socket.Offload](https://github.com/libneura/neura/wiki/Stdlib-Net-Socket-Offload)
 .Since("0.3.0")
 export let Offload = module (
     /// @brief The largest UDP payload over IPv4: 65,535 bytes minus the 8-byte UDP and 20-byte IPv4 headers.

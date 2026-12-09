@@ -2,7 +2,7 @@
 
 [Standard library index](Stdlib) · [Standard library specification](Stdlib-Design) · [Language status](Status)
 
-Import this module as `Std.Fs.File`. Its [source](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/file.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
+Import this module as `Std.Fs.File`. Its [source](https://github.com/libneura/neura/blob/main/stdlib/std/fs/file.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
 
 ## API and shared contracts
 
@@ -17,27 +17,27 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **File** · [`export let OpenMode = enum (Read, Write, Append, ReadWrite, CreateNew)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/file.nra#L18)
+- **File** · [`export let OpenMode = enum (Read, Write, Append, ReadWrite, CreateNew)`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/file.nra#L18)
   Read: must exist. Write: create or truncate. Append: create, and write at the end. ReadWrite: must exist. CreateNew: read and write a new file; fails with AlreadyExists.
-- **File** · [`export let SeekOrigin = enum (Start, Current, End)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/file.nra#L20)
+- **File** · [`export let SeekOrigin = enum (Start, Current, End)`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/file.nra#L20)
   Selects the start, current position, or end as the reference point for seeking.
-- **File** · [`export let File = class implements Closeable`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/file.nra#L44)
+- **File** · [`export let File = class implements Closeable`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/file.nra#L44)
   An unbuffered host file with an explicit, idempotent close operation. Made by `open` of this module; its constructor is internal. Tagged `.Final`, `.NoDiscard(reason: "an open file must be closed")`, `.NotThreadSafe`.
-- **File.File** · [`export let read = func(max: int) -> result.Result<uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/file.nra#L59)
+- **File.File** · [`export let read = func(max: int) -> result.Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/file.nra#L59)
   Up to `max` bytes from the current position; an empty list at the end of the file. A maximum below 1 traps. Tagged `.NoDiscard`.
-- **File.File** · [`export let write = func(data: uint8[list]) -> result.Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/file.nra#L70)
+- **File.File** · [`export let write = func(data: uint8[list]) -> result.Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/file.nra#L70)
   Writes every byte, repeating partial host writes. Tagged `.NoDiscard`.
-- **File.File** · [`export let seek = func(offset: int64, origin: SeekOrigin) -> result.Result<int64>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/file.nra#L94)
+- **File.File** · [`export let seek = func(offset: int64, origin: SeekOrigin) -> result.Result<int64>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/file.nra#L94)
   Moves the position and returns it, counted from the start. Tagged `.NoDiscard`.
-- **File.File** · [`export let size = func -> result.Result<int64>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/file.nra#L104)
+- **File.File** · [`export let size = func -> result.Result<int64>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/file.nra#L104)
   The file's size in bytes. The position is unchanged. Tagged `.NoDiscard`.
-- **File.File** · [`export let close = func -> result.Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/file.nra#L131)
+- **File.File** · [`export let close = func -> result.Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/file.nra#L131)
   Releases the file. Closing again does nothing and returns Ok; the file is closed even when the host reports an error.
-- **File.File** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/file.nra#L141)
+- **File.File** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/file.nra#L141)
   Names the file with its path and whether it is open.
-- **File** · [`export let open = func(path: Path, mode: OpenMode) -> result.Result<File>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/file.nra#L146)
+- **File** · [`export let open = func(path: Path, mode: OpenMode) -> result.Result<File>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/file.nra#L146)
   Opens the normalized path using the selected mode and returns an owned file. Tagged `.NoDiscard`.
-- **File** · [`export let with_open = func<T>(path: Path, mode: OpenMode, body: func(File) -> result.Result<T>) -> result.Result<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/fs/file.nra#L162)
+- **File** · [`export let with_open = func<T>(path: Path, mode: OpenMode, body: func(File) -> result.Result<T>) -> result.Result<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/file.nra#L162)
   Opens the file, runs `body` with it in a scope this helper owns, and closes it exactly once on every ordinary completion (Concurrency.md section 7, "Resources"). If the open fails, returns that error and does not call the body. Otherwise returns the body's result, with two exceptions for a failed close: a body Err becomes a Context error whose cause is the body's error and whose message carries the close error's message, and a body Ok becomes the close error (Std.Io.Closeable.release does the combining). The file is closed even if the body closed it already, which reports no error. A trap in the body ends the run without cleanup, and the runner then closes the files the run left open. Needs the fs capability. Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 
@@ -57,7 +57,7 @@ The following sections are taken from the [standard library specification](Stdli
   - A file is closed even when the body closed it already, which reports no error. `with_connection` connects without a time limit.
   - A trap in the body ends the run without cleanup; the runner then closes what the run left open.
 - **`Closeable.release<T>(resource: Closeable, outcome: Result<T>) → Result<T>`** is the closing rule on its own: it closes the resource and combines the result with the outcome of the work, as `with_open` does. A program that owns another kind of closeable resource calls it exactly once, after the work, on every ordinary completion.
-- A [`using`](CoreLanguage#using) block applies the same rule to the value a `return` carries out of it, for a close that has already run ([design](https://github.com/Kayyo321/neura/blob/main/docs/design/Lifetime030.md), implemented, proposed). The rule is held by `close_outcome` in an internal module, `std/io/internal/close-outcome.nra`, which only a program that writes `using` loads, so that the programs that do not keep their images.
+- A [`using`](CoreLanguage#using) block applies the same rule to the value a `return` carries out of it, for a close that has already run ([design](https://github.com/libneura/neura/blob/main/docs/design/Lifetime030.md), implemented, proposed). The rule is held by `close_outcome` in an internal module, `std/io/internal/close-outcome.nra`, which only a program that writes `using` loads, so that the programs that do not keep their images.
 - Where a wrapper owns a closeable resource, it can use the `Closeable` interface. A wrapper over a bare function value does not own or close the function's receiver.
 - **Frame slots keep storage alive.** A reference in a local stays reachable until the local is overwritten or the function returns ([NVM](NVM#garbage-collection)). The rule for library code: an operation that replaces a large structure (a hash rebuild, a sort buffer, a deque rebalance) does the work in a helper function and returns the new structure, so the old one's last frame reference dies when the helper returns and not when the caller's loop ends.
 

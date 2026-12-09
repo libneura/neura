@@ -296,7 +296,7 @@ def exports(path, module):
 
 def render(path, module):
     source = path.relative_to(ROOT).as_posix()
-    url = f"https://github.com/Kayyo321/neura/blob/main/{source}"
+    url = f"https://github.com/libneura/neura/blob/main/{source}"
     output = [
         BEGIN,
         "The following public declarations are taken from the module source; each links to its definition. "

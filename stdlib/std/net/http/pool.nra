@@ -22,7 +22,7 @@ import Std.Text.Strings as strings;
 /// cap; a `Retry-After` (RFC 9110 section 10.2.3, delay-seconds or an HTTP-date) replaces the computed wait,
 /// and one longer than the cap stops the retries. `PooledClient` applies both around a transport, sleeping on an
 /// injected clock. The network part rides on `Std.Net.Http.Client`'s transport, which needs `neura.http.fetch`.
-/// @see [Std.Net.Http.Pool](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Http-Pool)
+/// @see [Std.Net.Http.Pool](https://github.com/libneura/neura/wiki/Stdlib-Net-Http-Pool)
 .Since("0.3.0")
 export let Pool = module (
     /// @brief What to do after an attempt: stop with its outcome, or wait and try again.

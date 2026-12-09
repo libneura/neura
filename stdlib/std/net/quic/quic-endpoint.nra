@@ -20,7 +20,7 @@ import * from Std.Core.Unit;
 /// every client as transport parameters. One `accept` may be pending at a time; a second fails at
 /// once with `quic.busy`. Closing the endpoint closes the connections it accepted, since they share its port;
 /// afterwards their operations fail with `IoErrorKind.Closed`.
-/// @see [Std.Net.Quic.QuicEndpoint](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Quic-QuicEndpoint)
+/// @see [Std.Net.Quic.QuicEndpoint](https://github.com/libneura/neura/wiki/Stdlib-Net-Quic-QuicEndpoint)
 .Since("0.3.0")
 export let QuicEndpoint = module (
     /// @brief A listening QUIC endpoint.

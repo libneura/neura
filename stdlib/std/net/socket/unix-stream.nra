@@ -20,7 +20,7 @@ import * from Std.Core.Unit;
 /// dialed and an accepted socket's local address is its listener's; the other address needs a host service and
 /// traps (a client's local address is usually unnamed). On Windows, whose `AF_UNIX` serves streams, a Unix-domain
 /// stream is named by a path; an abstract name fails with Unsupported there, as on every system but Linux.
-/// @see [Std.Net.Socket.UnixStream](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Socket-UnixStream)
+/// @see [Std.Net.Socket.UnixStream](https://github.com/libneura/neura/wiki/Stdlib-Net-Socket-UnixStream)
 .Since("0.3.0")
 export let UnixStream = module (
     /// @brief One connected Unix-domain stream.

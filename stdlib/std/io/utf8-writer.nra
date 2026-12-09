@@ -3,7 +3,7 @@ import * from Std.Core.Result;
 import * from Std.Core.Unit;
 
 /// @brief Writes UTF-8 text to a byte sink (Stdlib.md section 11.1). The bound write method is a text sink.
-/// @see [Std.Io.Utf8Writer](https://github.com/Kayyo321/neura/wiki/Stdlib-Io-Utf8Writer)
+/// @see [Std.Io.Utf8Writer](https://github.com/libneura/neura/wiki/Stdlib-Io-Utf8Writer)
 .Since("0.1.0")
 export let Utf8Writer = module (
     /// @brief Adapts a byte sink to receive UTF-8 text.

@@ -26,7 +26,7 @@ import * from Std.Core.Unit;
 /// without; the host bounds it, and the library reads no clock for it.
 /// Name resolution in `connect` still blocks every task for its duration. Without tasks each operation waits
 /// as before.
-/// @see [Std.Net.TcpStream](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-TcpStream)
+/// @see [Std.Net.TcpStream](https://github.com/libneura/neura/wiki/Stdlib-Net-TcpStream)
 .Since("0.1.0")
 export let TcpStream = module (
     /// @brief Represents a host success with an identifier or position, or an unsigned host error code.

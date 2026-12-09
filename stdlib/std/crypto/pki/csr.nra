@@ -25,7 +25,7 @@ import Std.Crypto.Pki.DerWriter as writer;
 /// The extensionRequest attribute (PKCS #9, RFC 2985) is read into `extensions`, and challengePassword into
 /// `challenge_password`; every attribute also stays in `attributes`. Call `verify_signature` to check
 /// a parsed request against its own public key.
-/// @see [Std.Crypto.Pki.Csr](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pki-Csr)
+/// @see [Std.Crypto.Pki.Csr](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Pki-Csr)
 .Since("0.3.0")
 export let Csr = module (
     /// @brief One Attribute: a type and the DER of each of its values.
@@ -94,7 +94,7 @@ export let Csr = module (
         /// @brief Checks the request's signature under its public key, with the signed part, the key, the
         /// algorithm and the signature read again from `der_bytes`; an encoding that does not parse is Invalid. A
         /// supplied verifier overrides the library's AlgorithmVerifier.
-        /// @see [Std.Crypto.Pki.Csr](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pki-Csr)
+        /// @see [Std.Crypto.Pki.Csr](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Pki-Csr)
         .[NoDiscard, Since("0.3.0")]
         export let verify_signature = func -> SignatureCheck {
             return verify_signature(new algorithm_verifier.AlgorithmVerifier());
@@ -212,7 +212,7 @@ export let Csr = module (
         parse(pem.decode(text, "CERTIFICATE REQUEST")?);
 
     /// @brief Checks the request's signature under its public key using the library verifier or a supplied verifier.
-    /// @see [Std.Crypto.Pki.Csr](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pki-Csr)
+    /// @see [Std.Crypto.Pki.Csr](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Pki-Csr)
     .[NoDiscard, Since("0.3.0")]
     export let verify_signature = func(request: CertificationRequest) -> SignatureCheck {
         return request.verify_signature();

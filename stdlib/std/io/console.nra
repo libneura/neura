@@ -20,7 +20,7 @@ import * from Std.Core.Variadic;
 /// task's scope while it waits makes `read_line` and the input source fail with an Io error of kind Cancelled,
 /// unless input arrived first. A cancelled read consumed no input, and `read_line` keeps the partial line it had
 /// for the next call. Input that is not a descriptor (a fixed string in a test runner) completes at once.
-/// @see [Std.Io.Console](https://github.com/Kayyo321/neura/wiki/Stdlib-Io-Console)
+/// @see [Std.Io.Console](https://github.com/libneura/neura/wiki/Stdlib-Io-Console)
 .Since("0.1.0")
 export let Console = module (
     /// @brief The host outcome for a line write.

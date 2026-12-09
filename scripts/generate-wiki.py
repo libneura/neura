@@ -31,7 +31,7 @@ import sys
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-REPOSITORY = "Kayyo321/neura"
+REPOSITORY = "libneura/neura"
 DEFAULT_BRANCH = "main"
 
 # docs path (relative to the repository root) -> wiki page name.
@@ -144,9 +144,9 @@ MODULE_PAGE = re.compile(r"^Stdlib-[A-Z][A-Za-z0-9]*(?:-[A-Z][A-Za-z0-9]*){0,4}$
 # The generated-file comment, and the header under each title.
 COMMENT = "<!-- Generated from {path} by scripts/generate-wiki.py. Edit that file, not this one. -->"
 NAVIGATION = (
-    "[Wiki home](https://github.com/Kayyo321/neura/wiki) · "
-    "[Language overview](https://github.com/Kayyo321/neura/wiki/Overview) · "
-    "[Feature status and open decisions](https://github.com/Kayyo321/neura/wiki/Status)"
+    "[Wiki home](https://github.com/libneura/neura/wiki) · "
+    "[Language overview](https://github.com/libneura/neura/wiki/Overview) · "
+    "[Feature status and open decisions](https://github.com/libneura/neura/wiki/Status)"
 )
 
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")

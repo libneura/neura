@@ -10,7 +10,7 @@ import Std.Internal.Kernels.Hash as hash_kernels;
 /// The language has no expression for a method's own receiver, so a builder returns itself through a link that
 /// its factory fills in. Builders are made with the module function `create`; the constructor takes a token
 /// that only this module can name.
-/// @see [Std.Core.StringBuilder](https://github.com/Kayyo321/neura/wiki/Stdlib-Core-StringBuilder)
+/// @see [Std.Core.StringBuilder](https://github.com/libneura/neura/wiki/Stdlib-Core-StringBuilder)
 .Since("0.1.0")
 export let StringBuilder = module (
     /// @brief Restricts construction to the module's factories.

@@ -8,7 +8,7 @@ import Std.Crypto.Internal.Words as words;
 ///
 /// The `info` argument of `expand` carries the domain-separation label: give each use of a key its own
 /// label, such as the UTF-8 bytes of "myapp v1 file key", so that keys for different purposes never coincide.
-/// @see [Std.Crypto.Kdf.Hkdf](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Kdf-Hkdf)
+/// @see [Std.Crypto.Kdf.Hkdf](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Kdf-Hkdf)
 .Since("0.3.0")
 export let Hkdf = module (
     /// @brief The pseudorandom key HMAC-H(salt, input key material). An empty salt stands for H's output length

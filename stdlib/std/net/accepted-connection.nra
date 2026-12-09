@@ -27,7 +27,7 @@ import * from Std.Core.Unit;
 /// and leaves the memory model of section 5.4 unchanged. A handle is not for a parallel map item: a worker
 /// cannot make the host request that adopts it, so a parallel item can hold the handle but never adopt it
 /// (E0601). Needs the net capability.
-/// @see [Std.Net.AcceptedConnection](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-AcceptedConnection)
+/// @see [Std.Net.AcceptedConnection](https://github.com/libneura/neura/wiki/Stdlib-Net-AcceptedConnection)
 .Since("0.3.1")
 export let AcceptedConnection = module (
     /// @brief The stream a connection becomes: TCP for `TcpStream.adopt`, TLS for `TlsStream.adopt`.

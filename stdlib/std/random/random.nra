@@ -9,7 +9,7 @@ import Std.Core.UInt64 as uint64s;
 ///
 /// Every wrapping operation follows the uint64 recipes of section 7.2. The same seed gives the same results
 /// from every member on every runtime. Not suitable for secrets.
-/// @see [Std.Random.Random](https://github.com/Kayyo321/neura/wiki/Stdlib-Random-Random)
+/// @see [Std.Random.Random](https://github.com/libneura/neura/wiki/Stdlib-Random-Random)
 .Since("0.1.0")
 export let Random = module (
     /// @brief Restricts construction to factories that initialize the generator state.

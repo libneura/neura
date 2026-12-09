@@ -1,6 +1,6 @@
 # Concurrency: tasks, channels, and select
 
-Neura has structured concurrency with no `async`/`await`. A call runs as a *task* with `spawn`, every task belongs to a `scope` that waits for it, and tasks share no mutable state except through channels, a few handle types, monitors (classes whose methods are `synchronized`), and `#Immutable` objects. The compiler enforces the isolation. Specification: [Concurrency](https://github.com/Kayyo321/neura/blob/main/docs/lang/Concurrency.md).
+Neura has structured concurrency with no `async`/`await`. A call runs as a *task* with `spawn`, every task belongs to a `scope` that waits for it, and tasks share no mutable state except through channels, a few handle types, monitors (classes whose methods are `synchronized`), and `#Immutable` objects. The compiler enforces the isolation. Specification: [Concurrency](https://github.com/libneura/neura/blob/main/docs/lang/Concurrency.md).
 
 ## Contents
 

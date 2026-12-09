@@ -73,12 +73,12 @@ A maintainer checks the candidate on real machines before the final release and 
 On Windows with WSL 2 (Ubuntu 24.04), on a Mac, and on any Linux machine that is not a GitHub runner, install the candidate with the one-line command from its release notes, or by hand (on a Mac, use the `apple-darwin` archive for its processor and `shasum -a 256 --check` in place of `sha256sum`):
 
 ```sh
-curl -LO https://github.com/Kayyo321/neura/releases/download/v0.3.0-rc.1/neura-sdk-0.3.0-rc.1-x86_64-linux-gnu.tar.gz
-curl -LO https://github.com/Kayyo321/neura/releases/download/v0.3.0-rc.1/SHA256SUMS
+curl -LO https://github.com/libneura/neura/releases/download/v0.3.1-rc.1/neura-sdk-0.3.1-rc.1-x86_64-linux-gnu.tar.gz
+curl -LO https://github.com/libneura/neura/releases/download/v0.3.1-rc.1/SHA256SUMS
 sha256sum --check --ignore-missing SHA256SUMS
-gh attestation verify neura-sdk-0.3.0-rc.1-x86_64-linux-gnu.tar.gz --repo Kayyo321/neura
-tar -xzf neura-sdk-0.3.0-rc.1-x86_64-linux-gnu.tar.gz
-(cd neura-sdk-0.3.0-rc.1-x86_64-linux-gnu && sh install.sh)
+gh attestation verify neura-sdk-0.3.1-rc.1-x86_64-linux-gnu.tar.gz --repo libneura/neura
+tar -xzf neura-sdk-0.3.1-rc.1-x86_64-linux-gnu.tar.gz
+(cd neura-sdk-0.3.1-rc.1-x86_64-linux-gnu && sh install.sh)
 neura --version
 neura doctor
 ```
@@ -99,7 +99,7 @@ Manual verification also covers the update notice in a terminal and the interact
 
 ### Native Windows
 
-On x86-64 Windows 10 (version 2004 or later) and Windows 11, use a fresh install root on NTFS. Download the candidate's Windows archive and `SHA256SUMS`. Compare `Get-FileHash -Algorithm SHA256 <archive>` with the published digest and run `gh attestation verify <archive> --repo Kayyo321/neura`. Install using the [PowerShell command for that candidate](Install.md#windows-installation), then open a new PowerShell and run:
+On x86-64 Windows 10 (version 2004 or later) and Windows 11, use a fresh install root on NTFS. Download the candidate's Windows archive and `SHA256SUMS`. Compare `Get-FileHash -Algorithm SHA256 <archive>` with the published digest and run `gh attestation verify <archive> --repo libneura/neura`. Install using the [PowerShell command for that candidate](Install.md#windows-installation), then open a new PowerShell and run:
 
 ```powershell
 neura --version
@@ -129,9 +129,9 @@ Publish the final version only when all of these hold. Otherwise fix the problem
 4. Verify the published release from a clean machine:
 
    ```sh
-   gh release download v<VERSION> --repo Kayyo321/neura --dir check
+   gh release download v<VERSION> --repo libneura/neura --dir check
    (cd check && sha256sum --check SHA256SUMS)
-   gh attestation verify check/neura-sdk-<VERSION>-x86_64-linux-gnu.tar.gz --repo Kayyo321/neura
+   gh attestation verify check/neura-sdk-<VERSION>-x86_64-linux-gnu.tar.gz --repo libneura/neura
    ```
 
    Then run the [one-line install command](Install.md#install-with-one-command) in a new home directory and check `neura --version`. The workflow cannot do this for a final version, which is a draft until this step.

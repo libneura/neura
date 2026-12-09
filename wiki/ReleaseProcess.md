@@ -1,9 +1,9 @@
 <!-- Generated from docs/ReleaseProcess.md by scripts/generate-wiki.py. Edit that file, not this one. -->
 # Release process
 
-[Wiki home](https://github.com/Kayyo321/neura/wiki) · [Language overview](https://github.com/Kayyo321/neura/wiki/Overview) · [Feature status and open decisions](https://github.com/Kayyo321/neura/wiki/Status)
+[Wiki home](https://github.com/libneura/neura/wiki) · [Language overview](https://github.com/libneura/neura/wiki/Overview) · [Feature status and open decisions](https://github.com/libneura/neura/wiki/Status)
 
-This page is the procedure for publishing a Neura release. [GOVERNANCE.md](https://github.com/Kayyo321/neura/blob/main/GOVERNANCE.md#releases) states who may release, the [release checklist](Release) maps each feature to its tests, and [Install and update](Install) describes what a user receives.
+This page is the procedure for publishing a Neura release. [GOVERNANCE.md](https://github.com/libneura/neura/blob/main/GOVERNANCE.md#releases) states who may release, the [release checklist](Release) maps each feature to its tests, and [Install and update](Install) describes what a user receives.
 
 ## Versions and tags
 
@@ -18,15 +18,15 @@ A `v*` tag cannot be moved or deleted ([repository settings](RepositorySettings)
 
 ## What the release workflow checks
 
-[`release.yml`](https://github.com/Kayyo321/neura/blob/main/.github/workflows/release.yml) runs for every `v*` tag. Each job must succeed before the next starts.
+[`release.yml`](https://github.com/libneura/neura/blob/main/.github/workflows/release.yml) runs for every `v*` tag. Each job must succeed before the next starts.
 
 | Job | What it does |
 | --- | --- |
 | Check the tag | The tag has one of the two forms above, names the version in `VERSION`, and points at a commit on `main`. A final tag also needs a dated `## [<VERSION>]` section in `CHANGELOG.md`. |
-| Build and test (Linux and macOS) | Builds the pinned server components with [`packaging/build-server-components.sh`](https://github.com/Kayyo321/neura/blob/main/packaging/build-server-components.sh), configures with `NEURA_PORTABLE_RELEASE=ON`, TLS, HTTP/2 and PostgreSQL, and checks warnings, tests, runtime dependencies, and the version, target and commit. It installs `core`, `sdk` and `service` into separate prefixes, packs the [three archives](Install#install-from-a-release-archive), and reports stripped tool and library sizes. |
+| Build and test (Linux and macOS) | Builds the pinned server components with [`packaging/build-server-components.sh`](https://github.com/libneura/neura/blob/main/packaging/build-server-components.sh), configures with `NEURA_PORTABLE_RELEASE=ON`, TLS, HTTP/2 and PostgreSQL, and checks warnings, tests, runtime dependencies, and the version, target and commit. It installs `core`, `sdk` and `service` into separate prefixes, packs the [three archives](Install#install-from-a-release-archive), and reports stripped tool and library sizes. |
 | Build and test (Windows x86-64) | Uses `windows-release` on `windows-2022`. Checks Neura's compiler warnings, CTest results, DLL exports and dependencies, static CRT linkage and the version, target and commit. Packages `neura-sdk-<version>-x86_64-windows-msvc.tar.gz` and `neura-runtime-<version>-x86_64-windows-msvc.tar.gz`, with component manifests and PowerShell and Command Prompt installers. |
-| Qualify the archives (Linux and macOS) | A fresh runner verifies earlier archives against `SHA256SUMS` and runs [`packaging/qualify.sh`](https://github.com/Kayyo321/neura/blob/main/packaging/qualify.sh) with an empty environment and new home directories. |
-| Qualify the archives (Windows x86-64) | A fresh `windows-2022` runner runs [`packaging/qualify.py`](https://github.com/Kayyo321/neura/blob/main/packaging/qualify.py) on the two Windows archives. It checks the native installer, junction layout, installed SDK and runtime, and Windows archive sizes against the corresponding x86-64 Linux archives from the same build. |
+| Qualify the archives (Linux and macOS) | A fresh runner verifies earlier archives against `SHA256SUMS` and runs [`packaging/qualify.sh`](https://github.com/libneura/neura/blob/main/packaging/qualify.sh) with an empty environment and new home directories. |
+| Qualify the archives (Windows x86-64) | A fresh `windows-2022` runner runs [`packaging/qualify.py`](https://github.com/libneura/neura/blob/main/packaging/qualify.py) on the two Windows archives. It checks the native installer, junction layout, installed SDK and runtime, and Windows archive sizes against the corresponding x86-64 Linux archives from the same build. |
 | Cross-host image identity | Compares SHA-256 across the x86-64 Linux and Windows archives for three example programs built with `--no-source-map`. |
 | Publish | Runs in the protected `release` environment after a maintainer approves it. Writes `SHA256SUMS`, `neura-release.txt` (schema 1, legacy archives for 0.2 clients) and `neura-components.txt` (SDK and runtime archives, including Windows). It attests the archives, `install.sh`, and `install.ps1`, creates the release, and checks its downloads. For a candidate it runs the [one-line shell install](Install#install-with-one-command) on Linux and checks the installed version and commit. |
 | Install the published candidate (Windows) | After candidate publication, runs the [PowerShell installer](Install#windows-installation) on `windows-2022` with `-NoPathUpdate` and checks the attestation, exact version and commit, and `neura doctor`. |
@@ -46,7 +46,7 @@ The qualification script runs fifteen checks and prints `PASS`, `FAIL`, or `NOT 
 11. The runtime archive holds no SDK tool, `libneura-sdk` or standard library and holds the service `neurad`, installs alone with a `neurad` link, runs Hello World's image through `neura run` and `neura-run`, names Neura-sdk for `neura build`, and its `neura doctor` reports no failure. On Linux it also runs the image through the service (`neura run --runtime=required`, with `NEURA_GPU=off`) and shuts the service down.
 12. The SDK and runtime archives install together as one generation with every component and a `neurad` link, and `neura doctor` reports no failure.
 13. The 0.2 bridge, from `v0.2.1-rc.3` and from `v0.2.0`: each is installed with its own `install.sh`, its own `neura update` installs this release, `neura build`, `run` and `test` work with no `leases/` and `neurac` not on `PATH`, `doctor` fails on `migration`, and after `neura update --migrate-install` every tool is linked, the marker is schema 2, `doctor` passes, `neurac` runs from `PATH`, and a second migration says `already migrated`. A tag requires both; a trial reports a bridge as not run when its `-dev` version is not newer than the 0.2 release.
-14. The size report and the budget: the SDK and legacy archives are at most 10% larger than the SDK archive of the previous published release for the same target, and the runtime archive is smaller than the SDK archive. The reference is read from the release's own metadata (the asset's name and size, by [`packaging/previous-sdk-size.sh`](https://github.com/Kayyo321/neura/blob/main/packaging/previous-sdk-size.sh); nothing is downloaded), so no number is typed in that could go stale. A tag measures against the most recent published release other than itself; a trial measures against the most recent published release. The check fails, and says why, when there is no previous release, its metadata cannot be read, or it has no SDK archive for the target. The 0.3.0 baseline's per-target percentages over rc.3 ([the 0.3.0 baseline](https://github.com/Kayyo321/neura/blob/main/docs/design/Release030.md)) no longer apply.
+14. The size report and the budget: the SDK and legacy archives are at most 10% larger than the SDK archive of the previous published release for the same target, and the runtime archive is smaller than the SDK archive. The reference is read from the release's own metadata (the asset's name and size, by [`packaging/previous-sdk-size.sh`](https://github.com/libneura/neura/blob/main/packaging/previous-sdk-size.sh); nothing is downloaded), so no number is typed in that could go stale. A tag measures against the most recent published release other than itself; a trial measures against the most recent published release. The check fails, and says why, when there is no previous release, its metadata cannot be read, or it has no SDK archive for the target. The 0.3.0 baseline's per-target percentages over rc.3 ([the 0.3.0 baseline](https://github.com/libneura/neura/blob/main/docs/design/Release030.md)) no longer apply.
 15. The installed `neura-server-host` serves the example `examples/server/hello-server.nra` over HTTPS with HTTP/2 chosen by ALPN and over h2c with prior knowledge, checked with `curl`, and refuses a `postgresql://` pool on a closed port for its connection rather than for a missing provider.
 
 Windows uses `install.ps1` or `install.cmd` and the `current` junction for the lifecycle checks. On Windows, check 7 builds Hello World with `neura build --native`, copies the PE executable into a new directory and runs it there with only the System32 directories on `PATH`; it must print `Hello, World!` and nothing else. (0.3.0 had no Windows launcher, and its check 7 verified the refusal instead.) Check 9 is `NOT RUN` when there is no previous Windows archive. Check 13 is `NOT RUN` because there was no Windows 0.2 client. Check 14 caps each Windows archive at 125% of the same build's x86-64 Linux archive for the same product. The TLS, HTTP/2 and PostgreSQL probes in check 15 are `NOT RUN` on Windows because 0.3.0 defers those components.
@@ -67,7 +67,7 @@ git switch main && git pull
 git tag v0.1.0-rc.1 && git push origin v0.1.0-rc.1
 ```
 
-Approve the **Publish** job when the build and qualification jobs have passed. Then tag the next candidate from the then-current `main`, so that check 9 exercises an update between two published builds. A release needs at least two candidates to establish that `neura update` works against published files. For 0.3.0 the owner made an exception on 2026-11-18. The final run's check 9 from the published candidate supplies that evidence. The first 0.3 candidate's POSIX check 9 starts from `v0.2.1-rc.3`, and check 13 covers the bridge from `v0.2.1-rc.3` and `v0.2.0`. See the [0.3.0 candidate decision](https://github.com/Kayyo321/neura/blob/main/docs/design/Release030.md#candidates).
+Approve the **Publish** job when the build and qualification jobs have passed. Then tag the next candidate from the then-current `main`, so that check 9 exercises an update between two published builds. A release needs at least two candidates to establish that `neura update` works against published files. For 0.3.0 the owner made an exception on 2026-11-18. The final run's check 9 from the published candidate supplies that evidence. The first 0.3 candidate's POSIX check 9 starts from `v0.2.1-rc.3`, and check 13 covers the bridge from `v0.2.1-rc.3` and `v0.2.0`. See the [0.3.0 candidate decision](https://github.com/libneura/neura/blob/main/docs/design/Release030.md#candidates).
 
 ## Manual verification
 
@@ -76,12 +76,12 @@ A maintainer checks the candidate on real machines before the final release and 
 On Windows with WSL 2 (Ubuntu 24.04), on a Mac, and on any Linux machine that is not a GitHub runner, install the candidate with the one-line command from its release notes, or by hand (on a Mac, use the `apple-darwin` archive for its processor and `shasum -a 256 --check` in place of `sha256sum`):
 
 ```sh
-curl -LO https://github.com/Kayyo321/neura/releases/download/v0.3.0-rc.1/neura-sdk-0.3.0-rc.1-x86_64-linux-gnu.tar.gz
-curl -LO https://github.com/Kayyo321/neura/releases/download/v0.3.0-rc.1/SHA256SUMS
+curl -LO https://github.com/libneura/neura/releases/download/v0.3.1-rc.1/neura-sdk-0.3.1-rc.1-x86_64-linux-gnu.tar.gz
+curl -LO https://github.com/libneura/neura/releases/download/v0.3.1-rc.1/SHA256SUMS
 sha256sum --check --ignore-missing SHA256SUMS
-gh attestation verify neura-sdk-0.3.0-rc.1-x86_64-linux-gnu.tar.gz --repo Kayyo321/neura
-tar -xzf neura-sdk-0.3.0-rc.1-x86_64-linux-gnu.tar.gz
-(cd neura-sdk-0.3.0-rc.1-x86_64-linux-gnu && sh install.sh)
+gh attestation verify neura-sdk-0.3.1-rc.1-x86_64-linux-gnu.tar.gz --repo libneura/neura
+tar -xzf neura-sdk-0.3.1-rc.1-x86_64-linux-gnu.tar.gz
+(cd neura-sdk-0.3.1-rc.1-x86_64-linux-gnu && sh install.sh)
 neura --version
 neura doctor
 ```
@@ -102,7 +102,7 @@ Manual verification also covers the update notice in a terminal and the interact
 
 ### Native Windows
 
-On x86-64 Windows 10 (version 2004 or later) and Windows 11, use a fresh install root on NTFS. Download the candidate's Windows archive and `SHA256SUMS`. Compare `Get-FileHash -Algorithm SHA256 <archive>` with the published digest and run `gh attestation verify <archive> --repo Kayyo321/neura`. Install using the [PowerShell command for that candidate](Install#windows-installation), then open a new PowerShell and run:
+On x86-64 Windows 10 (version 2004 or later) and Windows 11, use a fresh install root on NTFS. Download the candidate's Windows archive and `SHA256SUMS`. Compare `Get-FileHash -Algorithm SHA256 <archive>` with the published digest and run `gh attestation verify <archive> --repo libneura/neura`. Install using the [PowerShell command for that candidate](Install#windows-installation), then open a new PowerShell and run:
 
 ```powershell
 neura --version
@@ -132,9 +132,9 @@ Publish the final version only when all of these hold. Otherwise fix the problem
 4. Verify the published release from a clean machine:
 
    ```sh
-   gh release download v<VERSION> --repo Kayyo321/neura --dir check
+   gh release download v<VERSION> --repo libneura/neura --dir check
    (cd check && sha256sum --check SHA256SUMS)
-   gh attestation verify check/neura-sdk-<VERSION>-x86_64-linux-gnu.tar.gz --repo Kayyo321/neura
+   gh attestation verify check/neura-sdk-<VERSION>-x86_64-linux-gnu.tar.gz --repo libneura/neura
    ```
 
    Then run the [one-line install command](Install#install-with-one-command) in a new home directory and check `neura --version`. The workflow cannot do this for a final version, which is a draft until this step.

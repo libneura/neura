@@ -1,15 +1,15 @@
 <!-- Generated from docs/lang/Concurrency.md by scripts/generate-wiki.py. Edit that file, not this one. -->
 # Concurrency
 
-[Wiki home](https://github.com/Kayyo321/neura/wiki) · [Language overview](https://github.com/Kayyo321/neura/wiki/Overview) · [Feature status and open decisions](https://github.com/Kayyo321/neura/wiki/Status)
+[Wiki home](https://github.com/libneura/neura/wiki) · [Language overview](https://github.com/libneura/neura/wiki/Overview) · [Feature status and open decisions](https://github.com/libneura/neura/wiki/Status)
 
-This page specifies the concurrency language and runtime and provides `scope`, `spawn`, and `select`, with the scope-bound, transferable, and task-safe checks, the task operations of NeuraIR 1.9, polls, typed scheduler exits, NVR 1.5, the reference scheduler in NVM, cancellation and deadlines, channels, timers, overlapping and cancellable host I/O, concurrent record and replay, the scoped resource helpers, virtual time, schedule exploration with saved schedules, guards, monitors (classes whose `synchronized` methods tasks share), the isolated parallel map, and task settings recorded in native executables. `Std.Concurrent` has eleven modules: `Task`, `Scope`, `Channel`, `Cancellation`, `Timer`, `Tasks`, `WorkerGroup`, `Parallel`, `AtomicInt64`, `Semaphore`, and `Guarded`. Section 16 lists the limits: no concurrent collections, no tasks in a program that uses native bindings, and no scheduler that runs tasks on several cores. Tasks are tested on Linux; Windows is unverified. Section 13 gives each compiler stage's part. [Concurrency example](https://github.com/Kayyo321/neura/blob/main/examples/concurrency/service.nra) is a complete program that uses tasks, a cancellable operation, and shared state.
+This page specifies the concurrency language and runtime and provides `scope`, `spawn`, and `select`, with the scope-bound, transferable, and task-safe checks, the task operations of NeuraIR 1.9, polls, typed scheduler exits, NVR 1.5, the reference scheduler in NVM, cancellation and deadlines, channels, timers, overlapping and cancellable host I/O, concurrent record and replay, the scoped resource helpers, virtual time, schedule exploration with saved schedules, guards, monitors (classes whose `synchronized` methods tasks share), the isolated parallel map, and task settings recorded in native executables. `Std.Concurrent` has eleven modules: `Task`, `Scope`, `Channel`, `Cancellation`, `Timer`, `Tasks`, `WorkerGroup`, `Parallel`, `AtomicInt64`, `Semaphore`, and `Guarded`. Section 16 lists the limits: no concurrent collections, no tasks in a program that uses native bindings, and no scheduler that runs tasks on several cores. Tasks are tested on Linux; Windows is unverified. Section 13 gives each compiler stage's part. [Concurrency example](https://github.com/libneura/neura/blob/main/examples/concurrency/service.nra) is a complete program that uses tasks, a cancellable operation, and shared state.
 
 ## 1. How to read this page
 
 - "Must" states a requirement on the implementation. Section 3 lists the rules in brief, and section 16 lists the limits of this release.
 - Names of options, modules, and members are fixed here. The NVR operation codes and the exit encoding are final and defined in [NVR](NVR#scheduler-operations-15); the `.nir` revision is defined in [NeuraIR format](NirFormat#revision-19-tasks); the trace file of a run with tasks and the services that overlap are defined in [NVM](NVM#traces-of-images-with-tasks).
-- Code blocks marked `neura` compile. A fragment uses names that the program around it declares, such as `fetch_user` or `Job`; the fragments of sections 4 to 8 and 12 are compiled and run with stand-in declarations for those names. [Concurrency example](https://github.com/Kayyo321/neura/blob/main/examples/concurrency/service.nra) is complete.
+- Code blocks marked `neura` compile. A fragment uses names that the program around it declares, such as `fetch_user` or `Job`; the fragments of sections 4 to 8 and 12 are compiled and run with stand-in declarations for those names. [Concurrency example](https://github.com/libneura/neura/blob/main/examples/concurrency/service.nra) is complete.
 
 | Term | Meaning |
 | --- | --- |
@@ -48,7 +48,7 @@ For readers who know another language's vocabulary:
 
 ## 3. Rules in brief
 
-The rules the rest of the page specifies, in one place. [Design notes](https://github.com/Kayyo321/neura/blob/main/docs/design/Concurrency.md) record why each was chosen.
+The rules the rest of the page specifies, in one place. [Design notes](https://github.com/libneura/neura/blob/main/docs/design/Concurrency.md) record why each was chosen.
 
 - Tasks, with one function style. There are no `async` functions and no `await`. A function called from a task may suspend at a channel, a join, or host I/O without any marking in its signature.
 - Concurrency is structured. Every `spawn` is lexically inside a `scope` of the same function body, and every exit from that scope waits for its tasks and their descendants. There are no detached tasks.
@@ -173,7 +173,7 @@ The parser recognizes the contextual words only in these positions:
 | `spawn name...` | `spawn` begins an expression and the next token is an identifier | Two adjacent identifiers are not an expression in the grammar. `spawn(x)` remains a call of a function named `spawn`; so does `spawn (f)(x)`, unless no function named `spawn` is in scope, in which case lowering reports the rejection below. |
 | `select {` | `select` begins a statement and the next token is `{` | As for `scope {`. |
 
-The three words are [reserved words](CoreLanguage#reserved-words): in every other position they name only a member, so a field or a module member `select` keeps its meaning and `let scope = 3;` is [E0284](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0284.md). After `spawn` the parser reads one postfix expression and requires it to be a call: `spawn work;` is rejected with "spawn requires a call, such as 'spawn work(item)'". A `select` arm separator is a comma, and a trailing comma is allowed.
+The three words are [reserved words](CoreLanguage#reserved-words): in every other position they name only a member, so a field or a module member `select` keeps its meaning and `let scope = 3;` is [E0284](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0284.md). After `spawn` the parser reads one postfix expression and requires it to be a call: `spawn work;` is rejected with "spawn requires a call, such as 'spawn work(item)'". A `select` arm separator is a comma, and a trailing comma is allowed.
 
 Representative rejections. Each is reported at the named span with both the rule and the offending type or effect. The checks do not depend on the command: `check` and `build` report the same diagnostic.
 
@@ -207,7 +207,7 @@ A value given to another task through a spawn (the callee value, a receiver, and
 | A function value, when every closure of its type that the program creates has transferable captures | A function value for which some closure of its type captures an object, array, or list |
 | The handles of `Std.Concurrent`: channel endpoints, `Timer`, `AtomicInt64`, `Semaphore`, `Guarded<T>`, and the other classes declared in `std/concurrent/` other than `Task`, `Scope`, and those marked `#NotThreadSafe` (`Pending<T>`). Tasks share a handle by reference, so it is not a parallel item (section 12) | `Task<T>` and `Scope` (scope-bound, section 4.3) |
 | An instance of an `#Immutable` class whose fields are transferable ([Types](Types#immutable-classes)) | An instance of a class marked `#NotThreadSafe`, or of a class that extends one, which includes `Std.Concurrent.Pending<T>` (section 6) |
-| An instance of a monitor (section 8.1) | The views of `Std.Core.Pointer`: `Pointer<T>`, `ConstPointer<T>`, and `ListPointer<T>`, which are `#NotThreadSafe` ([Pointer contract](https://github.com/Kayyo321/neura/blob/main/docs/lang/Neura0.3.1.md#type-erasure-and-native-code)) |
+| An instance of a monitor (section 8.1) | The views of `Std.Core.Pointer`: `Pointer<T>`, `ConstPointer<T>`, and `ListPointer<T>`, which are `#NotThreadSafe` ([Pointer contract](https://github.com/libneura/neura/blob/main/docs/lang/Neura0.3.1.md#type-erasure-and-native-code)) |
 | The shareable pointers of `Std.Core.Pointer`: `SharedPointer<T>`, `WeakPointer<T>`, and `SoftPointer<T>` when `T` is deeply immutable and transferable, `AtomicPointer<T>`, and `LockedPointer<T>` | `UniquePointer<T>`, and `SharedPointer<T>`, `WeakPointer<T>`, or `SoftPointer<T>` over any other `T` |
 
 The QUIC handle classes of `Std.Net` are host resource handles, whose transfer rules section 8.3 gives. The check is recursive and on static types, and it runs on the specialized program: a generic function is checked at each specialization, and a type that reaches itself is transferable when its other parts are. A named function has no captures, and a closure is transferable when its captures are. The rule for a function value is the union rule of section 5.2 applied to values. Copying a closure does not copy what it captured: a closure that captures an object aliases that object ([Core language](CoreLanguage#function-values-and-closures)), which is why such a closure is not transferable.
@@ -503,7 +503,7 @@ There are no concurrent collections; build one on `Guarded<T>` or as an owner ta
 
 ### 8.1 Monitors
 
-A *monitor* is a class whose instances tasks share and whose methods exclude one another. `synchronized` on a method makes it run with exclusive access to its receiver; on a class it marks every exported method with a body ([Tags](Tags#synchronized)). A synchronized method, and a lambda passed directly to `Guarded.with`, does not emit a [`Std.Events`](Stdlib-Design#20-stdevents) event, directly or through calls the compiler resolves ([E0550](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0550.md)): the handlers would run while the state is locked.
+A *monitor* is a class whose instances tasks share and whose methods exclude one another. `synchronized` on a method makes it run with exclusive access to its receiver; on a class it marks every exported method with a body ([Tags](Tags#synchronized)). A synchronized method, and a lambda passed directly to `Guarded.with`, does not emit a [`Std.Events`](Stdlib-Design#20-stdevents) event, directly or through calls the compiler resolves ([E0550](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0550.md)): the handlers would run while the state is locked.
 
 <!-- example: run -->
 ```neura
@@ -553,7 +553,7 @@ let Main = module:program.Entry (
 400
 ```
 
-Each addition reads the count, makes a call, which is a scheduling point (section 10.2), and writes the count back. Without the guard a task could be switched out between the read and the write and lose an update; with it, the total is exact under every schedule. [monitor.nra](https://github.com/Kayyo321/neura/blob/main/examples/concurrency/monitor.nra) is a complete program with a monitor, an `#Immutable` value class, and `#Pure` and `#ThreadSafe` functions.
+Each addition reads the count, makes a call, which is a scheduling point (section 10.2), and writes the count back. Without the guard a task could be switched out between the read and the write and lose an update; with it, the total is exact under every schedule. [monitor.nra](https://github.com/libneura/neura/blob/main/examples/concurrency/monitor.nra) is a complete program with a monitor, an `#Immutable` value class, and `#Pure` and `#ThreadSafe` functions.
 
 **The shared-object rule.** This release records the following decision, which [Status](Status#recorded-decisions) lists. An instance may be shared between tasks, which means captured by a spawned call, passed to one, or sent on a channel without its ownership moving, when its class is a monitor. The compiler decides it over the linked, specialized program:
 
@@ -915,7 +915,7 @@ The `test`, `seed`, `quantum`, and `virtual-time on|off` lines follow the versio
 
 ## 15. Verification
 
-Each row names its boundary, the CTest entry that establishes it, and the kind of evidence, as [Contributing](https://github.com/Kayyo321/neura/blob/main/CONTRIBUTING.md#verify-behavior) asks. Run them with `ctest --test-dir build -R 'concurrency|stdlib-concurrent'`, which also matches `ir-optimization-concurrency` and `backend-concurrency`.
+Each row names its boundary, the CTest entry that establishes it, and the kind of evidence, as [Contributing](https://github.com/libneura/neura/blob/main/CONTRIBUTING.md#verify-behavior) asks. Run them with `ctest --test-dir build -R 'concurrency|stdlib-concurrent'`, which also matches `ir-optimization-concurrency` and `backend-concurrency`.
 
 | Boundary | Check | Test | Kind |
 | --- | --- | --- | --- |

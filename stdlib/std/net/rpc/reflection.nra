@@ -19,7 +19,7 @@ import * from Std.Core.Unit;
 /// the bidirectional `ServerReflectionInfo` of v1 and v1alpha on a `GrpcServer`, one answer per request. The
 /// file-descriptor and extension requests are typed UNIMPLEMENTED errors: without a schema compiler there are no
 /// `FileDescriptorProto`s to send.
-/// @see [Std.Net.Rpc.Reflection](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Rpc-Reflection)
+/// @see [Std.Net.Rpc.Reflection](https://github.com/libneura/neura/wiki/Stdlib-Net-Rpc-Reflection)
 .Since("0.3.0")
 export let Reflection = module (
     /// @brief The service name of the protocol.

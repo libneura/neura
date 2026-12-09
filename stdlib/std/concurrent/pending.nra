@@ -9,7 +9,7 @@ import Std.Reflect.Core.ReflectPolicy as reflect_policy;
 /// @brief A host operation that was started rather than awaited (Concurrency.md section 6): its task goes on,
 /// and `wait()` or a `select` arm `p.wait()` collects the result later. Only the library makes one: each
 /// `start_*` operation returns a `Pending` of what its blocking form returns.
-/// @see [Std.Concurrent.Pending](https://github.com/Kayyo321/neura/wiki/Stdlib-Concurrent-Pending)
+/// @see [Std.Concurrent.Pending](https://github.com/libneura/neura/wiki/Stdlib-Concurrent-Pending)
 .Since("0.3.1")
 export let Pending = module (
     /// @brief A started host request and, once waited for, its result. It belongs to the task that started the

@@ -10,7 +10,7 @@ import Std.DynamicForeign.Internal.Scope as scopes;
 ///
 /// A library loaded through an arena stays loaded until the arena closes; finding a symbol after that traps.
 /// Needs the native capability.
-/// @see [Std.DynamicForeign.SymbolLookup](https://github.com/Kayyo321/neura/wiki/Stdlib-DynamicForeign-SymbolLookup)
+/// @see [Std.DynamicForeign.SymbolLookup](https://github.com/libneura/neura/wiki/Stdlib-DynamicForeign-SymbolLookup)
 .Since("0.1.0")
 export let SymbolLookup = module (
     /// @brief A loaded library, the process's default lookup, or the image's embedded library.

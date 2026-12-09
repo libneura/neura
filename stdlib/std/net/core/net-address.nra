@@ -4,7 +4,7 @@
 /// The address types are immutable classes, so each value is one heap object: this runtime does not provide
 /// zero-allocation value types, and the NVM reclaims addresses with its tracing collector (nothing is
 /// reference-counted). `to_string` is universal and gives each address's canonical text.
-/// @see [Std.Net.Core.NetAddress](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Core-NetAddress)
+/// @see [Std.Net.Core.NetAddress](https://github.com/libneura/neura/wiki/Stdlib-Net-Core-NetAddress)
 .Since("0.3.0")
 export let NetAddress = module (
     /// @brief The family of a network address.

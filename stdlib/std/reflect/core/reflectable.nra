@@ -5,7 +5,7 @@ import Std.Reflect.Member.ValueCursor as cursors;
 /// reflectable without declaring anything: the compiler describes each type the program reaches, so this module
 /// is the contract's operations rather than an interface a class implements. A class narrows what is kept with
 /// `Std.Reflect.Core.ReflectPolicy`.
-/// @see [Std.Reflect.Core.Reflectable](https://github.com/Kayyo321/neura/wiki/Stdlib-Reflect-Core-Reflectable)
+/// @see [Std.Reflect.Core.Reflectable](https://github.com/libneura/neura/wiki/Stdlib-Reflect-Core-Reflectable)
 .Since("0.3.0")
 export let Reflectable = module (
     /// @brief The static descriptor of `T`.

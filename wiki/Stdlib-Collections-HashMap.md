@@ -2,7 +2,7 @@
 
 [Standard library index](Stdlib) · [Standard library specification](Stdlib-Design) · [Language status](Status)
 
-Import this module as `Std.Collections.HashMap`. Its [source](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/hash-map.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
+Import this module as `Std.Collections.HashMap`. Its [source](https://github.com/libneura/neura/blob/main/stdlib/std/collections/hash-map.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
 
 ## API and shared contracts
 
@@ -17,71 +17,71 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **HashMap** · [`export let HashMap = class<K, V> implements MutableMap<K, V>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/hash-map.nra#L22)
+- **HashMap** · [`export let HashMap = class<K, V> implements MutableMap<K, V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/hash-map.nra#L22)
   A mutable hash table that visits entries in insertion order. Tagged `.NotThreadSafe`.
-- **HashMap.HashMap** · [`export let init = func(seal: Seal, table: hash_core.HashCore, hash: func(K) -> uint32, equal: func(K, K) -> bool)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/hash-map.nra#L37)
+- **HashMap.HashMap** · [`export let init = func(seal: Seal, table: hash_core.HashCore, hash: func(K) -> uint32, equal: func(K, K) -> bool)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/hash-map.nra#L37)
   Initializes a map over the empty table supplied by the module factory.
-- **HashMap.HashMap** · [`export let size = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/hash-map.nra#L44)
+- **HashMap.HashMap** · [`export let size = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/hash-map.nra#L44)
   Returns the number of entries.
-- **HashMap.HashMap** · [`export let is_empty = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/hash-map.nra#L47)
+- **HashMap.HashMap** · [`export let is_empty = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/hash-map.nra#L47)
   Returns true when there are no entries.
-- **HashMap.HashMap** · [`export let clear = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/hash-map.nra#L50)
+- **HashMap.HashMap** · [`export let clear = func`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/hash-map.nra#L50)
   Removes all entries, resets the table to its original size, and invalidates iterators.
-- **HashMap.HashMap** · [`export let contains_key = func(key: K) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/hash-map.nra#L57)
+- **HashMap.HashMap** · [`export let contains_key = func(key: K) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/hash-map.nra#L57)
   Reports whether an entry exists for `key`.
-- **HashMap.HashMap** · [`export let get = func(key: K) -> optional.Optional<V>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/hash-map.nra#L61)
+- **HashMap.HashMap** · [`export let get = func(key: K) -> optional.Optional<V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/hash-map.nra#L61)
   Returns the associated value as `Some`, or `None` when the key is absent. Tagged `.NoDiscard`.
-- **HashMap.HashMap** · [`export let get_or = func(key: K, fallback: V) -> V`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/hash-map.nra#L70)
+- **HashMap.HashMap** · [`export let get_or = func(key: K, fallback: V) -> V`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/hash-map.nra#L70)
   Returns the associated value, or `fallback` when the key is absent.
-- **HashMap.HashMap** · [`export let require = func(key: K) -> V`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/hash-map.nra#L76)
+- **HashMap.HashMap** · [`export let require = func(key: K) -> V`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/hash-map.nra#L76)
   Returns the associated value. Traps with `no such element` when the key is absent.
-- **HashMap.HashMap** · [`export let set = func(key: K, value: V)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/hash-map.nra#L85)
+- **HashMap.HashMap** · [`export let set = func(key: K, value: V)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/hash-map.nra#L85)
   Stores the value for `key`. Replacing an existing value preserves the key and iterator validity.
-- **HashMap.HashMap** · [`export let put = func(key: K, value: V) -> optional.Optional<V>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/hash-map.nra#L96)
+- **HashMap.HashMap** · [`export let put = func(key: K, value: V) -> optional.Optional<V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/hash-map.nra#L96)
   Stores the value for `key` and returns its previous value as `Some`, or `None` for a new key.
-- **HashMap.HashMap** · [`export let delete = func(key: K) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/hash-map.nra#L110)
+- **HashMap.HashMap** · [`export let delete = func(key: K) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/hash-map.nra#L110)
   Removes the entry for `key`. Returns true if an entry was present.
-- **HashMap.HashMap** · [`export let remove = func(key: K) -> optional.Optional<V>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/hash-map.nra#L120)
+- **HashMap.HashMap** · [`export let remove = func(key: K) -> optional.Optional<V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/hash-map.nra#L120)
   Removes the entry for `key` and returns its value as `Some`, or `None` when absent.
-- **HashMap.HashMap** · [`export let keys = func -> K[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/hash-map.nra#L131)
+- **HashMap.HashMap** · [`export let keys = func -> K[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/hash-map.nra#L131)
   Copies the keys to a new built-in list in insertion order.
-- **HashMap.HashMap** · [`export let values = func -> V[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/hash-map.nra#L146)
+- **HashMap.HashMap** · [`export let values = func -> V[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/hash-map.nra#L146)
   Copies the values to a new built-in list in insertion order.
-- **HashMap.HashMap** · [`export let entries = func -> (K, V)[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/hash-map.nra#L161)
+- **HashMap.HashMap** · [`export let entries = func -> (K, V)[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/hash-map.nra#L161)
   Copies the `[key, value]` tuples to a new built-in list in insertion order.
-- **HashMap.HashMap** · [`export let iterator = func -> Iterator<(K, V)>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/hash-map.nra#L177)
+- **HashMap.HashMap** · [`export let iterator = func -> Iterator<(K, V)>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/hash-map.nra#L177)
   Returns a fail-fast iterator over `[key, value]` tuples in insertion order.
-- **HashMap.HashMap** · [`export let put_all = func(other: HashMap<K, V>)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/hash-map.nra#L181)
+- **HashMap.HashMap** · [`export let put_all = func(other: HashMap<K, V>)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/hash-map.nra#L181)
   Sets each entry of `other` in its iteration order.
-- **HashMap.HashMap** · [`export let for_each = func(action: func(K, V) -> void)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/hash-map.nra#L194)
+- **HashMap.HashMap** · [`export let for_each = func(action: func(K, V) -> void)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/hash-map.nra#L194)
   Calls `action` with the key and value of each entry in insertion order. The action leaves the map structure unchanged.
-- **HashMap.HashMap** · [`export let remove_if = func(drop: func(K, V) -> bool) -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/hash-map.nra#L211)
+- **HashMap.HashMap** · [`export let remove_if = func(drop: func(K, V) -> bool) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/hash-map.nra#L211)
   Calls `drop` once per entry in insertion order, then removes the matches and compacts at most once. The predicate leaves the map structure unchanged. The number of removed entries.
-- **HashMap.HashMap** · [`export let get_or_put = func(key: K, make: func() -> V) -> V`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/hash-map.nra#L243)
+- **HashMap.HashMap** · [`export let get_or_put = func(key: K, make: func() -> V) -> V`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/hash-map.nra#L243)
   Returns the associated value, or calls `make` once, stores its result, and returns it when absent. The factory leaves the map structure unchanged.
-- **HashMap.HashMap** · [`export let merge = func(key: K, value: V, combine: func(V, V) -> V) -> V`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/hash-map.nra#L260)
+- **HashMap.HashMap** · [`export let merge = func(key: K, value: V, combine: func(V, V) -> V) -> V`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/hash-map.nra#L260)
   Stores and returns `value` when the key is absent. Otherwise stores and returns `combine(old, value)`. The combiner leaves the map structure unchanged.
-- **HashMap.HashMap** · [`export let compute = func(key: K, f: func(K, optional.Optional<V>) -> optional.Optional<V>) -> optional.Optional<V>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/hash-map.nra#L280)
+- **HashMap.HashMap** · [`export let compute = func(key: K, f: func(K, optional.Optional<V>) -> optional.Optional<V>) -> optional.Optional<V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/hash-map.nra#L280)
   Calls `f` with the key and its optional current value. Stores a `Some` result or removes the entry for `None`. The callback leaves the map structure unchanged. The result of the callback.
-- **HashMap.HashMap** · [`export let contains_value = func(value: V) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/hash-map.nra#L310)
+- **HashMap.HashMap** · [`export let contains_value = func(value: V) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/hash-map.nra#L310)
   Tests whether `value.equals(held_value)` is true for any entry.
-- **HashMap.HashMap** · [`export let trim = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/hash-map.nra#L324)
+- **HashMap.HashMap** · [`export let trim = func`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/hash-map.nra#L324)
   Compacts to the smallest table that holds the live entries and invalidates iterators.
-- **HashMap.HashMap** · [`export let validate = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/hash-map.nra#L330)
+- **HashMap.HashMap** · [`export let validate = func`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/hash-map.nra#L330)
   Traps with "invalid state: ..." on a broken table invariant or when a live key's hash differs from its cached hash.
-- **HashMap.HashMap** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/hash-map.nra#L347)
+- **HashMap.HashMap** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/hash-map.nra#L347)
   Another HashMap with the same size in which, for each of its entries, this map holds an equal value for the key.
-- **HashMap.HashMap** · [`export override let hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/hash-map.nra#L370)
+- **HashMap.HashMap** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/hash-map.nra#L370)
   The wrapping sum over entries of the key hash exclusive-or the value hash.
-- **HashMap.HashMap** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/hash-map.nra#L387)
+- **HashMap.HashMap** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/hash-map.nra#L387)
   Formats entries as `{k: v, k2: v2}` in iteration order. The map prints "(this collection)" where its own text reaches it again.
-- **HashMap** · [`export let create = func<K, V> -> HashMap<K, V>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/hash-map.nra#L521)
+- **HashMap** · [`export let create = func<K, V> -> HashMap<K, V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/hash-map.nra#L521)
   Creates an empty map using `equals` and `hash_code` for its keys.
-- **HashMap** · [`export let with_capacity = func<K, V>(capacity: int) -> HashMap<K, V>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/hash-map.nra#L526)
+- **HashMap** · [`export let with_capacity = func<K, V>(capacity: int) -> HashMap<K, V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/hash-map.nra#L526)
   Creates an empty table sized for `capacity` entries. Traps with `invalid argument: capacity` outside 0 through 2^29.
-- **HashMap** · [`export let with_keys = func<K, V>(hash: func(K) -> uint32, same: func(K, K) -> bool) -> HashMap<K, V>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/hash-map.nra#L531)
+- **HashMap** · [`export let with_keys = func<K, V>(hash: func(K) -> uint32, same: func(K, K) -> bool) -> HashMap<K, V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/hash-map.nra#L531)
   Creates an empty collection using the supplied hash and equality functions. Equality is an equivalence relation. Equal keys have equal hashes, and both results remain stable while stored.
-- **HashMap** · [`export let with_keys_and_capacity = func<K, V>(hash: func(K) -> uint32, same: func(K, K) -> bool, capacity: int) -> HashMap<K, V>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/hash-map.nra#L539)
+- **HashMap** · [`export let with_keys_and_capacity = func<K, V>(hash: func(K) -> uint32, same: func(K, K) -> bool, capacity: int) -> HashMap<K, V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/hash-map.nra#L539)
   Creates an empty collection sized for `capacity` entries using the supplied key operations. Traps with `invalid argument: capacity` outside 0 through 2^29. Equal keys have equal hashes.
 <!-- END SOURCE API -->
 

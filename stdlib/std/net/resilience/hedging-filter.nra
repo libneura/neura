@@ -36,7 +36,7 @@ import Std.Concurrent.Timer as timers;
 /// anywhere in the program may capture an object (E0602 at the program's call). The timer runs on the runtime's monotonic
 /// clock, so the injected clock should be `Std.Time.SystemClock`, which `neura test --virtual-time` makes
 /// deterministic.
-/// @see [Std.Net.Resilience.HedgingFilter](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Resilience-HedgingFilter)
+/// @see [Std.Net.Resilience.HedgingFilter](https://github.com/libneura/neura/wiki/Stdlib-Net-Resilience-HedgingFilter)
 .Since("0.3.0")
 export let HedgingFilter = module (
     /// @brief The error code when the next service is not a `SpawnableService`.

@@ -25,7 +25,7 @@ import Std.Crypto.Internal.Words as words;
 /// modulus, 4 above), |p - q| > 2^(nlen/2 - 100), and d = e^-1 mod lcm(p - 1, q - 1). The private arithmetic
 /// is branch-free in source; candidate rejection during generation is not, and the runtime does not guarantee
 /// constant time.
-/// @see [Std.Crypto.Asymmetric.Rsa](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Asymmetric-Rsa)
+/// @see [Std.Crypto.Asymmetric.Rsa](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Asymmetric-Rsa)
 .Since("0.3.0")
 export let Rsa = module (
     /// @brief The smallest and largest modulus sizes accepted.

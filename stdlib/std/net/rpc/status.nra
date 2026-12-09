@@ -14,7 +14,7 @@ import Std.Text.Strings as strings;
 /// not invertible; the gRPC-to-HTTP direction from the "HTTP Mapping" comments of googleapis
 /// google/rpc/code.proto; the trailer grammar and percent-encoding of `grpc-message` from doc/PROTOCOL-HTTP2.md;
 /// `google.rpc.Status` (code = 1, message = 2, details = 3) from google/rpc/status.proto.
-/// @see [Std.Net.Rpc.Status](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Rpc-Status)
+/// @see [Std.Net.Rpc.Status](https://github.com/libneura/neura/wiki/Stdlib-Net-Rpc-Status)
 .Since("0.3.0")
 export let Status = module (
     /// @brief The canonical status codes, numbered 0 to 16 in declaration order.

@@ -3,7 +3,7 @@ import * from Std.Collections.MutableCollection;
 import Std.Core.Ordering as ordering;
 
 /// @brief A list that can change. `set` and `swap` are not structural changes.
-/// @see [Std.Collections.MutableList](https://github.com/Kayyo321/neura/wiki/Stdlib-Collections-MutableList)
+/// @see [Std.Collections.MutableList](https://github.com/libneura/neura/wiki/Stdlib-Collections-MutableList)
 .Since("0.1.0")
 export let MutableList = module (
     /// @brief A positional collection that supports replacing, reordering, adding, and removing elements.

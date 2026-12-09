@@ -17,7 +17,7 @@ import Std.Crypto.Pki.DerWriter as writer;
 /// curve parameters are refused), Ed25519, Ed448, X25519 and X448 (RFC 8410), ML-DSA (RFC 9881), ML-KEM and
 /// SLH-DSA, HashML-DSA (NIST CSOR OIDs) and ML-DSA-65 with Ed25519 (composite signatures draft -19). The parameters must have the form each specification gives, and keys of a fixed
 /// size must have that size; anything else is a `Parse` error. Other algorithms parse as `Unknown`.
-/// @see [Std.Crypto.Pki.PublicKeyInfo](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pki-PublicKeyInfo)
+/// @see [Std.Crypto.Pki.PublicKeyInfo](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Pki-PublicKeyInfo)
 .Since("0.3.0")
 export let PublicKeyInfo = module (
     /// @brief The public-key algorithms this module identifies.

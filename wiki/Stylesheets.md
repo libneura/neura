@@ -1,7 +1,7 @@
 <!-- Generated from docs/apps/Css.md by scripts/generate-wiki.py. Edit that file, not this one. -->
 # Stylesheets
 
-[Wiki home](https://github.com/Kayyo321/neura/wiki) · [Language overview](https://github.com/Kayyo321/neura/wiki/Overview) · [Feature status and open decisions](https://github.com/Kayyo321/neura/wiki/Status)
+[Wiki home](https://github.com/libneura/neura/wiki) · [Language overview](https://github.com/libneura/neura/wiki/Overview) · [Feature status and open decisions](https://github.com/libneura/neura/wiki/Status)
 
 A `css` form is a module-level constant that holds a stylesheet. The build writes the stylesheet to a file named by its SHA-256 and the constant holds that digest; the text is not in the image. Nothing in a stylesheet is Neura, and there is no hole in CSS.
 

@@ -20,7 +20,7 @@ import * from Std.Core.Unit;
 /// a cancel reaches the provider at the next scheduling point, which settles it at once. Without a timeout an
 /// operation uses its handle's default, as the blocking form does. A program that imports this module is a task
 /// image (it links the scheduler operations of `Pending`); importing the handle modules alone is not.
-/// @see [Std.Net.Quic.QuicPending](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Quic-QuicPending)
+/// @see [Std.Net.Quic.QuicPending](https://github.com/libneura/neura/wiki/Stdlib-Net-Quic-QuicPending)
 .Since("0.3.1")
 export let QuicPending = module (
     /// @brief Starts `stream.read(maximum)`, or `stream.read(maximum, timeout)`.

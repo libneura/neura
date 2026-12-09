@@ -3,7 +3,7 @@ import Std.Reflect.Core.TypeInfo as type_info;
 
 /// @brief Structural descriptors of the types of a program (docs/design/Reflect030.md, The packages): kind,
 /// names, identity, layout, base, interfaces, generic arguments, fields, variants, constructors and methods.
-/// @see [Std.Reflect.Type.TypeDescriptor](https://github.com/Kayyo321/neura/wiki/Stdlib-Reflect-Type-TypeDescriptor)
+/// @see [Std.Reflect.Type.TypeDescriptor](https://github.com/libneura/neura/wiki/Stdlib-Reflect-Type-TypeDescriptor)
 .Since("0.3.0")
 export let TypeDescriptor = module (
     /// @brief The descriptor of one type of the program's reflection universe.

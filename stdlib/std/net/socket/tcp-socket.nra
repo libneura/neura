@@ -21,7 +21,7 @@ import * from Std.Core.Unit;
 /// host reported no numeric address). `local_port` and `local_address` report the socket's own address.
 /// The host applies socket options and handles half-close. After close every
 /// operation except close fails with Closed.
-/// @see [Std.Net.Socket.TcpSocket](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Socket-TcpSocket)
+/// @see [Std.Net.Socket.TcpSocket](https://github.com/libneura/neura/wiki/Stdlib-Net-Socket-TcpSocket)
 .Since("0.3.0")
 export let TcpSocket = module (
     /// @brief Represents a host file ID or an unsigned host error code.

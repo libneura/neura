@@ -9,7 +9,7 @@ import * from Std.Collections.SortedMap;
 /// takes the probe key first during lookup. Iteration follows the in-order successor without
 /// a stack. Updating a value for an existing key preserves iterator validity. Iterators and
 /// member callbacks detect structural changes and trap with `collection modified during iteration`.
-/// @see [Std.Collections.TreeMap](https://github.com/Kayyo321/neura/wiki/Stdlib-Collections-TreeMap)
+/// @see [Std.Collections.TreeMap](https://github.com/libneura/neura/wiki/Stdlib-Collections-TreeMap)
 .Since("0.1.0")
 export let TreeMap = module (
     /// @brief A private token type that restricts construction to module factories.

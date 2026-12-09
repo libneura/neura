@@ -19,7 +19,7 @@ import Std.Text.Strings as strings;
 /// whole and reported as a `HostsProblem`; parsing never fails. Lookups compare names ASCII
 /// case-insensitively and answer in file order, both families together. A carriage return before the line feed
 /// is ignored, so a table written with CRLF line ends, as Windows writes its own, parses the same.
-/// @see [Std.Net.Dns.HostsFile](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Dns-HostsFile)
+/// @see [Std.Net.Dns.HostsFile](https://github.com/libneura/neura/wiki/Stdlib-Net-Dns-HostsFile)
 .Since("0.3.0")
 export let HostsFile = module (
     /// @brief The usual location of the host table on Linux and macOS. Windows keeps its table at

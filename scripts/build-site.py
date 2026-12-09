@@ -72,7 +72,7 @@ from urllib.parse import quote, unquote, urlsplit
 
 import site_docs
 
-REPOSITORY = "Kayyo321/neura"
+REPOSITORY = "libneura/neura"
 DEFAULT_BRANCH = "main"
 SITE_DIRECTORY = "site"
 WIKI_DIRECTORY = "wiki"

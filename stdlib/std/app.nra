@@ -35,7 +35,7 @@ import * from Std.Core.Unit;
 ///
 /// Under `neura run` there is no assigned request: `serve` fails with CapabilityDenied and `run` returns
 /// Failure. Run the image with `neura-server-host`.
-/// @see [Std.App](https://github.com/Kayyo321/neura/wiki/Stdlib-App)
+/// @see [Std.App](https://github.com/libneura/neura/wiki/Stdlib-App)
 .Since("0.3.0")
 export let App = module (
     /// @brief The levels of `Context.log`, in increasing severity.

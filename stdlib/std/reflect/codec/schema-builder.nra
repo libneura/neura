@@ -8,7 +8,7 @@ import Std.Reflect.Type.TypeKind as kinds;
 /// of the JSON that `Std.Reflect.Codec.JsonBridge` writes for a type, a Protocol Buffers (proto3) definition, and a
 /// SQL table. In the JSON Schema, classes, records and enums are defined once under `$defs` and referenced by
 /// `$ref`, so recursive types are described.
-/// @see [Std.Reflect.Codec.SchemaBuilder](https://github.com/Kayyo321/neura/wiki/Stdlib-Reflect-Codec-SchemaBuilder)
+/// @see [Std.Reflect.Codec.SchemaBuilder](https://github.com/libneura/neura/wiki/Stdlib-Reflect-Codec-SchemaBuilder)
 .Since("0.3.0")
 export let SchemaBuilder = module (
     /// @brief The JSON Schema of `type` as a JSON tree.

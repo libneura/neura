@@ -14,7 +14,7 @@ import * from Std.Core.Unit;
 /// failure-rate test over the trials opens the breaker again or closes it with an empty window. Outcomes reported
 /// while Open (calls admitted before it opened) are ignored. Which results count as failures is the caller's
 /// choice (`CircuitBreakerFilter` takes a classifier).
-/// @see [Std.Net.Resilience.CircuitBreaker](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Resilience-CircuitBreaker)
+/// @see [Std.Net.Resilience.CircuitBreaker](https://github.com/libneura/neura/wiki/Stdlib-Net-Resilience-CircuitBreaker)
 .Since("0.3.0")
 export let CircuitBreaker = module (
     /// @brief The three breaker states.

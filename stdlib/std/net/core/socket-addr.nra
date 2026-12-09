@@ -12,7 +12,7 @@ import * from Std.Core.Result;
 /// a zone stays inside the brackets as written by `Ipv6Addr` (`[fe80::1%eth0]:80`, not the `%25` of URIs).
 /// A `SocketAddr` is an immutable class, so each value is one heap object; this runtime does not provide
 /// zero-allocation value types.
-/// @see [Std.Net.Core.SocketAddr](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Core-SocketAddr)
+/// @see [Std.Net.Core.SocketAddr](https://github.com/libneura/neura/wiki/Stdlib-Net-Core-SocketAddr)
 .Since("0.3.0")
 export let SocketAddr = module (
     /// @brief An IP address and a port number 0 to 65535.

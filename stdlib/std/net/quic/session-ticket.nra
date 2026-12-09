@@ -18,7 +18,7 @@ import * from Std.Core.Result;
 /// certificate: whoever supplies the bytes can resume against a server that holds the matching key, and the client
 /// takes the server's identity from the handshake that issued the ticket. Store tickets with the same protection as
 /// private keys, and load them only from storage the program trusts.
-/// @see [Std.Net.Quic.SessionTicket](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Quic-SessionTicket)
+/// @see [Std.Net.Quic.SessionTicket](https://github.com/libneura/neura/wiki/Stdlib-Net-Quic-SessionTicket)
 .Since("0.3.0")
 export let SessionTicket = module (
     /// @brief The longest ticket lifetime in seconds (seven days).

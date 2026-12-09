@@ -1,7 +1,7 @@
 import * from Std.Collections.Iterable;
 
 /// @brief The common interface for reading and traversing collections.
-/// @see [Std.Collections.Collection](https://github.com/Kayyo321/neura/wiki/Stdlib-Collections-Collection)
+/// @see [Std.Collections.Collection](https://github.com/libneura/neura/wiki/Stdlib-Collections-Collection)
 .Since("0.1.0")
 export let Collection = module (
     /// @brief Read-only operations over a collection of elements.

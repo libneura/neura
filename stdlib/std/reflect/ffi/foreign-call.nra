@@ -16,7 +16,7 @@ import Std.Reflect.Internal.Model as model;
 /// `Std.DynamicForeign`. Calls need the native capability, like every `Std.DynamicForeign` call. The target
 /// passed to `lookup` must be the platform the program runs on: it decides the width of `long`, `size_t` and
 /// pointers.
-/// @see [Std.Reflect.Ffi.ForeignCall](https://github.com/Kayyo321/neura/wiki/Stdlib-Reflect-Ffi-ForeignCall)
+/// @see [Std.Reflect.Ffi.ForeignCall](https://github.com/libneura/neura/wiki/Stdlib-Reflect-Ffi-ForeignCall)
 .Since("0.3.0")
 export let ForeignCall = module (
     /// @brief A native function: its name, address, C signature and the target it follows.

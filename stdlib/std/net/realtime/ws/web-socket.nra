@@ -43,7 +43,7 @@ import * from Std.Core.Unit;
 /// Once agreed, every message is sent compressed with RSV1 on
 /// its first frame, and received messages with RSV1 are decompressed within `max_message_size`. Without the
 /// extension, RSV bits must be zero, and a response that agrees to any extension fails with status 1010.
-/// @see [Std.Net.Realtime.Ws.WebSocket](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Realtime-Ws-WebSocket)
+/// @see [Std.Net.Realtime.Ws.WebSocket](https://github.com/libneura/neura/wiki/Stdlib-Net-Realtime-Ws-WebSocket)
 .Since("0.3.0")
 export let WebSocket = module (
     /// @brief The largest HTTP head `connect` and `accept` read, in bytes.

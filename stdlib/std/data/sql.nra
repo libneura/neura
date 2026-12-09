@@ -36,7 +36,7 @@ import * from Std.Io.Closeable;
 /// Every failure is an `Error.Custom` holding a `SqlError`; `kind_of` reads its `ErrorKind`. Calls do not
 /// overlap other tasks of the execution: a statement holds the execution until it ends or its request's
 /// deadline interrupts it.
-/// @see [Std.Data.Sql](https://github.com/Kayyo321/neura/wiki/Stdlib-Data-Sql)
+/// @see [Std.Data.Sql](https://github.com/libneura/neura/wiki/Stdlib-Data-Sql)
 .Since("0.3.0")
 export let Sql = module (
     // ---------------------------------------------------------------------------------------------------

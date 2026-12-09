@@ -24,7 +24,7 @@ import * from Std.Core.Unit;
 /// An accepted stream names its peer, as the host's accept reported it (version 3 of its service): its text, in
 /// `to_string` and in error messages, is the peer's `address:port`, an IPv6 address in brackets, and an
 /// `AcceptedConnection`'s `label` is the same text.
-/// @see [Std.Net.TcpListener](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-TcpListener)
+/// @see [Std.Net.TcpListener](https://github.com/libneura/neura/wiki/Stdlib-Net-TcpListener)
 .Since("0.1.0")
 export let TcpListener = module (
     /// @brief Represents a host success with an identifier or position, or an unsigned host error code.

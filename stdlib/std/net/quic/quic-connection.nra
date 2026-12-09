@@ -35,7 +35,7 @@ import * from Std.Core.Unit;
 /// answer, holds their bytes too. Limited by the pinned QUIC stack (typed `Unsupported`): RFC 9221 datagrams (`send`, `receive`, and a
 /// configuration with `max_datagram_frame_size` above 0), application-directed migration (`migrate`), 0-RTT
 /// early data, a congestion controller other than NewReno, and stream limits other than the stack's 100.
-/// @see [Std.Net.Quic.QuicConnection](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Quic-QuicConnection)
+/// @see [Std.Net.Quic.QuicConnection](https://github.com/libneura/neura/wiki/Stdlib-Net-Quic-QuicConnection)
 .Since("0.3.0")
 export let QuicConnection = module (
     /// @brief The stream limit the pinned stack advertises; any other configured limit is unsupported.

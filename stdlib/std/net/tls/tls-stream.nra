@@ -22,7 +22,7 @@ import * from Std.Core.Unit;
 /// A failed write ends the stream's I/O with that error. Close still releases the stream.
 /// Shutdown sends TLS `close_notify` on the write side. `local_address` reports the underlying socket address.
 /// After close every operation except close fails with Closed.
-/// @see [Std.Net.Tls.TlsStream](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Tls-TlsStream)
+/// @see [Std.Net.Tls.TlsStream](https://github.com/libneura/neura/wiki/Stdlib-Net-Tls-TlsStream)
 .Since("0.3.0")
 export let TlsStream = module (
     let tls_local_address = func(stream: int64) -> host.AddressOutcome host("neura.net.tls.local_address", 1);

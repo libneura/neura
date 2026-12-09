@@ -33,7 +33,7 @@ import Std.Crypto.Pki.DerWriter as writer;
 /// the response echoes it. The certificate's status is read from the signed bytes, not from the parsed fields
 /// beside them. Errors are `Custom` with codes ocsp.status, ocsp.no_response, ocsp.responder, ocsp.signature,
 /// ocsp.stale, ocsp.nonce; malformed DER is a `Parse` error.
-/// @see [Std.Crypto.Pki.Ocsp](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pki-Ocsp)
+/// @see [Std.Crypto.Pki.Ocsp](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Pki-Ocsp)
 .Since("0.3.0")
 export let Ocsp = module (
     /// @brief The CertID hash.
@@ -686,7 +686,7 @@ export let Ocsp = module (
     /// the issuer again from their encodings (one that does not parse is its `Parse` error). The response status,
     /// the signature algorithm and the signature, which ResponseData does not contain, are taken as given. Unless
     /// supplied, the verifier is the library's AlgorithmVerifier.
-    /// @see [Std.Crypto.Pki.Ocsp](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pki-Ocsp)
+    /// @see [Std.Crypto.Pki.Ocsp](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Pki-Ocsp)
     .[NoDiscard, Since("0.3.0")]
     export let verify = func(response: OcspResponse, certificate: Certificate, issuer: Certificate,
         at: instant.Instant, skew_seconds: int64, nonce: uint8[list]) -> Result<SingleResponse> {

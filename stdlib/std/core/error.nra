@@ -2,7 +2,7 @@ import Std.Core.Hash as hashing;
 
 /// @brief Returned failures (Stdlib.md section 6.3). An Error is an ordinary value read with match; adding a
 /// variant is a major-version change.
-/// @see [Std.Core.Error](https://github.com/Kayyo321/neura/wiki/Stdlib-Core-Error)
+/// @see [Std.Core.Error](https://github.com/libneura/neura/wiki/Stdlib-Core-Error)
 .Since("0.1.0")
 export let Error = module (
     /// @brief Host error codes 1 through 14 map to the first fourteen kinds in order. The library produces

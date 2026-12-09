@@ -33,7 +33,7 @@ import Std.Crypto.Pki.DerWriter as writer;
 /// tree sizes and indexes above 2^31 - 1 are refused (`ct.range`), because that module counts with `int`.
 /// Errors are `Custom` codes ct.version, ct.log_id, ct.signature, ct.unsupported, ct.range and ct.proof; malformed
 /// input is a `Parse` error.
-/// @see [Std.Crypto.Pki.Transparency](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pki-Transparency)
+/// @see [Std.Crypto.Pki.Transparency](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Pki-Transparency)
 .Since("0.3.0")
 export let Transparency = module (
     /// @brief LogEntryType of RFC 6962, section 3.1.
@@ -317,7 +317,7 @@ export let Transparency = module (
     /// @brief Verifies the SCT under the log's key: the log ID must be the SHA-256 of the key's
     /// SubjectPublicKeyInfo, and the signature must verify over `signed_data`. The SCT, the certificates and the
     /// key are read from their encodings. Unless supplied, the verifier is the library's AlgorithmVerifier.
-    /// @see [Std.Crypto.Pki.Transparency](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pki-Transparency)
+    /// @see [Std.Crypto.Pki.Transparency](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Pki-Transparency)
     .[NoDiscard, Since("0.3.0")]
     export let verify_sct = func(sct: SignedCertificateTimestamp, entry: EntryType, certificate: Certificate,
         issuer: Optional<Certificate>, log_key: SubjectPublicKeyInfo) -> Result<Unit> {
@@ -358,7 +358,7 @@ export let Transparency = module (
 
     /// @brief Verifies a signed tree head under the log's key, read from its encoding, using the library verifier or
     /// a supplied verifier.
-    /// @see [Std.Crypto.Pki.Transparency](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pki-Transparency)
+    /// @see [Std.Crypto.Pki.Transparency](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Pki-Transparency)
     .[NoDiscard, Since("0.3.0")]
     export let verify_sth = func(sth: SignedTreeHead, log_key: SubjectPublicKeyInfo) -> Result<Unit> {
         return verify_sth(sth, log_key, new algorithm_verifier.AlgorithmVerifier());

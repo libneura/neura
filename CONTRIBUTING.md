@@ -6,13 +6,13 @@ Everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md). Report a
 
 ## Set up a checkout
 
-Neura has one submodule, [`third_party/neura-libclang`](https://github.com/Kayyo321/neura-libclang). It contains the pinned libclang C API headers and a loader that opens the system libclang at run time, so the build never links libclang. CMake configuration fails, printing the commands below, when the submodule has not been fetched.
+Neura has one submodule, [`third_party/neura-libclang`](https://github.com/libneura/neura-libclang). It contains the pinned libclang C API headers and a loader that opens the system libclang at run time, so the build never links libclang. CMake configuration fails, printing the commands below, when the submodule has not been fetched.
 
 | Situation | Command |
 | --- | --- |
-| New clone | `git clone --recursive https://github.com/Kayyo321/neura.git` |
+| New clone | `git clone --recursive https://github.com/libneura/neura.git` |
 | After a plain `git clone` | `git submodule update --init --recursive` |
-| Shallow clone | `git clone --depth 1 --recursive --shallow-submodules https://github.com/Kayyo321/neura.git`, or `git submodule update --init --recursive --depth 1` in an existing shallow checkout |
+| Shallow clone | `git clone --depth 1 --recursive --shallow-submodules https://github.com/libneura/neura.git`, or `git submodule update --init --recursive --depth 1` in an existing shallow checkout |
 | After pulling a commit that moves the submodule | `git submodule update --init --recursive` |
 | After the submodule URL changes | `git submodule sync --recursive`, then the update command |
 

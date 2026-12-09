@@ -19,7 +19,7 @@ import Std.Net.Quic.VarInt as varint;
 /// section 3); the idle timeout is not negative (0 means none); and the maximum datagram size is 1,200 through
 /// 65,527 bytes (RFC 9002 section B.2); `Bbr3` is a typed `Unsupported` (see `Bbr.bbr3`). `new_controller`
 /// builds the chosen controller as a library state machine; a connection's sending is the stack's NewReno.
-/// @see [Std.Net.Quic.QuicConfig](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Quic-QuicConfig)
+/// @see [Std.Net.Quic.QuicConfig](https://github.com/libneura/neura/wiki/Stdlib-Net-Quic-QuicConfig)
 .Since("0.3.0")
 export let QuicConfig = module (
     /// @brief The congestion controllers.

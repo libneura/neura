@@ -19,7 +19,7 @@ import Std.Text.Strings as strings;
 /// means `clear` (section 3: all alternatives are invalidated, including those in the same field). `parse`
 /// returns Err for any element that does not fit the grammar, for an invalid percent-escape, an empty host
 /// port, a port outside 1 through 65535, or an invalid `ma`. Header order is the server's preference order.
-/// @see [Std.Net.Http.AltSvc](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Http-AltSvc)
+/// @see [Std.Net.Http.AltSvc](https://github.com/libneura/neura/wiki/Stdlib-Net-Http-AltSvc)
 .Since("0.3.0")
 export let AltSvc = module (
     /// @brief The freshness of an advertisement without `ma`: 24 hours (section 3.1).

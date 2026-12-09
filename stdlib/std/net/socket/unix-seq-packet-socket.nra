@@ -23,7 +23,7 @@ import * from Std.Core.Unit;
 /// overlaps and is cancellable in a program with tasks (`neura.net.unix.seqpacket.receive`); a cancelled
 /// receive takes no record. Sending uses `neura.net.write` version 2. After close every operation except close
 /// fails with Closed.
-/// @see [Std.Net.Socket.UnixSeqPacketSocket](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Socket-UnixSeqPacketSocket)
+/// @see [Std.Net.Socket.UnixSeqPacketSocket](https://github.com/libneura/neura/wiki/Stdlib-Net-Socket-UnixSeqPacketSocket)
 .Since("0.3.1")
 export let UnixSeqPacketSocket = module (
     /// @brief The longest record `receive` returns whole, in bytes: 65,536.

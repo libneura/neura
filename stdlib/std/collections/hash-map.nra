@@ -11,7 +11,7 @@ import Std.Core.Optional as optional;
 /// At most `max(size(), 7)` removed entries can remain reachable pending compaction.
 /// Iterators and member callbacks detect structural changes and trap with
 /// `collection modified during iteration`.
-/// @see [Std.Collections.HashMap](https://github.com/Kayyo321/neura/wiki/Stdlib-Collections-HashMap)
+/// @see [Std.Collections.HashMap](https://github.com/libneura/neura/wiki/Stdlib-Collections-HashMap)
 .Since("0.1.0")
 export let HashMap = module (
     /// @brief A private token type that restricts construction to module factories.

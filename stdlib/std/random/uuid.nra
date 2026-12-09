@@ -7,7 +7,7 @@ import * from Std.Core.Result;
 
 /// @brief An immutable 128-bit identifier (Stdlib.md section 12.2), held as its first and last 8 bytes in
 /// big-endian order, so comparing the halves compares the bytes.
-/// @see [Std.Random.Uuid](https://github.com/Kayyo321/neura/wiki/Stdlib-Random-Uuid)
+/// @see [Std.Random.Uuid](https://github.com/libneura/neura/wiki/Stdlib-Random-Uuid)
 .Since("0.1.0")
 export let Uuid = module (
     /// @brief An immutable 128-bit identifier ordered by its unsigned big-endian bytes.

@@ -10,7 +10,7 @@ import * from Std.Core.Unit;
 ///
 /// Its bound read method is a byte source and its bound write method a byte sink. Needs the fs capability.
 /// After close every operation except close fails with Closed.
-/// @see [Std.Fs.File](https://github.com/Kayyo321/neura/wiki/Stdlib-Fs-File)
+/// @see [Std.Fs.File](https://github.com/libneura/neura/wiki/Stdlib-Fs-File)
 .Since("0.1.0")
 export let File = module (
     /// @brief Read: must exist. Write: create or truncate. Append: create, and write at the end. ReadWrite:

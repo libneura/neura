@@ -22,7 +22,7 @@ import * from Std.Core.Unit;
 /// error before any host call. The bytecode is supplied by the program (compiled by an external toolchain such as
 /// clang's BPF target); this module does not compile, verify or interpret eBPF. Not provided: pinning, other map or
 /// program types, and map lookup or delete.
-/// @see [Std.Net.Mesh.Ebpf](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Mesh-Ebpf)
+/// @see [Std.Net.Mesh.Ebpf](https://github.com/libneura/neura/wiki/Stdlib-Net-Mesh-Ebpf)
 .Since("0.3.0")
 export let Ebpf = module (
     /// @brief The longest program or map name in bytes (the kernel's 16-byte name with its NUL).

@@ -4,7 +4,7 @@ import Std.Reflect.Core.TypeId as type_ids;
 /// @brief Lookup of every type of the program's reflection universe (docs/design/Reflect030.md, The packages):
 /// by ordinal, by `TypeId` and by qualified name. The table is a constant of the program, so lookups need no
 /// lock.
-/// @see [Std.Reflect.Core.TypeRegistry](https://github.com/Kayyo321/neura/wiki/Stdlib-Reflect-Core-TypeRegistry)
+/// @see [Std.Reflect.Core.TypeRegistry](https://github.com/libneura/neura/wiki/Stdlib-Reflect-Core-TypeRegistry)
 .Since("0.3.0")
 export let TypeRegistry = module (
     /// @brief The number of types in the universe; ordinals run from 0 (nil) to `count() - 1`.

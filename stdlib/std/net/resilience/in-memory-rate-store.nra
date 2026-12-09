@@ -6,7 +6,7 @@ import * from Std.Core.Result;
 
 /// @brief A `RateStore` in a hash map of the process. Compare-and-set is atomic because one task owns the map; it
 /// never fails. Keys are kept until `remove_expired` or `clear`; the `ttl` of a write is not tracked.
-/// @see [Std.Net.Resilience.InMemoryRateStore](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Resilience-InMemoryRateStore)
+/// @see [Std.Net.Resilience.InMemoryRateStore](https://github.com/libneura/neura/wiki/Stdlib-Net-Resilience-InMemoryRateStore)
 .Since("0.3.0")
 export let InMemoryRateStore = module (
     /// @brief A rate store over a hash map.

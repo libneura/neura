@@ -18,7 +18,7 @@ import Std.Net.Realtime.WebTransport.Wire as wire;
 /// needs HTTP/3 over QUIC, which the runtime does not provide in 0.3.0: the private host-call wrappers
 /// (`quic_*`, `h3_send_data`) and `connect` are stubs, so every session operation traps today. Validation
 /// failures are Custom errors with the code `webtransport.connect`.
-/// @see [Std.Net.Realtime.WebTransport.Session](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Realtime-WebTransport-Session)
+/// @see [Std.Net.Realtime.WebTransport.Session](https://github.com/libneura/neura/wiki/Stdlib-Net-Realtime-WebTransport-Session)
 .Since("0.3.0")
 export let Session = module (
     /// @brief The `:protocol` value of a WebTransport extended CONNECT.

@@ -14,7 +14,7 @@ import * from Std.Core.Result;
 /// errors. Membership ignores the zone of the queried address. An IPv4-mapped IPv6 address
 /// (`::ffff:a.b.c.d`) is an IPv6 address: it is not inside an IPv4 block. A `CidrBlock` is an immutable
 /// class, so each value is one heap object; this runtime does not provide zero-allocation value types.
-/// @see [Std.Net.Core.CidrBlock](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Core-CidrBlock)
+/// @see [Std.Net.Core.CidrBlock](https://github.com/libneura/neura/wiki/Stdlib-Net-Core-CidrBlock)
 .Since("0.3.0")
 export let CidrBlock = module (
     /// @brief All 64 bits set.

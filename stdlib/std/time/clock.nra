@@ -5,7 +5,7 @@ import * from Std.Core.Unit;
 
 /// @brief A source of time (Stdlib.md section 12.1). Library code that needs time takes a Clock, so tests can
 /// pass a FixedClock; SystemClock reads the host.
-/// @see [Std.Time.Clock](https://github.com/Kayyo321/neura/wiki/Stdlib-Time-Clock)
+/// @see [Std.Time.Clock](https://github.com/libneura/neura/wiki/Stdlib-Time-Clock)
 .Since("0.1.0")
 export let Clock = module (
     /// @brief Defines wall time, monotonic elapsed time, and waiting for a duration.

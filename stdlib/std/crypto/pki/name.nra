@@ -16,7 +16,7 @@ import Std.Crypto.Pki.DerWriter as writer;
 /// removing leading and trailing white space and collapsing inner runs of it to one space (the parts of LDAP
 /// StringPrep this library applies); other values compare by their encodings; the pairs of a multi-valued RDN
 /// compare without regard to order, matching each occurrence once. `to_string` is RFC 4514 text, most specific RDN first.
-/// @see [Std.Crypto.Pki.Name](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pki-Name)
+/// @see [Std.Crypto.Pki.Name](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Pki-Name)
 .Since("0.3.0")
 export let Name = module (
     /// @brief One attribute type and value.

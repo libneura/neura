@@ -14,7 +14,7 @@ import Std.Time.ZoneOffset as zone_offset;
 ///
 /// Leap seconds are ignored, as in POSIX time. Arithmetic is checked: a result beyond int64 seconds traps with
 /// reason 1.
-/// @see [Std.Time.Instant](https://github.com/Kayyo321/neura/wiki/Stdlib-Time-Instant)
+/// @see [Std.Time.Instant](https://github.com/libneura/neura/wiki/Stdlib-Time-Instant)
 .Since("0.1.0")
 export let Instant = module (
     /// @brief An immutable point on the UTC timeline, normalized to whole seconds and a nonnegative fraction.

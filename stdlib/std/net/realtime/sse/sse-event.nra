@@ -8,7 +8,7 @@ import Std.Text.Strings as strings;
 /// when the event was dispatched: it carries over from earlier events until an `id` field changes it, and the
 /// empty string means there is none. `retry` is the reconnection time in milliseconds that the event's block
 /// set, if any.
-/// @see [Std.Net.Realtime.Sse.SseEvent](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Realtime-Sse-SseEvent)
+/// @see [Std.Net.Realtime.Sse.SseEvent](https://github.com/libneura/neura/wiki/Stdlib-Net-Realtime-Sse-SseEvent)
 .Since("0.3.0")
 export let SseEvent = module (
     /// @brief The type an event has when its stream names none.

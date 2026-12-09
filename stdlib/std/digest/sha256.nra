@@ -5,7 +5,7 @@ import Std.Internal.Kernels.Digest as kernels;
 /// The built-in kernels neura.digest.sha256, sha256_init, sha256_update, and sha256_finish compute it
 /// (docs/runtime/Kernels.md). The Neura implementation they replaced is the oracle of
 /// tests/stdlib/sha256/kernel-oracle.nra.
-/// @see [Std.Digest.Sha256](https://github.com/Kayyo321/neura/wiki/Stdlib-Digest-Sha256)
+/// @see [Std.Digest.Sha256](https://github.com/libneura/neura/wiki/Stdlib-Digest-Sha256)
 .Since("0.1.0")
 export let Sha256 = module (
     /// @brief A running digest. `finish` ends it: a later update or finish traps with "invalid state: digest

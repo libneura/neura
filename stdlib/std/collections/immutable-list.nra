@@ -6,7 +6,7 @@ import Std.Collections.Sorting as sorting;
 
 /// @brief Lists with a shallow copy of the supplied elements in read-only storage.
 /// The positions are fixed at construction, so iterators need no modification check.
-/// @see [Std.Collections.ImmutableList](https://github.com/Kayyo321/neura/wiki/Stdlib-Collections-ImmutableList)
+/// @see [Std.Collections.ImmutableList](https://github.com/libneura/neura/wiki/Stdlib-Collections-ImmutableList)
 .Since("0.1.0")
 export let ImmutableList = module (
     /// @brief A positional collection with its own shallow copy of the supplied list.

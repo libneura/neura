@@ -9,7 +9,7 @@ import Std.Crypto.Pki.Oid as oid_module;
 import Std.Crypto.Pki.DerWriter as writer;
 
 /// @brief The GeneralName CHOICE of RFC 5280, section 4.2.1.6 (Stdlib.md section 21.10).
-/// @see [Std.Crypto.Pki.GeneralName](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pki-GeneralName)
+/// @see [Std.Crypto.Pki.GeneralName](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Pki-GeneralName)
 .Since("0.3.0")
 export let GeneralName = module (
     /// @brief The alternatives, in the order of their context tags [0] to [8].

@@ -16,7 +16,7 @@ import * from Std.Core.Result;
 /// with ID 0, opcode 0 and RD clear (section 18). The querier joins and sends to the IPv4 multicast group.
 /// It accepts responses sent to that group from UDP port 5353 whose source is on an IPv4 subnet of the
 /// receiving interface. This is stricter than RFC 6762 section 11 for multicast destinations.
-/// @see [Std.Net.Dns.Mdns](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Dns-Mdns)
+/// @see [Std.Net.Dns.Mdns](https://github.com/libneura/neura/wiki/Stdlib-Net-Dns-Mdns)
 .Since("0.3.0")
 export let Mdns = module (
     /// @brief The mDNS port (section 1).

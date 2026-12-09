@@ -1,6 +1,6 @@
 /// @brief A 64-bit integer that tasks may share (Concurrency.md section 8). All operations on one atomic form
 /// a single order consistent with each task's program order, and each sees the latest earlier store.
-/// @see [Std.Concurrent.AtomicInt64](https://github.com/Kayyo321/neura/wiki/Stdlib-Concurrent-AtomicInt64)
+/// @see [Std.Concurrent.AtomicInt64](https://github.com/libneura/neura/wiki/Stdlib-Concurrent-AtomicInt64)
 .Since("0.1.0")
 export let AtomicInt64 = module (
     /// @brief A shared signed 64-bit integer.

@@ -6,7 +6,7 @@ import * from Std.Core.Unit;
 ///
 /// Closing again does nothing and returns Ok; if close reports an error the resource is still closed. File,
 /// TcpStream, and TcpListener implement it.
-/// @see [Std.Io.Closeable](https://github.com/Kayyo321/neura/wiki/Stdlib-Io-Closeable)
+/// @see [Std.Io.Closeable](https://github.com/libneura/neura/wiki/Stdlib-Io-Closeable)
 .Since("0.1.0")
 export let Closeable = module (
     /// @brief The contract for a resource that callers release explicitly.

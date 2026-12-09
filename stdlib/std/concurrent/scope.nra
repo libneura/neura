@@ -7,7 +7,7 @@ import * from Std.Core.Unit;
 
 /// @brief The handle that `scope (name) { ... }` binds (Concurrency.md section 7). It cancels the scope's tasks
 /// and sets their deadline. A handle is scope-bound: it cannot leave its block.
-/// @see [Std.Concurrent.Scope](https://github.com/Kayyo321/neura/wiki/Stdlib-Concurrent-Scope)
+/// @see [Std.Concurrent.Scope](https://github.com/libneura/neura/wiki/Stdlib-Concurrent-Scope)
 .Since("0.1.0")
 export let Scope = module (
     /// @brief A scope's cancellation signal and deadline.

@@ -19,7 +19,7 @@ import * from Std.Core.Unit;
 /// A read returns `None` at the peer's FIN. A stream the peer reset fails with the Custom error
 /// `quic.stream_reset`, and a connection the peer closed with `quic.connection_closed`; the message carries the
 /// peer's application error code. Without an explicit timeout an operation uses the connection's default.
-/// @see [Std.Net.Quic.QuicStream](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Quic-QuicStream)
+/// @see [Std.Net.Quic.QuicStream](https://github.com/libneura/neura/wiki/Stdlib-Net-Quic-QuicStream)
 .Since("0.3.1")
 export let QuicStream = module (
     /// @brief A stream of a connection.

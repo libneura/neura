@@ -3,7 +3,7 @@ import Std.Core.Optional as optional;
 
 /// @brief Read-only access to a map in comparator order. Navigation can return the
 /// qualifying key or its full entry.
-/// @see [Std.Collections.SortedMap](https://github.com/Kayyo321/neura/wiki/Stdlib-Collections-SortedMap)
+/// @see [Std.Collections.SortedMap](https://github.com/libneura/neura/wiki/Stdlib-Collections-SortedMap)
 .Since("0.1.0")
 export let SortedMap = module (
     /// @brief Read-only key navigation and range queries in comparator order.

@@ -10,7 +10,7 @@ import * from Std.Net.Quic.CongestionController;
 /// the window. Persistent congestion sets the minimum window and ends recovery. The window does not grow while
 /// the sender is application-limited. "No recovery period" is represented by a start time of -1, since times
 /// may start at 0.
-/// @see [Std.Net.Quic.NewReno](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Quic-NewReno)
+/// @see [Std.Net.Quic.NewReno](https://github.com/libneura/neura/wiki/Stdlib-Net-Quic-NewReno)
 .Since("0.3.0")
 export let NewReno = module (
     /// @brief One connection's NewReno state.

@@ -28,7 +28,7 @@ import * from Std.Core.Unit;
 /// settings. The task that adopts it with `TlsStream.adopt` runs the handshake, so one slow client delays only
 /// that task, never the accepting one (Concurrency.md section 8.4). `accept`, by contrast, handshakes before it
 /// returns, and the host's `neura.net.tls.accept` does not overlap: every task waits for it.
-/// @see [Std.Net.Tls.TlsAcceptor](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Tls-TlsAcceptor)
+/// @see [Std.Net.Tls.TlsAcceptor](https://github.com/libneura/neura/wiki/Stdlib-Net-Tls-TlsAcceptor)
 .Since("0.3.0")
 export let TlsAcceptor = module (
     /// @brief The handshake deadline of an adopted connection when the configuration's timeout is zero: 30 s.

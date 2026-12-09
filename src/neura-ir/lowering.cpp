@@ -28,6 +28,7 @@
 #include "purity.hpp"
 #include "reference_initialization.hpp"
 #include "reference_storage.hpp"
+#include "init_safety.hpp"
 #include "scoped_resources.hpp"
 #include "event_guard.hpp"
 #include "static_initialization.hpp"
@@ -7611,6 +7612,15 @@ IrProgram Lowering::run(const std::vector<ParsedFile>& files, LinkedImports link
     // A `using` resource does not escape its block (Lifetime030.md), judged
     // with the retention summaries of the linked program.
     check_scoped_resources(program_, prebuilt);
+    // R3 (ObjectLifecycle.md, Definite initialization): the constructor of a
+    // class that can be subclassed lets no overridable code run on
+    // `instance`. A .Final class, an anonymous class and a singleton have no
+    // subclasses.
+    check_init_safety(program_, linked_bodies, [&](SymbolId cls) {
+        const auto& item = symbol(cls);
+        return !has_tag(item, TagId::Final) && !has_attribute(item, AttributeId::ClassAnonymous) &&
+               !item.name.starts_with('$') && entries_[cls].singleton_instance == no_symbol;
+    }, prebuilt);
     // No event is emitted under a monitor guard (Lifetime030.md, Events).
     check_event_guards(program_);
     check_render_factories(program_, prebuilt);

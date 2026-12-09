@@ -1,6 +1,7 @@
 // What a constructor may do with 'instance' (ObjectLifecycle.md, Definite
 // initialization): assign fields, read assigned ones, and call methods, pass
-// 'instance' and capture it once every field is assigned.
+// 'instance' and capture it once every field is assigned. The classes are
+// .Final, so that the rule on overridable code (E0594) does not apply.
 let keep = func(greeter: Greeter) -> string => greeter.name;
 let Base = class (
     export let base_label: string = "base";
@@ -8,6 +9,7 @@ let Base = class (
     export let init = func(total: int) => set;
     export let describe = func() -> string => base_label;
 );
+.Final
 let Greeter = class:Base (
     export static let prefix: string = "> ";
     export let name: string;
@@ -36,6 +38,7 @@ let Greeter = class:Base (
     };
     export let banner = func() -> string => "[" + name + "]";
 );
+.Final
 let Plain = class (
     export let count: int = 0;
     export let init = func() {

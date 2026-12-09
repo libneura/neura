@@ -115,6 +115,12 @@ if (val) {
 
 A parameter whose type mentions a type parameter may default to the literal `nil` when its type is optional, such as `Node<T>?` or `T?`. Other defaults on types that depend on a type parameter are `E0226`. See [Default values](CoreLanguage.md#default-values).
 
+### Definite initialization
+
+A constructor assigns every field that has no initializer and whose type is not optional, `let` fields and value types included, on every path ([E0446](../diagnostics/E0446.md)); a static field of such a type has an initializer ([E0595](../diagnostics/E0595.md)). Until the fields are assigned, `instance` is partly constructed and may only assign and read them ([E0593](../diagnostics/E0593.md)), and the constructor of a class that is not `.Final` lets no code a subclass can supply run on `instance` ([E0594](../diagnostics/E0594.md)). See [Definite initialization](ObjectLifecycle.md#definite-initialization).
+
+**A limit: callees in a `.nir` artifact.** E0594 reads the bodies of the functions a constructor gives `instance` to. A function of an imported user `.nir` artifact has no body to read, so giving it `instance` from the constructor of a class that can be subclassed is refused even when it would be safe; pass `instance` after construction instead.
+
 ## Dot tags
 
 A tag may be introduced with `.` instead of `#`. The two spellings mean the same thing in every position a tag is allowed ([Tags](Tags.md#syntax)): before a declaration, before an enum variant's name, and before a parameter's name.

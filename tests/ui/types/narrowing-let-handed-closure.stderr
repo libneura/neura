@@ -1,0 +1,7 @@
+error[E0402]: a captured binding cannot be reassigned
+ --> $DIR/narrowing-let-handed-closure.nra:8:38
+  |
+8 |         let n = call(func() -> int { x = nil; return 1; });
+  |                                      ^
+
+For more information about this error, try `neura explain E0402`.

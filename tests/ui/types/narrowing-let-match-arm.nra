@@ -1,0 +1,14 @@
+// An assignment in a match arm ends the narrowing after the match.
+let Box = class (export let v: int = 1;);
+
+let f = func(b: Box?, o: Box?) -> int {
+    let x: Box? = b;
+    if (x != nil) {
+        match (o) {
+            nil => { x = nil; },
+            _ => {},
+        }
+        return x.v;
+    }
+    return 0;
+};

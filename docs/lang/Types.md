@@ -458,7 +458,7 @@ let port = func(config: Config) -> int {
 };
 ```
 
-A local is narrowed across a call, which cannot assign it, but not across an assignment to it. A `let` field can change in any call, so it is never narrowed, even with no call in between: reading it again after the test is [E0592](../diagnostics/E0592.md).
+A local, `let` or `const`, and a parameter can be assigned only by its own function's body: a closure, a nested function, a generator or a task body that captures it holds a copy and cannot assign it ([E0402](../diagnostics/E0402.md)), and a deferred call is evaluated where it is written. So a call never ends a local's narrowing, whatever it is handed, and only an assignment does: the narrowing ends at an assignment on any path that reaches the read, including an assignment later in a loop body, which reaches the read through the next iteration, an assignment in one arm of an `if`, `match` or `select`, and one on a path that continues the loop. A `for` element or a pattern binding with the same name is a new binding and leaves the outer local as it was. A `let` field can change in any call, so it is never narrowed, even with no call in between: reading it again after the test is [E0592](../diagnostics/E0592.md).
 
 <!-- example: error: E0592 -->
 ```neura
@@ -472,7 +472,7 @@ let port = func(config: Config) -> int {
 };
 ```
 
-Bind the value to a local and test the local; the local stays narrowed until it is assigned:
+Bind the value to a local and test the local; the local stays narrowed until it is assigned, and after an assignment it is tested again:
 
 <!-- example: check -->
 ```neura

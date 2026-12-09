@@ -1,0 +1,7 @@
+error[E0402]: a captured binding cannot be reassigned
+ --> $DIR/narrowing-let-task.nra:8:41
+  |
+8 |             let clear = func() -> int { x = nil; return 1; };
+  |                                         ^
+
+For more information about this error, try `neura explain E0402`.

@@ -13,16 +13,45 @@ import Std.Net.Tls.TlsConfig as tls;
 
 // 0-RTT replay protection, session tickets and the QUIC configuration.
 let StateTests = module (
+    // The seed of every filter here: a test value, where a server draws 32 bytes from SecureRandom.
+    const Seed: string = "server-secret-0123456789";
+
     let positions_of = func(filter: replay.ReplayFilter, token: string) -> int64[list] =>
         filter.positions(strings.to_bytes(token));
+
+    let accepts = func(filter: replay.ReplayFilter, token: string) -> bool =>
+        test.assert_ok<bool>(filter.check_and_insert(strings.to_bytes(token)));
+
+    let contains = func(filter: replay.ReplayFilter, token: string) -> bool =>
+        test.assert_ok<bool>(filter.may_contain(strings.to_bytes(token)));
+
+    let error_code = func(e: error.Error) -> string => match (e) {
+        error.Error.Custom(detail) => detail.code(),
+        _ => "",
+    };
+
+    // A filter whose startup refusal has run: the clock has moved one window past its creation.
+    let ready = func(clock: fixed_clock.FixedClock, bits: int64, hashes: int, window: duration.Duration)
+        -> replay.ReplayFilter {
+        last filter = test.assert_ok<replay.ReplayFilter>(replay.create(bits, hashes, strings.to_bytes(Seed), clock,
+            window));
+        clock.advance(window);
+        return filter;
+    };
+
+    // A restart: the filter of a snapshot taken by a 1024-bit, four-probe, 10 s filter, on a new clock whose
+    // monotonic reading starts at zero.
+    let restore = func(clock: fixed_clock.FixedClock, snapshot: uint8[list]) -> replay.ReplayFilter =>
+        test.assert_ok<replay.ReplayFilter>(replay.restore(1024, 4, strings.to_bytes(Seed), clock,
+            duration.of_seconds(10), snapshot));
 
     // Script: /home/dev/neura-gate/030/std-net/vectors-socket-tls-quic/quic_vec.py.
     // Generated with python3 -I: d = hashlib.sha256(seed + token).digest(); h1 = int.from_bytes(d[0:8], "big");
     // h2 = int.from_bytes(d[8:16], "big") | 1; [(h1 + i * h2) % m for i in range(k)].
     export let test_probe_positions = func {
         last clock = fixed_clock.of(instant.Epoch);
-        last filter = replay.create(4096, 4, strings.to_bytes("server-secret"), clock, duration.of_seconds(10));
-        last expected: int64[list] = new([1470, 3157, 748, 2435]);
+        last filter = ready(clock, 4096, 4, duration.of_seconds(10));
+        last expected: int64[list] = new([2099, 686, 3369, 1956]);
         last actual = positions_of(filter, "ticket-1");
         test.assert_equal<int>(4, actual.length);
         let i = 0;
@@ -30,35 +59,164 @@ let StateTests = module (
             test.assert_equal_int64(expected[i], actual[i]);
             i++;
         }
-        last small = replay.create(64, 3, new, clock, duration.of_seconds(10));
+        last small = test.assert_ok<replay.ReplayFilter>(replay.create(64, 3, strings.to_bytes("sixteen-byte-key"),
+            clock, duration.of_seconds(10)));
         last three = positions_of(small, "abc");
-        test.assert_equal_int64(42, three[0]);
-        test.assert_equal_int64(13, three[1]);
-        test.assert_equal_int64(48, three[2]);
+        test.assert_equal_int64(45, three[0]);
+        test.assert_equal_int64(34, three[1]);
+        test.assert_equal_int64(23, three[2]);
         test.assert_equal_string("ReplayFilter(4096 bits, 4 hashes)", filter.to_string());
+    };
+
+    // TLS-11: a short seed would let a client compute the probe positions.
+    export let test_short_seed_is_refused = func {
+        last clock = fixed_clock.of(instant.Epoch);
+        last short = test.assert_err<replay.ReplayFilter>(replay.create(1024, 4, strings.to_bytes("fifteen-bytes!!"),
+            clock, duration.of_seconds(10)));
+        test.assert_equal_string("quic.replay_seed", error_code(short));
+        test.assert_equal_string("the replay filter seed must be at least 16 secret bytes", error.message(short));
+        last empty = test.assert_err<replay.ReplayFilter>(replay.create(1024, 4, new, clock, duration.of_seconds(10)));
+        test.assert_equal_string("quic.replay_seed", error_code(empty));
+        last snapshot = test.assert_ok<uint8[list]>(ready(clock, 1024, 4, duration.of_seconds(10)).snapshot());
+        test.assert_equal_string("quic.replay_seed", error_code(test.assert_err<replay.ReplayFilter>(replay.restore(1024,
+            4, strings.to_bytes("k"), clock, duration.of_seconds(10), snapshot))));
+        test.assert_ok<replay.ReplayFilter>(replay.create(1024, 4, strings.to_bytes("sixteen-byte-key"), clock,
+            duration.of_seconds(10)));
+    };
+
+    // TLS-9, RFC 8446 section 8.2: a new filter cannot know what was accepted before it, so it refuses for one
+    // window from its creation, and records what it refuses.
+    export let test_fresh_filter_refuses_for_one_window = func {
+        last clock = fixed_clock.of(instant.Epoch);
+        last filter = test.assert_ok<replay.ReplayFilter>(replay.create(1024, 4, strings.to_bytes(Seed), clock,
+            duration.of_seconds(10)));
+        test.assert(!accepts(filter, "never-seen"));
+        test.assert(contains(filter, "other"));
+        clock.advance(duration.of_nanos(10000000000 - 1));
+        test.assert(!accepts(filter, "still-new"));
+        clock.advance(duration.of_nanos(1));
+        test.assert(accepts(filter, "brand-new"));
+        test.assert(!contains(filter, "other"));
+        test.assert(!accepts(filter, "never-seen"));
+    };
+
+    // A snapshot taken as the server stops carries what it accepted into the restarted process.
+    export let test_restored_filter_remembers = func {
+        last clock = fixed_clock.of(instant.of_epoch_seconds(1000, 0));
+        last old = ready(clock, 1024, 4, duration.of_seconds(10));
+        test.assert(accepts(old, "seen"));
+        clock.advance(duration.of_seconds(3));
+        last snapshot = test.assert_ok<uint8[list]>(old.snapshot());
+        test.assert(!accepts(old, "after-the-snapshot"));
+        // Restarted at the same wall time: nothing to cover, so new tokens are accepted at once.
+        last restarted = fixed_clock.of(instant.of_epoch_seconds(1013, 0));
+        last filter = restore(restarted, snapshot);
+        test.assert(!accepts(filter, "seen"));
+        test.assert(accepts(filter, "new"));
+        test.assert(!accepts(filter, "new"));
+        // The newer generation keeps its age (3 s), so it rotates 7 s after the restore, and "seen" is in the
+        // older one until 17 s after.
+        restarted.advance(duration.of_seconds(16));
+        test.assert(contains(filter, "seen"));
+        restarted.advance(duration.of_seconds(1));
+        test.assert(!contains(filter, "seen"));
+        // Restarted two seconds later: refused for those two seconds.
+        last later = fixed_clock.of(instant.of_epoch_seconds(1015, 0));
+        last gap = restore(later, snapshot);
+        test.assert(!accepts(gap, "fresh"));
+        later.advance(duration.of_nanos(2000000000 - 1));
+        test.assert(!accepts(gap, "fresh-2"));
+        later.advance(duration.of_nanos(1));
+        test.assert(accepts(gap, "fresh-3"));
+        test.assert(!accepts(gap, "seen"));
+    };
+
+    // A snapshot one window old or from the future gives the restart refusal; one that is not a snapshot of this
+    // filter under this seed is an error.
+    export let test_stale_future_and_altered_snapshots = func {
+        last clock = fixed_clock.of(instant.of_epoch_seconds(1000, 0));
+        last old = ready(clock, 1024, 4, duration.of_seconds(10));
+        test.assert(accepts(old, "seen"));
+        last snapshot = test.assert_ok<uint8[list]>(old.snapshot());
+        last stale_clock = fixed_clock.of(instant.of_epoch_seconds(1020, 0));
+        last stale = restore(stale_clock, snapshot);
+        test.assert(!accepts(stale, "new"));
+        stale_clock.advance(duration.of_nanos(10000000000 - 1));
+        test.assert(!accepts(stale, "new-2"));
+        stale_clock.advance(duration.of_nanos(1));
+        test.assert(accepts(stale, "new-3"));
+        last future_clock = fixed_clock.of(instant.of_epoch_seconds(1009, 999999999));
+        last future = restore(future_clock, snapshot);
+        test.assert(!accepts(future, "new"));
+        future_clock.advance(duration.of_seconds(10));
+        test.assert(accepts(future, "new-2"));
+        last altered: uint8[list] = new;
+        for (let b in snapshot) {
+            altered.append(b);
+        }
+        altered[60] = altered[60] ^ 1;
+        last now = fixed_clock.of(instant.of_epoch_seconds(1010, 0));
+        test.assert_equal_string("quic.replay_snapshot", error_code(test.assert_err<replay.ReplayFilter>(replay.restore(
+            1024, 4, strings.to_bytes(Seed), now, duration.of_seconds(10), altered))));
+        test.assert_equal_string("quic.replay_snapshot", error_code(test.assert_err<replay.ReplayFilter>(replay.restore(
+            1024, 4, strings.to_bytes("another-secret-0123456789"), now, duration.of_seconds(10), snapshot))));
+        test.assert_equal_string("quic.replay_snapshot", error_code(test.assert_err<replay.ReplayFilter>(replay.restore(
+            1024, 4, strings.to_bytes(Seed), now, duration.of_seconds(11), snapshot))));
+        test.assert(!accepts(restore(now, snapshot), "seen"));
     };
 
     export let test_replays_are_refused_within_the_window = func {
         last clock = fixed_clock.of(instant.Epoch);
-        last filter = replay.create(8192, 5, strings.to_bytes("k"), clock, duration.of_seconds(10));
-        last first = strings.to_bytes("client-hello-1");
-        last second = strings.to_bytes("client-hello-2");
-        test.assert(test.assert_ok<bool>(filter.check_and_insert(first)));
-        test.assert(!test.assert_ok<bool>(filter.check_and_insert(first)));
-        test.assert(test.assert_ok<bool>(filter.check_and_insert(second)));
-        test.assert(test.assert_ok<bool>(filter.may_contain(first)));
+        last filter = ready(clock, 8192, 5, duration.of_seconds(10));
+        test.assert(accepts(filter, "client-hello-1"));
+        test.assert(!accepts(filter, "client-hello-1"));
+        test.assert(accepts(filter, "client-hello-2"));
+        test.assert(contains(filter, "client-hello-1"));
         // After one window the token is in the older generation and still refused.
         clock.advance(duration.of_seconds(10));
-        test.assert(!test.assert_ok<bool>(filter.check_and_insert(second)));
+        test.assert(!accepts(filter, "client-hello-2"));
         // After two more windows both generations have rotated out.
         clock.advance(duration.of_seconds(20));
-        test.assert(!test.assert_ok<bool>(filter.may_contain(first)));
-        test.assert(test.assert_ok<bool>(filter.check_and_insert(first)));
+        test.assert(!contains(filter, "client-hello-1"));
+        test.assert(accepts(filter, "client-hello-1"));
+    };
+
+    // A token recorded just before a rotation is still refused almost one window later, and an idle gap of under
+    // two windows keeps a token younger than one window.
+    export let test_window_boundaries = func {
+        last clock = fixed_clock.of(instant.Epoch);
+        last filter = ready(clock, 8192, 5, duration.of_seconds(10));
+        test.assert(accepts(filter, "start"));
+        clock.advance(duration.of_nanos(10000000000 - 1));
+        test.assert(accepts(filter, "late"));
+        clock.advance(duration.of_nanos(1));
+        test.assert(!accepts(filter, "late"));
+        clock.advance(duration.of_nanos(10000000000 - 2));
+        test.assert(contains(filter, "late"));
+        test.assert(contains(filter, "start"));
+        last idle = ready(clock, 8192, 5, duration.of_seconds(10));
+        test.assert(accepts(idle, "first"));
+        clock.advance(duration.of_seconds(9));
+        test.assert(accepts(idle, "young"));
+        clock.advance(duration.of_seconds(10));
+        test.assert(!accepts(idle, "young"));
+    };
+
+    // A window whose double overflows int64 (2^62 + 1 ns) neither traps nor forgets: the rotation check does not
+    // double it.
+    export let test_longest_window = func {
+        last clock = fixed_clock.of(instant.Epoch);
+        last filter = ready(clock, 8192, 5, duration.of_nanos(4611686018427387905));
+        test.assert(accepts(filter, "a"));
+        clock.advance(duration.of_seconds(1));
+        test.assert(!accepts(filter, "a"));
+        clock.advance(duration.of_seconds(86400 * 365 * 100));
+        test.assert(contains(filter, "a"));
     };
 
     export let test_many_tokens_have_no_false_negatives = func {
         last clock = fixed_clock.of(instant.Epoch);
-        last filter = replay.create(16384, 4, strings.to_bytes("seed"), clock, duration.of_seconds(60));
+        last filter = ready(clock, 16384, 4, duration.of_seconds(60));
         let i = 0;
         while (i < 200) {
             let fresh = filter.check_and_insert(strings.to_bytes("token-" + i.to_string()));
@@ -67,9 +225,24 @@ let StateTests = module (
         }
         i = 0;
         while (i < 200) {
-            test.assert(test.assert_ok<bool>(filter.may_contain(strings.to_bytes("token-" + i.to_string()))));
+            test.assert(contains(filter, "token-" + i.to_string()));
             i++;
         }
+    };
+
+    // Times far apart and a ticket built through `init` with a huge lifetime saturate instead of trapping.
+    export let test_ticket_age_saturates = func {
+        last received = instant.of_epoch_seconds(0, 0);
+        last held = test.assert_ok<ticket.SessionTicket>(ticket.create(strings.to_bytes("opaque"), "example.com", "h3",
+            received, 7200, 5, 4294967295));
+        last far = instant.of_epoch_seconds(1000000000000, 0);
+        test.assert(!held.is_usable_at(far));
+        test.assert_equal_int64(9223372036854, held.age_millis(far));
+        test.assert_equal_int64((9223372036854 % 4294967296 + 5) % 4294967296, held.obfuscated_age(far));
+        test.assert(held.age_millis(instant.of_epoch_seconds(0 - 1000000000000, 0)) < 0);
+        last forever = new ticket.SessionTicket(strings.to_bytes("opaque"), "example.com", "h3", received,
+            4611686018427387904, 5, false);
+        test.assert(forever.is_usable_at(far));
     };
 
     // RFC 8446 sections 4.6.1 and 4.2.11.1, RFC 9001 section 4.6.1.

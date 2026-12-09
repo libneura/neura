@@ -78,6 +78,15 @@ let ConfigTests = module (
         last client_ca = config.builder();
         client_ca.set_client_ca_file("clients.pem");
         test.assert_equal_string("a client configuration has no client-CA file", client_problem(client_ca));
+        // A server reads only the client-CA file: the client-side setter is refused, never ignored.
+        last server_ca = config.builder();
+        server_ca.set_certificate("c.pem", "k.pem");
+        server_ca.set_ca_file("clients.pem");
+        test.assert_equal_string("a server configuration has no CA file; use set_client_ca_file to require client "
+            + "certificates", server_problem(server_ca));
+        server_ca.set_ca_file("");
+        server_ca.set_client_ca_file("clients.pem");
+        test.assert(test.assert_ok<config.TlsConfig>(server_ca.build_server()).is_mutual());
         last half = config.builder();
         half.set_certificate("c.pem", "");
         test.assert_equal_string("a certificate needs its key file and a key its certificate file", client_problem(half));

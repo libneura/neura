@@ -418,6 +418,7 @@ stdlib-net-tcp-started
 stdlib-net-tls
 stdlib-net-tls-ktls
 stdlib-net-tls-loopback
+stdlib-net-tls-policy
 stdlib-net-uri
 stdlib-net-ws
 stdlib-nil-warnings

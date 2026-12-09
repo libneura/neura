@@ -313,6 +313,7 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 - HTTP/2 connections count a late header block on a stream they reset, HEADERS on any other closed stream and DATA without content on one as control frames, so a flood of them ends the connection with ENHANCE_YOUR_CALM; before, 5,000 HEADERS on a closed stream drew 5,000 RST_STREAM and empty DATA on a reset stream was dropped uncounted.
 - An HTTP/2 server no longer waits without limit once a stream is open. A header block left without END_HEADERS ends the connection after `H2Settings.request_head_timeout` (10 s); a request body that stops, and a response waiting for a WINDOW_UPDATE that never comes, reset their stream with CANCEL after `body_idle_timeout` and `window_stall_timeout` (1 minute each). A client that sent HEADERS and went silent, or advertised a zero window, held its serving task forever.
 - `H2Client` puts the transport's read timeout back after each read instead of leaving it at zero, and bounds each read by it when the program set one, so `exchange` and `H2Transport.fetch` against a server that goes silent fail with TimedOut; `exchange` takes a timeout for the whole call, which `H2Transport` takes from the request's deadline.
+- `Ws.Frame.FrameDecoder` fails with 1002 a ping, pong or close frame with a reserved bit set, also once permessage-deflate allows RSV1 on data frames (RFC 7692 section 6.1); such a ping was answered.
 
 ### Known limitations
 

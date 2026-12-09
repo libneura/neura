@@ -250,11 +250,11 @@ The new companion functions are the operators: `add` is `left + right` and `mult
 | Integers of every width | A number written as an integer, exactly. Decoding accepts only a number with no fraction and no exponent that the type holds; it goes through the type's `parse`, never through a float. | implemented, proposed |
 | Floats of every width | The shortest round-trip text. Encoding a NaN or an infinity returns an error; decoding a number that rounds to an infinity does too. | implemented, proposed |
 | `string` | A string | implemented, proposed |
-| Record | An object with one member per field, in declaration order. A nil record is `null`. | implemented, proposed |
+| Record | An object with one member per field, in declaration order. From 0.3.1 a record is never absent, so it is never `null`, and a field whose type is not optional fails to decode when its member is missing or `null` (`json.codec.missing`). | implemented, proposed |
 | Tuple | An array of exactly the tuple's length | implemented, proposed |
 | Enum, fieldless or not | An object whose `"variant"` is the variant's wire name. A fieldless variant has no `"payload"`; positional payloads are a `"payload"` array in order; named payloads are a `"payload"` object. | implemented, proposed |
-| `Optional<U>` as the type of a record field | `None` omits the member; a missing member decodes as `None`; a present member decodes as `Some`. A present `null` is `Some(nil)` when `U` is a record and an error otherwise. | implemented, proposed |
-| `Optional` anywhere else (a tuple element, an enum payload, inside another `Optional`, the root) | Rejected (`E0590`) | implemented, proposed |
+| `U?` or `U??` as the type of a record field | From 0.3.1: for `U?`, absence omits the member, and a missing member and `null` both decode to `nil`. For `U??`, an absent outer layer omits the member and `Some(nil)` is `null`; a missing member decodes to `nil` and `null` to `Some(nil)`. | implemented, proposed |
+| `Optional` anywhere else (a tuple element, an enum payload, a third layer of a field, the root) | Rejected (`E0590`) | implemented, proposed |
 | `FrozenList<U>` | An array, when the frozen-collection work lands with its element and size limits. Until then rejected. | proposed |
 | A shape that can reach itself (a record holding its own type, directly or through others) | Rejected (`E0590`): the first generator accepts only acyclic shapes. | implemented, proposed |
 | Anything not record-eligible | Rejected (`E0590`) | implemented, proposed |

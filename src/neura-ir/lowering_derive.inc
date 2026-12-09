@@ -21,10 +21,21 @@ std::size_t Lowering::codec_shape(const IrType& input, const Span& at, const std
     shape.type = input;
     shapes.push_back(shape);
     active.push_back(input);
+    // A record field T? or T?? has T's shape: absence is a missing member,
+    // and the inner absence of a T?? is null.
     const auto slot = [&](SymbolId symbol, const std::string& name, IrType value, bool field) {
-        const bool optional = field && library_enum_type(value, "std/core/optional.nra", "Optional");
-        if (optional) value = IrType(value.arguments.at(0));
-        return CodecSlot{symbol, name, name, codec_shape(value, at, path + "." + name, active, shapes), optional};
+        const auto written = value;
+        int layers = 0;
+        while (field && library_enum_type(value, "std/core/optional.nra", "Optional")) {
+            value = IrType(value.arguments.at(0));
+            ++layers;
+        }
+        if (layers > 2)
+            throw Diagnostic(at, "'Json.Codec' cannot encode " + path + "." + name + ": " + describe(written) +
+                                 " has more than two optional layers, which JSON cannot tell apart").with_code("E0590");
+        CodecSlot result{symbol, name, name, codec_shape(value, at, path + "." + name, active, shapes), layers > 0};
+        result.twice = layers == 2;
+        return result;
     };
     switch (input.kind) {
     case TypeKind::Bool: case TypeKind::Integer: case TypeKind::Float: case TypeKind::String: break;

@@ -4,6 +4,7 @@ import Std.Core.Hash as hashing;
 import * from Std.Core.Optional;
 import Std.Core.Optional as optionals;
 import * from Std.Random.Random;
+import Std.Net.Http.Internal.RequestTarget as targets;
 import * from Std.Core.Result;
 import Std.Net.Realtime.Ws.Internal.Sha1 as sha1_digest;
 import Std.Text.Strings as strings;
@@ -314,7 +315,9 @@ export let Handshake = module (
 
     /// @brief Checks a client's opening request as a server must (RFC 6455 section 4.2.1).
     ///
-    /// Requires the GET method, HTTP/1.1 or later, a Host header, an Upgrade list containing `websocket` and a
+    /// Requires the GET method, HTTP/1.1 or later, exactly one Host header whose value is a host and port without
+    /// userinfo, a request-target in origin form or in absolute form (`http`, `https`, `ws` or `wss`) naming the
+    /// Host value's authority, without a fragment (RFC 9112 section 3.2), an Upgrade list containing `websocket` and a
     /// Connection list containing `Upgrade` (ASCII case ignored), a Sec-WebSocket-Key that decodes to 16 bytes,
     /// and Sec-WebSocket-Version 13. A wrong version fails with a message naming it; a server should then answer
     /// with `version_mismatch_headers` and status 426.
@@ -327,6 +330,20 @@ export let Handshake = module (
         last host = header_value(head.headers, "Host");
         if (!is_some<string>(host)) {
             return fail<ClientOffer>("the Host header is missing");
+        }
+        let hosts = 0;
+        for (let header in head.headers) {
+            if (strings.equals_ignore_ascii_case(header.name, "Host")) {
+                hosts++;
+            }
+        }
+        if (hosts > 1) {
+            return fail<ClientOffer>("more than one Host header");
+        }
+        return unless (targets.is_host_value(text_or_empty(host))) fail<ClientOffer>("the Host header is not a host and port");
+        last target_problem = targets.problem(head.method, head.target, text_or_empty(host), true);
+        if (target_problem != "") {
+            return fail<ClientOffer>(target_problem);
         }
         return unless (list_contains(text_or_empty(header_value(head.headers, "Upgrade")), "websocket")) fail<ClientOffer>("the Upgrade header must contain websocket");
         return unless (list_contains(text_or_empty(header_value(head.headers, "Connection")), "Upgrade")) fail<ClientOffer>("the Connection header must contain Upgrade");

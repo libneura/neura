@@ -3,6 +3,7 @@ import Std.Core.Error as errors;
 import Std.Core.Hash as hashing;
 import Std.Net.Http.Headers as http_headers;
 import Std.Net.Http.Status as http_status;
+import Std.Net.Http.Internal.RequestTarget as targets;
 import * from Std.Core.Result;
 import * from Std.Core.Unit;
 import Std.Text.Strings as strings;
@@ -21,7 +22,7 @@ import Std.Text.Strings as strings;
 /// status a server answers with; `rejection_status` reads it back. For a response head the same codes name the
 /// kind of fault. When several faults are present, the first found wins, in this order: head size (431), UTF-8
 /// and line ends (400), start-line (400), version (505), method not known (501), field lines in order (400, and
-/// 431 at the field past the limit), Host (400), Transfer-Encoding with HTTP/1.0 or with Content-Length (400),
+/// 431 at the field past the limit), Host (400), the request-target's form against the method and Host (400), Transfer-Encoding with HTTP/1.0 or with Content-Length (400),
 /// transfer codings (501, 400), Content-Length (400), Content-Length over the body limit (413).
 /// @see [Std.Net.Http.Wire](https://github.com/libneura/neura/wiki/Stdlib-Net-Http-Wire)
 .Since("0.3.0")
@@ -393,7 +394,9 @@ export let Wire = module (
     /// Rejections: a head longer than `max_head_bytes` (431); a head that is not UTF-8, has a bare CR, a bare LF
     /// when not allowed, bytes after the empty line, or no empty line (400, RFC 9112 section 2.2); a request-line
     /// that is not method SP request-target SP HTTP-version, or a target with a byte outside visible ASCII (400,
-    /// RFC 9112 section 3); a method that is not a token (400) or not known by `limits` (501); a version that is
+    /// RFC 9112 section 3); a target that is not origin form, absolute form (`http` or `https`) whose authority is
+    /// the Host value (ASCII case ignored), the authority alone for CONNECT or `*` for OPTIONS, or that has a
+    /// fragment (400, RFC 9112 section 3.2); a method that is not a token (400) or not known by `limits` (501); a version that is
     /// well formed but not HTTP/1.x (505); a field line with leading whitespace, i.e. obs-fold or whitespace after
     /// the start-line (400, RFC 9112 sections 5.2 and 2.2); whitespace between field name and colon (400, RFC 9112
     /// section 5.1); a field name that is not a token or a value with a control byte (400); more than
@@ -434,8 +437,12 @@ export let Wire = module (
         if (hosts.length == 0) {
             return fail<RequestHead>(400, "missing Host field");
         }
-        if (hosts.length == 1 && !is_host_value(hosts[0])) {
+        if (hosts.length == 1 && !targets.is_host_value(hosts[0])) {
             return fail<RequestHead>(400, "invalid Host field value");
+        }
+        last target_problem = targets.problem(method, target, hosts[0], false);
+        if (target_problem != "") {
+            return fail<RequestHead>(400, target_problem);
         }
         if (fields.contains("Transfer-Encoding")) {
             if (version_minor(version) == 0) {
@@ -846,21 +853,6 @@ export let Wire = module (
         for (let i = 0; i < text.byte_length; i++) {
             last b = text.byte_at(i);
             if (b <= 32 || b >= 127) {
-                return false;
-            }
-        }
-        return true;
-    };
-
-    /// @brief Whether a Host value is uri-host [":" port] made of reg-name, IP-literal and port characters
-    /// (RFC 9110 section 7.2, RFC 3986 section 3.2.2): unreserved, sub-delims, "%", ":", "[" and "]". May be empty.
-    let is_host_value = func(text: string) -> bool {
-        for (let i = 0; i < text.byte_length; i++) {
-            last b = text.byte_at(i);
-            last alnum = (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122);
-            // - . _ ~ ! $ & ' ( ) * + , ; = % : [ ]
-            if (!alnum && !(b == 45 || b == 46 || b == 95 || b == 126 || b == 33 || b == 36 || b == 38 || b == 39 || b == 40 || b == 41 || b == 42 || b == 43 || b == 44 || b == 59
-                || b == 61 || b == 37 || b == 58 || b == 91 || b == 93)) {
                 return false;
             }
         }

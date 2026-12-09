@@ -3,6 +3,7 @@ import * from Std.Core.Error;
 import Std.Net.Http.Internal.Hpack as hpack;
 import * from Std.Core.Optional;
 import * from Std.Core.Result;
+import Std.Net.Http.Internal.RequestTarget as targets;
 import Std.Text.Strings as strings;
 import * from Std.Net.Transport;
 import * from Std.Core.Unit;
@@ -1489,6 +1490,10 @@ export let H2Session = module (
 
     /// @brief Why `fields` is a malformed request, response or trailer section (RFC 9113 section 8.2 and 8.3), or "".
     /// A response's first field is `:status`.
+    ///
+    /// A request's `:path` is origin form of visible ASCII without a fragment, or `*` for OPTIONS only; its
+    /// `:authority` and `host` are a host and port without userinfo, at most one `host`, which names the same
+    /// authority (compared without regard to ASCII case) when both are present (section 8.3.1).
     .NoDiscard
     export let check_fields = func(fields: (string, string)[list], request: bool, trailers: bool) -> string {
         let regular = false;
@@ -1496,7 +1501,11 @@ export let H2Session = module (
         let method_seen = false;
         let scheme = false;
         let path = false;
+        let path_value = "";
         let authority = false;
+        let authority_value = "";
+        let hosts = 0;
+        let host_value = "";
         let status = false;
         for (let field in fields) {
             let (name, value) = field;
@@ -1527,8 +1536,10 @@ export let H2Session = module (
                         return "an empty :path";
                     }
                     path = true;
+                    path_value = value;
                 } else if (request && name == ":authority" && !authority) {
                     authority = true;
+                    authority_value = value;
                 } else if (!request && name == ":status" && !status) {
                     if (value.byte_length != 3 || value.byte_at(0) < b'1' || value.byte_at(0) > b'5'
                         || value.byte_at(1) < b'0' || value.byte_at(1) > b'9' || value.byte_at(2) < b'0'
@@ -1558,6 +1569,10 @@ export let H2Session = module (
             if (name == "te" && value != "trailers") {
                 return "te other than trailers";
             }
+            if (name == "host") {
+                hosts++;
+                host_value = value;
+            }
         }
         if (trailers) {
             return "";
@@ -1569,7 +1584,36 @@ export let H2Session = module (
             if (method == "CONNECT") {
                 return "CONNECT is not supported";
             }
-            return if (scheme && path) "" else "no :scheme or :path";
+            if (!scheme || !path) {
+                return "no :scheme or :path";
+            }
+            if (path_value == "*") {
+                return if (method == "OPTIONS") "" else "a :path of * outside OPTIONS";
+            }
+            if (path_value.byte_at(0) != b'/') {
+                return "a :path that is not origin form";
+            }
+            for (let i = 0; i < path_value.byte_length; i++) {
+                last b = path_value.byte_at(i);
+                if (b <= 32 || b >= 127 || b == b'#') {
+                    return "a :path with a byte outside visible ASCII or a fragment";
+                }
+            }
+            if (authority && !targets.is_host_value(authority_value)) {
+                return "an :authority that is not a host and port, such as one with userinfo";
+            }
+            if (hosts > 1) {
+                return "more than one host field";
+            }
+            if (hosts == 1) {
+                if (!targets.is_host_value(host_value)) {
+                    return "a host field that is not a host and port";
+                }
+                if (authority && !strings.equals_ignore_ascii_case(host_value, authority_value)) {
+                    return "a host field that differs from :authority";
+                }
+            }
+            return "";
         }
         return if (status) "" else "no :status";
     };

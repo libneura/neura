@@ -270,11 +270,14 @@ IrNode Lowering::multiple_assignment(const Statement& stmt, Context& context) {
         const auto& expr = stmt.expressions[places];
         const bool every = std::ranges::all_of(destinations, [](const auto& place) { return place.has_value(); });
         if (expr.kind == ExprKind::Collection) note_bracket_literal(expr);
+        // A tuple written in place is typed against the places; any other
+        // value has its own type, and each element is checked against its
+        // place's type below, so an element may be a subtype of it.
         IrNode source;
-        if (every) {
+        if (every && expr.kind == ExprKind::Collection) {
             IrType expected{TypeKind::Tuple, {}, no_symbol, {}};
             for (const auto& destination : destinations) expected.arguments.push_back(destination->type);
-            source = expr.kind == ExprKind::Collection ? tuple(expr, context, &expected) : value(expr, context, &expected);
+            source = tuple(expr, context, &expected);
         } else {
             source = expr.kind == ExprKind::Collection ? tuple(expr, context, nullptr) : value(expr, context);
         }
@@ -292,7 +295,7 @@ IrNode Lowering::multiple_assignment(const Statement& stmt, Context& context) {
             auto element = node(IrOp::Project, expr.span, tuple_type.arguments[index]);
             element.text = std::to_string(index);
             element.operands.push_back(saved);
-            if (!every) require_type(element.type, destinations[index]->type, expr.span);
+            require_type(element.type, destinations[index]->type, expr.span);
             require_scope_local(*destinations[index], element.type, expr.span, context);
             sources[index] = std::move(element);
         }

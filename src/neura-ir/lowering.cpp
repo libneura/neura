@@ -454,8 +454,7 @@ private:
                                 const Declaration* body);
     IrNode construct_list(const Expr& expr, Context& context, const IrType& list);
     void require_new_for_list(const Expr& expr, const IrType* expected) const;
-    IrNode destructure_source(const Statement& stmt, Context& context,
-                              const std::vector<std::optional<IrType>>& declared);
+    IrNode destructure_source(const Statement& stmt, Context& context, std::vector<std::optional<IrType>>& declared);
 
     Span name_span(SymbolId id) const;
     // Reserved words used as names (E0284), lowering_reserved.inc.
@@ -6415,11 +6414,24 @@ void Lowering::destructure(std::vector<IrNode>& instructions, const Statement& s
     if (stmt.listed_names) declared = listed_types(stmt, context);
     auto source = destructure_source(stmt, context, declared);
     const auto tuple_type = source.type;
+    if (stmt.listed_names && (tuple_type.kind != TypeKind::Tuple || tuple_type.arguments.size() != stmt.bindings.size())) {
+        const auto names = stmt.bindings.size();
+        throw Diagnostic(stmt.expressions.front().span, "a multiple declaration of " + plural(names, "name") +
+                                                            " requires " + std::to_string(names) +
+                                                            " values or a tuple of " + std::to_string(names) +
+                                                            " elements")
+            .with_code("E0426")
+            .label("this is " + describe(tuple_type));
+    }
     if (tuple_type.kind != TypeKind::Tuple || tuple_type.arguments.size() != stmt.bindings.size())
         throw Diagnostic(stmt.span, "destructuring requires a tuple with one element per binding").with_code("E0426");
-    for (std::size_t index = 0; index < declared.size(); ++index)
-        if (declared[index])
-            require_type(tuple_type.arguments[index], *declared[index], stmt.expressions.front().span);
+    for (std::size_t index = 0; index < declared.size(); ++index) {
+        if (!declared[index]) continue;
+        const auto* written = stmt.binding_type ? &stmt.binding_type->arguments[index]
+                              : stmt.binding_types[index] ? &*stmt.binding_types[index] : nullptr;
+        const ExpectedOrigin origin{written ? written->span : Span{}, "expected because of this type", nullptr};
+        require_type(tuple_type.arguments[index], *declared[index], stmt.expressions.front().span, &origin);
+    }
     const auto temporary = add(SymbolKind::Local, "$tuple", stmt.span, context.owner);
     symbol(temporary).type = tuple_type;
     symbol(temporary).constant = true;
@@ -7716,11 +7728,13 @@ IrNode Lowering::construct_structural(const Expr& expr, Context& context, const 
     return result;
 }
 
-// The tuple a destructuring takes apart: its single value, checked against
-// the tuple annotation, or against `declared`, the types a multiple
-// declaration writes for its names, when it writes one for each.
+// The tuple a destructuring takes apart: its single value. A tuple written
+// in place is typed against the tuple annotation, or against `declared`, the
+// types a multiple declaration writes for its names, when it writes one for
+// each; any other value has its own type, whose elements destructure checks
+// one by one. The annotation's elements fill `declared`.
 IrNode Lowering::destructure_source(const Statement& stmt, Context& context,
-                                    const std::vector<std::optional<IrType>>& declared) {
+                                    std::vector<std::optional<IrType>>& declared) {
     const auto names = stmt.bindings.size();
     const auto* annotation = stmt.binding_type ? &*stmt.binding_type : nullptr;
     if (annotation && annotation->arguments.size() != names) {
@@ -7742,17 +7756,15 @@ IrNode Lowering::destructure_source(const Statement& stmt, Context& context,
     IrType expected{TypeKind::Tuple, {}, no_symbol, {}};
     if (annotation) {
         expected = type(*annotation, context);
+        declared.assign(expected.arguments.begin(), expected.arguments.end());
     } else {
         for (const auto& type : declared) expected.arguments.push_back(*type);
     }
     if (initializer.kind == ExprKind::Collection) return tuple(initializer, context, &expected);
-    if (annotation) {
-        expected_origin_ = ExpectedOrigin{annotation->span, "expected because of this type", annotation};
-    } else if (const auto& first = stmt.binding_types.front()) {
-        expected_origin_ = ExpectedOrigin{join_spans(first->span, stmt.binding_types.back()->span),
-                                          "expected because of these types", nullptr};
-    }
-    return value(initializer, context, &expected);
+    // Any other value has its own type, and each element is checked against
+    // its name's type in destructure (CoreLanguage.md, Multiple
+    // declarations): a tuple's element may be a subtype of its name's type.
+    return value(initializer, context);
 }
 
 void Lowering::nesting_exceeded(const Span& at) {

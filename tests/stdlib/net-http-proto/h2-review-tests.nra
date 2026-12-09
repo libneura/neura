@@ -908,16 +908,56 @@ let H2ReviewTests = module (
         test.assert_equal<int>(-1, code(peer.sent, 7, 0));
     };
 
-    export let test_headers_on_a_finished_stream_reset_it = func() -> void {
-        last script = client_start();
-        frame(script, 1, 5, 1, request_block());
-        frame(script, 1, 5, 1, request_block());
-        frame(script, 1, 5, 3, request_block());
-        last peer = new Scripted(one(script), false);
-        test.assert_equal_string("ok", serve(peer, new h2.H2Settings()));
-        test.assert_equal<int>(5, code(peer.sent, 3, 1));
-        test.assert_equal<int>(1, count(peer.sent, 1, 3));
-        test.assert_equal<int>(-1, code(peer.sent, 7, 0));
+    // Section 5.1: DATA or HEADERS after the peer's END_STREAM is a connection error STREAM_CLOSED, while the stream
+    // is open on this end and after it closed.
+    export let test_frames_after_end_stream_end_the_connection = func() -> void {
+        for (let late_kind in [0, 1]) {
+            last script = client_start();
+            frame(script, 1, 5, 1, request_block());
+            if (late_kind == 0) {
+                frame(script, 0, 0, 1, strings.to_bytes("late"));
+            } else {
+                frame(script, 1, 5, 1, request_block());
+            }
+            frame(script, 1, 5, 3, request_block());
+            last peer = new Scripted(one(script), false);
+            test.assert_equal_string("STREAM_CLOSED", serve(peer, new h2.H2Settings()));
+            test.assert_equal<int>(5, code(peer.sent, 7, 0));
+            test.assert_equal<int>(0, count(peer.sent, 1, 3));
+        }
+    };
+
+    // Frames on a stream this end reset or forgot are discarded but counted: late header blocks and empty DATA end
+    // the connection with ENHANCE_YOUR_CALM past the control-frame limit, as 1,001 SETTINGS would.
+    export let test_floods_on_closed_streams_are_counted = func() -> void {
+        for (let late_kind in [0, 1]) {
+            last script = client_start();
+            // Stream 1's body passes the 10-octet limit, so the server resets it.
+            frame(script, 1, 4, 1, request_block());
+            frame(script, 0, 0, 1, zeros(20));
+            for (let i = 0; i < 1100; i++) {
+                if (late_kind == 0) {
+                    frame(script, 0, 0, 1, new);
+                } else {
+                    frame(script, 1, 4, 1, request_block());
+                }
+            }
+            last peer = new Scripted(one(script), false);
+            test.assert_equal_string("ENHANCE_YOUR_CALM", serve(peer, new h2.H2Settings(16384, 100, 65535, 10)));
+            test.assert_equal<int>(11, code(peer.sent, 7, 0));
+        }
+    };
+
+    // An RST_STREAM code of 2^31 or more reads as INTERNAL_ERROR (section 7), not as a negative code.
+    export let test_a_reset_code_past_int_reads_as_internal_error = func() -> void {
+        last first: uint8[list] = new;
+        frame(first, 4, 0, 0, new);
+        frame(first, 3, 0, 1, new([128, 0, 0, 7]));
+        last peer = new Scripted(one(first), false);
+        last client = test.assert_ok<h2.H2Client>(h2.client_over(peer, "example.org", "https", new h2.H2Settings()));
+        last stream = test.assert_ok<h2.H2Stream>(client.open_stream(request_fields("GET"), false, 1000));
+        test.assert(strings.starts_with(drain(stream), "error "));
+        test.assert_equal<int>(2, stream.reset_code());
     };
 
     // RULINGS-17 item 1: a drip of one-octet grants does not clear the flood runs.

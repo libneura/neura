@@ -39,9 +39,11 @@ import * from Std.Core.Unit;
 /// still decoded, so the HPACK table stays in step, and their DATA still counts against the connection window,
 /// which is refilled. The session remembers the last `RecentResets` streams it reset, or four times its stream
 /// limit if that is more; late DATA on an older one counts in octets, one control frame per 16,384 and at least
-/// one per frame of 1,024 octets or more. A frame on a closed stream
-/// it no longer remembers is still not a connection error: a client discards it after decoding its header block,
-/// and a server answers it with RST_STREAM STREAM_CLOSED.
+/// one per frame of 1,024 octets or more. A late header block, a HEADERS on any other closed stream and DATA
+/// without content on one each count as a control frame too. DATA or HEADERS after the peer's END_STREAM on a
+/// stream is a connection error STREAM_CLOSED (section 5.1), as it is on the last streams that closed so, as many as
+/// the reset record holds. A frame on a closed stream it no longer remembers is not a connection error: a client
+/// discards it after decoding its header block, and a server answers it with RST_STREAM STREAM_CLOSED.
 ///
 /// A connection error sends GOAWAY with the error's code and the last stream it processed, closes the
 /// transport, and fails with the Custom error whose code is the HTTP/2 error name (`PROTOCOL_ERROR`,
@@ -218,7 +220,7 @@ export let H2Session = module (
         export let incremental: bool = false;
         /// @brief Whether the peer reset the stream.
         export let reset_by_peer: bool = false;
-        /// @brief The error code of the peer's RST_STREAM, or -1.
+        /// @brief The error code of the peer's RST_STREAM, or -1; a code of 2^31 or more reads as INTERNAL_ERROR.
         export let reset_code: int = -1;
         /// @brief Whether the stream was granted the initial 65,535 octets because this end's lower stream window
         /// was not acknowledged yet; the acknowledgment then lowers its window as the peer lowers it.
@@ -326,6 +328,8 @@ export let H2Session = module (
         /// @brief For each, the DATA octets the peer may still have in flight: the stream's receive window at the
         /// reset. Late DATA within it is not counted as a control frame.
         let reset_allowance: int64[list] = new;
+        /// @brief The peer's streams that ended with its END_STREAM and were then dropped, at most `record_limit()`.
+        let recent_ends: int[list] = new;
         /// @brief Body octets buffered and not yet taken, over all streams.
         export let buffered: int64 = 0;
         /// @brief Whether the peer's first SETTINGS arrived.
@@ -582,6 +586,16 @@ export let H2Session = module (
 
         /// @brief Drops a stream this end has finished with, and the body it still buffers.
         export let drop = func(stream: Stream) {
+            if (stream.ended && !stream.reset_by_peer && !recently_reset(stream.id) && !recently_ended(stream.id)) {
+                recent_ends.append(stream.id);
+                if (recent_ends.length > record_limit()) {
+                    last kept_ids: int[list] = new;
+                    for (let i = recent_ends.length - record_limit(); i < recent_ends.length; i++) {
+                        kept_ids.append(recent_ends[i]);
+                    }
+                    recent_ends = kept_ids;
+                }
+            }
             buffered -= stream.data.length as int64;
             stream.data = new;
             stream.state = StreamState.Closed;
@@ -739,6 +753,16 @@ export let H2Session = module (
         /// @brief Whether this end recently reset stream `id`.
         let recently_reset = func(id: int) -> bool {
             for (let other in recent_resets) {
+                if (other == id) {
+                    return true;
+                }
+            }
+            return false;
+        };
+
+        /// @brief Whether stream `id` recently closed after the peer's END_STREAM.
+        let recently_ended = func(id: int) -> bool {
+            for (let other in recent_ends) {
                 if (other == id) {
                     return true;
                 }
@@ -941,7 +965,12 @@ export let H2Session = module (
             if (recently_reset(frame.stream)) {
                 // Late DATA on a stream this end reset (section 5.1): discarded, and a control frame only past the
                 // window the peer had when the stream was reset.
-                return if (past_allowance(frame.stream, length)) count_control() else bytes.ok();
+                // Empty DATA there is a control frame too.
+                last past = past_allowance(frame.stream, length);
+                return if (past || body.length == 0) count_control() else bytes.ok();
+            }
+            if (recently_ended(frame.stream)) {
+                return Result<Unit>.Err(fail_connection(StreamClosed, "DATA after END_STREAM"));
             }
             match (find(frame.stream)) {
                 Optional.None => {
@@ -960,6 +989,9 @@ export let H2Session = module (
                         units = evicted_octets / 16384;
                         evicted_octets = evicted_octets % 16384;
                     }
+                    if (body.length == 0) {
+                        units++;
+                    }
                     for (let i: int64 = 0; i < units; i++) {
                         count_control()?;
                     }
@@ -973,9 +1005,11 @@ export let H2Session = module (
                     if (!stream.has_fields) {
                         return stream_error(frame.stream, ProtocolError, "DATA before HEADERS");
                     }
-                    if (stream.state == StreamState.HalfClosedRemote || stream.ended
-                        || (stream.state == StreamState.Closed && !stream.reset_by_peer)) {
-                        return stream_error(frame.stream, StreamClosed, "DATA after END_STREAM");
+                    if (stream.state == StreamState.HalfClosedRemote || stream.ended) {
+                        return Result<Unit>.Err(fail_connection(StreamClosed, "DATA after END_STREAM"));
+                    }
+                    if (stream.state == StreamState.Closed && !stream.reset_by_peer) {
+                        return stream_error(frame.stream, StreamClosed, "DATA on a closed stream");
                     }
                     if (length > stream.receive_window) {
                         return stream_error(frame.stream, FlowControlError, "DATA beyond the stream window");
@@ -1106,8 +1140,12 @@ export let H2Session = module (
                 },
             }
             if (recently_reset(id)) {
-                // A late header block on a stream this end reset: decoded above, discarded (section 5.1).
-                return bytes.ok();
+                // A late header block on a stream this end reset: decoded above, discarded (section 5.1), and a
+                // control frame.
+                return count_control();
+            }
+            if (recently_ended(id)) {
+                return Result<Unit>.Err(fail_connection(StreamClosed, "HEADERS after END_STREAM"));
             }
             match (find(id)) {
                 Optional.Some(stream) => {
@@ -1123,11 +1161,13 @@ export let H2Session = module (
             }
             if (!server && id % 2 == 1 && id < next_local) {
                 // A stream this end opened and finished, or reset longer ago than the record reaches: decoded
-                // above, discarded.
-                return bytes.ok();
+                // above, discarded, and a control frame.
+                return count_control();
             }
             if (server && id % 2 == 1 && id <= highest_peer) {
-                // A stream the client opened earlier and that is closed now: a stream error (sections 5.1, 5.4.2).
+                // A stream the client opened earlier and that is closed now: a stream error (sections 5.1, 5.4.2),
+                // and a control frame.
+                count_control()?;
                 return stream_error(id, StreamClosed, "HEADERS on a closed stream");
             }
             // A new stream: only a client opens one, with an odd identifier above every earlier one.
@@ -1177,7 +1217,7 @@ export let H2Session = module (
         /// @brief A header block on an open stream: a response's (a client), or trailers.
         let on_more_fields = func(stream: Stream, fields: (string, string)[list]) -> Result<Unit> {
             if (stream.ended || stream.state == StreamState.HalfClosedRemote) {
-                return stream_error(stream.id, StreamClosed, "HEADERS after END_STREAM");
+                return Result<Unit>.Err(fail_connection(StreamClosed, "HEADERS after END_STREAM"));
             }
             if (stream.has_fields) {
                 if (!block_end_stream) {
@@ -1381,8 +1421,12 @@ export let H2Session = module (
             if (idle(frame.stream)) {
                 return Result<Unit>.Err(fail_connection(ProtocolError, "RST_STREAM on an idle stream"));
             }
-            last code = ((frame.payload[0] as int) << 24) | ((frame.payload[1] as int) << 16)
+            let code = ((frame.payload[0] as int) << 24) | ((frame.payload[1] as int) << 16)
                 | ((frame.payload[2] as int) << 8) | (frame.payload[3] as int);
+            if (code < 0) {
+                // A code of 2^31 or more does not fit an int: unknown codes may be read as INTERNAL_ERROR (section 7).
+                code = InternalError;
+            }
             match (find(frame.stream)) {
                 Optional.Some(stream) => {
                     stream.reset_by_peer = true;

@@ -233,7 +233,7 @@ The following public declarations are taken from the module source; each links t
 - **H2.H2Stream** · [`export let cancel = func`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h2.nra#L966)
   Resets the stream with CANCEL. The peer's late frames on it are discarded, so the connection's other streams go on.
 - **H2.H2Stream** · [`export let reset_code = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h2.nra#L973)
-  The error code of the server's RST_STREAM on the stream (RFC 9113 section 7), or -1 when it sent none. Since 0.3.1.
+  The error code of the server's RST_STREAM on the stream (RFC 9113 section 7), or -1 when it sent none. A code of 2^31 or more, which no specification defines, reads as INTERNAL_ERROR (2). Since 0.3.1.
 - **H2.H2Stream** · [`export let response_complete = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h2.nra#L976)
   Whether the whole response arrived and the stream did not fail.
 - **H2.H2Stream** · [`export let abandon = func`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h2.nra#L979)

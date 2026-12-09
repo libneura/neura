@@ -968,7 +968,7 @@ export let H2 = module (
         };
 
         /// @brief The error code of the server's RST_STREAM on the stream (RFC 9113 section 7), or -1 when it sent
-        /// none.
+        /// none. A code of 2^31 or more, which no specification defines, reads as INTERNAL_ERROR (2).
         .Since("0.3.1")
         export let reset_code = func -> int => state.reset_code;
 

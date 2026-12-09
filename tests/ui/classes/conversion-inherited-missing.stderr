@@ -1,0 +1,9 @@
+error[E0504]: 'convert' has no alternative that returns string
+  --> $DIR/conversion-inherited-missing.nra:10:5
+   |
+10 |     export override let convert = func() -> int64 => 2;
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the class conforms to Convertible<string>
+   |
+   = help: add 'or func() -> string => ...'
+
+For more information about this error, try `neura explain E0504`.

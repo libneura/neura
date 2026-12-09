@@ -60,12 +60,26 @@ const std::vector<SymbolId>& DispatchTargets::members(SymbolId owner, const std:
     };
     for (const auto type : types_) {
         if (!derives(type, owner)) continue;
-        // The class chain first, as the runtime does.
+        // The class chain first, as the runtime does. A class's conversions
+        // (conversion.hpp) stand beside those of its bases that it does not
+        // override: the runtime takes each result type's most derived one.
         std::vector<SymbolId> chosen;
         std::set<SymbolId> seen;
-        for (auto scope = type; valid(scope) && seen.insert(scope).second && chosen.empty();
+        std::vector<IrType> converted;
+        bool found = false;
+        for (auto scope = type; valid(scope) && seen.insert(scope).second && !found;
              scope = program_.symbols[scope].base) {
-            with_body(scope, chosen);
+            std::vector<SymbolId> own;
+            with_body(scope, own);
+            for (const auto id : own) {
+                if (!conversion_member(program_, id)) {
+                    found = true;
+                    chosen.push_back(id);
+                } else if (std::ranges::find(converted, program_.symbols[id].type) == converted.end()) {
+                    converted.push_back(program_.symbols[id].type);
+                    chosen.push_back(id);
+                }
+            }
         }
         if (chosen.empty()) {
             // Otherwise an interface default; every one the class inherits
@@ -87,10 +101,14 @@ std::vector<SymbolId> DispatchTargets::of(const IrNode& call) const {
     if (!call.operands.empty() && valid(call.symbol)) {
         const auto& receiver = call.operands.front().type;
         if ((receiver.kind == TypeKind::Object || receiver.kind == TypeKind::Module) && valid(receiver.symbol)) {
-            const auto& found = members(receiver.symbol, program_.symbols[call.symbol].name);
             // A call of Convertible's requirement, or of an alternative that
-            // implements it, runs only the alternatives with its result type.
+            // implements it, runs only the alternatives with its result type,
+            // which answer to their group's name.
             const bool conversion = conversion_member(program_, call.symbol);
+            const auto& called = program_.symbols[call.symbol];
+            const auto& found = members(receiver.symbol, conversion && valid(called.overload_group)
+                                                             ? program_.symbols[called.overload_group].name
+                                                             : called.name);
             for (const auto id : found)
                 if (!conversion || !conversion_member(program_, id) ||
                     conversion_answers(program_.symbols[id].type, call.type))

@@ -509,6 +509,17 @@ private:
     void check_override(SymbolId id, const Declaration& decl);
     void check_interfaces(SymbolId id);
     void check_conversions(SymbolId id, const std::vector<IrType>& targets);
+    // The alternatives of the member of `scope` itself that implements its
+    // Convertible<T> conformances, that member first; none where it
+    // declares none.
+    std::vector<SymbolId> own_conversions(SymbolId scope);
+    // The alternative that converts a value of type `receiver` to `result`:
+    // the one `scope` declares, or else the nearest base's.
+    SymbolId inherited_conversion(SymbolId scope, const IrType& receiver, const IrType& result);
+    // Links an alternative of a class's conversions to what it implements:
+    // the base class's alternative with its result type, which it
+    // overrides, or else the requirement of its Convertible<T>.
+    void link_conversion(SymbolId id, SymbolId owner);
     void check_constructor(SymbolId id, const Declaration& decl);
     void check_constructor_shorthand(SymbolId id, const Declaration& decl);
     // The base constructor that a class without one, or `=> set`, calls with
@@ -1340,8 +1351,9 @@ SymbolId Lowering::declare(const Declaration& decl, SymbolId owner, SymbolKind k
             return branch.has_body && !branch.host_binding && branch.generics.empty() &&
                 std::ranges::none_of(branch.parameters, &Parameter::variadic);
         };
-        if (decl.override_member || symbol(lexical).kind == SymbolKind::Interface ||
-            !valid_branch(decl)) {
+        // A class's conversions may override (check_override).
+        if ((decl.override_member && symbol(lexical).kind != SymbolKind::Class) ||
+            symbol(lexical).kind == SymbolKind::Interface || !valid_branch(decl)) {
             throw Diagnostic(decl.span, "overloads require implemented, non-generic, fixed-arity functions without .override")
                 .with_code("E0433");
         }
@@ -2766,6 +2778,24 @@ void Lowering::check_override(SymbolId id, const Declaration& decl) {
         throw Diagnostic(decl.name_span.value_or(decl.span), "inherited law '" + decl.name +
                          "' cannot be overridden or shadowed").with_code("E1405")
             .label(name_span(inherited), "inherited law declaration").help("supply a proof with 'proof let'");
+    // The alternatives of a class's conversions, where its base's member
+    // of that name converts too or there is none (Types.md, Conversions):
+    // each one overrides the base's alternative with its result type, or
+    // implements a conformance of its own; check_conversions checks them.
+    const auto group = symbol(id).overload_group != no_symbol ? symbol(id).overload_group : id;
+    if (symbol(id).kind == SymbolKind::Function && !decl.static_member && symbol(owner).kind == SymbolKind::Class &&
+        conversion_group(group)) {
+        const auto inherited_group = inherited == no_symbol || symbol(inherited).overload_group == no_symbol
+            ? inherited : symbol(inherited).overload_group;
+        if (inherited == no_symbol ||
+            (symbol(inherited).kind == SymbolKind::Function && conversion_group(inherited_group))) {
+            link_conversion(id, owner);
+            return;
+        }
+    }
+    if (decl.override_member && !decl.overloads.empty())
+        throw Diagnostic(decl.span, "overloads require implemented, non-generic, fixed-arity functions without .override")
+            .with_code("E0433");
     if (symbol(owner).kind != SymbolKind::Class || decl.name != "init") {
         for (auto scope = base; scope != no_symbol; scope = symbol(scope).base) {
             const auto ancestor = own_member(scope, decl.name);
@@ -2969,8 +2999,11 @@ void Lowering::check_interfaces(SymbolId id) {
 // with an alternative of its own: an exported instance method without
 // parameters that returns T. Its alternatives differ by their results only,
 // which is allowed for this member alone (check_overloads), and each one
-// implements one conformance. An interface conforms through its members'
-// classes, so only a class is checked.
+// implements one conformance. A derived class inherits its base's
+// alternatives: it declares only those it adds, and those it overrides,
+// with 'override'. An interface's default `convert` implements its
+// conformance as any default does. An interface conforms through its
+// members' classes, so only a class is checked.
 void Lowering::check_conversions(SymbolId id, const std::vector<IrType>& targets) {
     if (symbol(id).kind != SymbolKind::Class) return;
     const auto describe_targets = [&] {
@@ -2979,23 +3012,22 @@ void Lowering::check_conversions(SymbolId id, const std::vector<IrType>& targets
             text += (i == 0 ? "" : i + 1 == targets.size() ? " and " : ", ") + describe(targets[i]);
         return text;
     };
-    const auto head = member(id, "convert", false);
-    if (head == no_symbol || symbol(head).kind != SymbolKind::Function || static_member(head)) {
-        throw Diagnostic(symbol(id).span, "class must declare 'convert' for its Convertible conformances")
+    if (record_class(id))
+        throw Diagnostic(symbol(id).span, "a record cannot conform to Convertible<T>")
             .with_code("E0504")
             .label("conforms to Convertible<T> for " + describe_targets())
-            .help("declare 'export let convert = func() -> T => ...', with an 'or func() -> U => ...' alternative "
-                  "for each further type");
-    }
-    resolve(head);
-    auto branches = entries_[head].overloads;
-    branches.insert(branches.begin(), head);
+            .note("a record has no methods to declare 'convert' with; only a class conforms to Convertible<T>");
     const auto nominal = symbol(id).type;
+    const auto own_head = own_member(id, "convert");
+    if (own_head != no_symbol && (symbol(own_head).kind != SymbolKind::Function || static_member(own_head)))
+        throw Diagnostic(symbol(own_head).span, "'convert' does not implement a Convertible conformance")
+            .with_code("E0504")
+            .label("an instance method implements Convertible's requirement");
+    const auto own = own_conversions(id);
     std::set<std::string> wanted;
     for (const auto& target : targets) wanted.insert(type_key(target));
     std::map<std::string, SymbolId> covered;
-    for (const auto branch : branches) {
-        resolve(branch);
+    for (const auto branch : own) {
         const auto result = substitute(symbol(branch).type, receiver_arguments(nominal, symbol(branch).owner));
         const auto key = type_key(result);
         const bool fits = symbol(branch).exported && symbol(branch).generics.empty() &&
@@ -3012,13 +3044,116 @@ void Lowering::check_conversions(SymbolId id, const std::vector<IrType>& targets
                 .label("a second alternative that returns " + describe(result))
                 .label(symbol(covered.at(key)).span, "the first");
     }
-    for (const auto& target : targets) {
-        if (!covered.contains(type_key(target)))
-            throw Diagnostic(symbol(head).span, "'convert' has no alternative that returns " + describe(target))
-                .with_code("E0504")
-                .label("the class conforms to Convertible<" + describe(target) + ">")
-                .help("add 'or func() -> " + describe(target) + " => ...'");
+    // Each alternative that returns what a base's alternative returns
+    // overrides it, and is written with 'override'; one that overrides
+    // nothing is not. A base's 'convert' that implements no conformance is
+    // an ordinary method, which check_override matches.
+    const auto inherited = symbol(id).base == no_symbol ? no_symbol : member(symbol(id).base, "convert", true);
+    const bool plain_base = inherited != no_symbol &&
+        (symbol(inherited).kind != SymbolKind::Function ||
+         !conversion_group(symbol(inherited).overload_group != no_symbol ? symbol(inherited).overload_group
+                                                                         : inherited));
+    if (!own.empty() && !plain_base) {
+        const auto& written = *entries_[own.front()].declaration;
+        bool overrides = false;
+        for (const auto branch : own) {
+            const auto result = substitute(symbol(branch).type, receiver_arguments(nominal, symbol(branch).owner));
+            const auto base = symbol(id).base == no_symbol ? no_symbol
+                : inherited_conversion(symbol(id).base, nominal, result);
+            if (base == no_symbol) continue;
+            overrides = true;
+            if (!written.override_member) {
+                auto error = Diagnostic(symbol(branch).span, "inherited conversion to " + describe(result) +
+                                                                 " requires 'override'")
+                    .with_code("E0502")
+                    .label("replaces the inherited conversion to " + describe(result))
+                    .label(name_span(base), "inherited from '" + symbol(symbol(base).owner).name + "' here");
+                if (written.override_place && user_source(written.span.file))
+                    error.suggest("declare it as an override", *written.override_place, "override ",
+                                  Applicability::MaybeIncorrect);
+                throw error;
+            }
+        }
+        if (written.override_member && !overrides) {
+            auto error = Diagnostic(written.override_word.value_or(written.span),
+                                    "'convert' overrides no conversion of a base class")
+                .with_code("E0502")
+                .label("no alternative returns a type that a base class converts to")
+                .note("an alternative that returns a type of its own adds a conversion, without 'override'");
+            if (written.override_removal)
+                error.suggest("remove 'override'", *written.override_removal, "", Applicability::MachineApplicable);
+            throw error;
+        }
     }
+    for (auto scope = symbol(id).base; scope != no_symbol; scope = symbol(scope).base)
+        for (const auto branch : own_conversions(scope))
+            covered.emplace(type_key(substitute(symbol(branch).type, receiver_arguments(nominal, symbol(branch).owner))),
+                            branch);
+    // An interface's default.
+    for (const auto& view : nominal_views(program_, nominal)) {
+        if (symbol(view.symbol).kind != SymbolKind::Interface || convertible_view(view)) continue;
+        const auto fallback = own_member(view.symbol, "convert");
+        if (fallback == no_symbol || symbol(fallback).kind != SymbolKind::Function || !symbol(fallback).has_body)
+            continue;
+        resolve(fallback);
+        if (!symbol(fallback).parameters.empty() || !symbol(fallback).generics.empty()) continue;
+        covered.emplace(type_key(substitute(symbol(fallback).type, receiver_arguments(view, view.symbol))), fallback);
+    }
+    for (const auto& target : targets) {
+        if (covered.contains(type_key(target))) continue;
+        if (own.empty() && covered.empty())
+            throw Diagnostic(symbol(id).span, "class must declare 'convert' for its Convertible conformances")
+                .with_code("E0504")
+                .label("conforms to Convertible<T> for " + describe_targets())
+                .help("declare 'export let convert = func() -> T => ...', with an 'or func() -> U => ...' alternative "
+                      "for each further type");
+        throw Diagnostic(own.empty() ? symbol(id).span : symbol(own.front()).span,
+                         "'convert' has no alternative that returns " + describe(target))
+            .with_code("E0504")
+            .label("the class conforms to Convertible<" + describe(target) + ">")
+            .help("add 'or func() -> " + describe(target) + " => ...'");
+    }
+}
+
+std::vector<SymbolId> Lowering::own_conversions(SymbolId scope) {
+    const auto head = own_member(scope, "convert");
+    if (head == no_symbol || symbol(head).kind != SymbolKind::Function || static_member(head) ||
+        !conversion_group(head))
+        return {};
+    resolve(head);
+    auto branches = entries_[head].overloads;
+    branches.insert(branches.begin(), head);
+    for (const auto branch : branches) resolve(branch);
+    return branches;
+}
+
+SymbolId Lowering::inherited_conversion(SymbolId scope, const IrType& receiver, const IrType& result) {
+    for (; scope != no_symbol; scope = symbol(scope).base)
+        for (const auto branch : own_conversions(scope))
+            if (symbol(branch).parameters.empty() && symbol(branch).generics.empty() &&
+                substitute(symbol(branch).type, receiver_arguments(receiver, symbol(branch).owner)) == result)
+                return branch;
+    return no_symbol;
+}
+
+void Lowering::link_conversion(SymbolId id, SymbolId owner) {
+    resolve(id);
+    if (!symbol(id).parameters.empty() || !symbol(id).generics.empty()) return;
+    const auto nominal = symbol(owner).type;
+    const auto result = symbol(id).type;
+    if (symbol(owner).base != no_symbol)
+        if (const auto base = inherited_conversion(symbol(owner).base, nominal, result); base != no_symbol) {
+            symbol(id).overrides = base;
+            return;
+        }
+    for (const auto& view : nominal_views(program_, nominal))
+        if (convertible_view(view) && view.arguments.front() == result) {
+            const auto requirement = own_member(view.symbol, "convert");
+            if (requirement == no_symbol) return;
+            resolve(requirement);
+            symbol(id).overrides = requirement;
+            return;
+        }
 }
 
 IrNode Lowering::reference(SymbolId id, const Span& span, Context& context, bool implicit_receiver) {
@@ -3344,20 +3479,11 @@ SymbolId Lowering::cast_method(const IrType& source, const IrType& target) {
     });
     if (conformance == views.end()) return no_symbol;
     const auto requirement = own_member(conformance->symbol, "convert");
-    if (source.kind == TypeKind::Object && symbol(source.symbol).kind == SymbolKind::Class) {
-        if (const auto head = member(source.symbol, "convert", false);
-            head != no_symbol && symbol(head).kind == SymbolKind::Function) {
-            resolve(head);
-            auto branches = entries_[head].overloads;
-            branches.insert(branches.begin(), head);
-            for (const auto branch : branches) {
-                resolve(branch);
-                if (symbol(branch).parameters.empty() &&
-                    substitute(symbol(branch).type, receiver_arguments(source, symbol(branch).owner)) == target)
-                    return branch;
-            }
-        }
-    }
+    // A class's own alternative or its nearest base's: dispatch runs the
+    // most derived one.
+    if (source.kind == TypeKind::Object && symbol(source.symbol).kind == SymbolKind::Class)
+        if (const auto found = inherited_conversion(source.symbol, source, target); found != no_symbol)
+            return found;
     if (requirement == no_symbol) return no_symbol;
     resolve(requirement);
     return requirement;
@@ -4089,7 +4215,19 @@ SymbolId Lowering::select_overload(SymbolId group, const Expr& expr, std::size_t
         return !wrapped_receiver || (!symbol(method).parameters.empty() &&
             symbol(symbol(method).parameters.front()).type == *wrapped_receiver);
     };
-    if (group == no_symbol || entries_[group].overloads.empty()) {
+    // A class's conversions include those it inherits and does not
+    // override (Types.md, Conversions).
+    std::vector<SymbolId> inherited;
+    if (group != no_symbol && conversion_group(group) && symbol(symbol(group).owner).kind == SymbolKind::Class) {
+        const auto owner = symbol(group).owner;
+        std::set<std::string> results{type_key(symbol(group).type)};
+        for (const auto branch : entries_[group].overloads) results.insert(type_key(symbol(branch).type));
+        for (auto scope = symbol(owner).base; scope != no_symbol && symbol(scope).generics.empty();
+             scope = symbol(scope).base)
+            for (const auto branch : own_conversions(scope))
+                if (results.insert(type_key(symbol(branch).type)).second) inherited.push_back(branch);
+    }
+    if (group == no_symbol || (entries_[group].overloads.empty() && inherited.empty())) {
         if (!usable_receiver(group))
             throw Diagnostic(expr.span, "primitive method '" + symbol(group).name +
                                         "' requires a matching receiver parameter").with_code("E0899");
@@ -4100,6 +4238,7 @@ SymbolId Lowering::select_overload(SymbolId group, const Expr& expr, std::size_t
         throw Diagnostic(expr.span, "overloaded functions take no type arguments").with_code("E0417");
     auto branches = entries_[group].overloads;
     branches.insert(branches.begin(), group);
+    branches.insert(branches.end(), inherited.begin(), inherited.end());
     check_label_order(expr, first, no_symbol);
     std::vector<SymbolId> candidates;
     // Each alternative maps the arguments to its parameters by position and

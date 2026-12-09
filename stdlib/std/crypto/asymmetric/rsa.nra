@@ -16,7 +16,9 @@ import Std.Crypto.Internal.Words as words;
 /// @brief RSA keys and key generation (FIPS 186-5, appendix A.1.3; RFC 8017) for Std.Crypto.Asymmetric.RsaPss,
 /// RsaOaep and RsaPkcs1v15 (Stdlib.md section 21.8).
 ///
-/// A modulus has at least 1024 and at most 16384 bits. One below 2048 bits counts as `Algorithm.Rsa1024`,
+/// A modulus has at least 1024 and at most 16384 bits, and a public exponent at most 33 bits (`MaxExponentBits`,
+/// the bound BoringSSL applies; e = 65537 has 17), so that one public operation costs a bounded amount of work
+/// whatever key an outside party supplies. One below 2048 bits counts as `Algorithm.Rsa1024`,
 /// which the `Modern` policy denies, so only legacy policies can load it; every key also needs the policy of
 /// the scheme that uses it. A private key keeps the CRT form (p, q, dP, dQ, qInv): the private operation
 /// works modulo p and q and checks its result with e. Key generation follows FIPS 186-5, appendix A.1.3 with
@@ -31,6 +33,9 @@ export let Rsa = module (
     /// @brief The smallest and largest modulus sizes accepted.
     const MinBits = 1024;
     const MaxBits = 16384;
+    /// @brief The most bits a public exponent may have.
+    .Since("0.3.1")
+    export const MaxExponentBits: int = 33;
 
     /// @brief Checks the size policy: below 2048 bits the key counts as `Rsa1024`.
     let require_size = func(bits: int) {
@@ -66,6 +71,9 @@ export let Rsa = module (
             || (e.length == n.length && mp.less(mp.resize(e_limbs, n_limbs.length), n_limbs) == 0)) {
             return "RSA public exponent must be odd, at least 3 and below n";
         }
+        if (mp.bit_length(e_limbs) > MaxExponentBits) {
+            return "RSA public exponent must have at most 33 bits";
+        }
         return "";
     };
 
@@ -77,7 +85,8 @@ export let Rsa = module (
         export last core: rsa_core.PublicCore;
 
         /// @brief The key of the big-endian n and e. A modulus outside 1024 to 16384 bits, an even modulus, or
-        /// an exponent that is even, below 3 or not below n traps (use `parse_public_key` for outside input).
+        /// an exponent that is even, below 3, not below n or longer than 33 bits traps (use `parse_public_key`
+        /// for outside input).
         export let init = func(modulus: uint8[list], exponent: uint8[list]) {
             last problem = public_problem(modulus, exponent);
             if (problem != "") {
@@ -146,7 +155,7 @@ export let Rsa = module (
             prime_p: uint8[list], prime_q: uint8[list], exponent_p: uint8[list], exponent_q: uint8[list],
             coefficient: uint8[list]) {
             public_key = new(modulus, exponent);
-            last parts = given(public_key, prime_p, prime_q, exponent_p, exponent_q, coefficient);
+            last parts = given(public_key, private_exponent, prime_p, prime_q, exponent_p, exponent_q, coefficient);
             if (parts.length == 0) {
                 trap_with_message("invalid argument: inconsistent RSA private key");
             }
@@ -166,7 +175,14 @@ export let Rsa = module (
         };
 
         export let is_wiped = func -> bool => material.is_wiped();
-        export let lock = func => material.lock();
+        /// @brief Moves the serialized key into locked memory and overwrites the CRT numbers the key held for its
+        /// private operations; from then on each operation, through this key or a signer or decryptor made from
+        /// it, reads them from the locked copy and overwrites its working copy afterwards. The runtime does not
+        /// guarantee memory erasure, and the collector may keep copies.
+        export let lock = func {
+            material.lock();
+            core.release(material);
+        };
 
         /// @brief n || e as big-endian bytes, n padded to its byte length (the public numbers are not secret).
         export let public_key_bytes = func -> uint8[list] {
@@ -192,17 +208,49 @@ export let Rsa = module (
         return out;
     };
 
+    /// @brief d as limbs of n's length when 0 < d < n, or an empty list.
+    let private_exponent_of = func(key: rsa_core.PublicCore, private_exponent: uint8[list]) -> uint32[list] {
+        last bytes = rsa_core.strip(private_exponent);
+        if (bytes.length > key.k) {
+            return new;
+        }
+        last d = mp.from_bytes_be(bytes, key.n.length);
+        if (mp.bit_length(d) == 0 || mp.less(d, key.n) == 0) {
+            return new;
+        }
+        return d;
+    };
+
+    /// @brief [p, q] as limbs of `half_limbs` when they are distinct odd factors of n above 1, each of at most
+    /// ceil(k / 2) bytes, or an empty list.
+    let primes_of = func(key: rsa_core.PublicCore, prime_p: uint8[list], prime_q: uint8[list], half_limbs: int)
+        -> uint32[list][list] {
+        last half = (key.k + 1) / 2;
+        last p_bytes = rsa_core.strip(prime_p);
+        last q_bytes = rsa_core.strip(prime_q);
+        if (p_bytes.length > half || q_bytes.length > half) {
+            return new;
+        }
+        last p = mp.from_bytes_be(p_bytes, half_limbs);
+        last q = mp.from_bytes_be(q_bytes, half_limbs);
+        if (!product_is(p, q, key.n) || (p[0] & 1) == 0 || (q[0] & 1) == 0 || mp.equal(p, q) == 1) {
+            return new;
+        }
+        return new([p, q]);
+    };
+
     /// @brief [p, q, dP, dQ, qInv] from d, p and q when p q = n, or an empty list.
     let complete = func(key: RsaPublicKey, private_exponent: uint8[list], prime_p: uint8[list], prime_q: uint8[list])
         -> uint32[list][list] {
         last n = key.core.n;
         last half_limbs = (n.length + 1) / 2 + 1;
-        last p = mp.from_bytes_be(rsa_core.strip(prime_p), half_limbs);
-        last q = mp.from_bytes_be(rsa_core.strip(prime_q), half_limbs);
-        if (!product_is(p, q, n) || (p[0] & 1) == 0 || (q[0] & 1) == 0) {
+        last primes = primes_of(key.core, prime_p, prime_q, half_limbs);
+        last d = private_exponent_of(key.core, private_exponent);
+        if (primes.length == 0 || d.length == 0) {
             return new;
         }
-        last d = mp.from_bytes_be(rsa_core.strip(private_exponent), n.length);
+        last p = primes[0];
+        last q = primes[1];
         last p_minus_1 = mp.plain_sub(p, mp.small(1, half_limbs));
         last q_minus_1 = mp.plain_sub(q, mp.small(1, half_limbs));
         let (_, d_p) = mp.divmod(d, p_minus_1);
@@ -210,23 +258,32 @@ export let Rsa = module (
         return new([p, q, d_p, d_q, inverse_mod_prime(q, p)]);
     };
 
-    /// @brief [p, q, dP, dQ, qInv] as given when p q = n, or an empty list.
-    let given = func(key: RsaPublicKey, prime_p: uint8[list], prime_q: uint8[list], exponent_p: uint8[list],
-        exponent_q: uint8[list], coefficient: uint8[list]) -> uint32[list][list] {
+    /// @brief [p, q, dP, dQ, qInv] as given when p q = n, dP = d mod (p - 1), dQ = d mod (q - 1) and qInv < p,
+    /// or an empty list.
+    let given = func(key: RsaPublicKey, private_exponent: uint8[list], prime_p: uint8[list], prime_q: uint8[list],
+        exponent_p: uint8[list], exponent_q: uint8[list], coefficient: uint8[list]) -> uint32[list][list] {
         last n = key.core.n;
         last half_limbs = (n.length + 1) / 2 + 1;
-        last p = mp.from_bytes_be(rsa_core.strip(prime_p), half_limbs);
-        last q = mp.from_bytes_be(rsa_core.strip(prime_q), half_limbs);
-        if (!product_is(p, q, n) || (p[0] & 1) == 0 || (q[0] & 1) == 0 || coefficient.length > 4 * half_limbs
-            || exponent_p.length > 4 * half_limbs || exponent_q.length > 4 * half_limbs) {
+        last primes = primes_of(key.core, prime_p, prime_q, half_limbs);
+        last d = private_exponent_of(key.core, private_exponent);
+        last d_p_bytes = rsa_core.strip(exponent_p);
+        last d_q_bytes = rsa_core.strip(exponent_q);
+        last q_inv_bytes = rsa_core.strip(coefficient);
+        if (primes.length == 0 || d.length == 0 || q_inv_bytes.length > 4 * half_limbs
+            || d_p_bytes.length > 4 * half_limbs || d_q_bytes.length > 4 * half_limbs) {
             return new;
         }
-        last q_inv = mp.from_bytes_be(rsa_core.strip(coefficient), half_limbs);
-        if (mp.less(q_inv, p) == 0) {
+        last p = primes[0];
+        last q = primes[1];
+        last q_inv = mp.from_bytes_be(q_inv_bytes, half_limbs);
+        last d_p = mp.from_bytes_be(d_p_bytes, half_limbs);
+        last d_q = mp.from_bytes_be(d_q_bytes, half_limbs);
+        let (_, expected_p) = mp.divmod(d, mp.plain_sub(p, mp.small(1, half_limbs)));
+        let (_, expected_q) = mp.divmod(d, mp.plain_sub(q, mp.small(1, half_limbs)));
+        if (mp.less(q_inv, p) == 0 || mp.equal(d_p, expected_p) == 0 || mp.equal(d_q, expected_q) == 0) {
             return new;
         }
-        return new([p, q, mp.from_bytes_be(rsa_core.strip(exponent_p), half_limbs),
-            mp.from_bytes_be(rsa_core.strip(exponent_q), half_limbs), q_inv]);
+        return new([p, q, d_p, d_q, q_inv]);
     };
 
     /// @brief Whether p q = n (p and q are trimmed to their nonzero limbs first).
@@ -235,6 +292,9 @@ export let Rsa = module (
             return false;
         }
         last product = mp.mul_full(p, q);
+        if (product.length < n.length) {
+            return false;
+        }
         for (let i = 0; i < product.length; i++) {
             if (product[i] != (if (i < n.length) n[i] else 0)) {
                 return false;
@@ -284,8 +344,11 @@ export let Rsa = module (
     };
 
     /// @brief A private key from outside the program: n, e, d, p, q and the optional dP, dQ, qInv (pass empty
-    /// lists to compute them). Numbers that are not a consistent key are `Custom` code `crypto.invalid_key`; a
-    /// modulus below 2048 bits under a policy that denies `Rsa1024` is `Custom` code `crypto.policy`.
+    /// lists to compute them). Numbers that are not a consistent key are `Custom` code `crypto.invalid_key`, never a
+    /// trap: p and q must be distinct odd factors of n above 1 that each fit in half of n's byte length (rounded
+    /// up), as FIPS 186-5 key generation makes them, 0 < d < n, and given CRT values must be dP = d mod (p - 1),
+    /// dQ = d mod (q - 1) and qInv < p. Leading zero bytes are ignored. A modulus below 2048 bits under a policy
+    /// that denies `Rsa1024` is `Custom` code `crypto.policy`.
     .[NoDiscard, Since("0.3.0")]
     export let parse_private_key = func(modulus: uint8[list], exponent: uint8[list], private_exponent: uint8[list],
         prime_p: uint8[list], prime_q: uint8[list], exponent_p: uint8[list], exponent_q: uint8[list],
@@ -303,7 +366,7 @@ export let Rsa = module (
         }
         last public_key = new RsaPublicKey(modulus, exponent);
         last crt = exponent_p.length > 0 && exponent_q.length > 0 && coefficient.length > 0;
-        last parts = if (crt) given(public_key, prime_p, prime_q, exponent_p, exponent_q, coefficient)
+        last parts = if (crt) given(public_key, private_exponent, prime_p, prime_q, exponent_p, exponent_q, coefficient)
             else complete(public_key, private_exponent, prime_p, prime_q);
         if (parts.length == 0 || !self_check(new rsa_core.PrivateCore(public_key.core, parts[0], parts[1], parts[2],
             parts[3], parts[4]))) {

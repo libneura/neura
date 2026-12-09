@@ -1486,15 +1486,31 @@ NEURA_TEST(nir, calls_with_older_nil_defaults_keep_hook_order) {
         const auto source = directory / (std::string(name) + ".nra");
         auto program = lower_files({source});
         std::size_t omitted = 0;
-        const std::function<void(IrNode&)> legacy = [&](IrNode& node) {
+        // An omitted nil default is the marked nil of a class parameter, or
+        // the None of a `C?` parameter, which has the call's own span (a
+        // spawned call's task closure captures it) until the one-word
+        // erasure makes it nil. Older IR has neither mark.
+        const std::function<void(IrNode&, const IrNode*)> legacy = [&](IrNode& node, const IrNode* call) {
+            const auto call_span = [&] {
+                return call->op == IrOp::MakeClosure ||
+                       (node.span.file == call->span.file && node.span.offset == call->span.offset &&
+                        node.span.length == call->span.length);
+            };
             if (node.op == IrOp::Nil && node.text == "$default_nil") {
                 node.text.clear();
                 ++omitted;
+            } else if (call && node.op == IrOp::EnumConstruct && node.operands.empty() &&
+                       node.symbol < program.symbols.size() && program.symbols[node.symbol].name == "None" &&
+                       call_span()) {
+                ++omitted;
             }
-            for (auto* region : {&node.operands, &node.body, &node.alternative})
-                for (auto& child : *region) legacy(child);
+            const bool calls = node.op == IrOp::Call || node.op == IrOp::VirtualCall || node.op == IrOp::Allocate ||
+                               (node.op == IrOp::MakeClosure && node.text == "$task_closure");
+            for (auto& operand : node.operands) legacy(operand, calls ? &node : nullptr);
+            for (auto* region : {&node.body, &node.alternative})
+                for (auto& child : *region) legacy(child, nullptr);
         };
-        for (auto& body : program.bodies) for (auto& instruction : body.instructions) legacy(instruction);
+        for (auto& body : program.bodies) for (auto& instruction : body.instructions) legacy(instruction, nullptr);
         check(omitted > 0, "the program omits nil defaults");
         const auto restored = read_nir(write_nir(program), source.string());
         const auto image = nvr::load(nvr::encode(backend::build(restored).image));

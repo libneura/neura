@@ -1,6 +1,7 @@
 #include "hook_arguments.hpp"
 
 #include "attributes.hpp"
+#include "optional_layout.hpp"
 
 #include <algorithm>
 #include <map>
@@ -37,9 +38,22 @@ bool default_span(const Span& value, const Span& call) {
     return value.length != 0 && value.file == call.file && value.offset == call.offset && value.length == call.length;
 }
 
-bool nil_default(const IrSymbol& parameter) {
-    const auto* value = find_attribute(parameter, AttributeId::ParameterDefault);
-    return value && value->value.items.size() == 2 && value->value.items.front().integer == 5;
+// The instances of the library Optional, whose None is a `T?` parameter's
+// nil default.
+std::set<SymbolId> optional_instances(const IrProgram& program) {
+    std::set<SymbolId> result;
+    for (const auto& instance : program.instances)
+        if (is_library_optional(program, instance.generic)) result.insert(instance.instance);
+    return result;
+}
+
+bool nil_default(const IrProgram& program, const std::set<SymbolId>& optionals, const IrSymbol& parameter) {
+    if (const auto* value = find_attribute(parameter, AttributeId::ParameterDefault))
+        return value->value.items.size() == 2 && value->value.items.front().integer == 5;
+    const auto* variant = find_attribute(parameter, AttributeId::ParameterDefaultVariant);
+    if (!variant || variant->value.symbol >= program.symbols.size()) return false;
+    const auto& none = program.symbols[variant->value.symbol];
+    return none.name == "None" && optionals.contains(none.owner);
 }
 
 // Captures of a spawn thunk move values admitted in the parent into the
@@ -50,7 +64,7 @@ struct SpawnArguments {
     std::map<SymbolId, IrType> types;
 };
 
-SpawnArguments spawn_arguments(IrProgram& program, const HookIndex& hooks) {
+SpawnArguments spawn_arguments(IrProgram& program, const HookIndex& hooks, const std::set<SymbolId>& optionals) {
     std::map<SymbolId, SymbolId> constructors;
     walk(program, [&](SymbolId, const IrNode& node) {
         if (node.op == IrOp::Allocate && node.text == task_closure && node.symbol < program.symbols.size())
@@ -83,7 +97,7 @@ SpawnArguments spawn_arguments(IrProgram& program, const HookIndex& hooks) {
             } else if (i - first < formals.size()) {
                 const auto& formal = program.symbols[formals[i - first]];
                 const auto& type = formal.type;
-                if (nil_default(formal) && default_span(operand.span, node.span)) captures.omitted_nil.insert(*parameter);
+                if (nil_default(program, optionals, formal) && default_span(operand.span, node.span)) captures.omitted_nil.insert(*parameter);
                 if (hooks.carrying(type)) {
                     captures.types[operand.symbol] = type;
                     captures.types[*parameter] = type;
@@ -122,7 +136,8 @@ IrNode save(IrProgram& program, IrNode value, SymbolId owner, const IrType& type
 } // namespace
 
 void prepare_class_hook_arguments(IrProgram& program, const HookIndex& hooks) {
-    auto captures = spawn_arguments(program, hooks);
+    const auto optionals = optional_instances(program);
+    auto captures = spawn_arguments(program, hooks, optionals);
     for (const auto& [id, type] : captures.types) program.symbols[id].type = type;
     walk(program, [&](SymbolId owner, IrNode& node) {
         // Spawn takes the constructed task function directly. A prelude
@@ -145,13 +160,15 @@ void prepare_class_hook_arguments(IrProgram& program, const HookIndex& hooks) {
         };
         // Older prebuilt calls have the parameter's nil-default attribute
         // and the whole call span on the omitted literal. A written nil
-        // has its own source span. New IR marks an omitted nil explicitly.
+        // has its own source span. New IR marks an omitted nil explicitly,
+        // except the omitted None of a `C?` parameter, which the one-word
+        // erasure has made a nil with the call's span.
         const auto omitted = [&](std::size_t i) {
             const auto& value = node.operands[i];
             if (i < first || value.op != IrOp::Nil) return false;
             const auto formal = parameters[i - first];
             return value.text == default_argument_nil || captures.omitted_nil.contains(formal) ||
-                   (nil_default(program.symbols[formal]) && default_span(value.span, node.span));
+                   (nil_default(program, optionals, program.symbols[formal]) && default_span(value.span, node.span));
         };
         // A default before a written expression needs a prelude only if it
         // can run an admission. Reordered calls already have such a prelude.

@@ -1847,7 +1847,7 @@ if(BUILD_TESTING AND NEURA_SDK)
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib/net-dns/deadline/deadline.py" --neura "$<TARGET_FILE:neura>")
     set_tests_properties(stdlib-net-dns-deadline PROPERTIES TIMEOUT 300)
     # Whether a Std.Random.Random's output predicts its later output: it does
-    # for from_entropy (xoshiro256**) and does not for secure().
+    # for from_entropy (xoshiro256**) and does not for SecureRandom.
     add_test(NAME stdlib-random-prediction COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib/random/prediction/prediction.py" --neura "$<TARGET_FILE:neura>")
     set_tests_properties(stdlib-random-prediction PROPERTIES TIMEOUT 300)
@@ -1856,6 +1856,14 @@ if(BUILD_TESTING AND NEURA_SDK)
             add_test(NAME tooling-${suite} COMMAND "${Python3_EXECUTABLE}"
                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/tooling/${suite}.py" "$<TARGET_FILE:neura>")
             set_tests_properties(tooling-${suite} PROPERTIES TIMEOUT 180)
+        endif()
+    endforeach()
+    # These two start a process per case. On the macOS runners, where starting
+    # a process costs about nine times what it does on Linux, the formatter
+    # suite took 128 s and the protocol suite passed its 180 s.
+    foreach(suite IN ITEMS formatter_tests lsp_protocol)
+        if(TEST tooling-${suite})
+            set_tests_properties(tooling-${suite} PROPERTIES TIMEOUT 900)
         endif()
     endforeach()
     add_executable(neura_coverage_tests tests/tooling/coverage_unit.cpp)

@@ -318,7 +318,7 @@ Each table gives a tag's signature, the declarations it applies to, its status, 
 | `.Unroll(count: integer?)` | functions, methods | reserved | Unroll the loops of the function. Instead: unroll the loop by hand where it matters. |
 | `.NoUnroll` | functions, methods | reserved | Never unroll the loops of the function. Instead: no pass unrolls loops today; omit the tag. |
 | `.Vectorize` | functions, methods | reserved | Evaluate the loops of the function several items at a time. Instead: use Parallel.map or the GPU graph device for data-parallel work. |
-| `.Memoize(capacity: integer?)` | functions, methods | reserved | Cache results by argument. Instead: keep a Std.Collections.HashMap of results. |
+| `.Memoize(capacity: integer?)` | functions, methods | reserved | Cache results by argument. Instead: keep a Std.Collections.Map of results. |
 | `.Specialize(types: name...?)` | classes, functions, methods | reserved, repeatable | Compile separate copies for the named type arguments. Instead: every generic is already specialized for each instantiation; omit the tag. |
 | `.TailCall` | functions, methods | reserved | Require that the self-calls in tail position reuse the frame. Instead: rewrite the recursion as a loop. |
 | `.Flatten` | functions, methods | reserved | Inline every call made by the function. Instead: mark the callees .Inline(always: true). |

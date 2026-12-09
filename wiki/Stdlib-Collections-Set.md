@@ -2,7 +2,7 @@
 
 [Standard library index](Stdlib) · [Standard library specification](Stdlib-Design) · [Language status](Status)
 
-Import this module as `Std.Collections.Set`. Its [source](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
+Import this module as `Std.Collections.Set`. Its [source](https://github.com/libneura/neura/blob/main/stdlib/std/collections/hash-set.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
 
 ## API and shared contracts
 
@@ -17,13 +17,85 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Set** · [`export let Set = interface<T>:Collection<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L9)
-  Read-only access to a collection of distinct elements.
+- **Set** · [`export let Set = class<T> implements MutableSet<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L17)
+  A mutable set that tests membership by hash and equality and iterates in insertion order. Tagged `.NotThreadSafe`.
+- **Set.Set** · [`export let init = func(seal: Seal, table: hash_core.HashCore, hash: func(T) -> uint32, equal: func(T, T) -> bool)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L30)
+  Adopts the empty table and the key operations supplied by the module factory.
+- **Set.Set** · [`export let size = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L37)
+  Returns the number of distinct elements.
+- **Set.Set** · [`export let is_empty = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L40)
+  Returns true when there are no distinct elements.
+- **Set.Set** · [`export let clear = func`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L43)
+  Replaces every list with a new one of the initial table size.
+- **Set.Set** · [`export let contains = func(value: T) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L49)
+  Reports whether the set holds an element equal to the probe under its key operations.
+- **Set.Set** · [`export let add = func(value: T) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L53)
+  Adds the element and returns false for a duplicate. The set keeps the element it holds.
+- **Set.Set** · [`export let add_all = func(items: T[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L64)
+  Adds each element in order.
+- **Set.Set** · [`export let remove = func(value: T) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L74)
+  Removes the matching element. Returns false when absent.
+- **Set.Set** · [`export let to_list = func -> T[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L84)
+  A new built-in list in insertion order.
+- **Set.Set** · [`export let iterator = func -> Iterator<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L99)
+  Returns a fail-fast iterator over the elements in insertion order.
+- **Set.Set** · [`export let for_each = func(action: func(T) -> void)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L103)
+  In insertion order. The action must not change the set structurally.
+- **Set.Set** · [`export let remove_if = func(drop: func(T) -> bool) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L120)
+  Calls `drop` once per element in insertion order, then removes the matches and compacts at most once. The predicate leaves the set structure unchanged. The number of removed elements.
+- **Set.Set** · [`export let retain_if = func(keep: func(T) -> bool) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L125)
+  Calls `keep` once per element in insertion order, then removes rejected elements and compacts at most once. The predicate leaves the set structure unchanged. The number of removed elements.
+- **Set.Set** · [`export let is_subset_of = func(other: Set<T>) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L128)
+  Whether every element of this set is in `other`.
+- **Set.Set** · [`export let is_disjoint_from = func(other: Set<T>) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L145)
+  Whether no element of this set is in `other`.
+- **Set.Set** · [`export let union = func(other: Set<T>) -> Set<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L160)
+  A new set with this set's element operations: this set's elements in order, then the other's new elements in its order.
+- **Set.Set** · [`export let intersection = func(other: Set<T>) -> Set<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L168)
+  This set's elements that are in `other`, in this set's order.
+- **Set.Set** · [`export let difference = func(other: Set<T>) -> Set<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L171)
+  This set's elements that are not in `other`, in this set's order.
+- **Set.Set** · [`export let trim = func`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L174)
+  Compacts to the smallest table that holds the live entries and invalidates iterators.
+- **Set.Set** · [`export let validate = func`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L180)
+  Traps with "invalid state: ..." on a broken table invariant or when a live element's hash differs from its cached hash.
+- **Set.Set** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L197)
+  Another Set of the same size whose elements this set all contains.
+- **Set.Set** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L215)
+  The wrapping sum of the element hashes.
+- **Set.Set** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L231)
+  Formats elements as `{a, b, c}` in iteration order. The set prints "(this collection)" where its own text reaches it again.
+- **Set** · [`export let create = func<T> -> Set<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L397)
+  Creates an empty set using `equals` and `hash_code` for its elements.
+- **Set** · [`export let with_capacity = func<T>(capacity: int) -> Set<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L402)
+  Creates an empty table sized for `capacity` entries. Traps with `invalid argument: capacity` outside 0 through 2^29.
+- **Set** · [`export let with_keys = func<T>(hash: func(T) -> uint32, same: func(T, T) -> bool) -> Set<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L407)
+  Creates an empty collection using the supplied hash and equality functions. Equality is an equivalence relation. Equal keys have equal hashes, and both results remain stable while stored.
+- **Set** · [`export let with_keys_and_capacity = func<T>(hash: func(T) -> uint32, same: func(T, T) -> bool, capacity: int) -> Set<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L415)
+  Creates an empty collection sized for `capacity` entries using the supplied key operations. Traps with `invalid argument: capacity` outside 0 through 2^29. Equal keys have equal hashes.
 <!-- END SOURCE API -->
 
 ## Detailed contracts
 
 The following sections are taken from the [standard library specification](Stdlib-Design) and the module's source comments. The source and the [language status](Status) identify shipped behavior.
+
+### 5.7 Conformance summary
+
+These are the intended source-module contracts. Compiler support for the operations does not imply that a collection module or adapter is already packaged.
+
+| Type | Equality and hash | Natural order | Iterable | Interfaces (G4) |
+| --- | --- | --- | --- | --- |
+| Integers, floats, `bool`, fieldless enums, `string`, tuples | Built in (G3a) | Companion `compare` functions | No (`Strings.scalars` gives a list) | |
+| Array, list | Built in, structural (G3a) | No | Built-in for-each | |
+| `Optional<T>`, `Result<T>`, `Error`, `JsonValue` | Built in when each payload supports value members | No | No | |
+| `ArrayList`, `LinkedList` | As lists | No | Yes | `MutableList`; `LinkedList` also `Deque` |
+| `ArrayDeque`, `PriorityQueue` | Identity | No | Yes | `Deque` or `Queue` |
+| `Set`, `TreeSet`, `BitSet` | As sets | No | Yes | `MutableSet`; `TreeSet` also `SortedSet` |
+| `Map`, `TreeMap`, `OrdinalMap` | As maps | No | Yes, of `(K, V)` | `MutableMap`; `TreeMap` also `SortedMap` |
+| `BigInteger`, `BigDecimal`, `Duration`, `Instant`, the calendar types, `Path`, `Uuid` | Yes, by value | `compare_to` member | No | `Comparable` |
+| `RegexFlags`, `RegexMatch`, `Regex` | By value | No | No | |
+| `StringBuilder`, `ByteBuffer` | Current byte sequence | No | No | |
+| `Sequence`, `Random`, `Logger`, stream adapters, files, sockets | Identity | No | `Sequence` once | Streams: [section 11.1](Stdlib-Design#111-stdio) |
 
 ### 9.1 Contracts
 
@@ -62,7 +134,7 @@ The **Needs** column names the compiler facilities of [section 3](Stdlib-Design#
 | `add_first(value)`, `add_last(value)`, `remove_first() → T`, `remove_last() → T`, `first() → T`, `last() → T` | Deques only. | |
 | `peek() → Optional<T>`, `try_dequeue() → Optional<T>` | | G2 |
 
-**Map contract** (`HashMap`, `TreeMap`, `IntMap`, `StringMap`, `OrdinalMap`)
+**Map contract** (`Map`, `TreeMap`, `IntMap`, `StringMap`, `OrdinalMap`)
 
 | Member | Behavior | Needs |
 | --- | --- | --- |
@@ -84,43 +156,69 @@ The **Needs** column names the compiler facilities of [section 3](Stdlib-Design#
 
 `set` and `delete` avoid constructing an `Optional` when the caller does not need the previous value.
 
-**Set contract** (`HashSet`, `TreeSet`, `BitSet`): `size`, `is_empty`, `clear`, `contains(value)`, `add(value) → bool` (false for a duplicate), `remove(value) → bool`, `to_list`, `iterator`, `add_all(items: T[list])`, and `is_subset_of`, `is_disjoint_from`, `union`, `intersection`, `difference` with a set of the same class (each of the last three returns a new set of that class: this set's elements first, then for `union` the other's new elements). With G1: `for_each`, `remove_if`, `retain_if`. With G3: `equals`, `hash_code`, `to_string`.
+**Set contract** (`Set`, `TreeSet`, `BitSet`): `size`, `is_empty`, `clear`, `contains(value)`, `add(value) → bool` (false for a duplicate), `remove(value) → bool`, `to_list`, `iterator`, `add_all(items: T[list])`, and `is_subset_of`, `is_disjoint_from`, `union`, `intersection`, `difference` with a set of the same class (each of the last three returns a new set of that class: this set's elements first, then for `union` the other's new elements). With G1: `for_each`, `remove_if`, `retain_if`. With G3: `equals`, `hash_code`, `to_string`.
 
 **Sorted contract** (`TreeSet`, `TreeMap`): `first`, `last` (trap when empty), `range(from, to)` (a built-in list of the elements or entries from `from` inclusive to `to` exclusive, ascending), `descending()` (a built-in list in descending order), and `remove_first`, `remove_last`. With G2: `floor`, `ceiling`, `lower`, `higher`, and for maps the `_entry` forms, each returning `Optional`.
 
-### 9.2 Equality of collections
+### 9.6 Hash collections
 
-All of this needs G3.
+Hash collections iterate in **insertion order**, so output never depends on hash values, and the load factor is fixed at one half.
 
-| Kind | Equal when | Hash | Text |
+The index and entry tables are built-in lists grown by `append`. The shared probing core uses indices and hash values. Constructors can use specialized default value members or accept caller-supplied key operations.
+
+#### Layout comparison
+
+| Layout | Storage operations per successful lookup | Objects per entry | Removed entry released | Verdict |
+| --- | --- | --- | --- | --- |
+| Parallel lists: an integer index plus dense lists of hashes, keys, and values | Index read, hash read, key read, value read | None | At the next compaction, which is bounded (below) | **Chosen.** Probing touches only integers, insertion order is free, and nothing is allocated per entry. |
+| One list of entry objects, with a shared empty object in removed slots | Index read, entry read, then a field read for each of hash, key, and value | One | Immediately | One more operation on every probe that reaches an entry, and an allocation per insertion. |
+| Chained bucket nodes | A bucket read, then per node a field read for hash, key, and next | One | Immediately | Needs a second structure to keep insertion order. |
+
+#### `HashCore`
+
+`Std.Collections.Internal.HashCore` is a **non-generic** class. It knows hashes and entry numbers. It never sees a key. The owning collection keeps the keys and values in its own dense lists, indexed by entry number, and does the key comparison itself. One core therefore serves every hash collection, including `IntMap` and `StringMap`.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `index` | `int` list of length `T` | Open-addressed table. Each slot holds an entry number, -1 (`Empty`), or -2 (`Tombstone`). `T` is a power of two, at least 8. |
+| `hashes` | `uint32` list | Each entry's spread hash, in insertion order. Its length is `used`. |
+| `live` | `bool` list | False for a removed entry. Same length. |
+| `count` | `int` | Live entries. |
+| `modifications` | `uint64` | The modification count ([section 5.4](Stdlib-Design#54-iteration)). |
+
+`E`, the entry capacity, is `T / 2`. At most half of the index is ever non-empty, because each entry occupies one slot. One half is chosen because lookups use linear probing: at half load an unsuccessful search inspects about 2.5 slots on average and a successful one about 1.5, and every inspected entry costs a comparison circuit. The index holds only integers, so a sparse table is cheap.
+
+The core's operations, as the owner uses them:
+
+- **Lookup.** The owner computes the spread hash, asks for the home slot (the hash masked with `T - 1`), and walks slots in increasing order, wrapping. `Empty` ends the search: absent. `Tombstone` continues. An entry number whose cached hash equals the probe's hash is a candidate: the owner compares its stored key with the probe key, and stops on a match. The probe key is the first argument to the equality. The loop terminates because at least half the slots are `Empty`.
+- **Claim.** For a new key the owner remembers the first `Tombstone` it passed. The core appends the hash and `true` to its lists, writes the new entry number into the remembered tombstone or the final `Empty` slot, and advances `count` and the modification count. The owner appends the key and value to its lists in the same step, so entry numbers agree.
+- **Release.** The slot becomes `Tombstone`, the entry's `live` flag becomes false, `count` decreases, and the modification count advances. If the released entry is the last one, it and any dead entries before it are removed from the ends of all the dense lists at once, so stack-like use retains nothing.
+- **Compaction.** The core returns the old entry numbers of the live entries in order. The owner builds new key and value lists in that order; the core rebuilds `hashes`, `live`, and `index` by probing from each cached hash for the first `Empty` slot. No hash or equality function is called. It runs in a helper function that returns the new lists ([section 5.5](Stdlib-Design#55-resources)).
+
+When compaction happens:
+
+1. A new key arrives and `used` equals `E`, or the live entries plus the tombstones in the index fill `E` (trailing releases leave tombstones behind). If `count` is greater than `E / 2`, `T` doubles first. A `T` above 2^30 traps with `invalid argument: capacity`.
+2. A release leaves more dead entries than live ones and at least 8 dead entries. `T` is unchanged.
+
+**Retention bound.** A removed key and value stay in the owner's dense lists, and so stay reachable, until the next compaction. Rule 2 bounds this: a hash collection never holds more dead entries than `max(count, 7)`. Compaction costs time proportional to `count` and happens after more than `count` releases, so removal stays amortized constant time. Nothing observable depends on the retained references, since reclamation runs no code; only heap use does.
+
+`clear` replaces every list with a new one of the initial size. The table never shrinks on its own; `trim()` compacts at the smallest `T` whose `E` holds `count`.
+
+**Costs.** Lookup, insertion, and removal are expected constant time with well-distributed hashes and linear in `used` in the worst case. There is no conversion of long probe sequences into trees. Code that hashes adversarial keys uses `TreeMap`.
+
+#### The collections
+
+| Class | Keys | Key operations | Needs |
 | --- | --- | --- | --- |
-| List | Same class and size, with equal elements at each index | The list formula of [section 5.2](Stdlib-Design#52-equality-hashing-and-text) | `[a, b, c]` |
-| Set | Same class and size, and this set contains each of the other's elements | The wrapping sum of the element hashes | `{a, b, c}` in iteration order |
-| Map | Same class and size, and for each of the other's entries this map holds an equal value for the key | The wrapping sum over entries of key hash exclusive-or value hash | `{k: v, k2: v2}` in iteration order |
-| `ArrayDeque`, `PriorityQueue`, `Sequence` | Identity | Identity | `[a, b, c]` in iteration order; `Sequence` prints `Sequence` |
+| `IntMap<V>` | `int` | `Int32.hash` and `==`, called directly | Nothing |
+| `StringMap<V>` | `string` | `Strings.hash` and `Strings.equals` | T1 |
+| `Map<K, V>`, `Set<T>` created with `with_keys<K, V>(hash: (K) → uint32, same: (K, K) → bool)` | Any | The two function values, stored in the collection | G1 |
+| `Map<K, V>`, `Set<T>` created with `create<K, V>()` | Any | `hash_code` and `equals` | G3 |
 
-`equals(other: class)` first tests whether `other` is an instance of the same collection type. It then downcasts and compares contents. Comparing an `ArrayList` with a `LinkedList` by content is the separate `Lists.same_elements` function over the list interface.
-
-### 9.10 Interfaces and read-only views
-
-All of this needs G4. The interfaces are declared in `Std.Collections` and the concrete classes are marked as implementing them; no member changes.
-
-```text
-Iterable<T>
-└── Collection<T>            size, is_empty, contains, to_list, iterator
-    ├── MutableCollection<T> add, remove, clear, ...
-    ├── List<T> ──────────── MutableList<T>
-    ├── Set<T> ───────────── MutableSet<T>
-    │   └── SortedSet<T>
-    └── Queue<T> ─────────── Deque<T>
-
-Map<K, V> ── MutableMap<K, V>
-└── SortedMap<K, V>
-```
-
-- Read-only and mutable interfaces are separate. A function that only reads takes the read-only interface, and no member simulates immutability by trapping.
-- Members that need only other members (`is_empty`, `first`, `contains_all`, `for_each`) become default methods written once in the interface.
-- `ImmutableList<T>`, `ImmutableSet<T>`, and `ImmutableMap<K, V>` are classes that copy their contents at construction and implement only the read-only interfaces. Their module functions `of` take a built-in list (for the map, a list of `(K, V)`; a duplicate key traps). They hold their contents in a list or a library collection, so they are not marked `#Immutable` and are not transferable.
-- Members that an interface declares, such as `size()` and `is_empty()`, stay methods in every class, because an interface cannot require an [accessor](Types#accessors); `ArrayList.items()` stays a method with them. The immutable classes and `Sequence` are `#Final` and `#NoDiscard`, and every query that returns an `Optional` (`get`, `first_or_none`, `peek`, `floor`, and the like) is `#NoDiscard` ([Tags](Tags)).
-- `Lists.same_elements`, `Sets.same_elements`, and `Maps.same_entries` compare collections of different classes through the read-only interfaces. They also need G3.
-- For-each accepts an `Iterable<T>` through G5.
+- `IntMap` and `StringMap` are permanent, not stopgaps. They follow the map contract with their key type fixed, call their key operations directly without a function value, and are the right choice for those key types after `Map` exists.
+- `Map` stores its two key operations as fields either way. `create` fills them with the universal members, so the rest of the class is written once.
+- `Set` owns a `HashCore` and a keys list. `Map` owns a `HashCore`, a keys list, and a values list.
+- `with_capacity` variants of each constructor choose the smallest power-of-two `T` that is at least `max(8, 2n)`; a negative `n` or one above 2^29 traps.
+- Setting a value for an existing key overwrites the value only: the entry keeps its position and the modification count does not change. A key removed and added again goes to the end of the order.
+- Iteration visits entry numbers in order and skips dead entries.
+- A callback passed to `get_or_put`, `merge`, or `compute` must not modify the map ([section 5.6](Stdlib-Design#56-callbacks)).

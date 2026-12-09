@@ -97,6 +97,7 @@ expressions-range-loop-stack
 expressions-string-joins
 expressions-returned-conditionals
 frontend
+fs-prefix-race
 hook-operations
 hook-references
 host-quic-provider
@@ -232,6 +233,9 @@ records-codecs
 records-equivalence
 reflect-boundary
 reflect-json-bridge-check
+server-decoder-fuzz-http1
+server-decoder-fuzz-worker-messages
+server-decoder-fuzz-worker-wire
 server-host
 server-host-h2c
 server-http-connection
@@ -263,6 +267,7 @@ stdlib-character-exhaustive
 stdlib-character-names
 stdlib-clock
 stdlib-collections-to-string
+stdlib-colliding-keys
 stdlib-comparators
 stdlib-concurrent
 stdlib-console
@@ -339,8 +344,15 @@ stdlib-net
 stdlib-net-contracts
 stdlib-net-core
 stdlib-net-dns
+stdlib-net-dns-deadline
 stdlib-net-dns-doq-loopback
 stdlib-net-dtls-loopback
+stdlib-net-fuzz
+stdlib-net-fuzz-grpc
+stdlib-net-fuzz-h2
+stdlib-net-fuzz-multipart
+stdlib-net-fuzz-sse
+stdlib-net-fuzz-ws
 stdlib-net-http
 stdlib-net-http-app
 stdlib-net-http-cache
@@ -376,6 +388,7 @@ stdlib-priority-queue
 stdlib-process
 stdlib-program
 stdlib-random
+stdlib-random-prediction
 stdlib-reflect
 stdlib-reflect-codec
 stdlib-reflect-core

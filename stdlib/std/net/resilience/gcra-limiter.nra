@@ -21,6 +21,11 @@ import * from Std.Core.Result;
 ///   t)) / T`, `reset_after = new_tat - t`;
 /// - denied otherwise, nothing is written: `retry_after = allow_at - t`, `remaining = 0`, `reset_after = start - t`.
 ///
+/// A value read from the store is not trusted: a granted request never leaves `TAT` past `t + tau + T`, so a
+/// larger one, which a shared store or another writer may hold, is read as `t + tau + T` (since 0.3.1). The
+/// arithmetic saturates at the int64 range, so no stored value traps the limiter or makes it ask for a wait longer
+/// than `burst` intervals.
+///
 /// A compare-and-set that loses a race rereads and retries, up to `attempts` times; after that the request fails with
 /// the `Custom` error `resilience.rate_store_contention`. A store error is returned as is.
 /// @see [Std.Net.Resilience.GcraLimiter](https://github.com/libneura/neura/wiki/Stdlib-Net-Resilience-GcraLimiter)
@@ -82,14 +87,16 @@ export let GcraLimiter = module (
             }
             last wall = clock.now()?;
             last t = wall.duration_since(instant.Epoch).to_nanos();
-            last limit = interval * (burst as int64);
+            last limit = times(interval, burst as int64);
+            // The latest arrival time a granted request can leave.
+            last latest = plus(t, limit);
             for (let attempt = 0; attempt < attempts; attempt++) {
                 last stored = store.get(key)?;
                 last start = match (stored) {
-                    optional.Optional.Some(tat) => if (tat > t) tat else t,
+                    optional.Optional.Some(tat) => if (tat > latest) latest else if (tat > t) tat else t,
                     optional.Optional.None => t,
                 };
-                last new_tat = start + (permits as int64) * interval;
+                last new_tat = plus(start, times(permits as int64, interval));
                 last allow_at = new_tat - limit;
                 if (t < allow_at) {
                     return Result<limiters.RateDecision>.Ok(new limiters.RateDecision(false, 0,
@@ -111,10 +118,17 @@ export let GcraLimiter = module (
             "GcraLimiter(interval " + durations.of_nanos(interval).to_string() + ", burst " + burst.to_string() + ")";
     );
 
+    /// @brief `a + b` for `b >= 0`, at most the largest int64.
+    let plus = func(a: int64, b: int64) -> int64 => if (a > 9223372036854775807 - b) 9223372036854775807 else a + b;
+
+    /// @brief `a * b` for non-negative values, at most the largest int64.
+    let times = func(a: int64, b: int64) -> int64 =>
+        if (b != 0 && a > 9223372036854775807 / b) 9223372036854775807 else a * b;
+
     /// @brief A limiter of `rate` per `period` with bursts of `burst`, keeping its state in a new in-memory store.
     .NoDiscard
     export let in_memory = func(rate: int, period: durations.Duration, burst: int, clock: Clock) -> GcraLimiter =>
-        new GcraLimiter(rate, period, burst, memory_stores.create(), clock, 1);
+        new GcraLimiter(rate, period, burst, memory_stores.create(clock), clock, 1);
 
     /// @brief A limiter of `rate` per `period` with bursts of `burst` over a shared store, retrying a lost
     /// compare-and-set up to 8 times.

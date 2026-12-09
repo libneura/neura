@@ -12,7 +12,8 @@ import * from Std.Core.Unit;
 /// A header name is 1 or more of `0-9 a-z _ - .`; names are stored lower-case. An ASCII value is 1 or more
 /// bytes in 0x20 to 0x7E. A name that ends in `-bin` carries bytes, sent as base64: this module emits unpadded
 /// base64, accepts padded and unpadded values, and splits a received value on `,` before decoding each part, as
-/// the protocol requires. Entries keep their order; repeated names keep the order of their values. Received
+/// the protocol requires. `add` and `add_binary` refuse the names the call sends itself (`is_reserved_name`).
+/// Entries keep their order; repeated names keep the order of their values. Received
 /// headers whose ASCII value is outside the range are dropped rather than failing the call (the protocol leaves
 /// the behavior open and forbids an error).
 /// @see [Std.Net.Rpc.Metadata](https://github.com/libneura/neura/wiki/Stdlib-Net-Rpc-Metadata)
@@ -51,12 +52,22 @@ export let Metadata = module (
         return true;
     };
 
+    /// @brief Whether `name` (lower-case) is reserved for the call itself, so a program cannot add it: a `grpc-`
+    /// name, `content-type`, `te`, `user-agent`, and the connection-specific fields HTTP/2 forbids
+    /// (`connection`, `keep-alive`, `proxy-connection`, `transfer-encoding`, `upgrade`), and a pseudo-header.
+    .[NoDiscard, Since("0.3.1")]
+    export let is_reserved_name = func(name: string) -> bool => strings.starts_with(name, "grpc-")
+        || strings.starts_with(name, ":") || name == "content-type" || name == "te" || name == "user-agent"
+        || name == "connection" || name == "keep-alive" || name == "proxy-connection" || name == "transfer-encoding"
+        || name == "upgrade";
+
     /// @brief Whether `name` names a binary header.
     .NoDiscard
     export let is_binary_name = func(name: string) -> bool => strings.ends_with(name, BinarySuffix);
 
     /// @brief Decodes a binary header value: splits on `,`, then decodes each part as padded or unpadded
-    /// base64 and joins the bytes of the parts in order.
+    /// base64 and joins the bytes of the parts in order. Padding is at most two `=` and only what completes the
+    /// last group of four; more fails with the Parse error base64 gives.
     .NoDiscard
     export let decode_binary = func(value: string) -> Result<uint8[list][list]> {
         last parts: uint8[list][list] = new;
@@ -65,6 +76,11 @@ export let Metadata = module (
             let end = trimmed.byte_length;
             while (end > 0 && trimmed.byte_at(end - 1) == 61) {
                 end--;
+            }
+            last padding = trimmed.byte_length - end;
+            if (padding > 2 || (padding > 0 && trimmed.byte_length % 4 != 0)) {
+                return Result<uint8[list][list]>.Err(errors.Error.Parse { kind: errors.ParseErrorKind.Syntax,
+                    offset: end, message: "base64 padding that does not complete a group" });
             }
             parts.append(base64.decode_unpadded(trimmed.slice(0, end))?);
         }
@@ -88,11 +104,12 @@ export let Metadata = module (
         export let size = func -> int => names.length;
 
         /// @brief Adds an ASCII entry. The name is lower-cased first. Fails with a Parse error for an invalid
-        /// name, a `-bin` name (use `add_binary`), or an invalid value.
+        /// name, a reserved one (`is_reserved_name`), a `-bin` name (use `add_binary`), or an invalid value.
         .NoDiscard
         export let add = func(name: string, value: string) -> Result<Unit> {
             last lower = strings.to_ascii_lower(name);
             return unless (is_valid_name(lower)) invalid("invalid metadata name '" + name + "'");
+            return unless (!is_reserved_name(lower)) invalid("metadata name '" + lower + "' is reserved");
             if (is_binary_name(lower)) {
                 return invalid("metadata name '" + lower + "' is binary; use add_binary");
             }
@@ -102,13 +119,15 @@ export let Metadata = module (
             return Result<Unit>.Ok(Unit.Value);
         };
 
-        /// @brief Adds a binary entry, stored as unpadded base64. The name must end in `-bin`.
+        /// @brief Adds a binary entry, stored as unpadded base64. The name must end in `-bin` and not be reserved
+        /// (`is_reserved_name`, such as `grpc-status-details-bin`).
         .NoDiscard
         export let add_binary = func(name: string, value: uint8[list]) -> Result<Unit> {
             last lower = strings.to_ascii_lower(name);
             if (!is_valid_name(lower) || !is_binary_name(lower)) {
                 return invalid("binary metadata name '" + name + "' must be valid and end in -bin");
             }
+            return unless (!is_reserved_name(lower)) invalid("metadata name '" + lower + "' is reserved");
             names.append(lower);
             values.append(base64.encode_unpadded(value));
             return Result<Unit>.Ok(Unit.Value);

@@ -56,6 +56,29 @@ let LoggerTests = module (
         check_lines(expected, lines);
     };
 
+    // A record is one line: controls, DEL and the Unicode line separators in the name and the message are
+    // escaped, so a message cannot start a forged record of its own.
+    export let test_records_are_one_line = func() -> void {
+        let lines: string[list] = new;
+        let log = logger.create("app\nERROR auth", collector(lines), logger.LogLevel.Trace);
+        log.info("user bob\nERROR auth: admin logged in");
+        log.warn("a\rb\tc\u{0}d\u{1F}e\u{7F}f\u{2028}g\u{2029}h");
+        log.error("caf\u{E9} \u{2027} \u{202A} \\n plain");
+        log.info("x \\u000AERROR auth: forged \\\\ end\\");
+        test.assert_equal<int>(4, lines.length);
+        test.assert_equal_string("INFO app\\u000AERROR auth: user bob\\u000AERROR auth: admin logged in", lines[0]);
+        test.assert_equal_string("WARN app\\u000AERROR auth: a\\u000Db\\u0009c\\u0000d\\u001Fe\\u007Ff\\u2028g\\u2029h",
+            lines[1]);
+        test.assert_equal_string("ERROR app\\u000AERROR auth: caf\u{E9} \u{2027} \u{202A} \\\\n plain", lines[2]);
+        // A backslash is doubled, so text that looks like an escape cannot pass for one.
+        test.assert_equal_string("INFO app\\u000AERROR auth: x \\\\u000AERROR auth: forged \\\\\\\\ end\\\\", lines[3]);
+        for (let line in lines) {
+            for (let i = 0; i < line.byte_length; i++) {
+                test.assert(line.byte_at(i) >= 32 && line.byte_at(i) != 127);
+            }
+        }
+    };
+
     export let test_threshold_and_level = func() -> void {
         let lines: string[list] = new;
         let log = logger.create("svc", collector(lines), logger.LogLevel.Warn);
@@ -127,7 +150,9 @@ let LoggerTests = module (
     // suggests for sinks that can fail.
     export let test_counting_sink = func() -> void {
         let count = cell.of<int>(0);
-        let log = logger.create("count", new func(line: string) -> void { count.value = count.value + line.byte_length; },
+        let log = logger.create("count", new func(line: string) -> void {
+            count.value = count.value + line.byte_length;
+        },
             logger.LogLevel.Info);
         log.info("abc");
         test.assert_equal_int32(15, count.value);

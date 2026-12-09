@@ -75,6 +75,9 @@ let ResponseHeadTests = module (
         test.assert_equal_string(wire.BodyFraming.UntilClose.to_string(), framing("HTTP/1.1 200 OK\r\nTransfer-Encoding: gzip\r\n\r\n", "GET"));
         test.assert_equal_string(wire.BodyFraming.UntilClose.to_string(), framing("HTTP/1.1 200 OK\r\n\r\n", "GET"));
         test.assert_equal_string(wire.BodyFraming.Length(0).to_string(), framing("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n", "POST"));
+        // A declared length is the peer's claim, up to the int64 range: the reader applies its own limit.
+        test.assert_equal_string(wire.BodyFraming.Length(9223372036854775807).to_string(),
+            framing("HTTP/1.1 200 OK\r\nContent-Length: 9223372036854775807\r\n\r\n", "GET"));
         last twice = ok("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked, chunked\r\n\r\n");
         test.assert_equal<int>(400, wire.rejection_status(test.assert_err<wire.BodyFraming>(wire.response_body_length(twice, "GET"))));
     };

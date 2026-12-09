@@ -17,39 +17,55 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Instant** · [`export let Instant = class implements Comparable<Instant>`](https://github.com/libneura/neura/blob/main/stdlib/std/time/instant.nra#L22)
+- **Instant** · [`export let Instant = class implements Comparable<Instant>`](https://github.com/libneura/neura/blob/main/stdlib/std/time/instant.nra#L26)
   An immutable point on the UTC timeline, normalized to whole seconds and a nonnegative fraction. Tagged `.Final`, `.NoDiscard`, `.Immutable`, `.ThreadSafe`.
-- **Instant.Instant** · [`export last epoch_seconds: int64`](https://github.com/libneura/neura/blob/main/stdlib/std/time/instant.nra#L24)
+- **Instant.Instant** · [`export last epoch_seconds: int64`](https://github.com/libneura/neura/blob/main/stdlib/std/time/instant.nra#L28)
   The whole-second offset from the Unix epoch.
-- **Instant.Instant** · [`export last nanos: int`](https://github.com/libneura/neura/blob/main/stdlib/std/time/instant.nra#L26)
+- **Instant.Instant** · [`export last nanos: int`](https://github.com/libneura/neura/blob/main/stdlib/std/time/instant.nra#L30)
   The nanosecond fraction within the epoch second: 0 through 999,999,999.
-- **Instant.Instant** · [`export let init = func(epoch_seconds: int64, nanos: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/time/instant.nra#L29)
+- **Instant.Instant** · [`export let init = func(epoch_seconds: int64, nanos: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/time/instant.nra#L33)
   Stores whole seconds and an already-normalized nanosecond adjustment.
-- **Instant.Instant** · [`export let to_epoch_millis = func -> int64`](https://github.com/libneura/neura/blob/main/stdlib/std/time/instant.nra#L36)
+- **Instant.Instant** · [`export let to_epoch_millis = func -> int64`](https://github.com/libneura/neura/blob/main/stdlib/std/time/instant.nra#L40)
   Milliseconds since the epoch, rounded toward negative infinity. Tagged `.Pure`.
-- **Instant.Instant** · [`export let plus = func(span: duration.Duration) -> Instant`](https://github.com/libneura/neura/blob/main/stdlib/std/time/instant.nra#L47)
+- **Instant.Instant** · [`export let plus = func(span: duration.Duration) -> Instant`](https://github.com/libneura/neura/blob/main/stdlib/std/time/instant.nra#L51)
   Adds a duration and normalizes the nanosecond fraction, borrowing or carrying as needed. Tagged `.Pure`.
-- **Instant.Instant** · [`export let minus = func(span: duration.Duration) -> Instant`](https://github.com/libneura/neura/blob/main/stdlib/std/time/instant.nra#L59)
+- **Instant.Instant** · [`export let minus = func(span: duration.Duration) -> Instant`](https://github.com/libneura/neura/blob/main/stdlib/std/time/instant.nra#L63)
   Subtracts a duration without negating it first, then normalizes the fraction. Tagged `.Pure`.
-- **Instant.Instant** · [`export let duration_since = func(other: Instant) -> duration.Duration`](https://github.com/libneura/neura/blob/main/stdlib/std/time/instant.nra#L71)
+- **Instant.Instant** · [`export let checked_plus = func(span: duration.Duration) -> Optional<Instant>`](https://github.com/libneura/neura/blob/main/stdlib/std/time/instant.nra#L75)
+  This instant plus `span`, or `None` when the result is beyond int64 seconds. Tagged `.Pure`, `.NoDiscard`. Since 0.3.1.
+- **Instant.Instant** · [`export let checked_minus = func(span: duration.Duration) -> Optional<Instant>`](https://github.com/libneura/neura/blob/main/stdlib/std/time/instant.nra#L92)
+  This instant minus `span`, or `None` when the result is beyond int64 seconds. Tagged `.Pure`, `.NoDiscard`. Since 0.3.1.
+- **Instant.Instant** · [`export let saturating_plus = func(span: duration.Duration) -> Instant`](https://github.com/libneura/neura/blob/main/stdlib/std/time/instant.nra#L108)
+  This instant plus `span`, clamped to `Min` or `Max`. Tagged `.Pure`. Since 0.3.1.
+- **Instant.Instant** · [`export let saturating_minus = func(span: duration.Duration) -> Instant`](https://github.com/libneura/neura/blob/main/stdlib/std/time/instant.nra#L115)
+  This instant minus `span`, clamped to `Min` or `Max`. Tagged `.Pure`. Since 0.3.1.
+- **Instant.Instant** · [`export let checked_duration_since = func(other: Instant) -> Optional<duration.Duration>`](https://github.com/libneura/neura/blob/main/stdlib/std/time/instant.nra#L123)
+  This instant minus `other`, or `None` when the difference does not fit a Duration (about 292 years either way). Tagged `.Pure`, `.NoDiscard`. Since 0.3.1.
+- **Instant.Instant** · [`export let saturating_duration_since = func(other: Instant) -> duration.Duration`](https://github.com/libneura/neura/blob/main/stdlib/std/time/instant.nra#L152)
+  This instant minus `other`, clamped to `Duration.Min` or `Duration.Max`. Tagged `.Pure`. Since 0.3.1.
+- **Instant.Instant** · [`export let duration_since = func(other: Instant) -> duration.Duration`](https://github.com/libneura/neura/blob/main/stdlib/std/time/instant.nra#L160)
   This instant minus `other`. Traps (reason 1) when the difference does not fit a Duration. Tagged `.Pure`.
-- **Instant.Instant** · [`export let to_local = func(offset: zone_offset.ZoneOffset) -> local_date_time.LocalDateTime`](https://github.com/libneura/neura/blob/main/stdlib/std/time/instant.nra#L89)
+- **Instant.Instant** · [`export let to_local = func(offset: zone_offset.ZoneOffset) -> local_date_time.LocalDateTime`](https://github.com/libneura/neura/blob/main/stdlib/std/time/instant.nra#L178)
   Traps with "invalid argument: date out of range" when the local date is outside years -999,999 through 999,999. Tagged `.Pure`.
-- **Instant.Instant** · [`export let compare_to = func(other: Instant) -> Ordering`](https://github.com/libneura/neura/blob/main/stdlib/std/time/instant.nra#L99)
+- **Instant.Instant** · [`export let compare_to = func(other: Instant) -> Ordering`](https://github.com/libneura/neura/blob/main/stdlib/std/time/instant.nra#L188)
   Orders instants by epoch second and then by nanosecond adjustment. Tagged `.Pure`.
-- **Instant.Instant** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/time/instant.nra#L111)
+- **Instant.Instant** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/time/instant.nra#L200)
   Tests equality of epoch seconds and nanosecond adjustments. Reading the argument can run its class hook.
-- **Instant.Instant** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/time/instant.nra#L120)
+- **Instant.Instant** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/time/instant.nra#L209)
   Combines the hashes of the seconds and nanosecond adjustment. Tagged `.Pure`.
-- **Instant.Instant** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/time/instant.nra#L128)
+- **Instant.Instant** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/time/instant.nra#L217)
   YYYY-MM-DDTHH:MM:SS, a fraction of 3, 6, or 9 digits (the shortest that is exact) when the nanoseconds are not zero, then Z. Years outside 0000 through 9999 have a sign and at least four digits; every int64 second count has a text. Tagged `.Pure`.
-- **Instant** · [`export const Epoch: Instant = new Instant(0, 0)`](https://github.com/libneura/neura/blob/main/stdlib/std/time/instant.nra#L137)
+- **Instant** · [`export const Epoch: Instant = new Instant(0, 0)`](https://github.com/libneura/neura/blob/main/stdlib/std/time/instant.nra#L226)
   The Unix epoch, 1970-01-01T00:00:00Z.
-- **Instant** · [`export let of_epoch_seconds = func(seconds: int64, nanos: int) -> Instant`](https://github.com/libneura/neura/blob/main/stdlib/std/time/instant.nra#L142)
+- **Instant** · [`export const Max: Instant = new Instant(9223372036854775807, 999999999)`](https://github.com/libneura/neura/blob/main/stdlib/std/time/instant.nra#L230)
+  The latest instant: the largest int64 second count and 999,999,999 nanoseconds. Since 0.3.1.
+- **Instant** · [`export const Min: Instant = new Instant(-9223372036854775807 - 1, 0)`](https://github.com/libneura/neura/blob/main/stdlib/std/time/instant.nra#L234)
+  The earliest instant: the most negative int64 second count and zero nanoseconds. Since 0.3.1.
+- **Instant** · [`export let of_epoch_seconds = func(seconds: int64, nanos: int) -> Instant`](https://github.com/libneura/neura/blob/main/stdlib/std/time/instant.nra#L239)
   `nanos` may be any int: whole seconds in it move into the seconds, and a negative remainder borrows one. Tagged `.Pure`, `.ThreadSafe`.
-- **Instant** · [`export let of_epoch_millis = func(millis: int64) -> Instant`](https://github.com/libneura/neura/blob/main/stdlib/std/time/instant.nra#L150)
+- **Instant** · [`export let of_epoch_millis = func(millis: int64) -> Instant`](https://github.com/libneura/neura/blob/main/stdlib/std/time/instant.nra#L247)
   Converts a signed millisecond count into normalized epoch seconds and nanoseconds. Tagged `.Pure`, `.ThreadSafe`.
-- **Instant** · [`export let parse = func(text: string) -> result.Result<Instant>`](https://github.com/libneura/neura/blob/main/stdlib/std/time/instant.nra#L161)
+- **Instant** · [`export let parse = func(text: string) -> result.Result<Instant>`](https://github.com/libneura/neura/blob/main/stdlib/std/time/instant.nra#L258)
   The to_string form with a fraction of one through nine digits, and Z or a numeric offset (+HH:MM or -HH:MM, at most 18:00) after the time. Years are -999,999 through 999,999. Errors are those of LocalDate.parse and LocalTime.parse for the date and time, then those of ZoneOffset.parse for the offset. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
 <!-- END SOURCE API -->
 
@@ -99,7 +115,7 @@ Needs P2 for every host operation and T1 for `Path`.
 | `list(path)` | A `Result` of a built-in list of `Path`: the directory's entries joined to `path`, sorted by name bytes. |
 | `create_directory(path)`, `create_directories(path)` | The second creates missing parents and succeeds when the directory exists. |
 | `remove_file(path)`, `remove_directory(path)` | `remove_directory` requires an empty directory. |
-| `remove_tree(path)` | Removes depth first, in sorted order, without descending into an entry of kind `Other`. Stops at the first error. |
+| `remove_tree(path)` | Removes depth first, in sorted order, without descending into a link or an entry of kind `Other`. Stops at the first error, reported as `remove tree failed` with the path given. On Linux, macOS and other POSIX systems the host removes the tree in one service through directory descriptors, so a directory replaced by a link while it runs is removed as a link and not followed ([NVM](NVM), `neura.fs.remove_tree`); on Windows the library removes it entry by entry through paths, which can follow a directory replaced by a link between its steps. |
 | `rename(from, to)`, `copy_file(from, to)` | `copy_file` streams through a 65,536-byte buffer, replaces an existing target, and closes both files on every path. |
 
 "On every path" is written out in each function as explicit `match` arms that close before returning the error. There is nothing to defer to.
@@ -112,11 +128,13 @@ The value types are `#Immutable` classes with `compare_to`, `equals`, `hash_code
 
 - Module functions: `of_nanos`, `of_micros`, `of_millis`, `of_seconds`, `of_minutes`, `of_hours`, `of_days` (24 hours), each taking `int64`; the constant `Zero`; `parse(text) → Result<Duration>`. Overflow traps (reason 1), here and in every member below.
 - Members: `plus`, `minus`, `multiplied_by(int64)`, `divided_by(int64)` (truncating), `negated`, `abs`, `is_zero`, `is_negative`, `to_nanos`, `to_micros`, `to_millis`, `to_seconds` (each truncating toward zero), and `to_seconds_float64`.
+- For amounts a program does not control, such as a timeout or a count of seconds a peer sent, `checked_plus`, `checked_minus` and `checked_multiplied_by` return `Optional<Duration>`, `None` where the operator would trap, and `saturating_plus`, `saturating_minus`, `saturating_multiplied_by`, and the module functions `saturating_of_seconds` and `saturating_of_millis` clamp to the constants `Min` (-2^63 ns) and `Max` (2^63 - 1 ns).
 - `to_string` is ISO 8601: `PT`, then hours, minutes, and seconds with their unit letters, omitting zero units, with a fractional second trimmed of trailing zeros (`PT1H30M`, `PT0.5S`). Zero is `PT0S`. A negative duration is `-` followed by the text of its absolute value.
 
 **`Instant`** is a point on the UTC time line: `int64` seconds since 1970-01-01T00:00:00Z and an `int` nanosecond adjustment from 0 through 999,999,999. Leap seconds are ignored, as in POSIX time.
 
 - Module functions `of_epoch_seconds(seconds, nanos)`, `of_epoch_millis`, the constant `Epoch`, and `parse`. The read-only fields `epoch_seconds` and `nanos`, and the members `plus(Duration)`, `minus(Duration)`, `duration_since(other) → Duration`, `to_epoch_millis()`, `to_local(offset: ZoneOffset) → LocalDateTime`.
+- `checked_plus`, `checked_minus` and `checked_duration_since` return `None` where `plus`, `minus` and `duration_since` would trap. `saturating_plus` and `saturating_minus` clamp to the constants `Min` (the most negative `int64` second, 0 ns) and `Max` (the largest `int64` second, 999,999,999 ns); `saturating_duration_since` clamps to `Duration.Min` or `Duration.Max`. Use them for a time a peer sent: an HTTP-date in year 9999 is more than 292 years from now, past what a `Duration` holds.
 - `to_string` is `YYYY-MM-DDTHH:MM:SS` with a fraction of 3, 6, or 9 digits when the nanoseconds are not zero (the shortest of those that is exact), then `Z`. `parse` accepts that form and a numeric offset in place of `Z`.
 
 **`Clock`** is an interface with `now() → Result<Instant>`, `monotonic() → Result<Duration>` (elapsed time from an arbitrary fixed origin, never decreasing), and `sleep(duration) → Result<Unit>`.
@@ -143,7 +161,7 @@ There is no time zone database, no named zones, and no daylight-saving rules. Co
 - **ZoneOffset** holds whole minutes; hours and minutes share a sign, and `compare_to` orders by total seconds.
 - **Clocks.** `Clock.sleep` returns at once for a zero or negative duration. `FixedClock.of(instant)` makes a fixed clock whose monotonic reading is the total of its advances and sleeps; `advance` traps for a negative duration. `Stopwatch.create(clock)`; `start` and `stop` return `Result<Unit>` and trap when repeated.
 - **Calendar arithmetic** splits off 400-year cycles with one 64-bit division and works within a cycle in 32-bit arithmetic, which keeps images that format dates several megabytes smaller.
-- **Random.** `seeded` and `from_entropy` are the only constructors; `from_entropy` fails with `InvalidData` when the host returns other than 8 bytes. **Uuid** stores two big-endian `uint64` halves and has `to_bytes`.
+- **Random.** `seeded` and `from_entropy` are the only constructors, and `SecureRandom.create` the only one of `SecureRandom`; `from_entropy` fails with `InvalidData` when the host returns other than 32 bytes or only zero bytes. **Uuid** stores two big-endian `uint64` halves and has `to_bytes`.
 - **Trap details.** `invalid date`, `date out of range`, `invalid time`, `invalid zone offset`, `day of week`, `negative duration`, `bound must be positive`, `low must be below high`, and `negative count` after `invalid argument: `; `stopwatch is running` and `stopwatch is stopped` after `invalid state: `.
 - **Logger.** `is_enabled(Off)` is false.
 

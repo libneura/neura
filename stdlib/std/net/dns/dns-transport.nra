@@ -3,6 +3,8 @@ import Std.Net.Dns.Message as messages;
 import Std.Net.Dns.Name as names;
 import * from Std.Core.Optional;
 import * from Std.Core.Result;
+import * from Std.Time.Clock;
+import Std.Time.Duration as durations;
 
 /// @brief The contract of a DNS transport (a query message in, the response message out) and `MemoryTransport`,
 /// an in-memory authoritative fake for tests.
@@ -151,4 +153,74 @@ export let DnsTransport = module (
             }
         };
     );
+
+    /// @brief The most waits an exchange may make when the clock capability is denied: each then gets the whole
+    /// limit, so an exchange waits at most this many times the limit.
+    .Since("0.3.1")
+    export const WaitsWithoutClock: int = 32;
+
+    /// @brief One time limit for a whole exchange, shared by its connect, writes, and every datagram or read it
+    /// waits for: each wait gets only the time that remains, and when none remains the exchange fails with Io
+    /// TimedOut, however many datagrams or bytes a peer keeps sending. The limit is measured on the clock's
+    /// monotonic reading. When that reading fails (the clock capability is denied) each wait gets the whole limit
+    /// and the exchange may wait at most `WaitsWithoutClock` times. A zero limit means no limit.
+    .[Final, NotThreadSafe, Since("0.3.1")]
+    export let ExchangeDeadline = class (
+        /// @brief The limit in nanoseconds; zero or less: none.
+        last limit: int64;
+        /// @brief The clock the limit is measured on.
+        last clock: Clock;
+        /// @brief The monotonic reading when the exchange began.
+        let start: int64 = 0;
+        /// @brief Whether the clock could be read when the exchange began.
+        let measured: bool = false;
+        /// @brief The waits so far.
+        let waits: int = 0;
+
+        /// @brief A deadline `budget` after now on `time`.
+        export let init = func(budget: durations.Duration, time: Clock) {
+            limit = budget.to_nanos();
+            clock = time;
+            match (time.monotonic()) {
+                Result.Ok(now) => {
+                    start = now.to_nanos();
+                    measured = true;
+                },
+                Result.Err(_) => {
+                },
+            }
+        };
+
+        /// @brief The nanoseconds the next wait may take (zero: no limit), or Io TimedOut when the exchange has
+        /// none left. `what` names the exchange in the error.
+        .NoDiscard
+        export let next_wait = func(what: string) -> Result<int64> {
+            if (limit <= 0) {
+                return Result<int64>.Ok(0);
+            }
+            waits++;
+            if (measured) {
+                match (clock.monotonic()) {
+                    Result.Ok(now) => {
+                        last left = limit - (now.to_nanos() - start);
+                        return if (left <= 0) Result<int64>.Err(timed_out(what)) else Result<int64>.Ok(left);
+                    },
+                    Result.Err(_) => {
+                    },
+                }
+            }
+            return if (waits > WaitsWithoutClock) Result<int64>.Err(timed_out(what)) else Result<int64>.Ok(limit);
+        };
+
+        /// @brief `next_wait` as a Duration.
+        .NoDiscard
+        export let next_wait_duration = func(what: string) -> Result<durations.Duration> {
+            last nanos = next_wait(what)?;
+            return Result<durations.Duration>.Ok(durations.of_nanos(nanos));
+        };
+    );
+
+    /// @brief The error of an exchange whose time ran out.
+    let timed_out = func(what: string) -> errors.Error => errors.Error.Io { kind: errors.IoErrorKind.TimedOut,
+        message: "dns exchange timed out", path: what };
 );

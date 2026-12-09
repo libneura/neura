@@ -41,7 +41,10 @@ export let Logger = module (
             level != LogLevel.Off && (level as int) >= (instance.level as int);
 
         /// @brief Sends one record when the level is enabled: with a clock, the instant's text (or - when the
-        /// clock fails) and a space; then the level in uppercase, a space, the name, ": ", and the message.
+        /// clock fails) and a space; then the level in uppercase, a space, the name, ": ", and the message. In the
+        /// name and the message each control character (U+0000 to U+001F and U+007F) and each line or paragraph
+        /// separator (U+2028, U+2029) is written as `\u` and four uppercase hexadecimal digits, such as `\u000A`,
+        /// so the record is one line.
         export let log = func(level: LogLevel, message: string) {
             if (is_enabled(level)) {
                 emit(level, message);
@@ -72,7 +75,7 @@ export let Logger = module (
 
         /// @brief Formats and sends one already-enabled record to the sink.
         let emit = func(level: LogLevel, message: string) {
-            let line = level_name(level) + " " + logger_name + ": " + message;
+            let line = level_name(level) + " " + one_line(logger_name) + ": " + one_line(message);
             last clock = source;
             if (clock != nil) {
                 line = timestamp(clock) + " " + line;
@@ -94,6 +97,79 @@ export let Logger = module (
     .[Pure, ThreadSafe]
     export let create_timed = func(name: string, sink: func(string) -> void, level: LogLevel, source: Clock) -> Logger =>
         new(name, sink, level, source);
+
+    /// @brief `text` with each backslash doubled and each control character, DEL, U+2028 and U+2029 written as
+    /// `\u` and four uppercase hexadecimal digits; `text` itself when it has none.
+    let one_line = func(text: string) -> string {
+        last count = text.byte_length;
+        let first = -1;
+        for (let i = 0; i < count; i++) {
+            if (escaped_width(text, count, i) > 0) {
+                first = i;
+                break;
+            }
+        }
+        if (first < 0) {
+            return text;
+        }
+        last out: uint8[list] = new;
+        for (let i = 0; i < first; i++) {
+            out.append(text.byte_at(i));
+        }
+        let i = first;
+        while (i < count) {
+            last width = escaped_width(text, count, i);
+            if (width == 0) {
+                out.append(text.byte_at(i));
+                i++;
+                continue;
+            }
+            out.append(92);
+            if (text.byte_at(i) == 92) {
+                out.append(92);
+                i++;
+                continue;
+            }
+            // \u, then 00XX for a single byte, or 2028 or 2029.
+            out.append(117);
+            if (width == 1) {
+                last b = text.byte_at(i);
+                out.append(48);
+                out.append(48);
+                append_hex_digit(out, (b >> 4) as int);
+                append_hex_digit(out, (b & 15) as int);
+            } else {
+                out.append(50);
+                out.append(48);
+                out.append(50);
+                out.append(if (text.byte_at(i + 2) == 168) 56 else 57);
+            }
+            i += width;
+        }
+        let (_, escaped) = string.from_utf8(out);
+        return escaped;
+    };
+
+    /// @brief The byte length of the character at byte `i` when it is escaped (1 for a backslash, a control
+    /// character or DEL, 3 for U+2028 or U+2029), otherwise 0.
+    let escaped_width = func(text: string, count: int, i: int) -> int {
+        last b = text.byte_at(i);
+        if (b < 32 || b == 92 || b == 127) {
+            return 1;
+        }
+        if (b == 226 && i + 2 < count && text.byte_at(i + 1) == 128) {
+            last third = text.byte_at(i + 2);
+            if (third == 168 || third == 169) {
+                return 3;
+            }
+        }
+        return 0;
+    };
+
+    /// @brief Appends the uppercase hexadecimal digit of `digit` (0 to 15).
+    let append_hex_digit = func(out: uint8[list], digit: int) {
+        out.append((if (digit < 10) 48 + digit else 55 + digit) as uint8);
+    };
 
     /// @brief Formats the current instant, or a dash when the clock fails.
     let timestamp = func(source: Clock) -> string => match (source.now()) {

@@ -463,6 +463,12 @@ async function dialogs() {
     const next = evaluate('neuraDesktop.next_host_event()');
     menu.getMenuItemById('view.refresh').click(undefined, first.window, first.window.webContents);
     assert.deepEqual(await next, { kind: 'menu', id: 'view.refresh' });
+    // A window has one outstanding wait: a second call while it waits is refused, and the first still answers.
+    const waiting = evaluate('neuraDesktop.next_host_event()');
+    await delay(50);
+    assert.equal(await evaluate("neuraDesktop.next_host_event().then(() => 'answered', () => 'refused')"), 'refused');
+    menu.getMenuItemById('view.refresh').click(undefined, first.window, first.window.webContents);
+    assert.deepEqual(await waiting, { kind: 'menu', id: 'view.refresh' });
     // Case 10: a window item with no focused window is dropped.
     menu.getMenuItemById('view.refresh').click(undefined, undefined, undefined);
     assert.ok(logged.some(line => /no focused window/.test(line)));

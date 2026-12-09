@@ -1,12 +1,16 @@
 import Std.Time.Internal.Calendar as calendar;
 import * from Std.Core.Comparable;
 import Std.Core.Hash as hashing;
+import Std.Core.Int64 as int64s;
+import * from Std.Core.Optional;
 import * from Std.Core.Ordering;
 import Std.Core.Result as result;
 
 /// @brief A signed count of nanoseconds in one int64, about 292 years either way (Stdlib.md section 12.1).
 ///
-/// Every factory and member uses checked arithmetic: a result outside int64 traps with reason 1.
+/// Every factory and member uses checked arithmetic: a result outside int64 traps with reason 1. The `checked_`
+/// members return `None` instead, and the `saturating_` members clamp to `Min` or `Max`, for amounts a program
+/// does not control, such as a timeout or a date a peer sent.
 /// @see [Std.Time.Duration](https://github.com/libneura/neura/wiki/Stdlib-Time-Duration)
 .Since("0.1.0")
 export let Duration = module (
@@ -28,6 +32,33 @@ export let Duration = module (
         /// @brief Subtracts another duration with checked nanosecond arithmetic.
         .Pure
         export let minus = func(other: Duration) -> Duration => new(total - other.total);
+
+        /// @brief The sum, or `None` when it falls outside int64 nanoseconds.
+        .[Pure, NoDiscard, Since("0.3.1")]
+        export let checked_plus = func(other: Duration) -> Optional<Duration> => wrap(int64s.checked_add(total, other.total));
+
+        /// @brief The difference, or `None` when it falls outside int64 nanoseconds.
+        .[Pure, NoDiscard, Since("0.3.1")]
+        export let checked_minus = func(other: Duration) -> Optional<Duration> =>
+            wrap(int64s.checked_sub(total, other.total));
+
+        /// @brief The product, or `None` when it falls outside int64 nanoseconds.
+        .[Pure, NoDiscard, Since("0.3.1")]
+        export let checked_multiplied_by = func(factor: int64) -> Optional<Duration> =>
+            wrap(int64s.checked_mul(total, factor));
+
+        /// @brief The sum, clamped to `Min` or `Max`.
+        .[Pure, Since("0.3.1")]
+        export let saturating_plus = func(other: Duration) -> Duration => new(int64s.saturating_add(total, other.total));
+
+        /// @brief The difference, clamped to `Min` or `Max`.
+        .[Pure, Since("0.3.1")]
+        export let saturating_minus = func(other: Duration) -> Duration => new(int64s.saturating_sub(total, other.total));
+
+        /// @brief The product, clamped to `Min` or `Max`.
+        .[Pure, Since("0.3.1")]
+        export let saturating_multiplied_by = func(factor: int64) -> Duration =>
+            new(int64s.saturating_mul(total, factor));
 
         /// @brief Scales the duration by an integer. Overflow traps.
         .Pure
@@ -132,6 +163,14 @@ export let Duration = module (
     /// @brief The duration of zero nanoseconds.
     export const Zero: Duration = new Duration(0);
 
+    /// @brief The longest duration, 2^63 - 1 nanoseconds (about 292 years).
+    .Since("0.3.1")
+    export const Max: Duration = new Duration(9223372036854775807);
+
+    /// @brief The most negative duration, -2^63 nanoseconds.
+    .Since("0.3.1")
+    export const Min: Duration = new Duration(-9223372036854775807 - 1);
+
     /// @brief Constructs a duration from an exact nanosecond count.
     .[Pure, ThreadSafe]
     export let of_nanos = func(nanos: int64) -> Duration => new(nanos);
@@ -159,6 +198,22 @@ export let Duration = module (
     /// @brief A day is 24 hours.
     .[Pure, ThreadSafe]
     export let of_days = func(days: int64) -> Duration => new(days * calendar.NanosPerDay);
+
+    /// @brief Converts seconds to nanoseconds, clamped to `Min` or `Max`: for a count of seconds a peer sent, such
+    /// as `Max-Age` or `Retry-After`.
+    .[Pure, ThreadSafe, Since("0.3.1")]
+    export let saturating_of_seconds = func(seconds: int64) -> Duration =>
+        new(int64s.saturating_mul(seconds, calendar.NanosPerSecond));
+
+    /// @brief Converts milliseconds to nanoseconds, clamped to `Min` or `Max`.
+    .[Pure, ThreadSafe, Since("0.3.1")]
+    export let saturating_of_millis = func(millis: int64) -> Duration => new(int64s.saturating_mul(millis, 1000000));
+
+    /// @brief A count of nanoseconds in `Some` as a duration.
+    let wrap = func(value: Optional<int64>) -> Optional<Duration> => match (value) {
+        Optional.Some(count) => Optional<Duration>.Some(new Duration(count)),
+        Optional.None => Optional<Duration>.None,
+    };
 
     /// @brief An optional sign, P, an optional day count with D, then optionally T and at least one of hours
     /// (H), minutes (M), and seconds (S) in that order; seconds may have a fraction of one through nine digits.

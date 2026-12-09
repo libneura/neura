@@ -62,6 +62,7 @@ ir-optimization-structure 310  # measured: Tier 1 Windows shards, run 4621658389
 backend-nir 309  # measured: Tier 1 Windows shard 2, run 47196522613 (2f17f3ae)
 lifecycle-bootstrap 306  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 stdlib-net-dns-doq-loopback 300  # estimate: not yet measured on Windows; registered only with the server components
+stdlib-net-dns-deadline 60  # estimate: not yet measured on Windows; six runs of a one-second exchange
 backend-conversion 260  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 lifecycle-update 258  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 concurrency-tiers-parallel 256  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
@@ -206,6 +207,7 @@ stdlib-tree-set 27  # measured: Tier 1 Windows shards, run 46216583896 (a664b732
 concurrency-schedules 26  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 hook-operations 26  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 stdlib-random 26  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
+stdlib-random-prediction 60  # estimate: not yet measured on Windows; seven runs of a small program
 stdlib-ui-commands 26  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 parser-if-initializers 25  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 stdlib-sequence 25  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
@@ -437,6 +439,9 @@ project-resolve 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 project-toml 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 server-http-connection 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 server-http-wire 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
+server-decoder-fuzz-http1 1
+server-decoder-fuzz-worker-messages 1
+server-decoder-fuzz-worker-wire 1
 server-worker-wire 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 service-cli-options 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 service-off-default 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
@@ -470,3 +475,9 @@ util-int128 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 util-line-endings 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 value-members-layered-enums 1  # estimate: Linux x86-64 at 1decb0ee took 0.12 s; not yet measured on Windows
 version-consistency 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
+stdlib-net-fuzz 8  # estimate: not yet measured on Windows; about three times its Linux time
+stdlib-net-fuzz-h2 25  # estimate: not yet measured on Windows; about three times its Linux time
+stdlib-net-fuzz-ws 8  # estimate: not yet measured on Windows; about three times its Linux time
+stdlib-net-fuzz-sse 5  # estimate: not yet measured on Windows; about three times its Linux time
+stdlib-net-fuzz-grpc 10  # estimate: not yet measured on Windows; about three times its Linux time
+stdlib-net-fuzz-multipart 10  # estimate: not yet measured on Windows; about three times its Linux time

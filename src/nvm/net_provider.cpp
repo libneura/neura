@@ -111,7 +111,7 @@ std::optional<std::uint32_t> resolve(const std::string& host, std::int32_t port,
     std::optional<std::wstring> name;
     if (!(passive && host.empty())) {
         name = platform::try_to_utf16(host);
-        if (!name) return host_error::not_found;
+        if (!name || numeric_shorthand(host)) return host_error::not_found;
     }
     if (const int code = ::GetAddrInfoW(name ? name->c_str() : nullptr, service.c_str(), &hints, &out.list);
         code != 0) {
@@ -433,7 +433,7 @@ void add_net_services(const Adder& add, const OverlapAdder& overlap, StandardSer
         if (!usable_text(host) || !valid_port(port) || timeout < 0) return fail(host_error::invalid_input);
         if (sockets->sockets.size() >= max_open_ids) return fail(host_error::other);
         const bool limited = timeout > 0;
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::nanoseconds(limited ? timeout : 0);
+        const auto deadline = steady_deadline(std::chrono::steady_clock::now(), limited ? timeout : 0);
         Addresses addresses;
         if (const auto failure = resolve(host, port, false, addresses)) return fail(*failure);
         std::uint32_t error = host_error::not_found;
@@ -546,7 +546,7 @@ void add_net_services(const Adder& add, const OverlapAdder& overlap, StandardSer
         const auto timeout = as_int64(request.arguments.at(2));
         if (stream == nullptr || max < 1 || timeout < 0) return fail(host_error::invalid_input);
         if (timeout > 0) {
-            const auto deadline = std::chrono::steady_clock::now() + std::chrono::nanoseconds(timeout);
+            const auto deadline = steady_deadline(std::chrono::steady_clock::now(), timeout);
             const int ready = wait_for(stream->descriptor, platform::poll_in, deadline, true);
             if (ready == 0) return fail(host_error::timed_out);
             if (ready < 0) return wsa_failure();
@@ -1101,6 +1101,7 @@ std::optional<std::uint32_t> resolve(const std::string& host, std::int32_t port,
     if (passive) hints.ai_flags = AI_PASSIVE;
     const auto service = std::to_string(port);
     const char* node = passive && host.empty() ? nullptr : host.c_str();
+    if (node != nullptr && numeric_shorthand(host)) return host_error::not_found;
     if (const int code = ::getaddrinfo(node, service.c_str(), &hints, &out.list); code != 0) {
         return resolution_error(code);
     }
@@ -1395,7 +1396,7 @@ void add_net_services(const Adder& add, const OverlapAdder& overlap, StandardSer
         if (!usable_text(host) || !valid_port(port) || timeout < 0) return fail(host_error::invalid_input);
         if (sockets->sockets.size() >= max_open_ids) return fail(host_error::other);
         const bool limited = timeout > 0;
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::nanoseconds(limited ? timeout : 0);
+        const auto deadline = steady_deadline(std::chrono::steady_clock::now(), limited ? timeout : 0);
         Addresses addresses;
         if (const auto failure = resolve(host, port, false, addresses)) return fail(*failure);
         std::uint32_t error = host_error::not_found;

@@ -1,0 +1,45 @@
+// test-options: --max-steps 100000000
+import Mutator as mutator;
+import Std.Net.Realtime.Sse.Parser as parser;
+import Std.Core.Result as results;
+import Std.Text.Strings as strings;
+import Std.Test as test;
+
+// Mutation fuzzing of the text/event-stream parser (support/mutator.nra): a stream with a byte order mark, every
+// field, comments, CR, LF and CRLF line ends, a multi-line event and `retry` values, fed in random pieces. Each
+// input must give Ok or Err, never a trap, and the parser takes more input after a limit error.
+let SseFuzzTests = module (
+    const Stream: string = "\u{FEFF}: comment\r\nretry: 2500\nid: 7\nevent: update\ndata: first\r\ndata:second\r\r"
+        + "data\n\nid\nretry: 99999999999999999999\nevent:\ndata: {\"a\": [1, 2]}\n\n:\nid: a\u{0000}b\ndata: x\n\n"
+        + "data: tail";
+
+    // Feeds every piece, going on after a failure; true when no piece failed.
+    let read = func(bytes: uint8[list], line_limit: int, event_limit: int) -> bool {
+        last events = new parser.EventStreamParser("", line_limit, event_limit);
+        last random = new mutator.Random(bytes.length as int64);
+        let clean = true;
+        for (let piece in mutator.pieces(bytes, random)) {
+            if (results.is_err(events.feed(piece))) {
+                clean = false;
+            }
+        }
+        events.finish();
+        return clean;
+    };
+
+    let roomy = func(bytes: uint8[list]) -> bool => read(bytes, 4096, 65536);
+
+    let tight = func(bytes: uint8[list]) -> bool => read(bytes, 24, 16);
+
+    export let test_streams = func {
+        last seed = strings.to_bytes(Stream);
+        test.assert(roomy(seed));
+        test.assert(mutator.run(seed, 1, 2000, 41, roomy) > 0);
+    };
+
+    export let test_streams_past_their_limits = func {
+        last seed = strings.to_bytes(Stream);
+        test.assert(!tight(seed));
+        let _ = mutator.run(seed, 2, 1000, 42, tight);
+    };
+);

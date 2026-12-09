@@ -52,6 +52,24 @@ let IdnaTests = module (
         // Python keeps 'BüCHER.example' for b'XN--BCHER-KVA.example'; this library lowercases ASCII first.
         test.assert_equal_string("bücher.example", unicode("XN--BCHER-KVA.example"));
         test.assert_err<string>(idna.to_unicode("xn--b!.example"));
+        // A decoded label must pass to_ascii's checks (UTS 46 section 4 step 4). The A-labels come from
+        // python3 -I -c "print('xn--' + u.encode('punycode').decode())": 'a\u3002b' (an IDNA dot variant) is
+        // xn--ab-r13a, 'a\u202eb' (a bidi override) xn--ab-g4t, 'a\u2066' (a bidi isolate) xn--a-xln,
+        // '\u0301a' (a leading combining mark) xn--a-wbb, 'b\u00c0' (which UTS 46 maps to 'b\u00e0') xn--b-yda;
+        // and b'a-ecp'.decode('punycode') is 'a\u2488', which UTS 46 maps to 'a1.'.
+        for (let refused in ["xn--ab-r13a.example.com", "xn--ab-g4t.example.com", "xn--a-xln.com", "xn--a-wbb.com",
+                "xn--b-yda.com", "xn--a-ecp.com", "XN--AB-R13A.com"]) {
+            last problem = test.assert_err<string>(idna.to_unicode(refused));
+            test.assert(kind_of(problem) == errors.ParseErrorKind.InvalidCharacter);
+            test.assert_equal_int64(0, offset_of(problem) as int64);
+        }
+        // 'a\u00df' is xn--a-qfa: a deviation scalar, valid in nontransitional processing.
+        test.assert_equal_string("a\u{df}.com", unicode("xn--a-qfa.com"));
+        // A right-to-left label makes CheckBidi apply to the whole name: '1.\u0628' (xn--ngb) fails RFC 5893
+        // rule 1 in its first label, in to_unicode as in to_ascii.
+        test.assert_err<string>(idna.to_ascii("1.\u{628}"));
+        test.assert_err<string>(idna.to_unicode("1.xn--ngb"));
+        test.assert_equal_string("\u{628}.com", unicode("xn--ngb.com"));
         // A final root dot is kept, as in to_ascii.
         test.assert_equal_string("a.b.c.", unicode("a.b.c."));
         test.assert_equal_string("bücher.example.", unicode("xn--bcher-kva.example。"));

@@ -129,10 +129,11 @@ export let RsaCore = module (
         /// y^e = x fails. x must be below n. A wiped core traps.
         export let apply = func(x: uint32[list]) -> uint32[list] {
             require_live();
-            if (source == nil) {
+            last held = source;
+            if (held == nil) {
                 return crt(x, p, q, d_p, d_q, q_inv);
             }
-            last bytes = source.expose();
+            last bytes = held.expose();
             last k = public_core.k;
             last half = (k + 1) / 2;
             last half_limbs = (public_core.n.length + 1) / 2 + 1;

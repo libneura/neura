@@ -293,6 +293,8 @@ Every limit has a default, a manifest key under `[limits]` of the target ([Proje
 | S-12 | Seconds to drain at shutdown, and of grace before a worker is killed | 30; 5 | 3,600; 60 | Remaining workers are killed and reported |
 | S-13 | Bytes of one log record, and records buffered | 16 KiB; 4,096 | 1 MiB; 1,000,000 | The record is truncated with a marker; the oldest is dropped and counted |
 | S-14 | Concurrent HTTP/2 streams on one connection (`SETTINGS_MAX_CONCURRENT_STREAMS`) | 100 | 1,000 | The stream is refused with `RST_STREAM(REFUSED_STREAM)`; each admitted stream still counts against S-1 and S-3 |
+| S-15 | Seconds without a request body byte, and the slowest body in bytes per second of waiting once it has waited that long (0 turns the rate off). Counted only while the host waits for the client | 10; 1,024 | 3,600; 1 GiB | Status 408 and the connection closes; the worker is killed |
+| S-16 | S-1 slots that requests from one client address may hold | Half of S-1, rounded up | 1,024 | The request waits in S-3 |
 | D-1 | Windows open | 8 | 64 | `Err` from `open_window` |
 | D-2 | Bridge calls in flight for one window | 32 | 1,024 | `Err(Busy)` |
 | D-3 | Bytes of one bridge frame | C-2 | C-2 | The frame is refused and the call fails with `TooLarge` |

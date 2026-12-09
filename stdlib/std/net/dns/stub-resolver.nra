@@ -5,7 +5,7 @@ import Std.Net.Core.IpAddr as ips;
 import Std.Net.Dns.Message as messages;
 import Std.Net.Dns.Name as names;
 import * from Std.Core.Optional;
-import * from Std.Random.Random;
+import * from Std.Random.RandomSource;
 import Std.Net.Dns.ResolvConf as resolv_confs;
 import * from Std.Core.Result;
 import Std.Text.Strings as strings;
@@ -27,19 +27,23 @@ import Std.Net.Dns.UdpDnsTransport as udp_dns;
 ///   fewer dots is tried with each search domain first, then as is. The next candidate is tried after a name
 ///   error or a no-data answer; the first answer with records wins; otherwise the first no-data answer, else the
 ///   last name error, is returned.
-/// - **Network.** Each query gets a fresh random 16-bit ID (from the injected `Random`) and, with `edns0`, an OPT
-///   record offering 1232 bytes. A response must have QR set, the query's ID and exactly the query's question;
-///   anything else counts as a failed try. SERVFAIL, REFUSED, NOTIMP and FORMERR move on to the next server. A
-///   truncated (TC) datagram response is retried over the server's stream transport (RFC 1035 section
-///   4.2.2); without one the exchange fails with `dns.truncated`. The servers are tried in order, `attempts`
-///   rounds; with `rotate` each query starts one server further on.
+/// - **Network.** Each query gets a fresh random 16-bit ID (from the injected `RandomSource`) and, with `edns0`, an
+///   OPT record offering 1232 bytes. The ID is half of what an off-path attacker must guess to forge an answer (RFC
+///   5452): pass `SecureRandom.create()` in production. A seeded `Random`, or one from `Random.from_entropy`, makes
+///   the IDs predictable, from the seed or from other output of the same generator; use it only in tests. A response
+///   must have QR set, the query's ID and exactly the query's question; anything else counts as a failed try.
+///   SERVFAIL, REFUSED, NOTIMP and FORMERR move on to the next server. A truncated (TC) datagram response is retried
+///   over the server's stream transport (RFC 1035 section 4.2.2); without one the exchange fails with `dns.truncated`.
+///   The servers are tried in order, `attempts` rounds; with `rotate` each query starts one server further on.
 /// - **CNAME chasing.** An answer holding a CNAME for the name asked is followed, first inside the same response
 ///   and then with a new query, at most `MaxCnameChain` links; a loop or a longer chain fails with
 ///   `dns.cname_chain`.
 /// - **Split horizon.** `add_route` sends names within a suffix (on label boundaries, ignoring case) to their own
 ///   servers; the longest matching suffix wins, and other names use the default servers.
 /// - **Caching.** Positive answers are cached under the question asked (aliases included); NXDOMAIN and NODATA
-///   per RFC 2308 when the response carries an SOA.
+///   per RFC 2308 when the response carries an SOA for the name or one of its ancestors. A negative answer for a
+///   CNAME target is cached under the target only when the target routes to the servers that answered; a route's
+///   servers cannot deny names outside their suffix.
 /// - **Waiting.** Every call waits for its result. Exchanges over `TcpDnsTransport` overlap with other tasks
 ///   (the TCP services are overlapping); the datagram and system services, once merged, block every task while
 ///   they wait (Std.Net.Internal.Sockets says none of its calls overlaps).
@@ -167,13 +171,13 @@ export let StubResolver = module (
         /// @brief The split-horizon routes.
         last routes: Route[list] = new;
         /// @brief The source of query IDs.
-        last ids: Random;
+        last ids: RandomSource;
         /// @brief The rotation counter.
         let rotation: int = 0;
 
         /// @brief A resolver. With no servers every network lookup fails with `dns.no_servers`.
         export let init = func(settings: resolv_confs.ResolvConf, table: hosts_files.HostsFile, store: caches.DnsCache,
-            upstreams: Upstream[list], random: Random) {
+            upstreams: Upstream[list], random: RandomSource) {
             config = settings;
             hosts = table;
             cache = store;
@@ -191,6 +195,12 @@ export let StubResolver = module (
         /// @brief The servers for a name: the longest matching route, else the defaults.
         .NoDiscard
         export let servers_for = func(name: names.DnsName) -> Upstream[list] {
+            last best = route_of(name);
+            return if (best >= 0) routes[best].servers else servers;
+        };
+
+        /// @brief The index of the longest route matching `name`, or -1 for the default servers.
+        let route_of = func(name: names.DnsName) -> int {
             let best = -1;
             let best_length = -1;
             for (let i = 0; i < routes.length; i++) {
@@ -200,7 +210,7 @@ export let StubResolver = module (
                     best_length = route.suffix.label_count();
                 }
             }
-            return if (best >= 0) routes[best].servers else servers;
+            return best;
         };
 
         /// @brief The candidate names for `name` after search-list expansion.
@@ -373,7 +383,8 @@ export let StubResolver = module (
             seen.append(current);
             let links = 0;
             while (true) {
-                last response = query_servers(current, question.qtype)?;
+                last asked = current;
+                last response = query_servers(asked, question.qtype)?;
                 last code = response.rcode();
                 // Walk the chain as far as this response goes.
                 let moved = false;
@@ -420,10 +431,14 @@ export let StubResolver = module (
                     // The chain continues beyond this response: ask about the new name.
                     continue;
                 }
-                // A negative answer for `current`.
-                last negative_question = new messages.Question(current, question.qtype, question.qclass);
+                // A negative answer for `current`. It is cached under `current` only when the servers that sent it
+                // are the ones `servers_for(current)` selects: a split-horizon route's servers speak for names
+                // within their suffix, not for a CNAME target outside it.
                 last name_error = code == messages.RcodeNameError;
-                cache.put_negative(negative_question, name_error, response.authorities);
+                if (route_of(current) == route_of(asked)) {
+                    cache.put_negative(new messages.Question(current, question.qtype, question.qclass), name_error,
+                        response.authorities);
+                }
                 if (collected.length > 0) {
                     // Remember the aliases too, under the original question, as a negative of the same kind.
                     cache.put_negative(question, false, response.authorities);
@@ -441,7 +456,7 @@ export let StubResolver = module (
                 return Result<messages.Message>.Err(errors.custom("dns.no_servers", "no name servers configured"));
             }
             last start = if (config.rotate) rotation % upstreams.length else 0;
-            rotation++;
+            rotation = if (rotation == 2147483647) 0 else rotation + 1;
             let last_error = errors.custom("dns.no_response", "no server answered");
             last rounds = if (config.attempts < 1) 1 else config.attempts;
             for (let round = 0; round < rounds; round++) {
@@ -526,7 +541,8 @@ export let StubResolver = module (
     /// @brief A resolver whose servers come from `settings` through `upstreams_for`.
     .NoDiscard
     export let from_config = func(settings: resolv_confs.ResolvConf, table: hosts_files.HostsFile, store: caches.DnsCache,
-        random: Random) -> StubResolver => new StubResolver(settings, table, store, upstreams_for(settings), random);
+        random: RandomSource) -> StubResolver =>
+            new StubResolver(settings, table, store, upstreams_for(settings), random);
 
     /// @brief Checks that a response answers a query: QR set, the same ID and the same single question. Err
     /// (Custom `dns.mismatch`) otherwise.

@@ -703,7 +703,10 @@ export let Message = module (
         last owner = reader.read_name()?;
         last rtype = reader.read_u16()?;
         last rclass = reader.read_u16()?;
-        last ttl = reader.read_u32()?;
+        last field = reader.read_u32()?;
+        // RFC 2181 section 8: a TTL with the top bit set is treated as 0. The OPT record's field holds the
+        // extended RCODE and flags instead (RFC 6891), so it is kept as sent.
+        last ttl = if (field > 2147483647 && rtype != TypeOpt) 0 else field;
         last length = reader.read_u16()?;
         last start = reader.offset();
         if (length > reader.remaining()) {

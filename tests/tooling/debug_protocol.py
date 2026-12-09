@@ -119,6 +119,62 @@ class DebugProtocol(unittest.TestCase):
         self.assertTrue(stack)
         return stack[0]
 
+    def test_char_values_show_as_characters(self):
+        # The image holds a `char` as a uint32 word; the NAME section marks
+        # it (docs/runtime/NVR.md, Names), so a local, a field and a global
+        # show as the character in the variables, a watch and a hover, and
+        # compare with a character literal by code point.
+        source = '''import Std.Program as program;
+let Box = class (
+    export let letter: char = '\\u{E9}';
+    export let init = func {};
+);
+let initial: char = 'Y';
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let letter: char = '\\u{E9}';
+        let smile = '\\u{1F600}';
+        let pair: (char, int32) = ('q', 7);
+        let box = new Box();
+        initial = 'Z';
+        let code = letter as uint32;
+        return if (code == 233) program.ExitCode.Ok else program.ExitCode.Failure;
+    };
+);
+'''
+        path = self.source('chars.nra', source)
+        self.launch(path)
+        line = source.splitlines().index('        let code = letter as uint32;') + 1
+        points = self.client.request('setBreakpoints', {'source': {'path': str(path)},
+                                     'breakpoints': [{'line': line}]})
+        self.assertTrue(points['breakpoints'][0]['verified'])
+        self.client.request('configurationDone')
+        self.assertEqual(self.client.event('stopped')['reason'], 'breakpoint')
+        frame = self.frame()
+        scopes = self.client.request('scopes', {'frameId': frame['id']})['scopes']
+        locals_ = {value['name']: value for value in self.client.request(
+            'variables', {'variablesReference': scopes[0]['variablesReference']})['variables']}
+        self.assertEqual((locals_['letter']['type'], locals_['letter']['value']), ('char', "'\u00e9' U+00E9"))
+        self.assertEqual((locals_['smile']['type'], locals_['smile']['value']), ('char', "'\U0001F600' U+1F600"))
+        self.assertEqual((locals_['pair.0']['type'], locals_['pair.0']['value']), ('char', "'q' U+0071"))
+        self.assertEqual(locals_['pair.1']['value'], '7')
+        initial = next(value for value in self.client.request(
+            'variables', {'variablesReference': scopes[1]['variablesReference']})['variables']
+            if value['name'].endswith('initial'))
+        self.assertEqual((initial['type'], initial['value']), ('char', "'Z' U+005A"))
+
+        def evaluate(expression, context='watch'):
+            return self.client.request('evaluate', {'frameId': frame['id'], 'expression': expression,
+                                                    'context': context})
+
+        for context in ('watch', 'hover'):
+            with self.subTest(context=context):
+                watched = evaluate('letter', context)
+                self.assertEqual((watched['result'], watched['type']), ("'\u00e9' U+00E9", 'char'))
+                self.assertEqual(evaluate('box.letter', context)['result'], "'\u00e9' U+00E9")
+        self.assertEqual(evaluate("letter == '\\u{E9}'")['result'], 'true')
+        self.assertEqual(evaluate("smile > letter")['result'], 'true')
+
     def test_breakpoint_step_locals_condition_and_source(self):
         source = '''import Std.Program as program;
 import Std.Io.Console as console;
@@ -150,13 +206,12 @@ let App = module:program.Entry (
         self.assertEqual(self.client.request('evaluate', {'frameId': frame['id'], 'expression': 'true || missing == 0'})['result'], 'true')
         self.assertEqual(self.client.request('evaluate', {'frameId': frame['id'], 'expression': 'false && missing.field[999] == 0 || true'})['result'], 'true')
         self.assertEqual(self.client.request('evaluate', {'frameId': frame['id'], 'expression': 'true || (false && missing.field[999] == 0)'})['result'], 'true')
-        # A character literal is a `char`, which the image holds as its code
-        # point, one uint32 word (docs/lang/Types.md, Characters), so a
-        # watch compares a `char` variable with a literal.
+        # A character literal is a `char` (docs/lang/Types.md, Characters),
+        # shown as its character and code point; it compares by code point.
         character = self.client.request('evaluate', {'frameId': frame['id'], 'expression': "'A'"})
-        self.assertEqual((character['result'], character['type']), ('65', 'uint32'))
+        self.assertEqual((character['result'], character['type']), ("'A' U+0041", 'char'))
         character = self.client.request('evaluate', {'frameId': frame['id'], 'expression': "'\\u{1F600}'"})
-        self.assertEqual(character['result'], '128512')
+        self.assertEqual(character['result'], "'\U0001F600' U+1F600")
         self.assertEqual(self.client.request('evaluate', {'frameId': frame['id'], 'expression': "counter < '\\u{2}'"})['result'], 'true')
         self.client.request('evaluate', {'frameId': frame['id'], 'expression': "'ab'"}, success=False)
         # So is a byte literal (docs/lang/CoreLanguage.md, Byte literals).

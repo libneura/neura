@@ -1126,7 +1126,13 @@ FunctionOrigin Converter::boundary_origin(const FunctionOrigin& origin) {
 
 std::vector<std::string> Converter::word_names(const std::string& name, const IrType& type) {
     std::vector<std::string> names;
-    for (const auto& suffix : value_layout(type, Span{}).suffixes) names.push_back(name + suffix);
+    const auto& layout = value_layout(type, Span{});
+    for (std::size_t i = 0; i < layout.suffixes.size(); ++i) {
+        names.push_back(name + layout.suffixes[i]);
+        // A `char` word is a uint32 in the image; the marker lets the
+        // debugger show it as a character (docs/runtime/NVR.md, Names).
+        if (i < layout.words.size() && layout.words[i].kind == TypeKind::Char) names.back() += ".$char";
+    }
     return names;
 }
 

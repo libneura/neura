@@ -272,12 +272,22 @@ struct InspectedValue {
     bool any = false;
     // The elements of a tuple written in a debug expression, which an
     // index reads.
-    std::vector<InspectedValue> elements;
+    std::vector<InspectedValue> elements{};
+    // A `char`: a uint32 code point whose word the NAME section marks, or a
+    // character literal of an expression. It shows as the character.
+    bool character = false;
 };
 
 using DebugWords = std::span<const nvm::DebugValue>;
 using WordNames = std::span<const std::string>;
 constexpr std::string_view any_marker = ".$any.tag";
+constexpr std::string_view char_marker = ".$char";
+
+// The character a code point names, as an InspectedValue of type char.
+InspectedValue character_value(nvm::DebugValue raw) {
+    raw.text = character_text(static_cast<std::uint32_t>(raw.bits));
+    return {std::move(raw), false, {}, true};
+}
 
 class Adapter {
 public:
@@ -590,6 +600,7 @@ void Adapter::bindings(WordNames names, std::size_t size, TypeAt type_at, Visit 
         }
         const auto width = any_width(tail, size - i, [&](std::size_t offset) { return type_at(i + offset); });
         if (width) name.remove_suffix(any_marker.size());
+        else if (name.ends_with(char_marker) && name.size() > char_marker.size()) name.remove_suffix(char_marker.size());
         visit(i, name, width);
         i += width ? width : 1;
     }
@@ -597,6 +608,10 @@ void Adapter::bindings(WordNames names, std::size_t size, TypeAt type_at, Visit 
 
 InspectedValue Adapter::inspect(DebugWords words, WordNames names, std::size_t width) const {
     if (width == 0) {
+        if (!words.empty() && !names.empty() && names[0].ends_with(char_marker) && words[0].initialized &&
+            image_ && words[0].type < image_->types.size() &&
+            image_->types[words[0].type].kind == nvr::TypeKind::Unsigned && image_->types[words[0].type].width == 32)
+            return character_value(words[0]);
         if (words.size() >= 2 && names.size() >= 2) {
             return {policy_value(words[0], &words[1], names[0], names[1])};
         }
@@ -652,7 +667,7 @@ Json Adapter::variable(std::string name, const InspectedValue& inspected) {
         reference = reference_sequence_++;
         variables_.emplace(reference, Variables{Variables::Kind::Children, {}, value});
     }
-    Json result{{"name", std::move(name)}, {"value", value.text}, {"type", inspected.any ? "any" : type_name(value)},
+    Json result{{"name", std::move(name)}, {"value", value.text}, {"type", inspected.any ? "any" : inspected.character ? "char" : type_name(value)},
                 {"variablesReference", reference},
                 {"presentationHint", Json{{"attributes", Json::Array{"readOnly"}}}}};
     if (reference != 0) {
@@ -1506,6 +1521,7 @@ InspectedValue Adapter::expression(std::string_view text, const FrameRef& select
             // A getter runs program code, which the evaluator never does;
             // the storage behind it is not the field's value.
             auto found = std::ranges::find(names, field);
+            if (found == names.end()) found = std::ranges::find(names, field + std::string(char_marker));
             const bool marked = found == names.end();
             if (marked) found = std::ranges::find(names, field + std::string(any_marker));
             const auto index = static_cast<std::size_t>(found - names.begin());
@@ -1748,7 +1764,7 @@ InspectedValue Adapter::expression(std::string_view text, const FrameRef& select
                         // A `char`, which the image stores as its code
                         // point, one uint32 word.
                         const auto value = decode_scalar_literal(literal);
-                        result = {{type(nvr::TypeKind::Unsigned, 32), value, true, std::to_string(value), 0}};
+                        result = character_value({type(nvr::TypeKind::Unsigned, 32), value, true, "", 0});
                     } else {
                         // A `byte`, which the image stores as uint8.
                         const auto value = decode_character_literal(literal);
@@ -1884,7 +1900,11 @@ InspectedValue Adapter::expression(std::string_view text, const FrameRef& select
                         throw std::runtime_error("debug comparisons currently require integer or Boolean operands");
                     return std::pair{negative && magnitude != 0, magnitude};
                 };
-                const auto a = parse_integer(left.raw.text), b = parse_integer(right.raw.text);
+                // A character compares by its code point.
+                const auto number = [](const InspectedValue& value) {
+                    return value.character ? std::to_string(value.raw.bits) : value.raw.text;
+                };
+                const auto a = parse_integer(number(left)), b = parse_integer(number(right));
                 equal = a == b;
                 less = a.first != b.first ? a.first : a.first ? a.second > b.second : a.second < b.second;
             }

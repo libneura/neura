@@ -2007,7 +2007,9 @@ class LanguageServerTests(unittest.TestCase):
     def test_completion_offers_only_words_that_parse_where_they_are_offered(self):
         # Each language word completion offers at a place is accepted there:
         # the program with the word written out has no syntax error and no
-        # loop control outside a loop (E0431).
+        # loop control outside a loop (E0431). The checks of every place run
+        # in one pool, as each `neura check` is a process of its own.
+        jobs = []
         for index, (name, text, statements, expected) in enumerate(self.WORD_PLACES):
             with self.subTest(place=name):
                 source = self.WORD_HEAD + text
@@ -2022,19 +2024,22 @@ class LanguageServerTests(unittest.TestCase):
                 self.assertLessEqual(expected, offered)
                 self.assertFalse(offered & {'not', 'promote', 'mut', 'virtual', 'and', 'or'}, offered)
                 table = self.WORD_STATEMENTS if statements else self.WORD_VALUES
-
-                def check(word):
-                    written = self.root / f'written{index}_{word}.nra'
-                    written.write_text(source[:at] + table[word] + source[at:])
-                    return subprocess.run([BINARY, 'check', str(written)], capture_output=True, text=True).stderr
-
-                for word in offered:
+                for word in sorted(offered):
                     self.assertIn(word, table, f'{word} offered at {name} has no program in the table')
-                with concurrent.futures.ThreadPoolExecutor(4) as pool:
-                    for word, stderr in zip(sorted(offered), pool.map(check, sorted(offered))):
-                        codes = re.findall(r'error\[(E\d+)\]', stderr)
-                        self.assertFalse([code for code in codes if code.startswith('E02') or code == 'E0431'],
-                                         f'{word} at {name}:\n{stderr}')
+                    if word in table:
+                        written = self.root / f'written{index}_{word}.nra'
+                        written.write_text(source[:at] + table[word] + source[at:])
+                        jobs.append((name, word, written))
+
+        def check(job):
+            return subprocess.run([BINARY, 'check', str(job[2])], capture_output=True, text=True).stderr
+
+        with concurrent.futures.ThreadPoolExecutor(max(4, os.cpu_count() or 1)) as pool:
+            for (name, word, _), stderr in zip(jobs, pool.map(check, jobs)):
+                codes = re.findall(r'error\[(E\d+)\]', stderr)
+                with self.subTest(place=name, word=word):
+                    self.assertFalse([code for code in codes if code.startswith('E02') or code == 'E0431'],
+                                     f'{word} at {name}:\n{stderr}')
         # Where no word begins anything, none is offered: in parameters, enum
         # variants, a match body, a with body, after a value and a member dot.
         for index, text in enumerate(('let f = func(§) { };\n', 'let E = enum (A, §);\n',

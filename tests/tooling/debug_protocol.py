@@ -1913,6 +1913,107 @@ let App = module:program.Entry (
         self.assertEqual(evaluate('box.size')['result'], '4')
         self.assertIn('getter', refused('box.doubled'))
 
+    def test_a_prebuilt_image_records_the_fields_read_through_a_getter(self):
+        # The program never reads `doubled` or `label`, so the image has no
+        # getter for either; its GETR section still lists them, also under
+        # the subclass that inherits `doubled`, and a watch is refused. An
+        # image without the section, or with one of another version, shows
+        # the stored value as before; a malformed one is refused whole.
+        source = '''import Std.Program as program;
+import Std.Io.Console as console;
+let Box = class (
+    export let size: int32 = 4;
+    export let doubled: int32 = 0;
+        | get: {
+            return size * 2;
+        };
+);
+let Crate = class: Box (
+    export let label: string = "stored";
+        | get: "read " + label;
+);
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let box = new Box();
+        let crate = new Crate();
+        console.print_line("ready");
+        console.print_line("stop");
+        return program.ExitCode.Ok;
+    };
+);
+'''
+        path = self.source('getters.nra', source)
+        image = self.root / 'getters.nvr'
+        subprocess.run([NEURA, 'build', '--no-optimize', path, '-o', image], check=True, cwd=self.root)
+        assembly = subprocess.check_output([NEURA, 'disassemble', image], text=True, cwd=self.root)
+        prefix = 'section "GETR" '
+        record = next(line for line in assembly.splitlines() if line.startswith(prefix))
+        names = next(line for line in assembly.splitlines() if line.startswith('section "NAME" '))
+        self.assertNotIn(b'$get_', bytes.fromhex(names.removeprefix('section "NAME" ')))
+        getters = bytes.fromhex(record.removeprefix(prefix))
+        # Version 1, three fields: Box.doubled, Crate.doubled, Crate.label.
+        self.assertEqual(getters[:8], (1).to_bytes(4, 'little') + (3).to_bytes(4, 'little'))
+
+        def assembled(name, text):
+            built = self.root / (name + '.nvr')
+            subprocess.run([NEURA, 'assemble', self.source(name + '.nvra', text), '-o', built], check=True,
+                           cwd=self.root)
+            return built
+
+        stripped = assembled('without-getters', assembly.replace(record + '\n', ''))
+        later = assembled('later-getters', assembly.replace(record, prefix + ((2).to_bytes(4, 'little') +
+                                                                              getters[4:]).hex()))
+        subprocess.run([NEURA, 'build', '--no-source-map', path, '-o', self.root / 'bare.nvr'], check=True,
+                       cwd=self.root)
+        self.assertNotIn(b'GETR', (self.root / 'bare.nvr').read_bytes())
+        for program, refused in [(image, True), (stripped, False), (later, False)]:
+            with self.subTest(image=program.name):
+                client = Client()
+                try:
+                    client.request('initialize', {'adapterID': 'neura', 'linesStartAt1': True, 'columnsStartAt1': True})
+                    client.request('launch', {'program': str(program), 'cwd': str(self.root)})
+                    client.event('initialized')
+                    client.request('setBreakpoints', {'source': {'path': str(path)}, 'breakpoints': [{'line': 19}]})
+                    client.request('configurationDone')
+                    self.assertEqual(client.event('stopped')['reason'], 'breakpoint')
+                    thread = client.request('threads')['threads'][0]
+                    frame = client.request('stackTrace', {'threadId': thread['id']})['stackFrames'][0]
+                    for expression, stored in [('box.doubled', '0'), ('crate.doubled', '0'),
+                                               ('crate.label', '"stored"'), ('box.size', '4')]:
+                        answer = client.request('evaluate', {'frameId': frame['id'], 'expression': expression},
+                                                success=not refused or expression == 'box.size')
+                        if refused and expression != 'box.size':
+                            self.assertIn('read through its getter', answer['message'])
+                        else:
+                            self.assertEqual(answer['result'], stored, expression)
+                finally:
+                    client.close()
+
+        # A record that names no field, or a count the bytes do not hold,
+        # makes the image malformed for every reader.
+        original = image.read_bytes()
+        self.assertEqual(original.count(getters), 1)
+        for name, crafted in [('outside', getters[:8] + (0xFFFF).to_bytes(4, 'little') + getters[12:]),
+                              ('count', getters[:4] + (4).to_bytes(4, 'little') + getters[8:]),
+                              ('order', getters[:8] + getters[16:24] + getters[8:16] + getters[24:])]:
+            with self.subTest(malformed=name):
+                bad = self.root / f'bad-{name}.nvr'
+                bad.write_bytes(original.replace(getters, crafted))
+                inspected = subprocess.run([NEURA, 'inspect-image', '--json', bad], capture_output=True, text=True,
+                                           cwd=self.root)
+                self.assertNotEqual(inspected.returncode, 0)
+                self.assertIn('GETR', inspected.stderr)
+                ran = subprocess.run([NEURA, 'run', bad], capture_output=True, text=True, cwd=self.root)
+                self.assertNotEqual(ran.returncode, 0)
+                self.assertIn('GETR', ran.stderr)
+                client = Client()
+                try:
+                    client.request('initialize', {'adapterID': 'neura', 'linesStartAt1': True, 'columnsStartAt1': True})
+                    failed = client.request('launch', {'program': str(bad), 'cwd': str(self.root)}, success=False)
+                    self.assertIn('GETR', failed['message'])
+                finally:
+                    client.close()
+
     def test_a_request_that_is_not_json_is_answered_and_the_adapter_keeps_serving(self):
         # `\udcff` escapes half of a UTF-16 pair, which no text holds: each
         # such request, of whatever command, is answered as failed, under its

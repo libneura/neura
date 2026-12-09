@@ -321,6 +321,8 @@ private:
     // named as the image's NAME section names it, from the lowered program
     // of a source launch.
     std::set<std::string> getters_;
+    // The image's record of fields read through a getter (its GETR section).
+    std::set<nvr::FieldWord> getter_reads_;
     fs::path cwd_;
     std::map<std::string, Source> sources_;
     std::map<std::pair<std::uint32_t, std::uint32_t>, const nvr::SourceLocation*> locations_;
@@ -788,6 +790,7 @@ void Adapter::launch(const Json& arguments) {
     if (!image_->source_map || image_->source_map->empty())
         throw std::runtime_error("the image has no source map; rebuild without --no-source-map");
     names_ = nvr::decode_names(*image_);
+    if (const auto reads = nvr::decode_getter_reads(*image_)) getter_reads_.insert(reads->begin(), reads->end());
     for (const auto& at : *image_->source_map) {
         locations_.emplace(std::pair{at.function, at.block}, &at);
         if (!sources_.contains(at.path)) {
@@ -1452,19 +1455,24 @@ InspectedValue Adapter::expression(std::string_view text, const FrameRef& select
             const WordNames names = adapter.names_->fields[raw.layout];
             // A getter runs program code, which the evaluator never does;
             // the storage behind it is not the field's value.
+            auto found = std::ranges::find(names, field);
+            const bool marked = found == names.end();
+            if (marked) found = std::ranges::find(names, field + std::string(any_marker));
+            const auto index = static_cast<std::size_t>(found - names.begin());
+            const auto refuse = [&] {
+                throw std::runtime_error("the field '" + field + "' is read through its getter, which a debug "
+                                         "expression does not call");
+            };
+            if (found != names.end() && adapter.getter_reads_.contains({raw.layout, static_cast<std::uint32_t>(index)}))
+                refuse();
             if (raw.layout < adapter.names_->layouts.size()) {
                 const auto& layout = adapter.names_->layouts[raw.layout];
                 if (adapter.getters_.contains(layout + "." + field) ||
                     std::ranges::find(adapter.names_->functions, layout + ".$get_" + field) !=
                         adapter.names_->functions.end())
-                    throw std::runtime_error("the field '" + field + "' is read through its getter, which a debug "
-                                             "expression does not call");
+                    refuse();
             }
-            auto found = std::ranges::find(names, field);
-            const bool marked = found == names.end();
-            if (marked) found = std::ranges::find(names, field + std::string(any_marker));
             if (found == names.end()) throw std::runtime_error("unknown stored field: " + field);
-            const auto index = static_cast<std::size_t>(found - names.begin());
             const auto values = adapter.execution_->debug_children(raw.type, raw.bits, index, marked ? any_words + 1 : 2);
             const auto tail = names.subspan(index);
             const auto width = marked ? adapter.any_width(tail, values.size(), [&](auto i) { return values[i].type; }) : 0;

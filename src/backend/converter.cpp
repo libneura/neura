@@ -1901,12 +1901,18 @@ void Converter::names() {
     }
     names.layouts.resize(image_.layouts.size());
     names.fields.resize(image_.layouts.size());
+    // The fields read through a getter, own or inherited, for the debugger,
+    // which shows a field's storage and so refuses one whose getter it
+    // would have to call, even when the image no longer has the getter.
+    std::vector<nvr::FieldWord> getter_reads;
     for (const auto& [cls, layout] : layouts_) {
         names.layouts[layout] = qualified(cls);
         names.fields[layout].resize(image_.layouts[layout].fields.size());
         for (auto scope = cls; scope != no_symbol; scope = symbol(scope).base) {
             for (const auto& [field, index] : fields_) {
                 if (symbol(field).owner != scope) continue;
+                if (find_attribute(symbol(field), AttributeId::AccessorGet))
+                    getter_reads.push_back({layout, static_cast<std::uint32_t>(index)});
                 const auto words = word_names(symbol(field).name, symbol(field).type);
                 for (std::size_t i = 0; i < words.size(); ++i) {
                     if (index + i < names.fields[layout].size()) names.fields[layout][index + i] = words[i];
@@ -1938,6 +1944,10 @@ void Converter::names() {
         names.slots[function] = std::move(slots);
     }
     image_.other_sections.push_back(nvr::encode_names(names));
+    std::ranges::sort(getter_reads);
+    const auto [repeated, end] = std::ranges::unique(getter_reads);
+    getter_reads.erase(repeated, end);
+    if (!getter_reads.empty()) image_.other_sections.push_back(nvr::encode_getter_reads(getter_reads));
 }
 
 bool Converter::value_member(Role role) {

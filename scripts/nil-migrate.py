@@ -1774,6 +1774,26 @@ def program_arguments(program):
     return arguments
 
 
+def with_library(neura, root, scratch):
+    """A neura that compiles against the library of the tree at `root`.
+    The compiler takes the library beside its executable (`bin/../stdlib`),
+    so when that is another tree's, `neura` and the `neurac` it starts are
+    copied into a scratch `bin/` beside a link to `<root>/stdlib`."""
+    library = os.path.join(root, "stdlib")
+    own = os.path.join(os.path.dirname(os.path.dirname(neura)), "stdlib")
+    if not os.path.isdir(os.path.join(library, "std")) or \
+            (os.path.isdir(own) and os.path.realpath(own) == os.path.realpath(library)):
+        return neura
+    import shutil
+    folder = os.path.join(scratch, "bin")
+    os.makedirs(folder, exist_ok=True)
+    for name in os.listdir(os.path.dirname(neura)):
+        if re.fullmatch(r'neurac?(\.exe)?', name) or name == os.path.basename(neura):
+            shutil.copy2(os.path.join(os.path.dirname(neura), name), os.path.join(folder, name))
+    os.symlink(library, os.path.join(scratch, "stdlib"))
+    return os.path.join(folder, os.path.basename(neura))
+
+
 def run_graph(neura, program, cwd):
     # A program is compiled from its own directory, as a user compiles it,
     # so that a module beside it is found.
@@ -1903,7 +1923,7 @@ def main(argv=None):
         if programs:
             if not args.neura:
                 parser.error("--neura is needed to analyze programs")
-            neura = os.path.abspath(args.neura)
+            neura = with_library(os.path.abspath(args.neura), sources.root, scratch)
             literal_programs = {literal.block: literal for literal in literals}
             with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
                 results = list(pool.map(lambda p: run_graph(neura, p, sources.root), sorted(set(programs))))

@@ -2,7 +2,7 @@
 
 [Standard library index](Stdlib) · [Standard library specification](Stdlib-Design) · [Language status](Status)
 
-Import this module as `Std.Collections.Map`. Its [source](https://github.com/libneura/neura/blob/main/stdlib/std/collections/hash-map.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
+Import this module as `Std.Collections.Map`. Its [source](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
 
 ## API and shared contracts
 

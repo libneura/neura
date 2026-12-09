@@ -3,27 +3,30 @@
 
 [Wiki home](https://github.com/libneura/neura/wiki) · [Language overview](https://github.com/libneura/neura/wiki/Overview) · [Feature status and open decisions](https://github.com/libneura/neura/wiki/Status)
 
-Arrays and lists are built-in, homogeneous collections. Their type is formed by adding a suffix to the element type:
+Arrays and lists are built-in, homogeneous collections. An array type adds the suffix `[]` to its element type; the growable list is `List<T>`:
 
 | Type | Meaning |
 | --- | --- |
 | `string[]` | Array of strings. |
-| `string[list]` | List of strings. |
+| `List<string>` | List of strings. |
 | `string[][]` | Array of arrays of strings. |
-| `string[list][list]` | List of lists of strings. |
-| `string[list][]` | Array of lists of strings. |
+| `List<List<string>>` | List of lists of strings. |
+| `List<string>[]` | Array of lists of strings. |
+| `List<string[]>` | List of arrays of strings. |
 
-Read suffixes from left to right: each suffix wraps the type to its left. Nested collections are collections of collections, not necessarily rectangular matrices. Each inner collection has its own length; rows can have different lengths.
+Read array suffixes from left to right: each `[]` wraps the type to its left. Nested collections are collections of collections, not necessarily rectangular matrices. Each inner collection has its own length; rows can have different lengths.
+
+`List` is a built-in type name, as `string` is: `List<T>` written without a qualifier is always the built-in list, whatever the file declares. A program may declare its own `List`, and reaches it qualified, as `Shapes.List<T>`. `List` takes exactly one type argument, its element type (`E0417` otherwise), and the element cannot be a primitive reference (`E0428`). A built-in list is not an instance of an interface: where a `Std.Collections` interface such as `ListView<T>` is expected, adopt it without copying with `ArrayList.wrap(list)`. Messages, `typeof` and reflection names write the type as `List<T>`, and the debugger writes `List<T>` with the element type the image names (a class element shows as `List<tuple>` or `List<object>`). The suffix spelling `T[list]` of 0.3.0 is retired: it is [E0297](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0297.md), and `neura check --fix` writes `List<T>`.
 
 ## Construction and length
 
-A bracketed literal constructs an array using the expected type. Its elements must be assignable to that type's element type. An empty literal requires an expected type. A list is constructed with `new`: `new([1, 2, 3])` where the list type is known from context, `new int[list]([1, 2, 3])` with the type written, `new` alone for an empty list of a known type, and `new(0 .. count)` or `new int[list](0 .. count)` from a range. The elements, or the range's bounds, are evaluated once, in written order, straight into the list. A bare literal or range where a list is expected is the error `E0450`, and `neura check --fix` inserts the `new` and keeps the literal, its comments and its order. A nested list needs its own `new`, and a list that is already a value, such as the result of a call, needs none. For example:
+A bracketed literal constructs an array using the expected type. Its elements must be assignable to that type's element type. An empty literal requires an expected type. A list is constructed with `new`: `new([1, 2, 3])` where the list type is known from context, `new List<int>([1, 2, 3])` with the type written, `new` alone for an empty list of a known type, and `new(0 .. count)` or `new List<int>(0 .. count)` from a range. The elements, or the range's bounds, are evaluated once, in written order, straight into the list. A bare literal or range where a list is expected is the error `E0450`, and `neura check --fix` inserts the `new` and keeps the literal, its comments and its order. A nested list needs its own `new`, and a list that is already a value, such as the result of a call, needs none. For example:
 
 <!-- example: check -->
 ```neura
 let names: string[] = ["Ada", "Lin"];
-let queue: string[list] = new(["first", "second"]);
-let empty: string[list] = new;
+let queue: List<string> = new(["first", "second"]);
+let empty: List<string> = new;
 let rows: string[][] = [["a", "b"], ["c"]];
 ```
 
@@ -36,7 +39,7 @@ An array's length is fixed when it is created, including when that length is det
 <!-- example: check -->
 ```neura
 let numbers = {0 .. 5};                 // int[] containing 0, 1, 2, 3, 4
-let evens: int[list] = new(0 .. 8 : 2); // [0, 2, 4, 6]
+let evens: List<int> = new(0 .. 8 : 2); // [0, 2, 4, 6]
 let descending = 5 .. 0 : -2;          // [5, 3, 1]
 ```
 
@@ -104,6 +107,17 @@ A negative index fails with trap reason 2 (bounds failure); an index at or past 
 `for (let element in collection) { ... }` visits an array's or a list's elements in index order ([Core language](CoreLanguage#loops)). Assigning to elements by index during the loop is allowed. Appending to or removing from a list while a for-each loop visits it, through any alias, makes the loop trap with reason 5 before its next advance; each list carries a structural version that every successful `append` and `remove_at` changes.
 
 The same loop visits any value that implements `Std.Collections.Iterable<T>`, calling `iterator()` once and then `has_next()` and `next()` ([Core language](CoreLanguage#loops)). Every standard-library collection, `Sequence`, and `Std.Core.IntRange` implement it, and a program's own classes can too. A source that is not an array, list, or `Iterable<T>` is rejected, as is an element annotation that differs from `T`.
+
+## Map and Set
+
+`Std.Collections.Map<K, V>` and `Std.Collections.Set<T>` are the library's hash collections, classes written in Neura ([Standard library](Stdlib-Design#96-hash-collections)). They were `HashMap` and `HashSet` before 0.3.1; the read-only interfaces they implement are `MapView<K, V>` and `SetView<T>`, as the list interface is `ListView<T>`, so that the short names belong to the classes a program constructs. These are renames only: nothing a program can observe changes but the names.
+
+- **Order.** Iteration visits entries in insertion order. Setting the value of a key that is present keeps its place; removing a key and adding it again moves it to the end. The order does not depend on hash values, on the table's size, or on the run.
+- **Missing keys.** `get` returns `Optional<V>`, and `require` fails with `no such element` (an explicit program failure, trap reason 3) when the key is absent.
+- **Mutation during iteration.** Adding or removing a key while an iterator or a for-each loop walks the collection, through any alias, makes its next step fail with `collection modified during iteration` (an explicit program failure, trap reason 3, where the built-in list's loop traps with reason 5). Setting the value of a present key is not a structural change.
+- **Growth and limits.** The table doubles as entries arrive and never shrinks on its own; a table that would pass 2^30 slots traps with `invalid argument: capacity`.
+- **Keys.** `create<K, V>()` compares keys with `equals` and hashes them with `hash_code`; `with_keys(hash, same)` takes the two operations as function values.
+- **Adversarial keys.** The hash is not seeded: the same keys always build the same table, which is what makes iteration order and step counts reproducible. A lookup is expected constant time with well-distributed hashes and linear in the number of entries in the worst case, and a peer that chooses the keys can choose them to collide. A program that hashes keys a peer chooses uses `TreeMap` or `TreeSet`, whose operations are logarithmic in the worst case and whose iteration is in key order. `Map` and `Set` have no seeded form.
 
 ## FrozenList
 

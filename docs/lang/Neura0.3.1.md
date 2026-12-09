@@ -228,6 +228,12 @@ A copy of a record is written `with(source) { field: value, ... }` ([Copy constr
 
 A loop that repeats until a `break`, a `return` or a trap is written `loop { ... }` ([Loops](CoreLanguage.md#loops)), and a `while` after its block begins a statement of its own. `do` begins only the post-test loop `do { ... } while (c);`: a `do` block that no `while` follows is retired, as [E0281](../diagnostics/E0281.md); `neura check --fix` writes `loop` for the word, and a program builds the same image with either spelling. `loop` was reserved before it had a form.
 
+## `List<T>` and the collection names
+
+The built-in growable list is written `List<T>` ([Arrays and lists](Collections.md)): `List<string>`, `List<List<int>>`, `List<int>[]`, and `new List<int>([1, 2])`. `List` is a built-in name, as `string` is, so a program's own `List` is reached qualified. The 0.3.0 suffix `T[list]` is retired, as [E0297](../diagnostics/E0297.md); `neura check --fix` writes `List<T>`, and a program builds the same image with either spelling. Messages, `typeof`, reflection and the debugger print `List<T>`.
+
+The library's hash collections take the short names: `HashMap` is now `Map` and `HashSet` is `Set`, and the interfaces that were `List`, `Map` and `Set` are `ListView`, `MapView` and `SetView` ([Map and Set](Collections.md#map-and-set)). The rename changes no behavior. A program that hashes keys a peer chooses uses `TreeMap` or `TreeSet`.
+
 ## Laws
 
 0.3.1 ships Phase 1 of [laws and mathematical proofs](../design/Laws031.md): module-level `law (...)` declarations with `| proof:` and `proof let`, checked at compile time and erased before optimization and circuit conversion. Phases 2 to 4 of that design stay on the roadmap. The design page records the grammar, the proof rules, the NeuraIR revision, the diagnostics, and what 0.3.1 must demonstrate.

@@ -47,16 +47,18 @@ These are the intended source-module contracts. Compiler support for the operati
 
 All of this needs G4. The interfaces are declared in `Std.Collections` and the concrete classes are marked as implementing them; no member changes.
 
+The read-only interfaces are `ListView<T>`, `SetView<T>` and `MapView<K, V>`; before 0.3.1 they were `List`, `Set` and `Map`, names that now belong to the built-in list `List<T>` and the hash classes `Map` and `Set` ([Map and Set](Collections#map-and-set)).
+
 ```text
 Iterable<T>
 └── Collection<T>            size, is_empty, contains, to_list, iterator
     ├── MutableCollection<T> add, remove, clear, ...
-    ├── List<T> ──────────── MutableList<T>
-    ├── Set<T> ───────────── MutableSet<T>
+    ├── ListView<T> ──────── MutableList<T>
+    ├── SetView<T> ───────── MutableSet<T>
     │   └── SortedSet<T>
     └── Queue<T> ─────────── Deque<T>
 
-Map<K, V> ── MutableMap<K, V>
+MapView<K, V> ── MutableMap<K, V>
 └── SortedMap<K, V>
 ```
 

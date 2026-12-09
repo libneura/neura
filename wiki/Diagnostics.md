@@ -118,6 +118,7 @@ Errors about declarations, scopes, and name resolution.
 | [E0292](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0292.md) | retired comparison chain |
 | [E0293](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0293.md) | '&' not bound as a reference |
 | [E0294](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0294.md) | retired modifier tag |
+| [E0297](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0297.md) | retired list suffix |
 | [E0301](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0301.md) | duplicate local binding |
 | [E0302](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0302.md) | duplicate declaration |
 | [E0303](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0303.md) | duplicate parameter or field name |

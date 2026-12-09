@@ -446,7 +446,12 @@ SqlAnswer Session::call(SqlOperation operation, const std::vector<HostValue>& ar
         Status status;
         bool discard = false;
         if (held->transaction && held->connection->usable()) {
-            status = held->connection->rollback(wait);
+            // The rollback has a few seconds of its own, as when the session
+            // ends: a request past its deadline would otherwise fail it and
+            // close the connection, and with it a sqlite::memory: database.
+            Wait cleanup;
+            cleanup.deadline = Clock::now() + std::chrono::seconds(5);
+            status = held->connection->rollback(cleanup);
             discard = !status.ok();
         }
         held->pool->give_back(std::move(held->connection), discard);

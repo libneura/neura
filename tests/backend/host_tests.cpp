@@ -2166,6 +2166,10 @@ public:
     nvm::SqlAnswer execute(std::int64_t lease, std::string statement) {
         return session_.call(nvm::SqlOperation::Execute, arguments(lease, std::move(statement)));
     }
+    void begin(std::int64_t lease) {
+        check(session_.call(nvm::SqlOperation::Begin, {i64(lease)}).completion.success, "begin");
+    }
+    void set_deadline(sql::Clock::time_point deadline) { session_.set_deadline(deadline); }
     // A statement with one text parameter, $1.
     nvm::SqlAnswer execute(std::int64_t lease, std::string statement, std::string parameter) {
         HostValue bits;
@@ -2315,7 +2319,8 @@ NEURA_TEST(host, sql_postgres_ignores_the_environment) {
             done = true;
             server.join();
             ::close(listener);
-            for (const auto* name : {"PGHOSTADDR", "PGSSLMODE", "PGPORT", "PGOPTIONS", "PGCONNECT_TIMEOUT"}) {
+            for (const auto* name :
+                 {"PGHOSTADDR", "PGSSLMODE", "PGPORT", "PGOPTIONS", "PGCONNECT_TIMEOUT", "PGPASSWORD"}) {
                 ::unsetenv(name);
             }
         }
@@ -2329,13 +2334,14 @@ NEURA_TEST(host, sql_postgres_ignores_the_environment) {
     {
         sql::Engine engine(
             {sql::parse_pool_option("main=postgresql://u@127.0.0.1:" + port + "/db?sslmode=disable")});
+        sql::Session session(engine);
+        const auto answer = session.call(nvm::SqlOperation::Acquire, {text("main"), i64(5'000'000'000)});
+        check(accepted.load() >= 1, "the connection reached the loopback listener: " + answer.detail);
+        check(!answer.completion.success, "the listener speaks no PostgreSQL");
+        check(answer.detail.find("192.0.2.1") == std::string::npos, "not 192.0.2.1: " + answer.detail);
         for (const auto& [name, value] : poisoned) {
             check(std::getenv(name) == nullptr, std::string(name) + " was removed");
         }
-        sql::Session session(engine);
-        const auto answer = session.call(nvm::SqlOperation::Acquire, {text("main"), i64(5'000'000'000)});
-        check(!answer.completion.success, "the listener speaks no PostgreSQL");
-        check(answer.detail.find("192.0.2.1") == std::string::npos, "not 192.0.2.1: " + answer.detail);
         // A variable set after the engine was built is not read either.
         const int reached = accepted.load();
         ::setenv("PGHOSTADDR", "192.0.2.1", 1);
@@ -2344,7 +2350,20 @@ NEURA_TEST(host, sql_postgres_ignores_the_environment) {
         check(again.detail.find("environment variable") != std::string::npos, "names the reason: " + again.detail);
         check_equal(accepted.load(), reached, "no connection was attempted");
     }
-    check(accepted.load() >= 1, "the connection reached the loopback listener");
+    // password_env is read when the pool is configured, before the variables
+    // are removed, so it may name PGPASSWORD. The local pools check their
+    // connection at once, which the listener refuses; that failure is not
+    // the variable's.
+    ::setenv("PGPASSWORD", "from-the-environment", 1);
+    std::string problem;
+    try {
+        sql::LocalSql local({"main=postgresql://u@127.0.0.1:" + port + "/db?sslmode=disable",
+                             "main.password_env=PGPASSWORD"});
+    } catch (const std::exception& error) {
+        problem = error.what();
+    }
+    check(problem.find("not set") == std::string::npos, "PGPASSWORD was read: " + problem);
+    check(std::getenv("PGPASSWORD") == nullptr, "PGPASSWORD was read, then removed");
 }
 #endif
 
@@ -2542,6 +2561,18 @@ NEURA_TEST(host, sql_sqlite_memory_pool_keeps_its_database) {
         check_equal(pool.number(lease, "PRAGMA foreign_keys"), std::int64_t{1}, change + ": foreign keys on");
         pool.release(lease);
     }
+    // A lease released inside a transaction after its deadline has passed:
+    // the transaction is rolled back and the connection kept.
+    lease = pool.acquire();
+    pool.begin(lease);
+    pool.run(lease, "INSERT INTO t VALUES (2)");
+    pool.set_deadline(sql::Clock::now() - std::chrono::seconds(1));
+    pool.release(lease);
+    pool.set_deadline(sql::Clock::time_point::max());
+    check_equal(pool.open_connections(), std::size_t{1}, "a late release keeps the connection");
+    lease = pool.acquire();
+    check_equal(pool.number(lease, "SELECT count(*) FROM t"), std::int64_t{1}, "rolled back, and the data is there");
+    pool.release(lease);
     lease = pool.acquire();
     pool.run(lease, "PRAGMA table_info(t)");
     pool.run(lease, "VACUUM");

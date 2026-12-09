@@ -113,9 +113,14 @@ bool postgres_available() { return true; }
 // sslrootcert, options, ...) cannot be held unset by an explicit value.
 // Every variable whose name starts with PG is removed, so one that a later
 // libpq reads is covered as well. The engine does this when it is built,
-// before the program runs, since changing the environment while other
-// threads may read it is a data race; it leaves the program's env service,
-// and any process the host starts afterwards, without those variables.
+// which neura run, neura test and the server host do before the program
+// runs and before they start threads that serve it, since changing the
+// environment while another thread reads it is a data race. A
+// password_env setting is read before that. The program's env service, and
+// any process the host starts afterwards, no longer see those variables.
+// libpq still reads the files it finds through the home directory
+// (~/.pgpass, ~/.postgresql/, ~/.pg_service.conf) unless the URL names
+// others: they are the host user's own configuration, not the environment.
 // open_postgres refuses to connect if one has come back.
 void forget_postgres_environment() {
     std::vector<std::string> names;

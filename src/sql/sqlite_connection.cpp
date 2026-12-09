@@ -272,6 +272,7 @@ public:
     }
 
     Status execute_script(std::string_view sql, const Wait& wait) override {
+        guard_.refusal.clear();
         watch_.wait = &wait;
         sqlite3_busy_timeout(db_, busy_milliseconds(wait));
         char* message = nullptr;

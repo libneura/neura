@@ -948,6 +948,20 @@ let H2ReviewTests = module (
         }
     };
 
+    // Small DATA on a closed stream the server no longer remembers draws RST_STREAM STREAM_CLOSED, so each frame is a
+    // control frame.
+    export let test_small_data_on_a_forgotten_stream_is_counted = func() -> void {
+        last script = client_start();
+        frame(script, 1, 4, 1, request_block());
+        frame(script, 3, 0, 1, new([0, 0, 0, 8]));
+        for (let i = 0; i < 1100; i++) {
+            frame(script, 0, 0, 1, strings.to_bytes("x"));
+        }
+        last peer = new Scripted(one(script), false);
+        test.assert_equal_string("ENHANCE_YOUR_CALM", serve(peer, new h2.H2Settings()));
+        test.assert_equal<int>(11, code(peer.sent, 7, 0));
+    };
+
     // An RST_STREAM code of 2^31 or more reads as INTERNAL_ERROR (section 7), not as a negative code.
     export let test_a_reset_code_past_int_reads_as_internal_error = func() -> void {
         last first: uint8[list] = new;

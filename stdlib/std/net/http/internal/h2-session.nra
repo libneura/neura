@@ -39,7 +39,7 @@ import * from Std.Core.Unit;
 /// still decoded, so the HPACK table stays in step, and their DATA still counts against the connection window,
 /// which is refilled. The session remembers the last `RecentResets` streams it reset, or four times its stream
 /// limit if that is more; late DATA on an older one counts in octets, one control frame per 16,384 and at least
-/// one per frame of 1,024 octets or more. A late header block, a HEADERS on any other closed stream and DATA
+/// one per frame of 1,024 octets or more, or per frame a server answers with RST_STREAM. A late header block, a HEADERS on any other closed stream and DATA
 /// without content on one each count as a control frame too. DATA or HEADERS after the peer's END_STREAM on a
 /// stream is a connection error STREAM_CLOSED (section 5.1), as it is on the last streams that closed so, as many as
 /// the reset record holds. A frame on a closed stream it no longer remembers is not a connection error: a client
@@ -989,7 +989,8 @@ export let H2Session = module (
                         units = evicted_octets / 16384;
                         evicted_octets = evicted_octets % 16384;
                     }
-                    if (body.length == 0) {
+                    if (body.length == 0 || (server && units == 0)) {
+                        // Empty DATA, and on a server each frame it answers with RST_STREAM, is a unit too.
                         units++;
                     }
                     for (let i: int64 = 0; i < units; i++) {

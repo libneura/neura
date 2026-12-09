@@ -337,6 +337,7 @@ let H2ProtocolTests = module (
             request_with("GET", "http://evil.example/admin", "example.org", none),
             request_with("GET", "/x#frag", "example.org", none),
             request_with("GET", "x", "example.org", none),
+            request_with("GET", "", "example.org", none),
             request_with("GET", "*", "example.org", none),
             request_with("GET", "/a\tb", "example.org", none),
             request_with("GET", "/a\u{1}", "example.org", none),

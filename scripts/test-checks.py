@@ -1160,6 +1160,20 @@ def migrate_reading() -> None:
     same("migrate: a conflict needs a hand", str(report.hands),
          "['b.nra: E0201 b.nra:4:2 needs a hand: its fixes differ, one is \"x\"']")
 
+    # --root names a tree to rewrite that need not hold the scripts: the
+    # Markdown reader comes from migrate.py's own directory.
+    with tempfile.TemporaryDirectory() as directory:
+        tree = Path(directory)
+        (tree / "docs").mkdir()
+        (tree / "docs" / "a.md").write_text("# A\n\nText without examples.\n", encoding="utf-8")
+        saved, module.ROOT = module.ROOT, tree
+        try:
+            report = module.Report()
+            module.fix_markdown(Path("neura"), "docs/a.md", next(iter(module.CATEGORIES.values())), True, report)
+        finally:
+            module.ROOT = saved
+        same("migrate: a --root tree without scripts/", f"{report.edits} {report.hands}", "{} []")
+
     # The literal rule: no diagnostic but the category's before the fix,
     # none at all after it.
     site = 'edit E0201 literal.nra:1:10 9+0 ";"\nsummary: ...\n'

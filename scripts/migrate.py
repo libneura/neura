@@ -84,6 +84,10 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+# check-doc-examples.py, whose parser finds the documented code, comes from
+# this script's own directory, whatever --root names, so that a tree to
+# rewrite need not hold it.
+SCRIPTS = Path(__file__).resolve().parent
 TIMEOUT = 300
 
 
@@ -716,7 +720,7 @@ def fix_markdown(neura: Path, path: str, category: Category, dry_run: bool, repo
     codes = ",".join(category.codes)
     prose = category.prose
     spelling = re.compile(category.spelling) if category.spelling else None
-    module = load_script(ROOT / "scripts" / "check-doc-examples.py")
+    module = load_script(SCRIPTS / "check-doc-examples.py")
     source = ROOT / path
     text = source.read_text(encoding="utf-8")
     lines = text.split("\n")

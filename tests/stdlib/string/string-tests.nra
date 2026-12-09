@@ -75,6 +75,9 @@ let StringTests = module (
         test.assert(text.code_point_before(source, 7) == 128578);
         test.assert_equal_int32(2, text.code_point_count(source, 1, 7));
         test.assert_equal<uint32[list]>(new([65, 233, 128578, 233]), text.code_points(source));
+        test.assert_equal<char[list]>(new(['A', 'é', '🙂', 'é']), text.characters(source));
+        test.assert(source.character_at(3) == '🙂' && text.character_at(source, 1) == 'é');
+        test.assert_equal_int32(0, text.characters("").length);
         test.assert_equal<uint8[list]>(new([195, 169]), text.get_bytes("é"));
         test.assert_equal_int32(9, text.offset_by_code_points(source, 1, 3));
         test.assert_equal_int32(1, text.offset_by_code_points(source, 9, -3));

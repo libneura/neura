@@ -398,6 +398,9 @@ let App = module:program.Entry (
         let brain: any = bfloat16.from_bits(32657);
         let negative_zero: any = float32.from_bits(2147483648);
         let nan: any = float64.from_bits(9221120237041090731);
+        let letter: any = '\u{E9}';
+        let smile: any = '\u{1F600}';
+        let newline: any = '\n';
         let typed: Session = nil;
         let policy: any = typed;
         let empty: any = nil;
@@ -444,6 +447,9 @@ let App = module:program.Entry (
             'brain': 'any<bfloat16> 0x7f91',
             'negative_zero': 'any<float32> 0x80000000',
             'nan': 'any<float64> 0x7ff80000000000ab',
+            'letter': "any<char> '\u00e9' U+00E9",
+            'smile': "any<char> '\U0001F600' U+1F600",
+            'newline': 'any<char> U+000A',
             'empty': 'any<nil> nil',
             'policy': 'any<nil> nil (policy Session)',
         }

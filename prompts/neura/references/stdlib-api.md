@@ -1959,6 +1959,8 @@ export let region_matches_ignore_case = func(s: string, start: int, other: strin
 .[Pure, ThreadSafe] export let code_point_before = func(s: string, offset: int) -> uint32
 .[Pure, ThreadSafe] export let code_point_count = func(s: string, start: int, end: int) -> int
 .[Pure, ThreadSafe] export let code_points = func(s: string) -> uint32[list]
+.[Pure, ThreadSafe, Since("0.3.1")] export let characters = func(s: string) -> char[list]
+.[Pure, ThreadSafe, Since("0.3.1")] export let character_at = func(s: string, offset: int) -> char
 export let get_bytes = func(s: string) -> uint8[list]
   or func(s: string, charset: Charset) -> uint8[list]
   or func(s: string, charset_name: string) -> uint8[list]

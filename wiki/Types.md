@@ -43,7 +43,7 @@ String equality compares UTF-8 bytes. `text.byte_length` returns the byte count 
 
 ### Characters
 
-A `char` holds one Unicode scalar value, a code point from U+0000 through U+10FFFF outside the surrogates U+D800 through U+DFFF. It is a value: two characters are equal when their code points are, `<`, `<=`, `>` and `>=` compare code points, `hash_code()` is the code point, and `to_string()` is the one-character string in UTF-8. A `char` is neither an integer nor a string: it has no arithmetic, and it is not an operand of string `+`.
+A `char` holds one Unicode scalar value, a code point from U+0000 through U+10FFFF outside the surrogates U+D800 through U+DFFF. It is a value: two characters are equal when their code points are, `<`, `<=`, `>` and `>=` compare code points, `hash_code()` is the code point, and `to_string()` is the one-character string in UTF-8. A `char` is neither an integer nor a string: it has no arithmetic, and it is not an operand of string `+`. Besides a literal and a conversion, text gives characters: `s.characters()` is the `char[list]` of a string's scalars and `s.character_at(offset)` the one at a UTF-8 byte offset ([String](StandardLibrary#string)).
 
 A character literal is one character between single quotes, `'A'` or `'é'`, or one escape: `\n`, `\r`, `\t`, `\0`, `\\`, `\'`, `\"`, `\xHH` up to `\x7F`, and `\u{H}` with one to six hexadecimal digits naming a scalar value. A literal is a `char` wherever it stands. A byte is written as a [byte literal](CoreLanguage#byte-literals), `b'A'`.
 

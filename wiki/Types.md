@@ -87,7 +87,7 @@ A borrow of a local or value parameter is valid within the binding's activation 
   - keeping it in the boxed payload of a [recursive enum](#recursive-enums), even within its frame;
   - capturing it in an escaping closure or a task;
   - passing it to a closure, a function value or a generic function that may keep or return it, even within its frame.
-- **Library generics:** a generic that keeps or returns its type argument cannot be instantiated with a type that holds a borrow, even when only borrows of globals are stored. `HashMap<int, S>`, `IntMap<S>` and `value_or<S>` are E0452 at the program's use, as `HashMap<int, int[]>` is E0451. `ArrayList<S>`, `Cell.of<S>` and `Optional.map` are accepted.
+- **Library generics:** a generic that keeps or returns its type argument cannot be instantiated with a type that holds a borrow, even when only borrows of globals are stored. `Map<int, S>`, `IntMap<S>` and `value_or<S>` are E0452 at the program's use, as `Map<int, int[]>` is E0451. `ArrayList<S>`, `Cell.of<S>` and `Optional.map` are accepted.
 
 A borrow of a global, a static field or a field of a long-lived owner may be kept and returned. A function returning `&T` can return a borrow of a global, static field, or field of an explicitly constructed owner. A field borrow keeps its owner reachable for collection. After explicit destruction of that owner, accessing the borrow traps with `invalid reference handle`. Reading an uninitialized referent also traps. Primitive references are unavailable as generic type arguments. See [primitive-references.nra](https://github.com/libneura/neura/blob/main/examples/types/primitive-references.nra).
 

@@ -1338,7 +1338,7 @@ void AnalysisSession::index_compiler() {
         if (has_tag(original, TagId::Deprecated))
             s.modifiers |= modifier("deprecated");
         if (original.kind == SymbolKind::Function) {
-            std::string detail = s.name + "(";
+            std::string detail = (s.declaration && s.declaration->mut_word ? "mut " : "") + s.name + "(";
             for (std::size_t p = 0; p < original.parameters.size(); ++p) {
                 if (p)
                     detail += ", ";

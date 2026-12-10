@@ -228,6 +228,35 @@ export let Main = module:program.Entry (
 '''
 
 
+# Field defaults across a .nir module (FieldInfo.has_default): a header component's default and a field initializer
+# keep their members optional in JSON, and a component without one stays required.
+DEFAULTS_LIBRARY = """export let Shapes = module (
+    export let Box = class (export width: int = 3, export height: int) (
+        export let label: string = "box";
+    );
+);
+"""
+
+DEFAULTS_APP = """import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Reflect.Codec.JsonBridge as bridge;
+import Std.Reflect.Type.TypeDescriptor as types;
+import {source} as shapes;
+
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {{
+        last box: shapes.Box = bridge.decode_as<shapes.Box>("{{\\"height\\":2}}");
+        console.print_line(box.width.to_string() + " " + box.height.to_string() + " " + box.label);
+        for (let field in types.of<shapes.Box>().fields) {{
+            console.print_line(field.name + " " + field.has_default.to_string());
+        }}
+        console.print_line(bridge.decode(\"{{}}\", types.of<shapes.Box>()).to_string());
+        return program.ExitCode.Ok;
+    }};
+);
+"""
+
+
 class ReflectBoundaryTests(unittest.TestCase):
     def test_programs_in_every_build(self):
         programs = sorted(PROGRAMS.glob('*.expected'))
@@ -538,6 +567,31 @@ let App = module:program.Entry (
             pending = [line for line in lines if line.startswith('pending: ')]
             self.assertTrue(pending, lines)
             self.assertTrue(all(line.endswith(' constructors 0') for line in pending), pending)
+
+    def tiers(self, image, cwd):
+        """The run of `image` at tiers 0, 1 and 2: its exit status and output, the same at each tier."""
+        results = {tuple(tier): run('run', *tier, image, cwd=cwd) for tier in (['--tier=0'], ['--tier=1'], ['--tier=2'])}
+        outputs = {(result.returncode, result.stdout) for result in results.values()}
+        self.assertEqual(len(outputs), 1, {tier: (r.returncode, r.stdout, r.stderr) for tier, r in results.items()})
+        return next(iter(results.values()))
+
+    def test_field_defaults_across_a_nir_module(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            directory = pathlib.Path(scratch)
+            (directory / 'shapes.nra').write_text(DEFAULTS_LIBRARY)
+            result = run('emit-ir', 'shapes.nra', '-o', 'shapes.nir', cwd=directory)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            for name, source, inputs in (('source', 'Shapes', ['shapes.nra']), ('nir', '"shapes.nir".Shapes', [])):
+                with self.subTest(module=name):
+                    app = directory / ('app-' + name + '.nra')
+                    app.write_text(DEFAULTS_APP.format(source=source))
+                    result = run('build', app.name, *inputs, '-o', app.stem + '.nvr', cwd=directory)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    result = self.tiers(app.stem + '.nvr', directory)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    lines = result.stdout.splitlines()
+                    self.assertEqual(lines[:4], ['3 2 box', 'width true', 'height false', 'label true'])
+                    self.assertIn('reflect.json.missing: $.height: missing', lines[4])
 
 
 if __name__ == '__main__':

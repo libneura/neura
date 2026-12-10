@@ -16,7 +16,7 @@ The following public declarations are taken from the module source; each links t
 - **TypeDescriptor** · [`export let of = func<T>() -> TypeDescriptor`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/type/type-descriptor.nra#L15)
   The descriptor of `T`. Since 0.3.0.
 - **TypeDescriptor** · [`export let of_value = func<T>(value: T) -> TypeDescriptor`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/type/type-descriptor.nra#L20)
-  The descriptor of the value's type: the dynamic class of a reference, the static type otherwise. A nil reference gives the nil descriptor (ordinal 0). Since 0.3.0.
+  The descriptor of the value's type: the dynamic class of a class or interface reference, the static type otherwise. An optional, absent or present, gives the optional's descriptor (`Box?`), as `typeof` does. Since 0.3.0.
 - **TypeDescriptor** · [`export let of_ordinal = func(ordinal: int) -> TypeDescriptor`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/type/type-descriptor.nra#L24)
   The descriptor at `ordinal` (see TypeDescriptor.ordinal, FieldInfo.type_ordinal). Since 0.3.0.
 - **TypeDescriptor** · [`export let of_info = func(info: type_info.TypeInfo) -> TypeDescriptor?`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/type/type-descriptor.nra#L29)

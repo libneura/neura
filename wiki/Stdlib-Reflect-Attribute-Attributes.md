@@ -37,4 +37,6 @@ The following public declarations are taken from the module source; each links t
   Whether a type is tagged `#Sensitive`: serializers write a placeholder for every value of it. Since 0.3.0.
 - **Attributes** · [`export let written = func(field: model.FieldInfo) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/attribute/attributes.nra#L73)
   Whether serializers write a field at all: it is exported, a Variant can hold its value, and it is not tagged `#Skip`. Since 0.3.0.
+- **Attributes** · [`export let required = func(field: model.FieldInfo) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/attribute/attributes.nra#L80)
+  Whether a serializer requires a field's member: the field is written, its type is not optional, and it has no value at its declaration (`FieldInfo.has_default`: a field initializer or a header component's default). `JsonBridge` fails on a missing member of such a field and `SchemaBuilder` lists it as required; every other member may be missing. Since 0.3.1.
 <!-- END SOURCE API -->

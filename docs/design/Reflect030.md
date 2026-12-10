@@ -100,9 +100,11 @@ T kind name qualified identity words form plain bits policy base-ordinal generic
 G argument-ordinal
 I interface-ordinal
 E element-ordinal                    (array, list, tuple)
-F name type-ordinal flags            (flags: e exported, c const, l last, g getter, s setter)
+F name type-ordinal flags            (flags: e exported, c const, l last, g getter, s setter, d dynamic,
+                                      i a value at its declaration: a field initializer or a header component's default)
 V name                               (then P name type-ordinal for each payload)
-C index                              (then P name type-ordinal for each parameter)
+C index flags                        (flags: e exported; then P name type-ordinal flags for each parameter, flag d:
+                                      a constant default, which the intrinsic default_argument gives)
 M name result-ordinal flags          (flags: v invocable, f final, s static; then P lines)
 @ tag argument...                    (attaches to the entry above it; argument is name=value)
 ```

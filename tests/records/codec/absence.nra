@@ -1,0 +1,40 @@
+// The derived codec and absence (Types.md, Deriving a JSON codec): a record's components take no default, so the
+// member of every component that is not optional is required, missing or null; an optional component's member is
+// left out when absent and decodes from a missing member or null to nil. A program's own enum named `Optional`
+// with `None` and `Some(T)` is not the optional: its member is required and written as an enum.
+import Std.Encoding.Json as json;
+import Std.Io.Console as console;
+import Std.Program as program;
+import * from Std.Core.Result;
+
+const Optional = enum<T> (None, Some(T));
+const Row = record (size: int, note: string?, mine: Optional<int>);
+let RowJson = derive json.Codec<Row>;
+
+const show = func(text: string) -> string => match (RowJson.decode(text)) {
+    Result.Ok(row) => "size " + row.size.to_string() + ", note " + (row.note ?? "nil") + ", mine " + match (row.mine) {
+        Optional.None => "None",
+        Optional.Some(n) => "Some " + n.to_string(),
+    },
+    Result.Err(error) => "error " + error.to_string(),
+};
+
+const written = func(row: Row) -> string => match (RowJson.encode(row)) {
+    Result.Ok(text) => text,
+    Result.Err(error) => "error " + error.to_string(),
+};
+
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        console.print_line(written(new Row(1, nil, Optional<int>.None)));
+        console.print_line(written(new Row(2, "n", Optional<int>.Some(3))));
+        console.print_line(show("{\"mine\":{\"variant\":\"None\"}}"));
+        console.print_line(show("{\"size\":null,\"mine\":{\"variant\":\"None\"}}"));
+        console.print_line(show("{\"size\":1,\"mine\":{\"variant\":\"None\"}}"));
+        console.print_line(show("{\"size\":1,\"note\":null,\"mine\":{\"variant\":\"None\"}}"));
+        console.print_line(show("{\"size\":1,\"note\":\"n\",\"mine\":{\"variant\":\"Some\",\"payload\":[4]}}"));
+        console.print_line(show("{\"size\":1}"));
+        console.print_line(show("{\"size\":1,\"mine\":null}"));
+        return program.ExitCode.Ok;
+    };
+);

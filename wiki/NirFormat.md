@@ -156,6 +156,7 @@ Each registered attribute has a stable identifier, the symbol kinds that may car
 | 22 | `generated` | function, class, module | no | `[t p]` | A symbol a generator produced: the generator, `record`, `property.adapter` or `derive:json.codec`, and the span of the declaration that caused it |
 | 23 | `generator.resume` | function | no | `s` | The `$resume` method of a generator's state class: the field that holds its resume index ([Revision 1.14](#revision-114-cleanup-and-generators)). Only such a function contains `yield` operations. |
 | 32 | `ui.factory` | function | no | `s` | The string constant containing the canonical descriptor of an HTML factory. The function reads the constant as ordinary data |
+| 33 | `field.default` | field | no | `b` | An instance field that has a value at its declaration: a field initializer, or the default of a [header](Types#class-headers) component. The value is true. Reflection lists it as `FieldInfo.has_default`, and the reflective JSON codec does not require the member of such a field ([Stdlib](Stdlib-Design#22-stdreflect)). A field of a file written before the attribute carries none, so its member is required |
 
 A call that omits a nil default records `$default_nil` as the text of the generated Nil operand. This distinguishes the default from an explicitly written nil. Earlier writers give only the omitted literal the span of the entire call.
 

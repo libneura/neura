@@ -72,6 +72,15 @@ export let Attributes = module (
     .Since("0.3.0")
     export let written = func(field: model.FieldInfo) -> bool => field.exported && field.dynamic && !skipped(field);
 
+    /// @brief Whether a serializer requires a field's member: the field is written, its type is not optional, and
+    /// it has no value at its declaration (`FieldInfo.has_default`: a field initializer or a header component's
+    /// default). `JsonBridge` fails on a missing member of such a field and `SchemaBuilder` lists it as required;
+    /// every other member may be missing.
+    .Since("0.3.1")
+    export let required = func(field: model.FieldInfo) -> bool =>
+        written(field) && !field.has_default &&
+            (field.type_ordinal < 0 || !model.is_standard_optional(model.descriptor_of(field.type_ordinal)));
+
     let named = func(items: Attribute[list], fallback: string) -> string {
         last tag = model.find_attribute(items, "SerialName");
         if (tag == nil) {

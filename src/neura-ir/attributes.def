@@ -102,3 +102,8 @@ NEURA_ATTRIBUTE(Generated, 22, "generated", on_function | on_class | symbol_kind
 NEURA_ATTRIBUTE(GeneratorResume, 23, "generator.resume", on_function, false, "s")
 // Template provenance. Identifiers 12-31 are reserved by the other 0.3 lanes.
 NEURA_ATTRIBUTE(UiFactory, 32, "ui.factory", on_function, false, "s")
+// An instance field that has a value at its declaration: a field initializer,
+// or a header component's default. The value is true. Reflection lists it
+// (FieldInfo.has_default), and the reflective JSON codec does not require
+// such a field's member.
+NEURA_ATTRIBUTE(FieldDefault, 33, "field.default", on_field, false, "b")

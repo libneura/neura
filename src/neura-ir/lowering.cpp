@@ -1407,6 +1407,9 @@ SymbolId Lowering::declare(const Declaration& decl, SymbolId owner, SymbolKind k
     symbol(id).exported = decl.exported || symbol(lexical).kind == SymbolKind::Interface;
     symbol(id).has_body = decl.has_body;
     if (decl.last && decl.kind == DeclKind::Binding) mark_last_member(id, decl, kind);
+    // A field initializer is the field's value at its declaration (reflection's FieldInfo.has_default).
+    if (kind == SymbolKind::Field && decl.kind == DeclKind::Binding && decl.initializer)
+        set_attribute(symbol(id), AttributeId::FieldDefault, attribute_bool(true));
     if (!decl.overloads.empty()) {
         const auto valid_branch = [](const Declaration& branch) {
             return branch.has_body && !branch.host_binding && branch.generics.empty() &&

@@ -64,12 +64,15 @@ export let Model = module (
         export last name: string;
         /// @brief The ordinal of the declared type in the program's reflection universe; -2 is `any`.
         export last type_ordinal: int;
+        /// @brief Whether a call may leave the parameter out, passing its constant default; never for a payload.
+        export last has_default: bool;
         export last attributes: Attribute[list];
 
-        export let init = func(position: int, label: string, ordinal: int, tags: Attribute[list]) {
+        export let init = func(position: int, label: string, ordinal: int, tags: Attribute[list], flags: string = "") {
             index = position;
             name = label;
             type_ordinal = ordinal;
+            has_default = has_flag(flags, "d");
             attributes = tags;
         };
 
@@ -103,6 +106,9 @@ export let Model = module (
         /// @brief Whether a Variant can hold the field's value: false for an array, a scope-bound value or a
         /// primitive reference, which `Variant.field` and the codec cannot read.
         export last dynamic: bool;
+        /// @brief Whether the field has a value at its declaration: a field initializer, or a header component's
+        /// default. The JSON codec does not require the member of such a field.
+        export last has_default: bool;
         export last attributes: Attribute[list];
 
         export let init = func(owner_ordinal: int, position: int, label: string, ordinal: int, flags: string,
@@ -117,6 +123,7 @@ export let Model = module (
             has_getter = has_flag(flags, "g");
             has_setter = has_flag(flags, "s");
             dynamic = has_flag(flags, "d");
+            has_default = has_flag(flags, "i");
             attributes = tags;
         };
 
@@ -347,7 +354,8 @@ export let Model = module (
                     tags = method_tags;
                 } else if (tag == "P") {
                     last param_tags: Attribute[list] = new;
-                    params.append(new ParamInfo(params.length, unescape(parts[1]), number(parts[2]), param_tags));
+                    params.append(new ParamInfo(params.length, unescape(parts[1]), number(parts[2]), param_tags,
+                        if (parts.length > 3) parts[3] else ""));
                     tags = param_tags;
                 }
             }
@@ -593,6 +601,11 @@ export let Model = module (
     export let is_standard_optional = func(type: TypeDescriptor) -> bool =>
         type.kind == kinds.TypeKind.Enum && type.generic_origin == "Optional" &&
             strings.ends_with(type.identity, "@std/std/core/optional.nra");
+
+    /// @brief The constant default of parameter `index` of constructor `selector` of the class at `ordinal`, which
+    /// `ParamInfo.has_default` lists. A parameter without one traps.
+    export let default_argument = func(ordinal: int, selector: int, index: int) -> Variant =>
+        wrap(intrinsics.default_argument(ordinal, selector, index));
 
     /// @brief A Variant of a value already held in an any.
     .Since("0.3.0")

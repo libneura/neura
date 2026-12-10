@@ -365,7 +365,7 @@ export let Model = module (
         };
 
         /// @brief The `typeof` record of this type.
-        export let info = func -> type_info.TypeInfo => new type_info.TypeInfo(kind, name, qualified_name);
+        export let info = func -> type_info.TypeInfo => type_info.TypeInfo(kind, name, qualified_name);
 
         /// @brief The base class's descriptor, or nil.
         export let base = func -> TypeDescriptor? => if (base_ordinal == 0) nil else descriptor(base_ordinal);

@@ -77,4 +77,15 @@ inline bool nominal_assignable(const IrProgram& program, const IrType& actual, c
     return std::ranges::find(views, expected) != views.end();
 }
 
+// Whether `actual` meets the bound `bound` of a type parameter: it is
+// assignable to it, or it is a record that implements the bound's interface
+// (a record is never converted to the interface, but a type parameter
+// bound by it may stand for the record; value_record.hpp).
+inline bool satisfies_bound(const IrProgram& program, const IrType& actual, const IrType& bound) {
+    if (nominal_assignable(program, actual, bound)) return true;
+    if (actual.kind != TypeKind::Record || bound.kind != TypeKind::Object) return false;
+    const auto views = nominal_views(program, actual);
+    return std::ranges::find(views, bound) != views.end();
+}
+
 } // namespace neura

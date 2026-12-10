@@ -1140,6 +1140,8 @@ private:
     IrNode record_equality(IrNode left, IrNode right, const Span& span, bool equal);
     void reject_record_identity(const Expr& expr, const IrType& type);
     std::optional<std::string> record_comparison_problem(const IrType& type, std::set<std::string>& seen);
+    std::vector<IrType> resolved_components(const IrType& type);
+    void resolve_records(const IrType& type, std::set<std::string>& seen);
     IrNode construct_record(const Expr& expr, Context& context, const IrType& type, std::size_t first);
     void retired_record_new(const Expr& expr, const IrType* expected = nullptr);
     IrType written_record_type(const Expr& expr, Context& context, IrType record, const IrType* expected);
@@ -1990,7 +1992,8 @@ Substitution Lowering::type_arguments(const std::vector<SymbolId>& params,
         const auto check = [&](const IrType& declared) {
             const auto bound = substitute(declared, result);
             const auto& actual = result.at(params[i]);
-            if (!assignable(actual, bound) && !satisfies_by_conformance(actual, bound, args[i].span, context)) {
+            if (!satisfies_bound(program_, actual, bound) &&
+                !satisfies_by_conformance(actual, bound, args[i].span, context)) {
                 auto error = Diagnostic(args[i].span, "type argument " + describe(actual) +
                                                       " does not satisfy the bound " + describe(bound) +
                                                       " of type parameter '" + name + "'")

@@ -143,7 +143,7 @@ export let Abi = module (
 
         export override let equals = func(other: class) -> bool {
             if (other is that: AbiLayout) {
-                return to_string() == that.to_string() && target === that.target;
+                return to_string() == that.to_string() && target == that.target;
             }
             return false;
         };

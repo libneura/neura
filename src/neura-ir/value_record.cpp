@@ -71,6 +71,7 @@ public:
             method.overrides = no_symbol;
             receivers_.emplace(id, added);
             methods_.insert(id);
+            by_name_[{record, method.name}].push_back(id);
         }
         // A record is no class at run time: it implements nothing that
         // dispatch could reach, and it has no constructor body.
@@ -139,14 +140,34 @@ private:
             item.symbol = no_symbol;
             break;
         case IrOp::VirtualCall:
-            if (methods_.contains(item.symbol)) item.op = IrOp::Call;
+            if (methods_.contains(item.symbol)) {
+                item.op = IrOp::Call;
+            } else if (record_operand) {
+                // A call through an interface the record implements, from
+                // code generic over a type parameter bound by it: the
+                // record's own method, called directly.
+                item.symbol = implementation(item.operands.front().type.symbol, item.symbol);
+                item.op = IrOp::Call;
+            }
             break;
         default:
             break;
         }
     }
 
+    // The method of `record` that implements `requirement`: its own method
+    // of that name and arity (the receiver now its first parameter).
+    SymbolId implementation(SymbolId record, SymbolId requirement) const {
+        const auto& wanted = program_.symbols[requirement];
+        const auto found = by_name_.find({record, wanted.name});
+        if (found != by_name_.end())
+            for (const auto method : found->second)
+                if (program_.symbols[method].parameters.size() == wanted.parameters.size() + 1) return method;
+        throw std::logic_error("a record has no method for " + wanted.name);
+    }
+
     IrProgram& program_;
+    std::map<std::pair<SymbolId, std::string>, std::vector<SymbolId>> by_name_;
     std::set<SymbolId> records_;
     std::set<SymbolId> constructors_;
     std::set<SymbolId> methods_;

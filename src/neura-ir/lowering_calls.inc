@@ -872,7 +872,8 @@ Substitution Lowering::infer_type_arguments(SymbolId target, const Expr& expr, s
         if (symbol(generic).bound) bounds.insert(bounds.begin(), *symbol(generic).bound);
         const auto check = [&](const IrType& declared) {
             const auto bound = substitute(declared, result);
-            if (!assignable(actual, bound) && !satisfies_by_conformance(actual, bound, solution.source, context))
+            if (!satisfies_bound(program_, actual, bound) &&
+                !satisfies_by_conformance(actual, bound, solution.source, context))
                 throw Diagnostic(solution.source, "type argument " + describe(actual) + " does not satisfy the bound " +
                                                       describe(bound) + " of type parameter '" + parameter_name + "'")
                     .with_code("E0418")

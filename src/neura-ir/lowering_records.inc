@@ -689,6 +689,8 @@ void Lowering::reject_record_identity(const Expr& expr, const IrType& type) {
                      .with_code("E0597")
                      .label(describe(type) + " is a value and has no identity");
     std::set<std::string> seen;
+    resolve_records(value, seen);
+    seen.clear();
     if (equality_differs(program_, value, seen)) {
         error.note("'==' compares a float component by IEEE 754 and a class component by identity; "
                    "'.equals()' compares a float by its bits and a class component with its 'equals'")
@@ -724,7 +726,7 @@ std::optional<std::string> Lowering::record_comparison_problem(const IrType& typ
         return parts(type.arguments);
     case TypeKind::Record:
         if (!seen.insert(type_identity(type)).second) return std::nullopt;
-        return parts(record_component_types(program_, type));
+        return parts(resolved_components(type));
     case TypeKind::Enum: {
         if (type.symbol >= program_.symbols.size() || !seen.insert(type_identity(type)).second) return std::nullopt;
         const auto& generics = symbol(type.symbol).generics;
@@ -762,4 +764,26 @@ IrType Lowering::written_record_type(const Expr& expr, Context& context, IrType 
     throw Diagnostic(expr.span, "the generic record " + record.name + " needs its type arguments here")
         .with_code("E0417")
         .help("write them after the name, as in '" + record.name + "<int>(...)'");
+}
+
+// The component types of record `type`, each component resolved first: a
+// record from another module may not have been lowered yet.
+std::vector<IrType> Lowering::resolved_components(const IrType& type) {
+    for (const auto field : record_fields(program_, type.symbol)) resolve(field);
+    return record_component_types(program_, type);
+}
+
+// Resolves the components of every record reached inline from `type`.
+void Lowering::resolve_records(const IrType& type, std::set<std::string>& seen) {
+    if (type.kind == TypeKind::Record && seen.insert(type_identity(type)).second)
+        for (const auto& component : resolved_components(type)) resolve_records(component, seen);
+    for (const auto& argument : type.arguments) resolve_records(argument, seen);
+    if (type.kind == TypeKind::Enum && type.symbol < program_.symbols.size() &&
+        seen.insert(type_identity(type)).second) {
+        const auto& generics = symbol(type.symbol).generics;
+        for (const auto& item : program_.symbols)
+            if (item.kind == SymbolKind::Variant && item.owner == type.symbol)
+                for (const auto& payload : item.payload_types)
+                    resolve_records(substitute_type(payload, generics, type.arguments), seen);
+    }
 }

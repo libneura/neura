@@ -18,13 +18,10 @@ never a crash or a hang:
     final `_`, the same of 30 enum columns, and 30 enum columns whose 800
     random rows each fix three, which pass the step limit (E0810).
 
-The old nil-reference analysis takes time cubic in the arms of a match, and
-5,000 arms take minutes with it. Until it is removed, the test runs with
---expect-slow-wide: the 5,000-arm check must then overrun the bound, which
-it is stopped at, and a check within the bound fails the test with the
-request to drop the option, so that the bound holds from then on.
+The old nil-reference analysis, which took time cubic in the arms of a
+match, is removed; the bound now holds for 5,000 arms.
 
-Usage: hostile.py [--expect-slow-wide] <neura>
+Usage: hostile.py <neura>
 """
 from __future__ import annotations
 
@@ -131,9 +128,6 @@ def tokens(text: str) -> list[int]:
 
 
 def main() -> int:
-    expect_slow = '--expect-slow-wide' in sys.argv
-    if expect_slow:
-        sys.argv.remove('--expect-slow-wide')
     if len(sys.argv) != 2:
         print(__doc__, file=sys.stderr)
         return 2
@@ -162,8 +156,7 @@ def main() -> int:
                 problems.append(f"{kind} {index}: check exited {result.returncode}: {result.stderr[-400:]}\n{text}")
         print(f"{len(cases)} damaged programs checked")
 
-        # 2,000 arms: the nil-reference analysis takes time cubic in the arms of
-        # a general match (about 9 s here, 160 s at 5,000).
+        # 2,000 arms of a general match.
         arms = 2_000
         for name, literal in (("integers", lambda i: str(1_000_000 + i)), ("strings", lambda i: f'"s{i:06d}"')):
             kind = "int" if name == "integers" else "string"
@@ -216,17 +209,11 @@ def main() -> int:
             result = None
         elapsed = time.monotonic() - began
         if result is None:
-            if expect_slow:
-                print(f"wide-5000: over {WIDE_BOUND} s, as expected while the old nil analysis runs")
-            else:
-                problems.append(f"wide-5000: {arms} arms took more than {WIDE_BOUND} s")
+            problems.append(f"wide-5000: {arms} arms took more than {WIDE_BOUND} s")
         else:
             print(f"wide-5000: {arms} arms checked in {elapsed:.1f} s")
             if result.returncode != 0:
                 problems.append(f"wide-5000: {result.stderr[:600]}")
-            elif expect_slow:
-                problems.append(f"wide-5000: checked within {WIDE_BOUND} s; drop --expect-slow-wide "
-                                "from the matching-hostile test in CMakeLists.txt")
         for name, text, code in cover_cases():
             path = directory / f"{name}.nra"
             path.write_text(text, encoding="utf-8")

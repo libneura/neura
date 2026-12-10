@@ -2032,11 +2032,8 @@ if(BUILD_TESTING AND NEURA_SDK)
     add_test(NAME matching-coverage COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/matching/coverage.py" "$<TARGET_FILE:neura>")
     # Damaged, wide and many matches end with diagnostics, never a crash.
-    # --expect-slow-wide: the old nil-reference analysis (src/neura-ir/
-    # nil_narrowing.cpp) makes 5,000 literal arms overrun their bound; drop
-    # the option when that analysis is removed, and the bound then holds.
     add_test(NAME matching-hostile COMMAND "${Python3_EXECUTABLE}"
-        "${CMAKE_CURRENT_SOURCE_DIR}/tests/matching/hostile.py" --expect-slow-wide "$<TARGET_FILE:neura>")
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/matching/hostile.py" "$<TARGET_FILE:neura>")
     set_tests_properties(matching-hostile PROPERTIES TIMEOUT 900)
     # A forged module brings an exhaustive match a value no arm matches: it
     # traps with a reason at every tier.

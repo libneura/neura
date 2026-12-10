@@ -416,10 +416,11 @@ let use = func() -> int32 {
 check_rejection(generic-inheritance [=[
 let Box = class<T> (
     export let value: T;
+    export let init = func(value: T) { instance.value = value; };
 );
 let Labeled = class:Box (
 );
-]=] "5:21" "generic inheritance is not supported")
+]=] "6:21" "generic inheritance is not supported")
 check_rejection(generic-override [=[
 let Base = class (
     export let make = func() -> int32 {
@@ -521,7 +522,7 @@ let f = func(x: float32, n: int32) -> float32 {
 };
 ]=] "3:16" "expected float32, got int32")
 
-check_rejection(nil-scalar "let number: int = nil;" "2:19" "nil requires a class reference type")
+check_rejection(nil-scalar "let number: int = nil;" "2:19" "nil requires an optional type")
 check_rejection(construct-umbrella "let value = new class();" "2:13" "class is an umbrella type and cannot be constructed")
 
 check_rejection(read-discard "let _ = 3; let read = _;" "2:23" "unknown name '_'")

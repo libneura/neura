@@ -1,0 +1,29 @@
+// A method that is not exported is private to its class: a call that names
+// it runs it, and a subclass's function of the same name is another member.
+// The constructor may call it, as it may a '.Final' one, when its body is
+// init-safe.
+let Heap = class (
+    let size: int;
+    export let init = func(n: int) {
+        size = n;
+        settle();
+    };
+    let settle = func() {
+        size = size + 1;
+    };
+    export let count = func -> int => size;
+);
+let Bigger = class:Heap (
+    let extra: int;
+    export let init = func(n: int) {
+        super.init(n);
+        extra = n;
+    };
+    let settle = func() {
+        extra = extra + 1;
+    };
+);
+let main_value = func() -> int {
+    last h = new Bigger(3);
+    return h.count();
+};

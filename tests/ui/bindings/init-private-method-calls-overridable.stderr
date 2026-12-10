@@ -1,0 +1,13 @@
+error[E0594]: the constructor of 'Base', which can be subclassed, gives 'instance' to 'Base.prepare'
+  --> $DIR/init-private-method-calls-overridable.nra:8:9
+   |
+ 8 |         prepare();
+   |         ^^^^^^^^^ 'instance' leaves the constructor here
+...
+11 |         label = describe();
+   |                 ---------- this calls 'Base.describe', which a subclass can override, on 'instance'
+   |
+   = note: a subclass's own fields are assigned only after its base's constructor returns, so code it supplies would read them unassigned
+   = help: make 'Base.describe' private or .Final, make 'Base' .Final, or pass 'instance' after construction
+
+For more information about this error, try `neura explain E0594`.

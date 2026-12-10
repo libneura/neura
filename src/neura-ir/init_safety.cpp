@@ -1,4 +1,5 @@
 #include "init_safety.hpp"
+#include "dispatch.hpp"
 
 #include "tags.hpp"
 #include "util/diagnostic.hpp"
@@ -84,8 +85,11 @@ private:
     // A member that a subclass, an implementation or a derived module can
     // replace: one that is not #Final in a type that is not #Final. A static
     // member is final: a call to it names its class, so no subclass replaces it.
+    // So is a private member (dispatch.hpp): a call that names it runs it, and
+    // a subclass's function of the same name is another member.
     bool overridable(SymbolId id) const {
         if (id >= program_.symbols.size()) return true;
+        if (private_member(program_, id)) return false;
         const auto& item = symbol(id);
         const auto owner = item.owner;
         if (owner >= program_.symbols.size()) return false;
@@ -349,9 +353,9 @@ void check_init_safety(const IrProgram& program, std::size_t first_body,
                    "supplies would read them unassigned");
         if (found->method != no_symbol) {
             const auto& method = program.symbols[found->method];
-            error.help("mark '" + program.symbols[method.owner].name + "." + method.name +
-                       "' .Final, the least intrusive remedy, so that no subclass overrides it; or mark '" + name +
-                       "' .Final so that it has no subclasses, or call it after construction, from the caller");
+            error.help("make '" + program.symbols[method.owner].name + "." + method.name +
+                       "' private or .Final, make '" + name +
+                       "' .Final, or pass 'instance' after construction");
         } else {
             error.help("mark '" + name + "' .Final so that it has no subclasses, or pass 'instance' to this code "
                        "after construction, from the caller");

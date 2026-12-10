@@ -102,7 +102,43 @@ private:
         for (auto& item : items) node(item);
     }
 
+    // `tag(x) == k` and `tag(x) != k` of a one-word optional x, with k one of
+    // its variants' ordinals: the presence test `x == nil` or `x != nil`
+    // itself, as a written test of a class reference against nil gives.
+    bool presence_test(IrNode& item) {
+        if (item.op != IrOp::Binary || (item.text != "==" && item.text != "!=") || item.operands.size() != 2)
+            return false;
+        for (std::size_t side = 0; side < 2; ++side) {
+            auto& tag = item.operands[side];
+            const auto& ordinal = item.operands[1 - side];
+            if (tag.op != IrOp::EnumTag || tag.operands.size() != 1 || ordinal.op != IrOp::Integer) continue;
+            const auto* optional = erased(tag.operands.front().type);
+            if (!optional) continue;
+            const bool none = ordinal.text == std::to_string(optional->none_ordinal);
+            if (!none && ordinal.text != std::to_string(optional->some_ordinal)) continue;
+            auto reference = std::move(tag.operands.front());
+            node(reference);
+            const bool absent = none == (item.text == "==");
+            item.text = absent ? "==" : "!=";
+            auto nil = make_node(IrOp::Nil, reference.type, item.span);
+            item.operands.clear();
+            item.operands.push_back(std::move(reference));
+            item.operands.push_back(std::move(nil));
+            return true;
+        }
+        return false;
+    }
+
     void node(IrNode& item) {
+        if (presence_test(item)) return;
+        // `!(x == nil)` of such a test is `x != nil`.
+        if (item.op == IrOp::Unary && item.text == "!" && item.operands.size() == 1 &&
+            presence_test(item.operands.front())) {
+            auto test = std::move(item.operands.front());
+            test.text = test.text == "==" ? "!=" : "==";
+            item = std::move(test);
+            return;
+        }
         // Decided on the operand's type before it is rewritten.
         const Erased* operand_optional = item.operands.empty() ? nullptr : erased(item.operands.front().type);
         const Erased* own_optional = erased(item.type);

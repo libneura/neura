@@ -189,13 +189,16 @@ Diagnostic Lowering::member_through_optional(const Expr& member, const IrType& o
             error.suggest(std::string(optional_unwrap_fix), {{*open, "("}, {*close, " as " + describe(payload) + ")"}},
                           Applicability::MaybeIncorrect);
     }
-    if (testable)
-        error.help("or test it first: inside 'if (" + source_text(operand.span).value_or("x") + " != nil) { ... }' it is a " +
-                   describe(payload));
-    else
+    if (testable) {
+        const auto named = describe(payload);
+        const bool vowel = !named.empty() && std::string_view("aeiou").find(named.front()) != std::string_view::npos;
+        error.help("or test it first: inside 'if (" + source_text(operand.span).value_or("x") + " != nil) { ... }' it is " +
+                   (vowel ? "an " : "a ") + named);
+    } else {
         error.help("or bind it to a local and test that: a test does not narrow " +
                    source_text(operand.span).value_or(std::string("it")) +
                    ", since a call can change it ('const value = " + source_text(operand.span).value_or("x") + ";')");
+    }
     return error;
 }
 

@@ -492,15 +492,16 @@ def check_character_class_fix_boundary(neura, directory, problems):
     lowering's limit (E0810), in nested blocks and in the last arm of the widest match."""
     module = "import Std.Core.Character as character;\n"
     shapes = {
-        "prefix": lambda count: f"let a: int64 = {'~' * count}'A';\n",
-        "calls": lambda count: ("const f = func(x: int64) -> int64 => x;\n"
-                                f"let a = {'f(' * count}'A'{')' * count};\n"),
-        "byte": lambda count: f"let a = {'(' * count}'A'{')' * count};\n",
+        "calls": lambda count: (module + "const f = func(x: char) -> char => x;\n"
+                                f"let a = {'f(' * count}new character.Character(65){')' * count};\n"),
+        "parens": lambda count: module + f"let a = {'(' * count}new character.Character(65){')' * count};\n",
+        "code-point": lambda count: (module + "const g = func(x: uint32) -> uint32 => x;\nlet c = character.of(65);\n"
+                                     f"let a = {'g(' * count}c.code_point{')' * count};\n"),
     }
 
     def wide(count):
-        return (HEAD + module + "let E = enum (" + ", ".join(f"V{i}" for i in range(count)) + ");\n" +
-                "let pick = func(v: E) -> char => match (v) { " + "".join(f"E.V{i} => 'a', " for i in range(count - 1)) +
+        return (HEAD + module + "const E = enum (" + ", ".join(f"V{i}" for i in range(count)) + ");\n" +
+                "const pick = func(v: E) -> char => match (v) { " + "".join(f"E.V{i} => 'a', " for i in range(count - 1)) +
                 f"E.V{count - 1} => new character.Character(65), }};\n")
 
     # Shapes that reach lowering's limit (E0810) first. A fix at the deepest accepted size is declined; one a

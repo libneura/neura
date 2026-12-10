@@ -34,12 +34,16 @@ sites alone. The programs:
     for the retired tuple spelling (E0288);
   * tuple literals in square brackets (E0288 at each), which `neura check
     --fix` writes in parentheses, and the fixed file checks clean;
-  * character literals (E0290 at each), one per statement, all in one list
-    and all in the holes of one interpolated string, which `neura check`
-    reports, each with its fix, and which `neura check --fix` writes as byte
-    literals, after which the file checks clean. A diagnostic shows the line
-    that holds its literal, so on one line of n literals a renderer that
-    measures the line for each measures n squared characters;
+  * character literals, one per statement, all in one list and all in the
+    holes of one interpolated string: a valid program, each literal a `char`
+    (docs/lang/Types.md, Characters);
+  * uses of the retired class Character (E0587 at each), which `neura check
+    --fix` writes with `char`, after which the file checks clean and a
+    second `--fix` leaves it unchanged; and `new character.Character(65)`
+    many times in one list, which `neura check` reports, each with its fix.
+    A diagnostic shows the line that holds its site, so on one line of n
+    sites a renderer that measures the line for each measures n squared
+    characters;
   * file-level functions declared 'let' (E0582 at each), at 25,000 and at
     100,000 sites, which `neura check --fix` declares 'const', and the
     fixed file checks clean;
@@ -138,7 +142,7 @@ def nested_pattern(n: int) -> str:
 
 
 def characters(n: int) -> str:
-    return "const f = func() {\n" + "".join(f"    let a{name(i)}: int32 = 'A';\n" for i in range(n)) + "};\n"
+    return "const f = func() {\n" + "".join(f"    let a{name(i)}: char = 'A';\n" for i in range(n)) + "};\n"
 
 
 def character_list(n: int) -> str:
@@ -147,6 +151,17 @@ def character_list(n: int) -> str:
 
 def character_holes(n: int) -> str:
     return 'let s = $"' + "{'A'}" * n + '";\n'
+
+
+def retired_characters(n: int) -> str:
+    return ("import Std.Core.Character as character;\nconst f = func() {\n" +
+            "".join(f"    let c{name(i)}: character.Character = new character.Character({number(i)});\n"
+                    f"    let u{name(i)} = c{name(i)}.code_point;\n" for i in range(n)) + "};\n")
+
+
+def retired_character_list(n: int) -> str:
+    return ("import Std.Core.Character as character;\nlet a: char[] = [" +
+            ", ".join(["new character.Character(65)"] * n) + "];\n")
 
 
 def open_functions(n: int) -> str:
@@ -207,14 +222,14 @@ def measure(neura: str, directory: Path, name: str, source, fix: bool, problems:
 
 
 def reported(neura: str, directory: Path, name: str, source: str, sites: int, problems: list[str]) -> dict[str, int]:
-    """`neura check` of a file with `sites` retired character literals: it fails with E0290 at each, and no other
+    """`neura check` of a file with `sites` uses of the retired class: it fails with E0587 at each, and no other
     error."""
     path = directory / f"{name}.nra"
     path.write_text(source, encoding="utf-8")
     result, counts = counted([neura, "check", "--color=never", str(path)], directory, name)
-    found = result.stderr.count("error[E0290]")
+    found = result.stderr.count("error[E0587]")
     if result.returncode != 1 or found != sites or result.stderr.count("error[") != sites:
-        problems.append(f"{name}: check exited {result.returncode} with {found} of {sites} E0290 errors")
+        problems.append(f"{name}: check exited {result.returncode} with {found} of {sites} E0587 errors")
     return counts
 
 
@@ -248,16 +263,17 @@ def compare(neura: str, directory: Path, name: str, make, fix: bool, problems: l
 
 
 def abandoned_sibling(neura: str, directory: Path, problems: list[str]) -> None:
-    """The statement before the one that fails keeps its fix; the failing one's literal has none."""
+    """The statement before the one that fails keeps its fix; the failing one's use has none."""
     path = directory / "abandoned-sibling.nra"
-    path.write_text("const f = func() -> int32 {\n"
-                    "    let a: int32 = 'A';\n"
-                    "    let b: int32 = 'B' + missing;\n"
-                    "    return a + b;\n"
+    path.write_text("import Std.Core.Character as character;\n"
+                    "const f = func() -> uint32 {\n"
+                    "    let a = new character.Character(65);\n"
+                    "    let b = new character.Character(missing);\n"
+                    "    return a as uint32;\n"
                     "};\n", encoding="utf-8")
     subprocess.run([neura, "check", "--fix", str(path)], capture_output=True, timeout=600)
     text = path.read_text(encoding="utf-8")
-    if "let a: int32 = b'A' as int32;" not in text or "let b: int32 = 'B' + missing;" not in text:
+    if "let a = 65 as char;" not in text or "let b = new character.Character(missing);" not in text:
         problems.append(f"abandoned-sibling: --fix wrote\n{text}")
 
 
@@ -295,15 +311,19 @@ def main() -> int:
             counts = [measure(neura, directory, f"{name}-{depth}", make(depth), False, problems) for depth in depths]
             grows(name, depths, counts, 4, problems)
         lines = 8_000
-        compare(neura, directory, "characters", characters, False, problems, errors=True)
-        compare(neura, directory, "character-list", character_list, False, problems, lines, errors=True)
-        compare(neura, directory, "character-holes", character_holes, False, problems, lines, errors=True)
-        compare(neura, directory, "characters-fix", characters, True, problems)
-        fixed = directory / f"characters-fix-{SMALL}.nra"
-        if fixed.read_text(encoding="utf-8").count("= b'A' as int32;") != SMALL:
-            problems.append("characters-fix: the fix did not rewrite every literal")
-        compare(neura, directory, "character-list-fix", character_list, True, problems, lines)
-        compare(neura, directory, "character-holes-fix", character_holes, True, problems, lines)
+        compare(neura, directory, "characters", characters, False, problems)
+        compare(neura, directory, "character-list", character_list, False, problems, lines)
+        compare(neura, directory, "character-holes", character_holes, False, problems, lines)
+        retired = 2_000
+        compare(neura, directory, "retired-characters-fix", retired_characters, True, problems, retired)
+        fixed = directory / f"retired-characters-fix-{retired}.nra"
+        text = fixed.read_text(encoding="utf-8")
+        if text.count(" as char;") != retired or text.count(" as uint32);") != retired or "Character(" in text:
+            problems.append("retired-characters-fix: the fix did not rewrite every use")
+        subprocess.run([neura, "check", "--fix", str(fixed)], capture_output=True, timeout=600)
+        if fixed.read_text(encoding="utf-8") != text:
+            problems.append("retired-characters-fix: a second --fix changed the fixed file")
+        compare(neura, directory, "retired-character-list", retired_character_list, False, problems, lines, errors=True)
         abandoned_sibling(neura, directory, problems)
         compare(neura, directory, "closed-fix", open_functions, True, problems, 25_000)
         fixed = directory / "closed-fix-25000.nra"

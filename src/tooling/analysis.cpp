@@ -2056,8 +2056,9 @@ Json AnalysisSession::semantic_tokens(const EditorDocument &doc) const {
 // apply and combine, statements at the start of a statement, `spawn` in a
 // `scope` block, `break` and `continue` in a loop and `yield` in a generator,
 // each of the same function, values where an expression begins, the kinds of
-// declaration in an initializer outside a function, `derive` in a file or
-// module and `law` in a module, `unless` directly after `return`, `else`
+// declaration that the declaring word allows in an initializer outside a
+// function, `derive` in a file or module and `law` in a module, the words of
+// a component in a class's header, `unless` directly after `return`, `else`
 // after an `if` that has none yet, and `true` and `false` in a tag's
 // arguments. A list whose items are not statements or values, such as
 // parameters, enum variants, a `match` or `select` body or a `with` body,
@@ -2065,7 +2066,8 @@ Json AnalysisSession::semantic_tokens(const EditorDocument &doc) const {
 // `broken` says that a string left open, which the lexer ends at the line's
 // end, stands before the word: the word begins a new statement.
 static std::vector<std::string_view> completion_words(const std::vector<const Token *> &preceding, bool broken,
-                                                      std::string_view following) {
+                                                      std::string_view following,
+                                                      const std::vector<const Token *> &after) {
     const auto text = [&](std::size_t index) -> std::string_view {
         work::add(work::Count::CompletionTokensRead);
         return preceding[index]->text;
@@ -2205,8 +2207,32 @@ static std::vector<std::string_view> completion_words(const std::vector<const To
     const auto container = open_before(count);
     const bool file_level = container == std::string_view::npos;
     const auto container_word = file_level ? std::string_view{} : text(container);
-    const auto head = file_level || container_word != "(" ? std::string_view{} : declaration_word(container);
-    const bool members = container_word == "(" &&
+    auto head = file_level || container_word != "(" ? std::string_view{} : declaration_word(container);
+    // The body of a class with a header, `class (x: int) (§`, holds members
+    // as the body of any class does.
+    if (head == ")" && container > 0) {
+        const auto header_open = matching(container - 1);
+        if (header_open != std::string_view::npos && declaration_word(header_open) == "class") head = "class";
+    }
+    // A class's first parentheses are its header when other parentheses,
+    // its body, follow them: `class (§) ( )`. A header holds components,
+    // written `name: T` after `export` or `let` or neither (E0202).
+    bool header = false;
+    if (head == "class" && container > 0 && text(container - 1) != ")") {
+        std::size_t depth = 0;
+        for (std::size_t i = 0; i < after.size(); ++i) {
+            const auto t = after[i]->text;
+            if (opener(t)) ++depth;
+            else if (closer(t)) {
+                if (depth == 0) {
+                    header = t == ")" && i + 1 < after.size() && after[i + 1]->text == "(";
+                    break;
+                }
+                --depth;
+            }
+        }
+    }
+    const bool members = !header && container_word == "(" &&
                          (head == "class" || head == "module" || head == "interface" || head == "singleton");
     // The function bodies and loops around the word, innermost first, up to
     // the nearest function or generator.
@@ -2316,6 +2342,11 @@ static std::vector<std::string_view> completion_words(const std::vector<const To
         const auto open = matching(count - 1);
         if (open != std::string_view::npos && open > 0 && text(open - 1) == "import") return words;
     }
+    if (header) {
+        if (previous == "(" || previous == ",") add("export", "let");
+        else if (previous == "export") add("let");
+        if (previous == "(" || previous == "," || previous == "export" || previous == "let") return words;
+    }
     const bool start = broken || !count || previous == ";" || previous == "}" || (previous == "{" && statements != Block::None) ||
                        (previous == "(" && members) || (previous == "{" && file_level);
     // Where each declaration modifier is accepted (docs/lang/CoreLanguage.md,
@@ -2389,6 +2420,22 @@ static std::vector<std::string_view> completion_words(const std::vector<const To
     // `open<§>(1)`, begins a type: of the words only `func`, a function
     // type. Before anything else a `<` may compare, which no word here
     // is offered for.
+    // The `>` that closes the type parameters of a definition, as in
+    // `class<T>` or `func<T>`, is followed by its `(` or `:`, not a value.
+    if (previous == ">") {
+        std::size_t depth = 0;
+        for (std::size_t i = count; i-- > 0;) {
+            const auto t = text(i);
+            if (t == ">") ++depth;
+            else if (t == "<" && --depth == 0) {
+                const auto word = i ? text(i - 1) : std::string_view{};
+                if (word == "class" || word == "interface" || word == "record" || word == "enum" ||
+                    word == "module" || word == "singleton" || word == "func" || word == "iterator")
+                    return words;
+                break;
+            } else if (t == ";" || t == "{" || t == "}" || t == "=") break;
+        }
+    }
     if (previous == "<") {
         if (count >= 2 && preceding[count - 2]->kind == TokenKind::Identifier && (following == ">" || following == ","))
             add("func");
@@ -2417,30 +2464,56 @@ static std::vector<std::string_view> completion_words(const std::vector<const To
         add("true", "false");
         return words;
     }
-    add_all(values);
-    if (in_scope) add("spawn");
-    if (previous == "return") add("unless");
-    // A declaration's initializer: `let name = ` or `let name: T = `.
+    // A declaration's initializer: `let name = ` or `let name: T = `, and the
+    // word that declares it.
+    std::string_view introducer;
+    bool is_static = false;
+    // A definition takes no type annotation (E0208): `let a: T = ` begins
+    // a value of `T`.
+    bool annotated = false;
     if (previous == "=") {
         std::size_t i = count - 1;
         while (i > 0 && !(text(i - 1) == ";" || opener(text(i - 1)) || closer(text(i - 1)))) --i;
-        bool declaration = false;
-        for (std::size_t j = i; j + 1 < count; ++j)
-            if (text(j) == "let" || text(j) == "const" || text(j) == "last") declaration = true;
-        // A codec is derived by a member of a file or module (E0579), and a
-        // law is a member of a module (E1421). An invariant law is not
-        // accepted anywhere yet (E1421), so `invariant` is not offered.
-        if (declaration) {
-            if (module_level && !in_body) add("derive");
-            if (!in_body) add("class", "interface", "module", "enum", "record");
-            // A singleton is a member of a file or module, or a static class
-            // member (E0511).
-            bool is_static = false;
-            for (std::size_t j = i; j + 1 < count; ++j) is_static = is_static || text(j) == "static";
-            if (!in_body && (module_level || is_static)) add("singleton");
-            if (in_module && !in_body) add("law");
+        for (std::size_t j = i; j + 1 < count; ++j) {
+            if (introducer.empty() && (text(j) == "let" || text(j) == "const" || text(j) == "last"))
+                introducer = text(j);
+            is_static = is_static || text(j) == "static";
+            annotated = annotated || text(j) == ":";
         }
     }
+    // Outside a function body, a definition's declaring word is part of its
+    // kind (E0582, E0583): a `let` declares what stays open (a class, an
+    // interface, a module, or a method or function in a module or class),
+    // a `const` what is closed (no interface), and a `last` none of them.
+    // A function or generator at file level or a static one is never
+    // overridden and needs `const`.
+    const bool member = !in_body && !introducer.empty();
+    const bool file_function = (file_level && !in_module) || is_static;
+    for (const auto word : values) {
+        if ((word == "func" || word == "iterator") && member &&
+            (introducer == "last" || (introducer == "let" && file_function)))
+            continue;
+        words.push_back(word);
+    }
+    if (in_scope) add("spawn");
+    if (previous == "return") add("unless");
+    // A codec is derived by a member of a file or module (E0579), and a law
+    // is a member of a module (E1421), declared with any of the three words.
+    // An invariant law is not accepted anywhere yet (E1421), so `invariant`
+    // is not offered.
+    if (member && introducer != "last" && !annotated) {
+        const bool open = introducer == "let";
+        if (module_level) add("derive");
+        add("class");
+        // A module is not a static member of a class (E0501).
+        if (!is_static) add("module");
+        if (open) add("interface");
+        else add("enum", "record");
+        // A singleton is a member of a file or module, or a static class
+        // member (E0511), and it is closed.
+        if (!open && (module_level || is_static)) add("singleton");
+    }
+    if (member && !annotated && in_module) add("law");
     return words;
 }
 
@@ -3548,15 +3621,14 @@ Json AnalysisSession::completion(const EditorDocument &doc, std::size_t offset, 
         });
         if (!inside)
         {
-            // The token after the place, past the word being typed.
-            std::string_view following;
+            // The tokens after the place, past the word being typed.
+            std::vector<const Token *> after;
             for (const auto &token : doc.tokens)
                 if (token.kind != TokenKind::End && token.span.offset >= offset &&
-                    !(token.span.offset == start && token.kind == TokenKind::Identifier)) {
-                    following = token.text;
-                    break;
-                }
-            for (const auto word : completion_words(preceding, broken, following)) add(std::string(word), 14);
+                    !(token.span.offset == start && token.kind == TokenKind::Identifier))
+                    after.push_back(&token);
+            const std::string_view following = after.empty() ? std::string_view{} : after.front()->text;
+            for (const auto word : completion_words(preceding, broken, following, after)) add(std::string(word), 14);
         }
     }
     return Json{{"isIncomplete", false}, {"items", items}};

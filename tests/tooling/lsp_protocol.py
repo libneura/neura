@@ -2073,17 +2073,22 @@ class LanguageServerTests(unittest.TestCase):
          {'override': 'override let value = func() -> bool => true;'}),
         ('after static', 'let C = class (\n    export static §\n);\n', True, {'let', 'const'}, {}),
         ('after an else', 'const f = func() {\n    if (true) { } else §\n};\n', True, {'if'}, {}),
-        # A definition written after 'const' is closed; an interface is open
-        # (E0583), so there it is held to parse only.
-        ('initializer', 'const a = §;\n', False, {'derive', 'class', 'record', 'if', 'with'}, {'interface': None}),
+        ('initializer', 'const a = §;\n', False, {'derive', 'class', 'record', 'if', 'with'}, {}),
+        ('open initializer', 'let a = §;\n', False, {'derive', 'class', 'interface', 'if', 'with'}, {}),
+        ('last initializer', 'last a = §;\n', False, {'if', 'with', 'new'}, {}),
         ('module member', 'let M = module:Base (\n    §\n);\n', True, {'let', 'export', 'extension', 'proof', 'override'},
          {}),
-        ('module initializer', 'let M = module (\n    export const a = §;\n);\n', False, {'law', 'derive'},
-         {'interface': None}),
+        ('module initializer', 'let M = module (\n    export const a = §;\n);\n', False, {'law', 'derive'}, {}),
         ('class member', 'let C = class: Shape (\n    §\n);\n', True, {'let', 'export', 'override', 'static'}, {}),
         ('generic class member', 'let C = class<T> (\n    let a = 1;\n    §\n);\n', True, {'let', 'export'},
          {'override': 'export override let to_string = func() -> string => "c";'}),
-        ('class initializer', 'let C = class (\n    export const a = §;\n);\n', False, {'if', 'class'}, {'interface': None}),
+        ('class initializer', 'let C = class (\n    export const a = §;\n);\n', False, {'if', 'class'}, {}),
+        ('class header', 'const H = class (§x: int) (\n);\n', True, {'export', 'let'},
+         {'export': 'export z: int, ', 'let': 'let z: int?, '}),
+        ('class header after export', 'const H = class (export §x: int) (\n);\n', True, {'let'},
+         {'let': 'let '}),
+        ('class body after a header', 'const H = class (x: int) (\n    §\n);\n', True, {'let', 'export', 'const'},
+         {'override': 'export override const to_string = func() -> string => "h";'}),
         ('interface member', 'let I = interface (\n    §\n);\n', True, {'let', 'export', 'static'},
          {'let': 'let z = func() -> int;', 'export': 'export let z = func() -> int;',
           'static': 'static const z = func() -> int;', 'const': 'const z = func() -> int => 1;'}),
@@ -2142,6 +2147,45 @@ class LanguageServerTests(unittest.TestCase):
                  'let Base = module (\n    .Pure\n    export let value = func() -> bool => true;\n\n'
                  '    export let AlwaysTrue = law (\n        claim: { value() == true : bool };\n    );\n);\n')
 
+    # The kinds of definition a declaring word allows in an initializer
+    # outside a function (E0582, E0583): `let` what stays open, `const` what
+    # is closed, `last` none; a function at file level or a static one needs
+    # `const`; a module is no static member (E0501); a law is a module's.
+    DEFINITION_WORDS = {'class', 'interface', 'module', 'enum', 'record', 'singleton', 'derive', 'law', 'func',
+                        'iterator'}
+    DECLARING_PLACES = (
+        ('let a = §;\n', {'class', 'interface', 'module', 'derive'}),
+        ('const a = §;\n', {'class', 'module', 'enum', 'record', 'singleton', 'derive', 'func', 'iterator'}),
+        ('last a = §;\n', set()),
+        ('let M = module (\n    export let a = §;\n);\n',
+         {'class', 'interface', 'module', 'derive', 'law', 'func', 'iterator'}),
+        ('let M = module (\n    export const a = §;\n);\n',
+         {'class', 'module', 'enum', 'record', 'singleton', 'derive', 'law', 'func', 'iterator'}),
+        ('let M = module (\n    export last a = §;\n);\n', {'law'}),
+        ('let C = class (\n    export let a = §;\n);\n', {'class', 'interface', 'module', 'func', 'iterator'}),
+        ('let C = class (\n    export const a = §;\n);\n', {'class', 'module', 'enum', 'record', 'func', 'iterator'}),
+        ('let C = class (\n    export last a = §;\n);\n', set()),
+        ('let C = class (\n    export static let a = §;\n);\n', {'class', 'interface'}),
+        ('let C = class (\n    export static const a = §;\n);\n',
+         {'class', 'enum', 'record', 'singleton', 'func', 'iterator'}),
+        ('const f = func() {\n    last a = §;\n};\n', {'func', 'iterator'}),
+        # A definition takes no type annotation (E0208).
+        ('let C = class (\n    export let size: int = §;\n);\n', {'func', 'iterator'}),
+    )
+
+    def test_completion_after_a_declaring_word_offers_the_kinds_it_allows(self):
+        for index, (text, expected) in enumerate(self.DECLARING_PLACES):
+            with self.subTest(text=text):
+                at = text.index('§')
+                source = text.replace('§', '')
+                path = self.root / f'declaring{index}.nra'
+                self.client.open(path, source)
+                offered = {item['label'] for item in self.client.request(
+                    'textDocument/completion', params(path, source.count('\n', 0, at),
+                                                      at - source.rfind('\n', 0, at) - 1))['items']
+                    if item['kind'] == 14}
+                self.assertEqual(offered & self.DEFINITION_WORDS, expected)
+
     def test_completion_offers_only_words_that_parse_where_they_are_offered(self):
         # Each language word completion offers at a place is accepted there:
         # the program with the word written out has no error that the
@@ -2196,8 +2240,10 @@ class LanguageServerTests(unittest.TestCase):
                     new = {code for code in new if code.startswith('E02')}
                 self.assertFalse(new, f'{word} at {name}:\n{stderr}')
         # Where no word begins anything, none is offered: in parameters, enum
-        # variants, a match body, a with body, after a value and a member dot.
+        # variants, a match body, a with body, after a value and a member dot,
+        # and after the type parameters of a definition.
         for index, text in enumerate(('let f = func(§) { };\n', 'let E = enum (A, §);\n',
+                                      'let C = class<T>§ ( );\n', 'const g = func<T>§(x: T) { };\n',
                                       'let f = func(v: int) -> int {\n    return match (v) {\n        §\n    };\n};\n',
                                       'let P = record (x: int);\nlet q = with (new P(1)) { § };\n',
                                       'let a = 1 §;\n', 'let s = "a";\nlet n = s.§;\n')):

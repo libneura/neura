@@ -1,0 +1,4 @@
+// A generic record that holds itself inside another generic record nests without end (E0808), as a class does.
+const W = record <U> (u: U);
+const R = record <T> (v: T, r: R<W<T>>[list]);
+const same = func(a: R<int>) -> bool => a.equals(a);

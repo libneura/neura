@@ -308,7 +308,7 @@ private:
         if (!type.arguments.empty()) {
             return 1 + depth(type.arguments);
         }
-        if (type.kind == TypeKind::Object || type.kind == TypeKind::Enum) {
+        if (type.kind == TypeKind::Object || type.kind == TypeKind::Enum || type.kind == TypeKind::Record) {
             const auto found = instance_depth_.find(type.symbol);
             return found == instance_depth_.end() ? 0 : found->second;
         }

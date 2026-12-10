@@ -1,0 +1,11 @@
+error[E0808]: generic specialization does not terminate: the type arguments of 'R<record (x: record (x: record (x: record (x: record (x: record (x: record (x: record (x: record (x: record (x: recor...' nest deeper than 32 levels
+ --> $DIR/polymorphic-anonymous.nra:2:29
+  |
+2 | const R = record <T> (v: T, r: R<record (x: T)>[list]);
+  |                             ^^^^^^^^^^^^^^^^^^^^^^^^^ instantiates 'R<record (x: record (x: record (x: record (x: record (x: record (x: record (x: record (x: record (x: record (x: recor...'
+3 | const text = func() -> string => R<int>(1, new).to_string();
+  |                                            --- in this instantiation of 'R<record (x: int32)>'
+  |
+  = note: each instantiation here instantiates a deeper one, so specialization would never finish
+
+For more information about this error, try `neura explain E0808`.

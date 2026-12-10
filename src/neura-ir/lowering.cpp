@@ -1174,8 +1174,7 @@ private:
     void check_record(SymbolId id);
     IrNode record_equality(IrNode left, IrNode right, const Span& span, bool equal);
     void reject_record_identity(const Expr& expr, const IrType& type);
-    std::optional<std::string> record_comparison_problem(const IrType& type, std::set<std::string>& seen);
-    std::vector<IrType> resolved_components(const IrType& type);
+    std::optional<std::string> record_comparison_problem(const IrType& type);
     void resolve_records(const IrType& type, std::set<std::string>& seen);
     bool value_members_supported(const IrType& type);
     IrNode construct_record(const Expr& expr, Context& context, const IrType& type, std::size_t first);

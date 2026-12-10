@@ -629,8 +629,7 @@ void Lowering::retired_record_new(const Expr& expr, const IrType* expected) {
 // text it is the value member `equals`, which compares floats by bit
 // pattern and class references with `equals`.
 IrNode Lowering::record_equality(IrNode left, IrNode right, const Span& span, bool equal) {
-    std::set<std::string> seen;
-    if (const auto problem = record_comparison_problem(left.type, seen))
+    if (const auto problem = record_comparison_problem(left.type))
         throw Diagnostic(span, std::string("operator '") + (equal ? "==" : "!=") + "' is not defined for " +
                                    describe(left.type))
             .with_code("E0413")
@@ -647,35 +646,92 @@ IrNode Lowering::record_equality(IrNode left, IrNode right, const Span& span, bo
     return negated;
 }
 
+// A search of the inline parts of a type, a record's components, a tuple's
+// elements and an enum's payloads at any depth, for the first part that
+// `leaf` reports; `leaf` answers every type but a tuple, a record and an
+// enum, and nothing for a type it does not report. Whether a record or an
+// enum instance has such a part depends on its type arguments only through
+// whether each has one, so the declaration with those answers is the key:
+// a key met again on the way to itself adds nothing, which ends
+// polymorphic recursion, as `R<T>` holding `R<(T, T)>?`, when the answers
+// repeat; the specializer refuses its unbounded instances (E0808). A part
+// found is final; a key that found none is final unless it met a key on
+// the way, which may yet find one.
+class InlineSearch {
+public:
+    using Leaf = std::function<std::optional<std::optional<std::string>>(const IrType&)>;
+
+    InlineSearch(const IrProgram& program, Leaf leaf) : program_(program), leaf_(std::move(leaf)) {}
+
+    std::optional<std::string> find(const IrType& type) { return visit(type).found; }
+
+private:
+    struct Result {
+        std::optional<std::string> found;
+        bool assumed = false;
+    };
+
+    Result parts(const std::vector<IrType>& types) {
+        Result result;
+        for (const auto& part : types) {
+            auto item = visit(part);
+            result.assumed = result.assumed || item.assumed;
+            if (item.found) return {std::move(item.found), result.assumed};
+        }
+        return result;
+    }
+
+    Result visit(const IrType& type) {
+        if (type.kind == TypeKind::Tuple) return parts(type.arguments);
+        if ((type.kind != TypeKind::Record && type.kind != TypeKind::Enum) || type.symbol >= program_.symbols.size()) {
+            auto found = leaf_(type);
+            return {found ? std::move(*found) : std::nullopt, false};
+        }
+        bool assumed = false;
+        auto key = std::to_string(type.symbol) + ":";
+        for (const auto& argument : type.arguments) {
+            const auto answer = visit(argument);
+            assumed = assumed || answer.assumed;
+            key += answer.found ? '1' : '0';
+        }
+        if (const auto done = done_.find(key); done != done_.end()) return {done->second, assumed};
+        if (!on_way_.insert(key).second) return {std::nullopt, true};
+        Result result;
+        if (type.kind == TypeKind::Record) {
+            result = parts(record_component_types(program_, type));
+        } else {
+            const auto& generics = program_.symbols[type.symbol].generics;
+            std::vector<IrType> payloads;
+            for (const auto& item : program_.symbols)
+                if (item.kind == SymbolKind::Variant && item.owner == type.symbol)
+                    for (const auto& payload : item.payload_types)
+                        payloads.push_back(substitute_type(payload, generics, type.arguments));
+            result = parts(payloads);
+        }
+        on_way_.erase(key);
+        if (result.found || !result.assumed) done_.emplace(key, result.found);
+        result.assumed = result.assumed || assumed;
+        return result;
+    }
+
+    const IrProgram& program_;
+    Leaf leaf_;
+    std::set<std::string> on_way_;
+    std::map<std::string, std::optional<std::string>> done_;
+};
+
 // Whether `==` and `.equals()` can differ on values of `type`: a float
 // (IEEE 754 against bit patterns) or a class or interface reference
 // (identity against `equals`) at any depth of its inline parts, a record's
 // components, a tuple's elements, an optional's payload and an enum's
 // payloads.
-static bool equality_differs(const IrProgram& program, const IrType& type, std::set<std::string>& seen) {
-    if (type.kind == TypeKind::Float) return true;
-    if (type.kind == TypeKind::Object) return !is_primitive_reference(type);
-    if (type.kind == TypeKind::Tuple) {
-        for (const auto& part : type.arguments)
-            if (equality_differs(program, part, seen)) return true;
-        return false;
-    }
-    if (type.kind == TypeKind::Record) {
-        if (!seen.insert(type_identity(type)).second) return false;
-        for (const auto& part : record_component_types(program, type))
-            if (equality_differs(program, part, seen)) return true;
-        return false;
-    }
-    if (type.kind == TypeKind::Enum && type.symbol < program.symbols.size()) {
-        if (!seen.insert(type_identity(type)).second) return false;
-        const auto& generics = program.symbols[type.symbol].generics;
-        for (const auto& item : program.symbols) {
-            if (item.kind != SymbolKind::Variant || item.owner != type.symbol) continue;
-            for (const auto& payload : item.payload_types)
-                if (equality_differs(program, substitute_type(payload, generics, type.arguments), seen)) return true;
-        }
-    }
-    return false;
+static bool equality_differs(const IrProgram& program, const IrType& type) {
+    InlineSearch search(program, [](const IrType& part) -> std::optional<std::optional<std::string>> {
+        if (part.kind == TypeKind::Float || (part.kind == TypeKind::Object && !is_primitive_reference(part)))
+            return std::optional<std::string>("differs");
+        return std::nullopt;
+    });
+    return search.find(type).has_value();
 }
 
 // `===` or `!==` with a record operand, or an optional of one (E0597): a
@@ -694,8 +750,7 @@ void Lowering::reject_record_identity(const Expr& expr, const IrType& type) {
                      .label(describe(type) + " is a value and has no identity");
     std::set<std::string> seen;
     resolve_records(value, seen);
-    seen.clear();
-    if (equality_differs(program_, value, seen)) {
+    if (equality_differs(program_, value)) {
         error.note("'==' compares a float component by IEEE 754 and a class component by identity; "
                    "'.equals()' compares a float by its bits and a class component with its 'equals'")
             .help(std::string("compare with '") + (negated ? "!" : "") + "a.equals(b)' to keep this comparison, or "
@@ -711,41 +766,25 @@ void Lowering::reject_record_identity(const Expr& expr, const IrType& type) {
 // depth of records, tuples, optionals and payload enums, whose type `==`
 // does not compare (a list, an array, `any`, a function value, or a type
 // parameter, whose argument is not known here).
-std::optional<std::string> Lowering::record_comparison_problem(const IrType& type, std::set<std::string>& seen) {
-    const auto parts = [&](const std::vector<IrType>& types) -> std::optional<std::string> {
-        for (const auto& part : types)
-            if (auto problem = record_comparison_problem(part, seen)) return problem;
-        return std::nullopt;
-    };
-    switch (type.kind) {
-    case TypeKind::Integer:
-    case TypeKind::Float:
-    case TypeKind::Bool:
-    case TypeKind::String:
-        return std::nullopt;
-    case TypeKind::Object:
-        if (class_reference(type)) return std::nullopt;
-        break;
-    case TypeKind::Tuple:
-        return parts(type.arguments);
-    case TypeKind::Record:
-        if (!seen.insert(type_identity(type)).second) return std::nullopt;
-        return parts(resolved_components(type));
-    case TypeKind::Enum: {
-        if (type.symbol >= program_.symbols.size() || !seen.insert(type_identity(type)).second) return std::nullopt;
-        const auto& generics = symbol(type.symbol).generics;
-        for (const auto& item : program_.symbols) {
-            if (item.kind != SymbolKind::Variant || item.owner != type.symbol) continue;
-            for (const auto& payload : item.payload_types)
-                if (auto problem = record_comparison_problem(substitute_type(payload, generics, type.arguments), seen))
-                    return problem;
+std::optional<std::string> Lowering::record_comparison_problem(const IrType& type) {
+    std::set<std::string> seen;
+    resolve_records(type, seen);
+    InlineSearch search(program_, [&](const IrType& part) -> std::optional<std::optional<std::string>> {
+        switch (part.kind) {
+        case TypeKind::Integer:
+        case TypeKind::Float:
+        case TypeKind::Bool:
+        case TypeKind::String:
+            return std::nullopt;
+        case TypeKind::Object:
+            if (class_reference(part)) return std::nullopt;
+            break;
+        default:
+            break;
         }
-        return std::nullopt;
-    }
-    default:
-        break;
-    }
-    return "'==' does not compare a component of type " + describe(type);
+        return std::optional<std::string>("'==' does not compare a component of type " + describe(part));
+    });
+    return search.find(type);
 }
 
 // The record type that `R<A>(...)` constructs: the record with the call's
@@ -782,26 +821,22 @@ IrType Lowering::written_record_type(const Expr& expr, Context& context, IrType 
         .help("write them after the name, as in '" + record.name + "<int>(...)'");
 }
 
-// The component types of record `type`, each component resolved first: a
-// record from another module may not have been lowered yet.
-std::vector<IrType> Lowering::resolved_components(const IrType& type) {
-    for (const auto field : record_fields(program_, type.symbol)) resolve(field);
-    return record_component_types(program_, type);
-}
-
-// Resolves the components of every record reached inline from `type`.
+// Resolves the components of every record reached inline from `type`. A
+// declaration is resolved once, whatever its type arguments: its
+// components as declared, and the records its arguments reach.
 void Lowering::resolve_records(const IrType& type, std::set<std::string>& seen) {
-    if (type.kind == TypeKind::Record && seen.insert(type_identity(type)).second)
-        for (const auto& component : resolved_components(type)) resolve_records(component, seen);
     for (const auto& argument : type.arguments) resolve_records(argument, seen);
-    if (type.kind == TypeKind::Enum && type.symbol < program_.symbols.size() &&
-        seen.insert(type_identity(type)).second) {
-        const auto& generics = symbol(type.symbol).generics;
+    if (type.symbol >= program_.symbols.size() || !seen.insert(std::to_string(type.symbol)).second) return;
+    if (type.kind == TypeKind::Record) {
+        for (const auto field : record_fields(program_, type.symbol)) {
+            resolve(field);
+            resolve_records(symbol(field).type, seen);
+        }
+    }
+    if (type.kind == TypeKind::Enum)
         for (const auto& item : program_.symbols)
             if (item.kind == SymbolKind::Variant && item.owner == type.symbol)
-                for (const auto& payload : item.payload_types)
-                    resolve_records(substitute_type(payload, generics, type.arguments), seen);
-    }
+                for (const auto& payload : item.payload_types) resolve_records(payload, seen);
 }
 
 // supports_value_members, with the components of every record it reaches

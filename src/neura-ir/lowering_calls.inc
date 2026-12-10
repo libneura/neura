@@ -1528,6 +1528,11 @@ IrNode Lowering::interpolation(const Expr& expr, Context& context) {
         }
         if (input.type.kind == TypeKind::Any)
             throw any_operation(hole.span, "formatting").note("an any is not formatted; match it first");
+        if (const auto* payload = optional_payload(input.type); payload && payload->kind == TypeKind::Any)
+            throw Diagnostic(hole.span, "operation is not defined for any").with_code("E0493")
+                .label("formatting is not defined for any?")
+                .note("an any? is not formatted; match it first")
+                .help("match the value first, with 'match.is'");
         types.push_back(input.type);
         // A hole of a class or interface reference, `C` or `C?`, is turned
         // into text after every hole is evaluated, as the formatter's Object

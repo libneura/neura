@@ -1,0 +1,19 @@
+// A header's constructor stores the components and then runs the body's
+// field initializers in order: a method that an initializer calls runs on
+// the partly built instance, and reading a field not stored yet traps.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Gauge = class (export low: int) (
+    export let first: int = describe();
+    export let second: int = low + 1;
+    export let describe = func -> int => low + second;
+);
+
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        console.print_line("before");
+        console.print_line(new Gauge(2).first.to_string());
+        return program.ExitCode.Ok;
+    };
+);

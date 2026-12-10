@@ -18,7 +18,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **Blake3** · [`export let Blake3 = class implements ExtendableOutput<Blake3>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/hash/blake3.nra#L161)
-  A running BLAKE3 hash in one of its three modes. `finish` returns 32 bytes; `squeeze` and `read` continue the output stream. Tagged `.Final`. Since 0.3.0.
+  A running BLAKE3 hash in one of its three modes. `finish` returns 32 bytes; `squeeze` and `read` continue the output stream. Since 0.3.0.
 - **Blake3.Blake3** · [`export let init = func`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/hash/blake3.nra#L176)
   The plain hash; with a 32-byte key, the keyed hash (any other key length traps).
 - **Blake3.Blake3** · [`export static let create = func() -> Blake3`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/hash/blake3.nra#L195)

@@ -21,7 +21,7 @@ The following public declarations are taken from the module source; each links t
 - **DohTransport** · [`export const MediaType = "application/dns-message"`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/doh-transport.nra#L28)
   The media type of DNS messages over HTTP (RFC 8484 section 6).
 - **DohTransport** · [`export let DohTransport = class implements transports.DnsTransport`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/doh-transport.nra#L33)
-  A DoH transport: an HTTP client, the endpoint URL (for example "https://dns.example/dns-query"), and the method. Tagged `.Final`, `.NotThreadSafe`.
+  A DoH transport: an HTTP client, the endpoint URL (for example "https://dns.example/dns-query"), and the method. Tagged `.NotThreadSafe`.
 - **DohTransport.DohTransport** · [`export last url: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/doh-transport.nra#L37)
   The endpoint URL without the `dns` parameter.
 - **DohTransport.DohTransport** · [`export last use_get: bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/doh-transport.nra#L39)

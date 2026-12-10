@@ -83,6 +83,7 @@ Errors about declarations, scopes, and name resolution.
 | [E0231](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0231.md) | pattern form that is not supported |
 | [E0232](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0232.md) | postfix ? that needs parentheses |
 | [E0233](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0233.md) | malformed optional access |
+| [E0234](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0234.md) | retired tag .Final |
 | [E0260](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0260.md) | character literal that is not one byte |
 | [E0261](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0261.md) | malformed character literal |
 | [E0262](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0262.md) | ..= statement whose destination is not a string |
@@ -118,6 +119,7 @@ Errors about declarations, scopes, and name resolution.
 | [E0292](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0292.md) | retired comparison chain |
 | [E0293](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0293.md) | '&' not bound as a reference |
 | [E0294](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0294.md) | retired modifier tag |
+| [E0296](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0296.md) | retired constructor shorthand |
 | [E0301](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0301.md) | duplicate local binding |
 | [E0302](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0302.md) | duplicate declaration |
 | [E0303](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0303.md) | duplicate parameter or field name |
@@ -232,7 +234,7 @@ Errors about inheritance, interfaces, construction, destruction, field accessors
 | [E0494](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0494.md) | optional access on a receiver that is never absent |
 | [E0495](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0495.md) | invalid operands of ?? |
 | [E0496](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0496.md) | ? on a value that is not a Result or an optional |
-| [E0497](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0497.md) | ? outside a function that returns a Result |
+| [E0497](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0497.md) | ? outside a function that returns a Result or an optional |
 | [E0498](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0498.md) | any at a boundary that would box it |
 | [E0501](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0501.md) | invalid static member |
 | [E0502](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0502.md) | invalid override |
@@ -297,6 +299,8 @@ Errors about inheritance, interfaces, construction, destruction, field accessors
 | [E0595](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0595.md) | static field without an initializer |
 | [E0580](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0580.md) | type is not deeply immutable |
 | [E0581](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0581.md) | frozen storage is exposed or changed |
+| [E0582](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0582.md) | let on a declaration that is closed |
+| [E0583](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0583.md) | const on an interface |
 
 ## E06xx: Concurrency
 
@@ -375,8 +379,8 @@ Errors about `#` tags before declarations ([Tags](Tags)).
 | [E0909](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0909.md) | tags without a declaration |
 | [E0910](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0910.md) | malformed tag |
 | [E0911](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0911.md) | use of an internal declaration outside its library |
-| [E0912](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0912.md) | extension of a final class |
-| [E0913](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0913.md) | override of a final method |
+| [E0912](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0912.md) | extension of a const class |
+| [E0913](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0913.md) | override of a const method |
 | [E0914](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0914.md) | extension of a sealed type outside its module |
 | [E0915](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0915.md) | unknown warning in a tag |
 | [E0916](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0916.md) | result tag on a function without a result |

@@ -1,0 +1,8 @@
+// A header's constructor runs the body's field initializers after it
+// stores the components, in declaration order: an initializer reads the
+// components and the fields declared before it, and reading a field
+// declared after it is E0306.
+let Span = class (export low: int) (
+    export let width: int = high - low;
+    export let high: int = low + 10;
+);

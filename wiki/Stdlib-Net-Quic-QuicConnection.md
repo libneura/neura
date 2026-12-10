@@ -21,7 +21,7 @@ The following public declarations are taken from the module source; each links t
 - **QuicConnection** · [`export const StackStreamLimit: int64 = 100`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/quic-connection.nra#L47)
   The stream limit the pinned stack advertises; any other configured limit is unsupported. Since 0.3.1.
 - **QuicConnection** · [`export let QuicConnection = class implements MultiplexedTransport<int64, uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/quic-connection.nra#L52)
-  One QUIC connection. Made by `connect` of this module and `QuicEndpoint.accept`; its constructor is internal. Tagged `.Final`, `.Immutable`.
+  One QUIC connection. Made by `connect` of this module and `QuicEndpoint.accept`; its constructor is internal. Tagged `.Immutable`.
 - **QuicConnection.QuicConnection** · [`export last client: bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/quic-connection.nra#L58)
   True on the client side.
 - **QuicConnection.QuicConnection** · [`export last alpn: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/quic-connection.nra#L60)

@@ -49,7 +49,7 @@ The following public declarations are taken from the module source; each links t
 - **CloseStatus** · [`export let is_valid_on_wire = func(code: int) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/close-status.nra#L52)
   Whether an endpoint may put the code in a close frame, and accept it from one (RFC 6455 section 7.4). Tagged `.NoDiscard`, `.Pure`.
 - **CloseStatus** · [`export let CloseReason = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/close-status.nra#L62)
-  The status and reason of a close frame. Status 1005 stands for a frame without a body. Tagged `.Final`, `.Immutable`.
+  The status and reason of a close frame. Status 1005 stands for a frame without a body. Tagged `.Immutable`.
 - **CloseStatus.CloseReason** · [`export last code: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/close-status.nra#L64)
   The status code, or 1005 when the frame had no body.
 - **CloseStatus.CloseReason** · [`export last reason: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/close-status.nra#L66)
@@ -63,7 +63,7 @@ The following public declarations are taken from the module source; each links t
 - **CloseStatus.CloseReason** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/close-status.nra#L87)
   `code reason`, or the code alone.
 - **CloseStatus** · [`export let ProtocolFailure = class:errors.ErrorDetail`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/close-status.nra#L93)
-  The error detail of a WebSocket failure: the status the connection closes with and a message. Tagged `.Final`.
+  The error detail of a WebSocket failure: the status the connection closes with and a message.
 - **CloseStatus.ProtocolFailure** · [`export last status: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/close-status.nra#L95)
   The close status this failure maps to, such as 1002 or 1009.
 - **CloseStatus.ProtocolFailure** · [`export let init = func(code_value: int, message_value: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/close-status.nra#L100)

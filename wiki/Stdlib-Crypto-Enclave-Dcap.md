@@ -12,7 +12,7 @@ The following public declarations are taken from the module source; each links t
 - **Dcap** · [`export let Platform = enum (Sgx, Tdx)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/dcap.nra#L44)
   The two supported DCAP quote formats. Since 0.3.0.
 - **Dcap** · [`export let Quote = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/dcap.nra#L57)
-  The decoded quote and its embedded evidence. Use the verification entry points to establish trust. Tagged `.Final`. Since 0.3.0.
+  The decoded quote and its embedded evidence. Use the verification entry points to establish trust. Since 0.3.0.
 - **Dcap.Quote** · [`export last platform: Platform`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/dcap.nra#L61)
   The trusted execution environment named by the header. Since 0.3.0.
 - **Dcap.Quote** · [`export last certification_type: int`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/dcap.nra#L65)

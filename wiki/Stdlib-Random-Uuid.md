@@ -18,7 +18,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **Uuid** · [`export let Uuid = class implements Comparable<Uuid>`](https://github.com/libneura/neura/blob/main/stdlib/std/random/uuid.nra#L15)
-  An immutable 128-bit identifier ordered by its unsigned big-endian bytes. Tagged `.Final`, `.NoDiscard`, `.Immutable`, `.ThreadSafe`.
+  An immutable 128-bit identifier ordered by its unsigned big-endian bytes. Tagged `.NoDiscard`, `.Immutable`, `.ThreadSafe`.
 - **Uuid.Uuid** · [`export let init = func(high_bits: uint64, low_bits: uint64)`](https://github.com/libneura/neura/blob/main/stdlib/std/random/uuid.nra#L22)
   Constructs an identifier from its big-endian halves.
 - **Uuid.Uuid** · [`export let to_bytes = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/random/uuid.nra#L29)

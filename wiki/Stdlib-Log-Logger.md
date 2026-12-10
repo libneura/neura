@@ -20,7 +20,7 @@ The following public declarations are taken from the module source; each links t
 - **Logger** · [`export let LogLevel = enum (Trace, Debug, Info, Warn, Error, Off)`](https://github.com/libneura/neura/blob/main/stdlib/std/log/logger.nra#L12)
   In order; levels compare by ordinal. Off disables a logger and is never a record's level.
 - **Logger** · [`export let Logger = class`](https://github.com/libneura/neura/blob/main/stdlib/std/log/logger.nra#L16)
-  A named logger with its own threshold, sink, and optional clock. Tagged `.Final`, `.NotThreadSafe`.
+  A named logger with its own threshold, sink, and optional clock. Tagged `.NotThreadSafe`.
 - **Logger.Logger** · [`export let level: LogLevel`](https://github.com/libneura/neura/blob/main/stdlib/std/log/logger.nra#L27)
   The minimum level enabled for this logger. Assigning it changes the level of future records; Off disables the logger. Since 0.2.0.
 - **Logger.Logger** · [`export let init = func(name: string, target: func(string) -> void, level: LogLevel, time_source: Clock = nil)`](https://github.com/libneura/neura/blob/main/stdlib/std/log/logger.nra#L30)

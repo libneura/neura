@@ -21,7 +21,7 @@ The following public declarations are taken from the module source; each links t
 - **Heartbeat** · [`export let HeartbeatAction = enum (Wait, SendPing, PeerDead)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/heartbeat.nra#L15)
   What the connection should do now.
 - **Heartbeat** · [`export let Heartbeat = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/heartbeat.nra#L19)
-  The supervision state of one connection. Tagged `.Final`, `.NotThreadSafe`.
+  The supervision state of one connection. Tagged `.NotThreadSafe`.
 - **Heartbeat.Heartbeat** · [`export last interval: Duration`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/heartbeat.nra#L21)
   The idle time after which a ping is sent.
 - **Heartbeat.Heartbeat** · [`export last timeout: Duration`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/heartbeat.nra#L23)

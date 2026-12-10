@@ -20,7 +20,7 @@ The following public declarations are taken from the module source; each links t
 - **Extensions** · [`export const EncipherOnly: int = 7`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/extensions.nra#L29)
 - **Extensions** · [`export const DecipherOnly: int = 8`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/extensions.nra#L30)
 - **Extensions** · [`export let Extension = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/extensions.nra#L34)
-  One extension as encoded: its OID, criticality and the contents of extnValue. Tagged `.Final`. Since 0.3.0.
+  One extension as encoded: its OID, criticality and the contents of extnValue. Since 0.3.0.
 - **Extensions.Extension** · [`export last oid: Oid`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/extensions.nra#L35)
 - **Extensions.Extension** · [`export last critical: bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/extensions.nra#L36)
 - **Extensions.Extension** · [`export last value: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/extensions.nra#L38)
@@ -33,7 +33,7 @@ The following public declarations are taken from the module source; each links t
 - **Extensions.Extension** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/extensions.nra#L67)
   "Extension(<oid>[, critical], <n> bytes)".
 - **Extensions** · [`export let BasicConstraints = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/extensions.nra#L75)
-  basicConstraints: cA and pathLenConstraint (-1 when absent). Tagged `.Final`. Since 0.3.0.
+  basicConstraints: cA and pathLenConstraint (-1 when absent). Since 0.3.0.
 - **Extensions.BasicConstraints** · [`export last ca: bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/extensions.nra#L76)
 - **Extensions.BasicConstraints** · [`export last path_length: int`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/extensions.nra#L77)
 - **Extensions.BasicConstraints** · [`export last der_bytes: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/extensions.nra#L78)
@@ -42,7 +42,7 @@ The following public declarations are taken from the module source; each links t
 - **Extensions.BasicConstraints** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/extensions.nra#L89)
 - **Extensions.BasicConstraints** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/extensions.nra#L90)
 - **Extensions** · [`export let KeyUsage = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/extensions.nra#L95)
-  keyUsage: a named bit list; `has(KeyCertSign)` and so on. Tagged `.Final`. Since 0.3.0.
+  keyUsage: a named bit list; `has(KeyCertSign)` and so on. Since 0.3.0.
 - **Extensions.KeyUsage** · [`export last bits: BitString`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/extensions.nra#L96)
 - **Extensions.KeyUsage** · [`export last der_bytes: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/extensions.nra#L97)
 - **Extensions.KeyUsage** · [`export let init = func(value: BitString, encoded: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/extensions.nra#L99)
@@ -52,7 +52,7 @@ The following public declarations are taken from the module source; each links t
 - **Extensions.KeyUsage** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/extensions.nra#L110)
 - **Extensions.KeyUsage** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/extensions.nra#L111)
 - **Extensions** · [`export let ExtendedKeyUsage = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/extensions.nra#L126)
-  extKeyUsage: the key purpose OIDs. Tagged `.Final`. Since 0.3.0.
+  extKeyUsage: the key purpose OIDs. Since 0.3.0.
 - **Extensions.ExtendedKeyUsage** · [`export last purposes: Oid[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/extensions.nra#L127)
 - **Extensions.ExtendedKeyUsage** · [`export last der_bytes: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/extensions.nra#L128)
 - **Extensions.ExtendedKeyUsage** · [`export let init = func(values: Oid[list], encoded: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/extensions.nra#L130)
@@ -62,14 +62,14 @@ The following public declarations are taken from the module source; each links t
 - **Extensions.ExtendedKeyUsage** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/extensions.nra#L148)
 - **Extensions.ExtendedKeyUsage** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/extensions.nra#L149)
 - **Extensions** · [`export let GeneralSubtree = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/extensions.nra#L155)
-  A GeneralSubtree of nameConstraints: the base name (minimum 0, maximum absent, as RFC 5280 requires). Tagged `.Final`. Since 0.3.0.
+  A GeneralSubtree of nameConstraints: the base name (minimum 0, maximum absent, as RFC 5280 requires). Since 0.3.0.
 - **Extensions.GeneralSubtree** · [`export last base: GeneralName`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/extensions.nra#L156)
 - **Extensions.GeneralSubtree** · [`export let init = func(name: GeneralName)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/extensions.nra#L158)
 - **Extensions.GeneralSubtree** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/extensions.nra#L162)
 - **Extensions.GeneralSubtree** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/extensions.nra#L165)
 - **Extensions.GeneralSubtree** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/extensions.nra#L166)
 - **Extensions** · [`export let NameConstraints = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/extensions.nra#L172)
-  nameConstraints: permitted and excluded subtrees. `has_permitted` and `has_excluded` say whether each field was present. Tagged `.Final`. Since 0.3.0.
+  nameConstraints: permitted and excluded subtrees. `has_permitted` and `has_excluded` say whether each field was present. Since 0.3.0.
 - **Extensions.NameConstraints** · [`export last permitted: GeneralSubtree[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/extensions.nra#L173)
 - **Extensions.NameConstraints** · [`export last excluded: GeneralSubtree[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/extensions.nra#L174)
 - **Extensions.NameConstraints** · [`export last has_permitted: bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/extensions.nra#L175)
@@ -80,7 +80,7 @@ The following public declarations are taken from the module source; each links t
 - **Extensions.NameConstraints** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/extensions.nra#L191)
 - **Extensions.NameConstraints** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/extensions.nra#L192)
 - **Extensions** · [`export let AuthorityKeyIdentifier = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/extensions.nra#L199)
-  authorityKeyIdentifier: keyIdentifier, authorityCertIssuer and authorityCertSerialNumber, each possibly empty. Tagged `.Final`. Since 0.3.0.
+  authorityKeyIdentifier: keyIdentifier, authorityCertIssuer and authorityCertSerialNumber, each possibly empty. Since 0.3.0.
 - **Extensions.AuthorityKeyIdentifier** · [`export last key_identifier: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/extensions.nra#L200)
 - **Extensions.AuthorityKeyIdentifier** · [`export last has_key_identifier: bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/extensions.nra#L201)
 - **Extensions.AuthorityKeyIdentifier** · [`export last issuer: GeneralName[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/extensions.nra#L202)
@@ -91,7 +91,7 @@ The following public declarations are taken from the module source; each links t
 - **Extensions.AuthorityKeyIdentifier** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/extensions.nra#L218)
 - **Extensions.AuthorityKeyIdentifier** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/extensions.nra#L219)
 - **Extensions** · [`export let PolicyQualifier = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/extensions.nra#L225)
-  A policy qualifier: CPS pointer (`text` is the URI), user notice (`text` is the explicit text, if any), or another qualifier kept raw. Tagged `.Final`. Since 0.3.0.
+  A policy qualifier: CPS pointer (`text` is the URI), user notice (`text` is the explicit text, if any), or another qualifier kept raw. Since 0.3.0.
 - **Extensions.PolicyQualifier** · [`export last id: Oid`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/extensions.nra#L226)
 - **Extensions.PolicyQualifier** · [`export last text: string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/extensions.nra#L227)
 - **Extensions.PolicyQualifier** · [`export last der_bytes: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/extensions.nra#L228)
@@ -100,7 +100,7 @@ The following public declarations are taken from the module source; each links t
 - **Extensions.PolicyQualifier** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/extensions.nra#L239)
 - **Extensions.PolicyQualifier** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/extensions.nra#L240)
 - **Extensions** · [`export let PolicyInformation = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/extensions.nra#L245)
-  One PolicyInformation of certificatePolicies. Tagged `.Final`. Since 0.3.0.
+  One PolicyInformation of certificatePolicies. Since 0.3.0.
 - **Extensions.PolicyInformation** · [`export last policy: Oid`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/extensions.nra#L246)
 - **Extensions.PolicyInformation** · [`export last qualifiers: PolicyQualifier[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/extensions.nra#L247)
 - **Extensions.PolicyInformation** · [`export last der_bytes: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/extensions.nra#L248)
@@ -109,7 +109,7 @@ The following public declarations are taken from the module source; each links t
 - **Extensions.PolicyInformation** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/extensions.nra#L259)
 - **Extensions.PolicyInformation** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/extensions.nra#L260)
 - **Extensions** · [`export let PolicyMapping = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/extensions.nra#L265)
-  One pair of policyMappings. Tagged `.Final`. Since 0.3.0.
+  One pair of policyMappings. Since 0.3.0.
 - **Extensions.PolicyMapping** · [`export last issuer_domain: Oid`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/extensions.nra#L266)
 - **Extensions.PolicyMapping** · [`export last subject_domain: Oid`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/extensions.nra#L267)
 - **Extensions.PolicyMapping** · [`export let init = func(issuer_policy: Oid, subject_policy: Oid)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/extensions.nra#L269)
@@ -117,7 +117,7 @@ The following public declarations are taken from the module source; each links t
 - **Extensions.PolicyMapping** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/extensions.nra#L278)
 - **Extensions.PolicyMapping** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/extensions.nra#L281)
 - **Extensions** · [`export let PolicyConstraints = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/extensions.nra#L286)
-  policyConstraints: requireExplicitPolicy and inhibitPolicyMapping skip counts (-1 when absent). Tagged `.Final`. Since 0.3.0.
+  policyConstraints: requireExplicitPolicy and inhibitPolicyMapping skip counts (-1 when absent). Since 0.3.0.
 - **Extensions.PolicyConstraints** · [`export last require_explicit_policy: int`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/extensions.nra#L287)
 - **Extensions.PolicyConstraints** · [`export last inhibit_policy_mapping: int`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/extensions.nra#L288)
 - **Extensions.PolicyConstraints** · [`export last der_bytes: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/extensions.nra#L289)
@@ -126,7 +126,7 @@ The following public declarations are taken from the module source; each links t
 - **Extensions.PolicyConstraints** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/extensions.nra#L300)
 - **Extensions.PolicyConstraints** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/extensions.nra#L301)
 - **Extensions** · [`export let DistributionPoint = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/extensions.nra#L308)
-  One DistributionPoint of cRLDistributionPoints. `full_name` holds the fullName alternative (or is empty); `relative_name` keeps nameRelativeToCRLIssuer's DER; `reasons` is empty when absent. Tagged `.Final`. Since 0.3.0.
+  One DistributionPoint of cRLDistributionPoints. `full_name` holds the fullName alternative (or is empty); `relative_name` keeps nameRelativeToCRLIssuer's DER; `reasons` is empty when absent. Since 0.3.0.
 - **Extensions.DistributionPoint** · [`export last full_name: GeneralName[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/extensions.nra#L309)
 - **Extensions.DistributionPoint** · [`export last relative_name: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/extensions.nra#L310)
 - **Extensions.DistributionPoint** · [`export last reasons: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/extensions.nra#L311)
@@ -137,7 +137,7 @@ The following public declarations are taken from the module source; each links t
 - **Extensions.DistributionPoint** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/extensions.nra#L327)
 - **Extensions.DistributionPoint** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/extensions.nra#L328)
 - **Extensions** · [`export let AccessDescription = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/extensions.nra#L333)
-  One AccessDescription of authorityInfoAccess or subjectInfoAccess. Tagged `.Final`. Since 0.3.0.
+  One AccessDescription of authorityInfoAccess or subjectInfoAccess. Since 0.3.0.
 - **Extensions.AccessDescription** · [`export last method: Oid`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/extensions.nra#L334)
 - **Extensions.AccessDescription** · [`export last location: GeneralName`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/extensions.nra#L335)
 - **Extensions.AccessDescription** · [`export let init = func(access_method: Oid, where: GeneralName)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/extensions.nra#L337)

@@ -20,7 +20,7 @@ The following public declarations are taken from the module source; each links t
 - **BigDecimal** · [`export let RoundingMode = enum (Up, Down, Ceiling, Floor, HalfUp, HalfDown, HalfEven)`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-decimal.nra#L24)
   Java's rounding modes: Up and Down round away from and toward zero, Ceiling and Floor toward positive and negative infinity, and the Half modes round to the nearest neighbour with ties away from zero, toward zero, or to the even neighbour.
 - **BigDecimal** · [`export let BigDecimal = class implements Comparable<BigDecimal>`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-decimal.nra#L28)
-  An immutable decimal represented by an unscaled integer times ten raised to the negative scale. Tagged `.Final`, `.NoDiscard`.
+  An immutable decimal represented by an unscaled integer times ten raised to the negative scale. Tagged `.NoDiscard`.
 - **BigDecimal.BigDecimal** · [`export last unscaled: BigInteger`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-decimal.nra#L30)
   The integer coefficient, the unscaled value.
 - **BigDecimal.BigDecimal** · [`export last scale: int`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-decimal.nra#L32)

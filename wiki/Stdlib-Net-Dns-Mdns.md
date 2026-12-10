@@ -47,7 +47,7 @@ The following public declarations are taken from the module source; each links t
 - **Mdns** · [`export let response = func(answers: messages.ResourceRecord[list]) -> messages.Message`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/mdns.nra#L104)
   A multicast response carrying `answers`: ID 0, QR and AA set, no questions (section 18). Tagged `.NoDiscard`.
 - **Mdns** · [`export let MdnsQuerier = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/mdns.nra#L119)
-  A querier on the local link. Tagged `.Final`, `.NotThreadSafe`.
+  A querier on the local link. Tagged `.NotThreadSafe`.
 - **Mdns.MdnsQuerier** · [`export last window: durations.Duration`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/mdns.nra#L121)
   How long to collect responses: positive and at most five seconds.
 - **Mdns.MdnsQuerier** · [`export let init = func(wait: durations.Duration)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/mdns.nra#L124)

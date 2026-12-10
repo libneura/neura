@@ -18,7 +18,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **Random** · [`export let Random = class implements RandomSource`](https://github.com/libneura/neura/blob/main/stdlib/std/random/random.nra#L23)
-  A deterministic xoshiro256** generator with an optional cached normal sample. Tagged `.Final`, `.NotThreadSafe`.
+  A deterministic xoshiro256** generator with an optional cached normal sample. Tagged `.NotThreadSafe`.
 - **Random.Random** · [`export let init = func(seal: Seal, a: uint64, b: uint64, c: uint64, d: uint64)`](https://github.com/libneura/neura/blob/main/stdlib/std/random/random.nra#L38)
   Initializes the four state words supplied by the seeding factory.
 - **Random.Random** · [`export let next_uint64 = func -> uint64`](https://github.com/libneura/neura/blob/main/stdlib/std/random/random.nra#L46)

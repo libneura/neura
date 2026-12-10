@@ -16,7 +16,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **FunctionDescriptor** · [`export let FunctionDescriptor = class`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/function-descriptor.nra#L11)
-  A result layout, or none for void, and the argument layouts in order. Tagged `.Final`.
+  A result layout, or none for void, and the argument layouts in order.
 - **FunctionDescriptor.FunctionDescriptor** · [`export let init = func(result_layout: Optional<MemoryLayout>, argument_layouts: MemoryLayout[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/function-descriptor.nra#L18)
   Use of or of_void.
 - **FunctionDescriptor.FunctionDescriptor** · [`export let return_layout = func -> Optional<MemoryLayout>`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/function-descriptor.nra#L28)

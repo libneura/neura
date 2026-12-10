@@ -19,7 +19,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **Headers** · [`export let Headers = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/headers.nra#L18)
-  Header fields in insertion order, looked up without regard to ASCII case. Tagged `.Final`, `.NotThreadSafe`.
+  Header fields in insertion order, looked up without regard to ASCII case. Tagged `.NotThreadSafe`.
 - **Headers.Headers** · [`export let init = func`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/headers.nra#L27)
   An empty map.
 - **Headers.Headers** · [`export let add = func(name: string, value: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/headers.nra#L31)

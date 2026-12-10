@@ -10,7 +10,7 @@ Import `Std.Crypto.Pki.PrivateKeyInfo` to use this module. The [package specific
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **PrivateKeyInfo** · [`export let PrivateKeyInfo = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/private-key-info.nra#L33)
-  A OneAsymmetricKey: version 0 (v1) or 1 (v2, which may carry the public key). Tagged `.Final`. Since 0.3.0.
+  A OneAsymmetricKey: version 0 (v1) or 1 (v2, which may carry the public key). Since 0.3.0.
 - **PrivateKeyInfo.PrivateKeyInfo** · [`export last version: int`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/private-key-info.nra#L35)
   0 for v1 (PrivateKeyInfo), 1 for v2.
 - **PrivateKeyInfo.PrivateKeyInfo** · [`export last algorithm: AlgorithmIdentifier`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/private-key-info.nra#L36)
@@ -28,7 +28,7 @@ The following public declarations are taken from the module source; each links t
 - **PrivateKeyInfo.PrivateKeyInfo** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/private-key-info.nra#L77)
   A fixed placeholder for the private key.
 - **PrivateKeyInfo** · [`export let EncryptedPrivateKeyInfo = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/private-key-info.nra#L82)
-  An EncryptedPrivateKeyInfo with PBES2 parameters read out. Not secret: compared by DER. Tagged `.Final`. Since 0.3.0.
+  An EncryptedPrivateKeyInfo with PBES2 parameters read out. Not secret: compared by DER. Since 0.3.0.
 - **PrivateKeyInfo.EncryptedPrivateKeyInfo** · [`export last der_bytes: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/private-key-info.nra#L83)
 - **PrivateKeyInfo.EncryptedPrivateKeyInfo** · [`export last salt: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/private-key-info.nra#L84)
 - **PrivateKeyInfo.EncryptedPrivateKeyInfo** · [`export last iterations: int`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/private-key-info.nra#L85)

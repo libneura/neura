@@ -19,7 +19,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **PowerOfTwoChoices** · [`export let PowerOfTwoChoices = class<Endpoint> implements balancers.LoadBalancer<Endpoint>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/power-of-two-choices.nra#L24)
-  Least pending of two random endpoints. Tagged `.Final`, `.NotThreadSafe`.
+  Least pending of two random endpoints. Tagged `.NotThreadSafe`.
 - **PowerOfTwoChoices.PowerOfTwoChoices** · [`export let init = func(targets: Endpoint[list], source: RandomSource)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/power-of-two-choices.nra#L33)
   A balancer over a copy of `targets` drawing from `source`.
 - **PowerOfTwoChoices.PowerOfTwoChoices** · [`export let pick = func -> Result<balancers.Selection<Endpoint>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/power-of-two-choices.nra#L42)

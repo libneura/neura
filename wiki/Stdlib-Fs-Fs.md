@@ -20,7 +20,7 @@ The following public declarations are taken from the module source; each links t
 - **Fs** · [`export let FileKind = enum (File, Directory, Other)`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L19)
   Distinguishes regular files, directories, and other entries.
 - **Fs** · [`export let FileMetadata = class`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L24)
-  What metadata reports about an entry. A link is followed; an entry that is neither a file nor a directory is of kind Other. The fields are read-only. Tagged `.Final`, `.Immutable`, `.ThreadSafe`.
+  What metadata reports about an entry. A link is followed; an entry that is neither a file nor a directory is of kind Other. The fields are read-only. Tagged `.Immutable`, `.ThreadSafe`.
 - **Fs.FileMetadata** · [`export last kind: FileKind`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L26)
   The classification reported by the filesystem provider.
 - **Fs.FileMetadata** · [`export last size: int64`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L28)

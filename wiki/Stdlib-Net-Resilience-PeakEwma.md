@@ -19,7 +19,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **PeakEwma** · [`export let PeakEwma = class<Endpoint> implements balancers.LoadBalancer<Endpoint>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/peak-ewma.nra#L33)
-  P2C over Peak EWMA cost. Tagged `.Final`, `.NotThreadSafe`.
+  P2C over Peak EWMA cost. Tagged `.NotThreadSafe`.
 - **PeakEwma.PeakEwma** · [`export let init = func(targets: Endpoint[list], decay: durations.Duration, default_rtt: durations.Duration, source: RandomSource, time: Clock)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/peak-ewma.nra#L52)
   A balancer over a copy of `targets`. Every estimate starts at `default_rtt` stamped with the clock's reading at construction (zero if the clock fails then). Traps with "invalid argument: <name>" unless `decay` is positive and `default_rtt` is not negative.
 - **PeakEwma.PeakEwma** · [`export let pick = func -> Result<balancers.Selection<Endpoint>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/peak-ewma.nra#L76)

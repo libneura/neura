@@ -17,7 +17,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **Controls** · [`export let Choice = class`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/controls.nra#L16)
-  One option of a `select`: the value submitted and the text shown. Tagged `.Final`, `.Immutable`.
+  One option of a `select`: the value submitted and the text shown. Tagged `.Immutable`.
 - **Controls.Choice** · [`export last value: string`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/controls.nra#L17)
 - **Controls.Choice** · [`export last label: string`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/controls.nra#L18)
 - **Controls.Choice** · [`export let init = func(value: string, label: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/controls.nra#L20)
@@ -28,7 +28,7 @@ The following public declarations are taken from the module source; each links t
 - **Controls.Choice** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/controls.nra#L34)
   Combines the hashes of the value and label.
 - **Controls** · [`export let TableRow = class`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/controls.nra#L39)
-  One row of a `table`: a key that stays with the row when rows move, and its cells' text. Tagged `.Final`, `.Immutable`.
+  One row of a `table`: a key that stays with the row when rows move, and its cells' text. Tagged `.Immutable`.
 - **Controls.TableRow** · [`export last key: string`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/controls.nra#L40)
 - **Controls.TableRow** · [`export last cells: frozen.FrozenList<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/controls.nra#L41)
 - **Controls.TableRow** · [`export let init = func(key: string, cells: frozen.FrozenList<string>)`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/controls.nra#L43)

@@ -21,7 +21,7 @@ The following public declarations are taken from the module source; each links t
 - **ConcurrencyLimitFilter** · [`export const ExceededCode = "resilience.limit_exceeded"`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/concurrency-limit-filter.nra#L23)
   The error code of a request shed by the limit.
 - **ConcurrencyLimitFilter** · [`export let ConcurrencyLimitFilter = class<Req, Resp> implements SimpleFilter<Req, Resp>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/concurrency-limit-filter.nra#L27)
-  Sheds load above an adaptive limit. Tagged `.Final`, `.NotThreadSafe`.
+  Sheds load above an adaptive limit. Tagged `.NotThreadSafe`.
 - **ConcurrencyLimitFilter.ConcurrencyLimitFilter** · [`export let init = func(adaptive: limits.AdaptiveLimit, drop_if: func(Result<Resp>) -> bool, source: Clock)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/concurrency-limit-filter.nra#L40)
   A filter over `adaptive` measuring on `source`.
 - **ConcurrencyLimitFilter.ConcurrencyLimitFilter** · [`export let apply = func(request: Req, next: Service<Req, Resp>) -> Result<Resp>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/concurrency-limit-filter.nra#L47)

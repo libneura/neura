@@ -16,7 +16,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **Arena** · [`export let Arena = class`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/arena.nra#L17)
-  A lifetime for native memory. Tagged `.Final`, `.NotThreadSafe`.
+  A lifetime for native memory. Tagged `.NotThreadSafe`.
 - **Arena.Arena** · [`export let init = func(memory_scope: scopes.Scope)`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/arena.nra#L22)
   Use of_confined or global.
 - **Arena.Arena** · [`export let allocate = func(size: int64, alignment: int64) -> MemorySegment`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/arena.nra#L27)

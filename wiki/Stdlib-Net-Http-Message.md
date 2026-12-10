@@ -25,7 +25,7 @@ The following public declarations are taken from the module source; each links t
 - **Message** · [`export let of_alpn = func(protocol_id: string) -> Optional<Version>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/message.nra#L33)
   The version named by an ALPN protocol id: "http/1.1", "h2", "h3" (RFC 7301, RFC 9113 section 3.1, RFC 9114 section 3.1); None for any other id. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
 - **Message** · [`export let HttpRequest = class<Body>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/message.nra#L46)
-  A request: method, request target, header map and body. Tagged `.Final`, `.NotThreadSafe`.
+  A request: method, request target, header map and body. Tagged `.NotThreadSafe`.
 - **Message.HttpRequest** · [`export last method: methods.HttpMethod`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/message.nra#L48)
   The method.
 - **Message.HttpRequest** · [`export last target: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/message.nra#L50)
@@ -43,7 +43,7 @@ The following public declarations are taken from the module source; each links t
 - **Message.HttpRequest** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/message.nra#L72)
   The text "HttpRequest(METHOD target VERSION)".
 - **Message** · [`export let HttpResponse = class<Body>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/message.nra#L78)
-  A response: status, header map and body. Tagged `.Final`, `.NotThreadSafe`.
+  A response: status, header map and body. Tagged `.NotThreadSafe`.
 - **Message.HttpResponse** · [`export last status: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/message.nra#L80)
   The status code, 100 through 599.
 - **Message.HttpResponse** · [`export last headers: header_maps.Headers`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/message.nra#L82)

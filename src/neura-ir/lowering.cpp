@@ -546,11 +546,10 @@ private:
     void check_override(SymbolId id, const Declaration& decl);
     void check_interfaces(SymbolId id);
     void check_constructor(SymbolId id, const Declaration& decl);
-    void check_constructor_shorthand(SymbolId id, const Declaration& decl);
-    // The base constructor that a class without one, or `=> set`, calls with
-    // no arguments, or no_symbol when no base declares one: E0506 when it
-    // takes arguments. Its tags are checked by the class directly below its
-    // owner (check_implicit_base_use, or the `=> set` path), not here.
+    // The base constructor that a class without one calls with no
+    // arguments, or no_symbol when no base declares one: E0506 when it takes
+    // arguments. Its tags are checked by the class directly below its owner
+    // (check_implicit_base_use), not here.
     SymbolId require_implicit_constructor(SymbolId cls, const Span& span);
     void check_implicit_base_use(SymbolId id, const Declaration& decl);
 
@@ -988,6 +987,10 @@ private:
     bool record_class(SymbolId cls) const;
     void check_record_syntax(const Declaration& decl) const;
     void declare_record(SymbolId id, const Declaration& decl);
+    // Class headers (Types.md, Class headers); lowering_records.inc.
+    std::map<SymbolId, SymbolId> header_constructors_;
+    void declare_header_constructor(SymbolId id, const Declaration& decl);
+    void lower_header_constructor(SymbolId id, std::vector<IrNode>& initializers);
     std::vector<SymbolId> derivations_;
     std::map<SymbolId, std::vector<SymbolId>> derived_members_;
     void expand_derivation(SymbolId id);
@@ -999,6 +1002,9 @@ private:
 
     void lower_record_members(SymbolId id);
     std::vector<TagSyntax> record_tags(const Declaration& decl) const;
+    std::vector<TagSyntax> declared_tags(const Declaration& decl, SymbolId lexical) const;
+    void check_closed_declaration(const Declaration& decl, const Declaration* owner);
+    void check_closed_declarations(const Declaration& decl, const Declaration* owner);
     std::optional<std::string> record_ineligible(const IrType& type, IrType& inner, std::vector<IrType> path = {}) const;
     void check_record(SymbolId id);
     void reject_record_destroy(const IrNode& object) const;
@@ -1433,7 +1439,7 @@ SymbolId Lowering::declare(const Declaration& decl, SymbolId owner, SymbolKind k
         else declare_accessors(decl, id);
     }
     if (!decl.hooks.empty() && kind == SymbolKind::Class) declare_hooks(decl, id);
-    attach_tags(program_, id, tag_target(program_, id), decl.record ? record_tags(decl) : decl.tags,
+    attach_tags(program_, id, tag_target(program_, id), declared_tags(decl, lexical),
                 decl.name_span.value_or(decl.span), entries_[id].overloads);
     if (kind == SymbolKind::Law) {
         entries_[id].resolution = Resolution::Resolved;
@@ -1442,11 +1448,20 @@ SymbolId Lowering::declare(const Declaration& decl, SymbolId owner, SymbolKind k
     auto member_kind = kind == SymbolKind::Class ? SymbolKind::Field
                      : kind == SymbolKind::Enum ? SymbolKind::Variant
                                                 : SymbolKind::Global;
+    // A header's constructor is declared after its fields, before the body's
+    // members.
+    const bool header = kind == SymbolKind::Class && decl.header_open;
+    bool header_declared = false;
     for (const auto& child : decl.members) {
+        if (header && !header_declared && !child.component) {
+            declare_header_constructor(id, decl);
+            header_declared = true;
+        }
         // A property requirement is a field of its interface, without storage.
         const bool property = kind == SymbolKind::Interface && !child.static_member && property_requirement_syntax(child);
         declare(child, id, property ? SymbolKind::Field : member_kind);
     }
+    if (header && !header_declared) declare_header_constructor(id, decl);
     if (decl.record) declare_record(id, decl);
     if (decl.derive) derivations_.push_back(id);
     return id;
@@ -2828,7 +2843,7 @@ void Lowering::check_override(SymbolId id, const Declaration& decl) {
     if (inherited == no_symbol) {
         // A member that implements an interface's requirement is linked to
         // it, written with or without `override`: the link carries the
-        // requirement's `.Final`, deprecation and parameter names to the
+        // requirement's closing `const`, deprecation and parameter names to the
         // implementation (docs/lang/Polymorphism.md, Interfaces).
         const bool candidate = decl.override_member ||
                                (!decl.static_member && symbol(id).kind == SymbolKind::Function);
@@ -7204,49 +7219,6 @@ std::vector<IrNode> Lowering::body(const std::vector<Statement>& stmts, Context&
     return instructions;
 }
 
-// `init = func(...) => set` has been expanded to one store per parameter
-// (ObjectLifecycle.md, Constructor shorthand). Each parameter must name an
-// instance field the class declares itself, and a derived class needs a
-// base constructor that takes no arguments, which the shorthand calls first.
-void Lowering::check_constructor_shorthand(SymbolId id, const Declaration& decl) {
-    const auto owner = symbol(id).owner;
-    for (const auto& parameter : decl.parameters) {
-        const auto field = own_member(owner, parameter.name);
-        if (field != no_symbol && symbol(field).kind == SymbolKind::Field) continue;
-        auto error = Diagnostic(parameter.span, "'" + parameter.name + "' is not an instance field of class '" +
-                                                    symbol(owner).name + "'")
-            .with_code("E0537");
-        if (field != no_symbol)
-            error.label(name_span(field), std::string("'") + parameter.name + "' is declared here as " +
-                        (symbol(field).kind == SymbolKind::Function ? "a method" : "a static member"));
-        else if (member(owner, parameter.name, false) != no_symbol)
-            error.label("'" + parameter.name + "' is inherited, and the shorthand sets only the class's own fields");
-        else
-            error.label("the class declares no field '" + parameter.name + "'");
-        error.label(*decl.set_shorthand, "'=> set' stores each parameter in the field of the same name");
-        error.help("name the parameter after an instance field of this class, or write the constructor with a block");
-        throw error;
-    }
-    if (symbol(owner).base != no_symbol && symbol(owner).base != root_class_) {
-        try {
-            // The constructor uses its direct base's: a constructor further up
-            // is used by the implicit constructor of the class between.
-            const auto inherited = require_implicit_constructor(owner, *decl.set_shorthand);
-            if (inherited != no_symbol && symbol(inherited).owner == symbol(owner).base) {
-                check_base_constructor(inherited, *decl.set_shorthand, owner);
-                check_tagged_use(program_, inherited, *decl.set_shorthand, owner);
-            }
-        } catch (Diagnostic& error) {
-            // Only a missing zero-argument base constructor (E0506) is helped
-            // by an explicit super.init; an internal one (E0911) is not.
-            if (error.code() == "E0506")
-                error.help("'=> set' calls super.init() first; write the constructor as a block that calls "
-                           "super.init(...) itself");
-            throw;
-        }
-    }
-}
-
 void Lowering::check_constructor(SymbolId id, const Declaration& decl) {
     auto owner = symbol(id).owner;
     if (symbol(owner).kind != SymbolKind::Class || (decl.name != "init" && decl.name != "deinit"))
@@ -7262,7 +7234,6 @@ void Lowering::check_constructor(SymbolId id, const Declaration& decl) {
             .with_code("E0509");
     if (decl.name == "deinit" && !decl.parameters.empty())
         throw Diagnostic(decl.span, "deinit takes no parameters").with_code("E0509");
-    if (decl.set_shorthand) check_constructor_shorthand(id, decl);
     if (decl.name != "init" || symbol(owner).base == no_symbol || symbol(owner).base == root_class_) return;
     if (!decl.body.empty()) {
         const auto& first = decl.body.front();
@@ -7431,7 +7402,13 @@ void Lowering::lower_declaration(SymbolId id) {
         // The optional fields that start absent are stored first, so no
         // initializer, hook or constructor ever reads one unwritten.
         std::vector<IrNode> absent_initializers;
+        bool header_lowered = false;
         for (const auto& member : declaration.members) {
+            // A header's constructor is lowered where it is declared.
+            if (!member.component && !header_lowered && header_constructors_.contains(id)) {
+                lower_declaration(header_constructors_.at(id));
+                header_lowered = true;
+            }
             if (member.kind == DeclKind::LawProof || member.cast_target ||
                 (symbol(id).kind == SymbolKind::Class && accessor_override_syntax(member)))
                 continue;
@@ -7462,6 +7439,10 @@ void Lowering::lower_declaration(SymbolId id) {
         for (const auto& block : declaration.startup_blocks) {
             auto ctx = context(id);
             initializers.push_back(startup_block(block, ctx));
+        }
+        if (header_constructors_.contains(id)) {
+            if (!header_lowered) lower_declaration(header_constructors_.at(id));
+            lower_header_constructor(id, initializers);
         }
         lower_record_members(id);
         lower_accessor_overrides(id);
@@ -7583,6 +7564,9 @@ IrProgram Lowering::run(const std::vector<ParsedFile>& files, LinkedImports link
     seed(std::move(linked));
     const auto linked_symbols = program_.symbols.size();
     const auto linked_bodies = program_.bodies.size();
+    for (const auto& file : files)
+        for (const auto& stmt : file.statements)
+            if (stmt.kind == StmtKind::Binding) check_closed_declarations(*stmt.declaration, nullptr);
     for (const auto& file : files) {
         Span span;
         span.file = file.file;
@@ -7759,7 +7743,7 @@ IrProgram Lowering::run(const std::vector<ParsedFile>& files, LinkedImports link
     check_scoped_resources(program_, prebuilt);
     // R3 (ObjectLifecycle.md, Definite initialization): the constructor of a
     // class that can be subclassed lets no overridable code run on
-    // `instance`. A .Final class, an anonymous class and a singleton have no
+    // `instance`. A `const` class, an anonymous class and a singleton have no
     // subclasses.
     check_init_safety(program_, linked_bodies, [&](SymbolId cls) {
         const auto& item = symbol(cls);

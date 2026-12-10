@@ -748,10 +748,10 @@ NEURA_TEST(vm, string_chains_allocate_once) {
         const auto path = directory / (std::string(name) + ".nra");
         std::ofstream out(path);
         out << "import Std.Program as program;\n\n"
-            << "let two = func(a: string, b: string) -> string => " << chain({"a", "b"}) << ";\n"
-            << "let four = func(a: string, b: string, c: string, d: string) -> string => "
+            << "const two = func(a: string, b: string) -> string => " << chain({"a", "b"}) << ";\n"
+            << "const four = func(a: string, b: string, c: string, d: string) -> string => "
             << chain({"a", "b", "c", "d"}) << ";\n"
-            << "let sixteen = func(a: string, b: string) -> string => "
+            << "const sixteen = func(a: string, b: string) -> string => "
             << chain({"a", "b", "a", "b", "a", "b", "a", "b", "a", "b", "a", "b", "a", "b", "a", "b"}) << ";\n\n"
             << "export let Main = module : program.Entry (\n"
             << "    export override let main = func(args: string[]) -> program.ExitCode {\n"

@@ -1,4 +1,4 @@
-error[E0504]: 'Money' must declare 'static let add = func(left: Money, right: Money) -> Money'
+error[E0504]: 'Money' must declare 'static const add = func(left: Money, right: Money) -> Money'
   --> $DIR/inherited.nra:12:5
    |
  4 |     static let add = func(left: T, right: T) -> T;

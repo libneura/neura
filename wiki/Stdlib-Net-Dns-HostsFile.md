@@ -21,7 +21,7 @@ The following public declarations are taken from the module source; each links t
 - **HostsFile** · [`export const DefaultPath = "/etc/hosts"`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/hosts-file.nra#L29)
   The usual location of the host table on Linux and macOS. Windows keeps its table at `%SystemRoot%/System32/drivers/etc/hosts` (usually `C:/Windows/System32/drivers/etc/hosts`), and a Windows program passes that path to `read`. On Windows this constant names `/etc/hosts` on the current drive, which normally does not exist, so reading it fails with NotFound.
 - **HostsFile** · [`export let HostsEntry = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/hosts-file.nra#L33)
-  One accepted line: an address and its names, the canonical name first. Tagged `.Final`.
+  One accepted line: an address and its names, the canonical name first.
 - **HostsFile.HostsEntry** · [`export last address: ips.IpAddr`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/hosts-file.nra#L35)
   The address of the line.
 - **HostsFile.HostsEntry** · [`export last names: string[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/hosts-file.nra#L37)
@@ -39,7 +39,7 @@ The following public declarations are taken from the module source; each links t
 - **HostsFile.HostsEntry** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/hosts-file.nra#L87)
   The line form, such as "127.0.0.1 localhost loopback".
 - **HostsFile** · [`export let HostsProblem = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/hosts-file.nra#L93)
-  A skipped line: its 1-based number, its text, and why it was skipped. Tagged `.Final`.
+  A skipped line: its 1-based number, its text, and why it was skipped.
 - **HostsFile.HostsProblem** · [`export last line: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/hosts-file.nra#L95)
   The 1-based line number.
 - **HostsFile.HostsProblem** · [`export last text: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/hosts-file.nra#L97)
@@ -55,7 +55,7 @@ The following public declarations are taken from the module source; each links t
 - **HostsFile.HostsProblem** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/hosts-file.nra#L121)
   Text such as "line 3: invalid address".
 - **HostsFile** · [`export let HostsFile = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/hosts-file.nra#L126)
-  A parsed host table: its entries in file order and the lines it skipped. Tagged `.Final`.
+  A parsed host table: its entries in file order and the lines it skipped.
 - **HostsFile.HostsFile** · [`export let init = func(accepted: HostsEntry[list], rejected: HostsProblem[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/hosts-file.nra#L133)
   A table of `accepted` entries and `rejected` lines.
 - **HostsFile.HostsFile** · [`export let entries = func -> HostsEntry[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/hosts-file.nra#L140)

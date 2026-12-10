@@ -29,7 +29,7 @@ The following public declarations are taken from the module source; each links t
 - **Ebpf** · [`export let MapKind = enum (  SockMap,  SockHash )`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/ebpf.nra#L46)
   The kind of socket redirect map.
 - **Ebpf** · [`export let EbpfProgram = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/ebpf.nra#L55)
-  An eBPF socket program: a name, an attach point, its license, and its bytecode. Tagged `.Final`.
+  An eBPF socket program: a name, an attach point, its license, and its bytecode.
 - **Ebpf.EbpfProgram** · [`export last name: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/ebpf.nra#L57)
   The program name.
 - **Ebpf.EbpfProgram** · [`export last attach_point: AttachPoint`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/ebpf.nra#L59)
@@ -49,7 +49,7 @@ The following public declarations are taken from the module source; each links t
 - **Ebpf.EbpfProgram** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/ebpf.nra#L107)
   Text such as "EbpfProgram(redirect, SkMsg, 12 instructions)".
 - **Ebpf** · [`export let RedirectMap = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/ebpf.nra#L113)
-  A socket redirect map description. Tagged `.Final`, `.Immutable`.
+  A socket redirect map description. Tagged `.Immutable`.
 - **Ebpf.RedirectMap** · [`export last name: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/ebpf.nra#L115)
   The map name.
 - **Ebpf.RedirectMap** · [`export last kind: MapKind`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/ebpf.nra#L117)
@@ -67,7 +67,7 @@ The following public declarations are taken from the module source; each links t
 - **Ebpf.RedirectMap** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/ebpf.nra#L144)
   Text such as "RedirectMap(socks, SockHash, key 12 bytes, 1024 entries)".
 - **Ebpf** · [`export let LoadedProgram = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/ebpf.nra#L150)
-  A program loaded into the kernel, by its host handle. Tagged `.Final`, `.Immutable`.
+  A program loaded into the kernel, by its host handle. Tagged `.Immutable`.
 - **Ebpf.LoadedProgram** · [`export last handle: int64`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/ebpf.nra#L152)
   The host's handle (a file descriptor on Linux).
 - **Ebpf.LoadedProgram** · [`export last attach_point: AttachPoint`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/ebpf.nra#L154)
@@ -81,7 +81,7 @@ The following public declarations are taken from the module source; each links t
 - **Ebpf.LoadedProgram** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/ebpf.nra#L174)
   Text such as "LoadedProgram(7, SkMsg)".
 - **Ebpf** · [`export let LoadedMap = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/ebpf.nra#L180)
-  A redirect map created in the kernel, by its host handle. Tagged `.Final`, `.Immutable`.
+  A redirect map created in the kernel, by its host handle. Tagged `.Immutable`.
 - **Ebpf.LoadedMap** · [`export last handle: int64`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/ebpf.nra#L182)
   The host's handle.
 - **Ebpf.LoadedMap** · [`export last map: RedirectMap`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/ebpf.nra#L184)

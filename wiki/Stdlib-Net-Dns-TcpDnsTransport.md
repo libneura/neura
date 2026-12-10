@@ -21,7 +21,7 @@ The following public declarations are taken from the module source; each links t
 - **TcpDnsTransport** · [`export const DnsPort: int = 53`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/tcp-dns-transport.nra#L28)
   The DNS port.
 - **TcpDnsTransport** · [`export let TcpDnsTransport = class implements transports.DnsTransport`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/tcp-dns-transport.nra#L32)
-  A DNS transport over one TCP connection per exchange. Tagged `.Final`, `.NotThreadSafe`.
+  A DNS transport over one TCP connection per exchange. Tagged `.NotThreadSafe`.
 - **TcpDnsTransport.TcpDnsTransport** · [`export last server: SocketAddr`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/tcp-dns-transport.nra#L34)
   The server.
 - **TcpDnsTransport.TcpDnsTransport** · [`export last timeout: durations.Duration`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/tcp-dns-transport.nra#L36)

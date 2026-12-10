@@ -3,7 +3,7 @@
 /// A shape.
 export sealed let Shape = class ();
 
-.[Final]
+.[Experimental]
 export synchronized let Counter = class (
     let n: int = 0;
     export let bump = func -> int {

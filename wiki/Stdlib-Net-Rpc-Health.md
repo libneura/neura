@@ -39,7 +39,7 @@ The following public declarations are taken from the module source; each links t
 - **Health** · [`export let decode_response = func(bytes: uint8[list]) -> Result<ServingStatus>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/health.nra#L101)
   The status of a `HealthCheckResponse`; unknown fields are skipped. Tagged `.NoDiscard`.
 - **Health** · [`export let Watcher = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/health.nra#L117)
-  A registered watcher of one service name. Tagged `.Final`.
+  A registered watcher of one service name.
 - **Health.Watcher** · [`export last id: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/health.nra#L119)
   The id `watch` returned.
 - **Health.Watcher** · [`export last service: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/health.nra#L121)
@@ -51,7 +51,7 @@ The following public declarations are taken from the module source; each links t
 - **Health.Watcher** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/health.nra#L136)
   The id and name.
 - **Health** · [`export let HealthService = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/health.nra#L141)
-  Serving statuses by service name, with watchers. Tagged `.Final`, `.NotThreadSafe`.
+  Serving statuses by service name, with watchers. Tagged `.NotThreadSafe`.
 - **Health.HealthService** · [`export let init = func`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/health.nra#L152)
   A registry with only the server entry `""` set to SERVING.
 - **Health.HealthService** · [`export let set_status = func(service: string, value: ServingStatus)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/health.nra#L158)

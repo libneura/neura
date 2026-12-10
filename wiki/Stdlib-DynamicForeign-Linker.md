@@ -16,7 +16,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **Linker** · [`export let Linker = class`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/linker.nra#L22)
-  The platform's C calling convention. Tagged `.Final`, `.NotThreadSafe`.
+  The platform's C calling convention. Tagged `.NotThreadSafe`.
 - **Linker.Linker** · [`export let init = func`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/linker.nra#L24)
   Use native_linker.
 - **Linker.Linker** · [`export let downcall_handle = func(symbol: MemorySegment, descriptor: FunctionDescriptor) -> MethodHandle`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/linker.nra#L29)

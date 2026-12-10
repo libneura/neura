@@ -21,7 +21,7 @@ The following public declarations are taken from the module source; each links t
 - **Grpc** · [`export let Protocol = enum (Http2, Http3)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L42)
   The HTTP version a host transport would use.
 - **Grpc** · [`export let ServerStream = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L56)
-  The server's side of one call: the request messages to read and the responses to send. A stream of an in-memory call (`handle`, `as_transport`, gRPC-Web) is buffered: `receive` reads the request's messages and `send` collects the responses. A stream of `serve_connection` is live: `receive` reads the next message from the wire as it arrives, and `send` writes each response when it is sent, the response headers (with `headers`) before the first. A live stream keeps no copy of what it sent. When the client resets the call, its deadline passes, or a message is malformed or too large, `receive` returns `None`, `send` does nothing, and the call ends with that status whatever the handler returns. Tagged `.Final`, `.NotThreadSafe`.
+  The server's side of one call: the request messages to read and the responses to send. A stream of an in-memory call (`handle`, `as_transport`, gRPC-Web) is buffered: `receive` reads the request's messages and `send` collects the responses. A stream of `serve_connection` is live: `receive` reads the next message from the wire as it arrives, and `send` writes each response when it is sent, the response headers (with `headers`) before the first. A live stream keeps no copy of what it sent. When the client resets the call, its deadline passes, or a message is malformed or too large, `receive` returns `None`, `send` does nothing, and the call ends with that status whatever the handler returns. Tagged `.NotThreadSafe`.
 - **Grpc.ServerStream** · [`export last request: calls.RpcRequest`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L58)
   The request; a live stream's has no messages, which `receive` reads instead.
 - **Grpc.ServerStream** · [`export last sent: uint8[list][list] = new`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L62)
@@ -45,7 +45,7 @@ The following public declarations are taken from the module source; each links t
 - **Grpc** · [`export let StreamHandler = interface`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L285)
   A streaming handler: reads requests from and sends responses to a `ServerStream`, then ends with OK (`Ok`) or with the status of its error.
 - **Grpc** · [`export let FunctionStreamHandler = class implements StreamHandler`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L292)
-  A streaming handler that runs a function. Tagged `.Final`.
+  A streaming handler that runs a function.
 - **Grpc.FunctionStreamHandler** · [`export let init = func(run: func(ServerStream) -> Result<Unit>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L297)
   Wraps `run`.
 - **Grpc.FunctionStreamHandler** · [`export let handle = func(stream: ServerStream) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L302)
@@ -53,7 +53,7 @@ The following public declarations are taken from the module source; each links t
 - **Grpc.FunctionStreamHandler** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L305)
   `FunctionStreamHandler`.
 - **Grpc** · [`export let GrpcServer = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L315)
-  Routes calls to handlers by method path. A unary handler is a `Service<RpcRequest, RpcResponse>` and gets exactly one request message (any other count is UNIMPLEMENTED, statuscodes.md "Request cardinality violation"); a stream handler gets every message. An unknown method is UNIMPLEMENTED; a non-gRPC content type is HTTP 415 (PROTOCOL-HTTP2.md); a handler error ends the call with `Status.of_error` of it. Tagged `.Final`, `.NotThreadSafe`.
+  Routes calls to handlers by method path. A unary handler is a `Service<RpcRequest, RpcResponse>` and gets exactly one request message (any other count is UNIMPLEMENTED, statuscodes.md "Request cardinality violation"); a stream handler gets every message. An unknown method is UNIMPLEMENTED; a non-gRPC content type is HTTP 415 (PROTOCOL-HTTP2.md); a handler error ends the call with `Status.of_error` of it. Tagged `.NotThreadSafe`.
 - **Grpc.GrpcServer** · [`export let init = func(max_size: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L331)
   A server accepting messages up to `max_size` bytes; the messages of a whole request body (an in-memory or gRPC-Web call) decompress to at most `max_size` + 5 bytes together, or `total` bytes in the second form, past which the call fails with RESOURCE_EXHAUSTED. A live HTTP/2 stream reads one message at a time and has no total limit.
 - **Grpc.GrpcServer** · [`export let add_unary = func(path: calls.MethodPath, handler: Service<calls.RpcRequest, calls.RpcResponse>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L340)
@@ -73,7 +73,7 @@ The following public declarations are taken from the module source; each links t
 - **Grpc.GrpcServer** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L424)
   The number of methods.
 - **Grpc** · [`export let ServerTransport = class implements Service<calls.WireRequest, calls.WireResponse>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L594)
-  A transport that calls a server's `handle`. Tagged `.Final`.
+  A transport that calls a server's `handle`.
 - **Grpc.ServerTransport** · [`export let init = func(handle: func(calls.WireRequest) -> calls.WireResponse)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L599)
   Wraps `handle`.
 - **Grpc.ServerTransport** · [`export let call = func(request: calls.WireRequest) -> Result<calls.WireResponse>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L604)
@@ -81,7 +81,7 @@ The following public declarations are taken from the module source; each links t
 - **Grpc.ServerTransport** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L608)
   `ServerTransport`.
 - **Grpc** · [`export let GrpcChannel = class implements Service<calls.RpcRequest, calls.RpcResponse>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L617)
-  A client channel to one authority over a transport. `call` sends one request and returns the response whatever its status; `unary` and the streaming helpers turn a non-OK status into a `Status` error. A transport failure that is not a status error becomes UNAVAILABLE (statuscodes.md "Connection failure"). Tagged `.Final`, `.NotThreadSafe`.
+  A client channel to one authority over a transport. `call` sends one request and returns the response whatever its status; `unary` and the streaming helpers turn a non-OK status into a `Status` error. A transport failure that is not a status error becomes UNAVAILABLE (statuscodes.md "Connection failure"). Tagged `.NotThreadSafe`.
 - **Grpc.GrpcChannel** · [`export last authority: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L619)
   The `:authority`.
 - **Grpc.GrpcChannel** · [`export last scheme: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L621)
@@ -105,7 +105,7 @@ The following public declarations are taken from the module source; each links t
 - **Grpc.GrpcChannel** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L742)
   The authority and subtype.
 - **Grpc** · [`export let ClientStream = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L748)
-  The client's side of a streaming call over a whole-body exchange: `send` queues requests, `close_send` performs the call, then `receive` yields the responses and `status` the final status. Tagged `.Final`, `.NotThreadSafe`.
+  The client's side of a streaming call over a whole-body exchange: `send` queues requests, `close_send` performs the call, then `receive` yields the responses and `status` the final status. Tagged `.NotThreadSafe`.
 - **Grpc.ClientStream** · [`export last path: calls.MethodPath`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L752)
   The method.
 - **Grpc.ClientStream** · [`export let init = func(run: func(calls.RpcRequest) -> Result<calls.RpcResponse>, method_path: calls.MethodPath, request_metadata: meta.Metadata)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L763)
@@ -121,7 +121,7 @@ The following public declarations are taken from the module source; each links t
 - **Grpc.ClientStream** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L811)
   The method and queued count.
 - **Grpc** · [`export let ClientCall = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L822)
-  The client's side of a call of any kind (`GrpcChannel.open_call`): `send` and `close_send` for the requests, `receive` for the responses, then `status`, `headers` and `trailers`. `receive` returns each response message, then `None` when the call ended with OK, or the status as an error when it ended otherwise. Response messages are checked one at a time against the channel's message size limit and decompressed by the response's `grpc-encoding`. Tagged `.Final`, `.NotThreadSafe`. Since 0.3.1.
+  The client's side of a call of any kind (`GrpcChannel.open_call`): `send` and `close_send` for the requests, `receive` for the responses, then `status`, `headers` and `trailers`. `receive` returns each response message, then `None` when the call ended with OK, or the status as an error when it ended otherwise. Response messages are checked one at a time against the channel's message size limit and decompressed by the response's `grpc-encoding`. Tagged `.NotThreadSafe`. Since 0.3.1.
 - **Grpc.ClientCall** · [`export last path: calls.MethodPath`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L824)
   The method.
 - **Grpc.ClientCall** · [`export last timeout: optional.Optional<Duration>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L832)
@@ -151,7 +151,7 @@ The following public declarations are taken from the module source; each links t
 - **Grpc** · [`export let unary_handler = func(body: func(uint8[list]) -> Result<uint8[list]>) -> Service<calls.RpcRequest, calls.RpcResponse>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L1307)
   A unary handler from a function over message bytes. Tagged `.NoDiscard`.
 - **Grpc** · [`export let BytesHandler = class implements Service<calls.RpcRequest, calls.RpcResponse>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L1312)
-  A unary handler over the request's one message. Tagged `.Final`.
+  A unary handler over the request's one message.
 - **Grpc.BytesHandler** · [`export let init = func(run: func(uint8[list]) -> Result<uint8[list]>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L1317)
   Wraps `run`.
 - **Grpc.BytesHandler** · [`export let call = func(request: calls.RpcRequest) -> Result<calls.RpcResponse>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L1322)
@@ -159,7 +159,7 @@ The following public declarations are taken from the module source; each links t
 - **Grpc.BytesHandler** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L1326)
   `BytesHandler`.
 - **Grpc** · [`export let H2Transport = class implements Service<calls.WireRequest, calls.WireResponse>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L1331)
-  A gRPC transport over one `H2Client`: each call is one stream. Tagged `.Final`, `.NotThreadSafe`.
+  A gRPC transport over one `H2Client`: each call is one stream. Tagged `.NotThreadSafe`.
 - **Grpc.H2Transport** · [`export last client: h2.H2Client`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L1333)
   The connection.
 - **Grpc.H2Transport** · [`export last max_body: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L1335)

@@ -80,6 +80,7 @@ Errors about declarations, scopes, and name resolution.
 | [E0231](E0231.md) | pattern form that is not supported |
 | [E0232](E0232.md) | postfix ? that needs parentheses |
 | [E0233](E0233.md) | malformed optional access |
+| [E0234](E0234.md) | retired tag .Final |
 | [E0260](E0260.md) | character literal that is not one byte |
 | [E0261](E0261.md) | malformed character literal |
 | [E0262](E0262.md) | ..= statement whose destination is not a string |
@@ -115,6 +116,7 @@ Errors about declarations, scopes, and name resolution.
 | [E0292](E0292.md) | retired comparison chain |
 | [E0293](E0293.md) | '&' not bound as a reference |
 | [E0294](E0294.md) | retired modifier tag |
+| [E0296](E0296.md) | retired constructor shorthand |
 | [E0301](E0301.md) | duplicate local binding |
 | [E0302](E0302.md) | duplicate declaration |
 | [E0303](E0303.md) | duplicate parameter or field name |
@@ -294,6 +296,8 @@ Errors about inheritance, interfaces, construction, destruction, field accessors
 | [E0595](E0595.md) | static field without an initializer |
 | [E0580](E0580.md) | type is not deeply immutable |
 | [E0581](E0581.md) | frozen storage is exposed or changed |
+| [E0582](E0582.md) | let on a declaration that is closed |
+| [E0583](E0583.md) | const on an interface |
 
 ## E06xx: Concurrency
 
@@ -372,8 +376,8 @@ Errors about `#` tags before declarations ([Tags](../lang/Tags.md)).
 | [E0909](E0909.md) | tags without a declaration |
 | [E0910](E0910.md) | malformed tag |
 | [E0911](E0911.md) | use of an internal declaration outside its library |
-| [E0912](E0912.md) | extension of a final class |
-| [E0913](E0913.md) | override of a final method |
+| [E0912](E0912.md) | extension of a const class |
+| [E0913](E0913.md) | override of a const method |
 | [E0914](E0914.md) | extension of a sealed type outside its module |
 | [E0915](E0915.md) | unknown warning in a tag |
 | [E0916](E0916.md) | result tag on a function without a result |

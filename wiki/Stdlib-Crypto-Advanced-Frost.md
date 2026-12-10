@@ -12,7 +12,7 @@ The following public declarations are taken from the module source; each links t
 - **Frost** · [`export let Suite = core.Suite`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L32)
   RFC 9591 ciphersuites. The overloads without a suite use ristretto255 and SHA-512. Since 0.3.0.
 - **Frost** · [`export let Member = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L43)
-  An enrolled participant's public verification key and identifier. Tagged `.Final`. Since 0.3.0.
+  An enrolled participant's public verification key and identifier. Since 0.3.0.
 - **Frost.Member** · [`export last suite: Suite`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L47)
   The ciphersuite that gives this value its wire format. Since 0.3.0.
 - **Frost.Member** · [`export let identifier = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L65)
@@ -28,7 +28,7 @@ The following public declarations are taken from the module source; each links t
 - **Frost.Member** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L94)
   The public member type. Since 0.3.0.
 - **Frost** · [`export let Commitment = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L100)
-  One public round-one commitment, identified by its participant. Tagged `.Final`. Since 0.3.0.
+  One public round-one commitment, identified by its participant. Since 0.3.0.
 - **Frost.Commitment** · [`export last suite: Suite`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L104)
   The ciphersuite that gives this value its wire format. Since 0.3.0.
 - **Frost.Commitment** · [`export let identifier = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L123)
@@ -42,7 +42,7 @@ The following public declarations are taken from the module source; each links t
 - **Frost.Commitment** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L148)
   The public commitment type. Since 0.3.0.
 - **Frost** · [`export let SignatureShare = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L154)
-  The public scalar output of one signer in round two. Tagged `.Final`. Since 0.3.0.
+  The public scalar output of one signer in round two. Since 0.3.0.
 - **Frost.SignatureShare** · [`export last suite: Suite`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L158)
   The ciphersuite that gives this value its wire format. Since 0.3.0.
 - **Frost.SignatureShare** · [`export let identifier = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L173)
@@ -56,7 +56,7 @@ The following public declarations are taken from the module source; each links t
 - **Frost.SignatureShare** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L199)
   The public share type. Since 0.3.0.
 - **Frost** · [`export let SigningGroup = class implements Verifier<uint8[list], uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L205)
-  A group's authenticated public key, threshold and roster. Tagged `.Final`. Since 0.3.0.
+  A group's authenticated public key, threshold and roster. Since 0.3.0.
 - **Frost.SigningGroup** · [`export last suite: Suite`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L209)
   The ciphersuite that gives this value its wire format. Since 0.3.0.
 - **Frost.SigningGroup** · [`export last threshold: int`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L218)
@@ -78,7 +78,7 @@ The following public declarations are taken from the module source; each links t
 - **Frost.SigningGroup** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L310)
   The threshold and number of members. Since 0.3.0.
 - **Frost** · [`export let NonceState = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L316)
-  One-use, private round-one nonce state. Tagged `.Final`, `.NotThreadSafe`. Since 0.3.0.
+  One-use, private round-one nonce state. Tagged `.NotThreadSafe`. Since 0.3.0.
 - **Frost.NonceState** · [`export let commitment = func -> Commitment`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L331)
   The public round-one commitment to send to the coordinator. Tagged `.NoDiscard`. Since 0.3.0.
 - **Frost.NonceState** · [`export let is_used = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L336)
@@ -88,7 +88,7 @@ The following public declarations are taken from the module source; each links t
 - **Frost.NonceState** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L359)
   A fixed placeholder for the nonce pair. Since 0.3.0.
 - **Frost** · [`export let SigningShare = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L365)
-  An enrolled signing share and its nonce reuse guard. Keep each share in one task. Tagged `.Final`, `.NotThreadSafe`. Since 0.3.0.
+  An enrolled signing share and its nonce reuse guard. Keep each share in one task. Tagged `.NotThreadSafe`. Since 0.3.0.
 - **Frost.SigningShare** · [`export let verification_share = func -> Member`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L382)
   The public verification data for this signer. Tagged `.NoDiscard`. Since 0.3.0.
 - **Frost.SigningShare** · [`export let export_share = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L387)
@@ -108,7 +108,7 @@ The following public declarations are taken from the module source; each links t
 - **Frost.SigningShare** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L530)
   A fixed placeholder for private signing material. Since 0.3.0.
 - **Frost** · [`export let SigningRound = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L556)
-  One coordinator transcript for a validated signing set and message. Tagged `.Final`. Since 0.3.0.
+  One coordinator transcript for a validated signing set and message. Since 0.3.0.
 - **Frost.SigningRound** · [`export let signer_count = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L597)
   The number of commitments selected in this signing round. Tagged `.NoDiscard`. Since 0.3.0.
 - **Frost.SigningRound** · [`export let group_commitment = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L602)
@@ -126,7 +126,7 @@ The following public declarations are taken from the module source; each links t
 - **Frost.SigningRound** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L685)
   The transcript type and signing set size. Since 0.3.0.
 - **Frost** · [`export let DealerPackage = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L691)
-  Private shares and public configuration produced by a trusted dealer. Tagged `.Final`, `.NotThreadSafe`. Since 0.3.0.
+  Private shares and public configuration produced by a trusted dealer. Tagged `.NotThreadSafe`. Since 0.3.0.
 - **Frost.DealerPackage** · [`export let signing_group = func -> SigningGroup`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L704)
   The authenticated public configuration to distribute. Tagged `.NoDiscard`. Since 0.3.0.
 - **Frost.DealerPackage** · [`export let share_at = func(index: int) -> SigningShare`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/frost.nra#L709)

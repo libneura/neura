@@ -10,7 +10,7 @@ Import `Std.Crypto.Advanced.Merlin` to use this module. The [package specificati
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **Merlin** · [`export let Transcript = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/merlin.nra#L18)
-  A mutable transcript with an application domain label and independent STROBE state. Tagged `.Final`. Since 0.3.0.
+  A mutable transcript with an application domain label and independent STROBE state. Since 0.3.0.
 - **Merlin.Transcript** · [`export let init = func(application: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/merlin.nra#L27)
   Starts a transcript and appends the application label under dom-sep. Since 0.3.0.
 - **Merlin.Transcript** · [`export let append_message = func(label: uint8[list], message: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/merlin.nra#L91)

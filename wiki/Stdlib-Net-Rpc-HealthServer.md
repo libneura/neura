@@ -19,7 +19,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **HealthServer** · [`export synchronized let HealthRegistry = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/health-server.nra#L139)
-  Serving statuses by service name, with subscribers, shared by tasks. Tagged `.Final`.
+  Serving statuses by service name, with subscribers, shared by tasks.
 - **HealthServer.HealthRegistry** · [`export let init = func`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/health-server.nra#L143)
   A registry with only the server entry `""` set to SERVING.
 - **HealthServer.HealthRegistry** · [`export let set_status = func(service: string, value: health.ServingStatus)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/health-server.nra#L148)

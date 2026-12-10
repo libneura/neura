@@ -61,6 +61,7 @@ c-import
 c-import-windows-coff
 calls-format-corpus
 calls-private-members
+class-headers
 concurrency-frontend
 concurrency-io
 concurrency-monitors

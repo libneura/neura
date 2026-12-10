@@ -412,11 +412,9 @@ import Std.Io.Console as console;
 import Std.Program as program;
 import {source} as numbers;
 
-let Money = class implements numbers.Additive<Money> (
-    export last cents: int64;
-    export let init = func(cents: int64) => set;
-    export static let zero = func() -> Money => new Money(0);
-    export static let add = func(left: Money, right: Money) -> Money => new Money(left.cents + right.cents);
+let Money = class (export cents: int64) implements numbers.Additive<Money> (
+    export static const zero = func() -> Money => new Money(0);
+    export static const add = func(left: Money, right: Money) -> Money => new Money(left.cents + right.cents);
 );
 
 export let Main = module : program.Entry (
@@ -536,6 +534,46 @@ export let Main = module : program.Entry (
                     # A repeated build reproduces the image.
                     self.assertEqual(run('build', str(source), '-o', str(second)).returncode, 0)
                     self.assertEqual(first.read_bytes(), second.read_bytes())
+
+
+CLOSED = '''let Shape = class (
+    export const sides = func -> int => 0;
+    export static const make = func -> Shape => new Shape();
+);
+const Fixed = class (
+    export const area = func -> int => 1;
+);
+const One = singleton (
+    export const get = func -> int => 1;
+);
+let Words = module (
+    export extension const shout = func(text: string) -> string => text + "!";
+    export const label = func -> string => "words";
+);
+'''
+
+
+class ClosedAttributeTests(unittest.TestCase):
+    """`const` stands for the attribute Final only where it closes something
+    the owner leaves open: a class, and a method of an open class or module.
+    A member of a closed owner, a static function, an extension function and
+    a singleton's method are never overridden, and carry no Final."""
+
+    def test_final_marks_only_what_const_closes(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            directory = pathlib.Path(scratch)
+            (directory / 'closed.nra').write_text(CLOSED)
+            listing = run('emit-ir', '--no-optimize', 'closed.nra', cwd=directory)
+            self.assertEqual(listing.returncode, 0, listing.stderr)
+            final = {}
+            for line in listing.stdout.splitlines():
+                match = re.search(r'(?:class|function) "(\w+)"', line)
+                if match and ' owner=' in line:
+                    final[match.group(1)] = '"Final"' in line
+            self.assertEqual({name: final.get(name) for name in
+                              ('Shape', 'sides', 'make', 'Fixed', 'area', 'get', 'shout', 'label')},
+                             {'Shape': False, 'sides': True, 'make': False, 'Fixed': True, 'area': False,
+                              'get': False, 'shout': False, 'label': True})
 
 
 if __name__ == '__main__':

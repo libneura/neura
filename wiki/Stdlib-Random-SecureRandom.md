@@ -17,7 +17,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **SecureRandom** · [`export let SecureRandom = class implements RandomSource`](https://github.com/libneura/neura/blob/main/stdlib/std/random/secure-random.nra#L25)
-  A generator over a fork-safe ChaCha20 DRBG. Tagged `.Final`, `.NotThreadSafe`. Since 0.3.1.
+  A generator over a fork-safe ChaCha20 DRBG. Tagged `.NotThreadSafe`. Since 0.3.1.
 - **SecureRandom.SecureRandom** · [`export let init = func(seal: Seal, source: drbgs.ChaCha20Drbg)`](https://github.com/libneura/neura/blob/main/stdlib/std/random/secure-random.nra#L30)
   Wraps the DRBG `create` made.
 - **SecureRandom.SecureRandom** · [`export let next_uint64 = func -> uint64`](https://github.com/libneura/neura/blob/main/stdlib/std/random/secure-random.nra#L35)

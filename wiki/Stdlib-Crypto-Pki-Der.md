@@ -60,7 +60,7 @@ The following public declarations are taken from the module source; each links t
 - **Der** · [`export let error_at = func<T>(kind: ParseErrorKind, offset: int, message: string) -> Result<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/der.nra#L86)
   A `Parse` error of the kind at the offset. Tagged `.NoDiscard`. Since 0.3.0.
 - **Der** · [`export let Element = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/der.nra#L97)
-  One DER element: a view of a tag, a length and contents inside an input list. Tagged `.Final`. Since 0.3.0.
+  One DER element: a view of a tag, a length and contents inside an input list. Since 0.3.0.
 - **Der.Element** · [`export last data: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/der.nra#L99)
   The whole input. Do not change it.
 - **Der.Element** · [`export last offset: int`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/der.nra#L101)
@@ -133,7 +133,7 @@ The following public declarations are taken from the module source; each links t
 - **Der.Element** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/der.nra#L453)
   "Element(class <c>, tag <n>, <length> bytes at <offset>)".
 - **Der** · [`export let Reader = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/der.nra#L461)
-  Reads consecutive DER elements from a range of an input list. Tagged `.Final`. Since 0.3.0.
+  Reads consecutive DER elements from a range of an input list. Since 0.3.0.
 - **Der.Reader** · [`export let position: int { get }`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/der.nra#L464)
   The position of the next element.
 - **Der.Reader** · [`export last limit: int`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/der.nra#L468)

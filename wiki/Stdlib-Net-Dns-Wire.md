@@ -21,7 +21,7 @@ The following public declarations are taken from the module source; each links t
 - **Wire** · [`export const MaxPointerOffset: int = 16383`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/wire.nra#L21)
   The largest offset a compression pointer can hold.
 - **Wire** · [`export let WireReader = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/wire.nra#L25)
-  A bounds-checked reader over one DNS message. Tagged `.Final`, `.NotThreadSafe`.
+  A bounds-checked reader over one DNS message. Tagged `.NotThreadSafe`.
 - **Wire.WireReader** · [`export let init = func(message: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/wire.nra#L32)
   A reader at offset 0 of `message`; or at `start`.
 - **Wire.WireReader** · [`export let offset = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/wire.nra#L41)
@@ -47,7 +47,7 @@ The following public declarations are taken from the module source; each links t
 - **Wire.WireReader** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/wire.nra#L174)
   The text "WireReader(offset N of M)".
 - **Wire** · [`export let WireWriter = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/wire.nra#L180)
-  A writer that builds one DNS message and remembers name offsets for compression. Tagged `.Final`, `.NotThreadSafe`.
+  A writer that builds one DNS message and remembers name offsets for compression. Tagged `.NotThreadSafe`.
 - **Wire.WireWriter** · [`export let init = func`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/wire.nra#L188)
   An empty writer.
 - **Wire.WireWriter** · [`export let bytes = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/wire.nra#L193)

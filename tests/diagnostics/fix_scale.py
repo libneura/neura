@@ -40,6 +40,12 @@ sites alone. The programs:
     literals, after which the file checks clean. A diagnostic shows the line
     that holds its literal, so on one line of n literals a renderer that
     measures the line for each measures n squared characters;
+  * file-level functions declared 'let' (E0582 at each), at 25,000 and at
+    100,000 sites, which `neura check --fix` declares 'const', and the
+    fixed file checks clean;
+  * methods of one singleton declared 'let' (E0582 at each), which the fix
+    declares 'const', and the fixed file checks clean;
+  * file-level functions declared 'last' (E0582 at each, with no fix);
   * `import { ... } from M;` listing 4,000, 8,000 and 16,000 exports of a
     module, with and without `as`, and a use of each listed name: a valid
     program.
@@ -86,21 +92,21 @@ def number(i: int) -> int:
 
 
 def calls(n: int, mark: str) -> str:
-    return ("let bump = func(value: &int) {\n    ++value;\n};\nlet run = func {\n    let count = 1;\n" +
+    return ("const bump = func(value: &int) {\n    ++value;\n};\nconst run = func {\n    let count = 1;\n" +
             f"    bump({mark}count);\n" * n + "};\n")
 
 
 def appends(n: int) -> str:
-    return ("let f = func(a: string) -> string {\n    let t = a;\n" + "    t ..= a .. a;\n" * n +
+    return ("const f = func(a: string) -> string {\n    let t = a;\n" + "    t ..= a .. a;\n" * n +
             "    return t;\n};\n")
 
 
 def error_chain(n: int, first: str) -> str:
-    return "let f = func(n: int64) -> string => " + " + ".join([first] + ['"a"'] * n) + ";\n"
+    return "const f = func(n: int64) -> string => " + " + ".join([first] + ['"a"'] * n) + ";\n"
 
 
 def arrays(n: int) -> str:
-    return ("let run = func() -> int32 {\n" + "".join(f"    let a{name(i)}: int32[] = [{number(i)}, 1];\n" for i in range(n)) +
+    return ("const run = func() -> int32 {\n" + "".join(f"    let a{name(i)}: int32[] = [{number(i)}, 1];\n" for i in range(n)) +
             "    return 0;\n};\n")
 
 
@@ -109,7 +115,7 @@ def nested_arrays(n: int) -> str:
 
 
 def bracket_tuples(n: int) -> str:
-    return ("let run = func() -> int32 {\n" +
+    return ("const run = func() -> int32 {\n" +
             "".join(f"    let a{name(i)}: (int32, int32) = [{number(i)}, 1];\n" for i in range(n)) + "    return 0;\n};\n")
 
 
@@ -132,7 +138,7 @@ def nested_pattern(n: int) -> str:
 
 
 def characters(n: int) -> str:
-    return "let f = func() {\n" + "".join(f"    let a{name(i)}: int32 = 'A';\n" for i in range(n)) + "};\n"
+    return "const f = func() {\n" + "".join(f"    let a{name(i)}: int32 = 'A';\n" for i in range(n)) + "};\n"
 
 
 def character_list(n: int) -> str:
@@ -141,6 +147,18 @@ def character_list(n: int) -> str:
 
 def character_holes(n: int) -> str:
     return 'let s = $"' + "{'A'}" * n + '";\n'
+
+
+def open_functions(n: int) -> str:
+    return "".join(f"let f{i} = func -> int => {i};\n" for i in range(n))
+
+
+def singleton_methods(n: int) -> str:
+    return "const One = singleton (\n" + "".join(f"    export let m{i} = func -> int => {i};\n" for i in range(n)) + ");\n"
+
+
+def last_functions(n: int) -> str:
+    return "".join(f"last f{i} = func -> int => {i};\n" for i in range(n))
 
 
 def listed_imports(directory: Path, n: int, alias: bool) -> str:
@@ -153,7 +171,7 @@ def listed_imports(directory: Path, n: int, alias: bool) -> str:
         ");\n", encoding="utf-8")
     bound = "g" if alias else "f"
     return ("import { " + ", ".join(f"f{name(i)} as g{name(i)}" if alias else f"f{name(i)}" for i in range(n)) + f" }} from {module};\n" +
-            "let run = func() -> int32 {\n" + "".join(f"    let v{name(i)} = {bound}{name(i)}();\n" for i in range(n)) +
+            "const run = func() -> int32 {\n" + "".join(f"    let v{name(i)} = {bound}{name(i)}();\n" for i in range(n)) +
             "    return 0;\n};\n")
 
 
@@ -232,7 +250,7 @@ def compare(neura: str, directory: Path, name: str, make, fix: bool, problems: l
 def abandoned_sibling(neura: str, directory: Path, problems: list[str]) -> None:
     """The statement before the one that fails keeps its fix; the failing one's literal has none."""
     path = directory / "abandoned-sibling.nra"
-    path.write_text("let f = func() -> int32 {\n"
+    path.write_text("const f = func() -> int32 {\n"
                     "    let a: int32 = 'A';\n"
                     "    let b: int32 = 'B' + missing;\n"
                     "    return a + b;\n"
@@ -287,6 +305,15 @@ def main() -> int:
         compare(neura, directory, "character-list-fix", character_list, True, problems, lines)
         compare(neura, directory, "character-holes-fix", character_holes, True, problems, lines)
         abandoned_sibling(neura, directory, problems)
+        compare(neura, directory, "closed-fix", open_functions, True, problems, 25_000)
+        fixed = directory / "closed-fix-25000.nra"
+        if fixed.read_text(encoding="utf-8").count("const f") != 25_000:
+            problems.append("closed-fix: the fix did not declare every function 'const'")
+        compare(neura, directory, "singleton-fix", singleton_methods, True, problems)
+        fixed = directory / f"singleton-fix-{SMALL}.nra"
+        if fixed.read_text(encoding="utf-8").count("export const m") != SMALL:
+            problems.append("singleton-fix: the fix did not declare every method 'const'")
+        compare(neura, directory, "last-functions", last_functions, False, problems, error="E0582")
         compare(neura, directory, "listed-imports", lambda n: listed_imports(directory, n, False), False, problems,
                 4_000)
         compare(neura, directory, "listed-import-aliases", lambda n: listed_imports(directory, n, True), False,

@@ -21,7 +21,7 @@ The following public declarations are taken from the module source; each links t
 - **CacheControl** · [`export const MaxDeltaSeconds: int64 = 2147483648`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/cache-control.nra#L26)
   The value a delta-seconds that does not fit is read as: 2^31 (RFC 9111 section 1.2.2).
 - **CacheControl** · [`export let Directive = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/cache-control.nra#L31)
-  One cache directive: a lowercase name and an optional argument (quoted-string arguments are stored unquoted). Tagged `.Final`, `.Immutable`, `.ThreadSafe`.
+  One cache directive: a lowercase name and an optional argument (quoted-string arguments are stored unquoted). Tagged `.Immutable`, `.ThreadSafe`.
 - **CacheControl.Directive** · [`export last name: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/cache-control.nra#L33)
   The directive name in lowercase.
 - **CacheControl.Directive** · [`export last argument: Optional<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/cache-control.nra#L35)
@@ -35,7 +35,7 @@ The following public declarations are taken from the module source; each links t
 - **CacheControl.Directive** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/cache-control.nra#L58)
   The hash of the written form.
 - **CacheControl** · [`export let CacheControl = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/cache-control.nra#L63)
-  An ordered list of cache directives with typed accessors for the RFC 9111 directives. Tagged `.Final`, `.NotThreadSafe`.
+  An ordered list of cache directives with typed accessors for the RFC 9111 directives. Tagged `.NotThreadSafe`.
 - **CacheControl.CacheControl** · [`export let init = func`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/cache-control.nra#L70)
   An empty list of directives.
 - **CacheControl.CacheControl** · [`export let add = func(name: string, argument: Optional<string>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/cache-control.nra#L76)

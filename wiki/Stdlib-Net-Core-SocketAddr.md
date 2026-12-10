@@ -19,7 +19,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **SocketAddr** · [`export let SocketAddr = class implements NetAddress`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/socket-addr.nra#L20)
-  An IP address and a port number 0 to 65535. Tagged `.Final`, `.NoDiscard`, `.Immutable`, `.ThreadSafe`. Since 0.3.0.
+  An IP address and a port number 0 to 65535. Tagged `.NoDiscard`, `.Immutable`, `.ThreadSafe`. Since 0.3.0.
 - **SocketAddr.SocketAddr** · [`export last ip: ips.IpAddr`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/socket-addr.nra#L22)
   The IP address.
 - **SocketAddr.SocketAddr** · [`export last port: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/socket-addr.nra#L24)

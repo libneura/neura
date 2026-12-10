@@ -10,7 +10,7 @@ Import `Std.Crypto.Asymmetric.Ed448` to use this module. The [package specificat
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **Ed448** · [`export let Ed448PublicKey = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ed448.nra#L34)
-  An Ed448 public key: the 57-byte encoding of A. Equal keys have equal bytes. The point is checked when a signature is verified. Tagged `.Final`. Since 0.3.0.
+  An Ed448 public key: the 57-byte encoding of A. Equal keys have equal bytes. The point is checked when a signature is verified. Since 0.3.0.
 - **Ed448.Ed448PublicKey** · [`export let init = func(bytes: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ed448.nra#L38)
   Copies the 57 bytes; another length traps (use `parse_public_key` for outside input).
 - **Ed448.Ed448PublicKey** · [`export let to_bytes = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ed448.nra#L48)
@@ -19,7 +19,7 @@ The following public declarations are taken from the module source; each links t
 - **Ed448.Ed448PublicKey** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ed448.nra#L57)
 - **Ed448.Ed448PublicKey** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ed448.nra#L65)
 - **Ed448** · [`export let Ed448PrivateKey = class implements PrivateKey<Ed448Signer>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ed448.nra#L71)
-  An Ed448 private key: the 57-byte seed of RFC 8032 in secret memory, with its public key. `to_string` never prints it. Tagged `.Final`. Since 0.3.0.
+  An Ed448 private key: the 57-byte seed of RFC 8032 in secret memory, with its public key. `to_string` never prints it. Since 0.3.0.
 - **Ed448.Ed448PrivateKey** · [`export let init = func(seed: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ed448.nra#L76)
   Copies the 57-byte seed and computes the public key; another length traps.
 - **Ed448.Ed448PrivateKey** · [`export let expose = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ed448.nra#L88)
@@ -32,7 +32,7 @@ The following public declarations are taken from the module source; each links t
 - **Ed448.Ed448PrivateKey** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ed448.nra#L99)
   A fixed placeholder, never the key.
 - **Ed448** · [`export let Ed448Signer = class implements Signer<Ed448PrivateKey, uint8[list]>, Verifier<Ed448PublicKey, uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ed448.nra#L104)
-  Signs with an Ed448 private key; it also verifies against the matching public key. Tagged `.Final`. Since 0.3.0.
+  Signs with an Ed448 private key; it also verifies against the matching public key. Since 0.3.0.
 - **Ed448.Ed448Signer** · [`export let init = func(private_key: Ed448PrivateKey)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ed448.nra#L109)
   A signer over the key.
 - **Ed448.Ed448Signer** · [`export let algorithm = func -> Algorithm`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ed448.nra#L115)
@@ -49,7 +49,7 @@ The following public declarations are taken from the module source; each links t
   Strict Ed448 verification against the matching public key (see the module).
 - **Ed448.Ed448Signer** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ed448.nra#L145)
 - **Ed448** · [`export let Ed448Verifier = class implements Verifier<Ed448PublicKey, uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ed448.nra#L151)
-  Verifies Ed448 and Ed448ph signatures under a public key, strictly (see the module). Tagged `.Final`. Since 0.3.0.
+  Verifies Ed448 and Ed448ph signatures under a public key, strictly (see the module). Since 0.3.0.
 - **Ed448.Ed448Verifier** · [`export let init = func(public_key: Ed448PublicKey)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ed448.nra#L155)
   A verifier for the key.
 - **Ed448.Ed448Verifier** · [`export let algorithm = func -> Algorithm`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ed448.nra#L161)

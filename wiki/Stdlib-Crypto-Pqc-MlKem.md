@@ -22,7 +22,7 @@ The following public declarations are taken from the module source; each links t
 - **MlKem** · [`export const SharedSecretLength = 32`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/ml-kem.nra#L73)
   The length of the shared secret, 32 bytes for every parameter set. Since 0.3.0.
 - **MlKem** · [`export let MlKemPublicKey = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/ml-kem.nra#L80)
-  An ML-KEM encapsulation key. Every instance has passed the length and modulus checks of FIPS 203, section 7.2. Equal keys have equal bytes. Tagged `.Final`. Since 0.3.0.
+  An ML-KEM encapsulation key. Every instance has passed the length and modulus checks of FIPS 203, section 7.2. Equal keys have equal bytes. Since 0.3.0.
 - **MlKem.MlKemPublicKey** · [`export last parameter_set: ParameterSet`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/ml-kem.nra#L82)
   The parameter set.
 - **MlKem.MlKemPublicKey** · [`export let init = func(set: ParameterSet, bytes: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/ml-kem.nra#L88)
@@ -33,7 +33,7 @@ The following public declarations are taken from the module source; each links t
 - **MlKem.MlKemPublicKey** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/ml-kem.nra#L121)
 - **MlKem.MlKemPublicKey** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/ml-kem.nra#L129)
 - **MlKem** · [`export let MlKemPrivateKey = class implements PrivateKey<MlKem>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/ml-kem.nra#L136)
-  An ML-KEM decapsulation key (dk_PKE || ek || H(ek) || z) in secret memory. Every instance has passed the length and hash checks of FIPS 203, section 7.3. `to_string` never prints it. Tagged `.Final`. Since 0.3.0.
+  An ML-KEM decapsulation key (dk_PKE || ek || H(ek) || z) in secret memory. Every instance has passed the length and hash checks of FIPS 203, section 7.3. `to_string` never prints it. Since 0.3.0.
 - **MlKem.MlKemPrivateKey** · [`export last parameter_set: ParameterSet`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/ml-kem.nra#L138)
   The parameter set.
 - **MlKem.MlKemPrivateKey** · [`export let init = func(set: ParameterSet, bytes: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/ml-kem.nra#L143)
@@ -49,7 +49,7 @@ The following public declarations are taken from the module source; each links t
 - **MlKem.MlKemPrivateKey** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/ml-kem.nra#L172)
   A fixed placeholder, never the key.
 - **MlKem** · [`export let MlKem = class implements KeyEncapsulation<MlKemPublicKey, MlKemPrivateKey, SecretBytes, uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/ml-kem.nra#L178)
-  An ML-KEM parameter set as a `KeyEncapsulation`. The shared secret is a 32-byte `SecretBytes` and the ciphertext a byte list. Tagged `.Final`. Since 0.3.0.
+  An ML-KEM parameter set as a `KeyEncapsulation`. The shared secret is a 32-byte `SecretBytes` and the ciphertext a byte list. Since 0.3.0.
 - **MlKem.MlKem** · [`export last parameter_set: ParameterSet`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/ml-kem.nra#L180)
   The parameter set.
 - **MlKem.MlKem** · [`export let init = func(set: ParameterSet)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/ml-kem.nra#L186)

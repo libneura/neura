@@ -21,7 +21,7 @@ The following public declarations are taken from the module source; each links t
 - **UnixSeqPacketSocket** · [`export const MaxRecord: int = 65536`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/unix-seq-packet-socket.nra#L30)
   The longest record `receive` returns whole, in bytes: 65,536.
 - **UnixSeqPacketSocket** · [`export let UnixSeqPacketSocket = class implements SeqPacketSocket<UnixAddr>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/unix-seq-packet-socket.nra#L34)
-  One connected Unix-domain sequenced-packet socket. Tagged `.Final`, `.NoDiscard(reason: "a socket must be closed")`, `.NotThreadSafe`.
+  One connected Unix-domain sequenced-packet socket. Tagged `.NoDiscard(reason: "a socket must be closed")`, `.NotThreadSafe`.
 - **UnixSeqPacketSocket.UnixSeqPacketSocket** · [`export let truncated: bool = false { get }`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/unix-seq-packet-socket.nra#L49)
   Whether the last record received was longer than the limit and came back cut. Read-only.
 - **UnixSeqPacketSocket.UnixSeqPacketSocket** · [`export let receive = func -> Result<Optional<uint8[list]>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/unix-seq-packet-socket.nra#L63)

@@ -10,7 +10,7 @@ Import `Std.Crypto.Token.Paseto` to use this module. The [package specification]
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **Paseto** · [`export let OpenedToken = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/paseto.nra#L32)
-  The authenticated payload and footer of an opened token. Accessors return copies. Tagged `.Final`. Since 0.3.0.
+  The authenticated payload and footer of an opened token. Accessors return copies. Since 0.3.0.
 - **Paseto.OpenedToken** · [`export let init = func(payload: uint8[list], footer: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/paseto.nra#L39)
   Copies the payload and footer bytes. Since 0.3.0.
 - **Paseto.OpenedToken** · [`export let payload = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/paseto.nra#L47)
@@ -24,7 +24,7 @@ The following public declarations are taken from the module source; each links t
 - **Paseto.OpenedToken** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/paseto.nra#L82)
   A fixed placeholder for the token contents. Since 0.3.0.
 - **Paseto** · [`export let Local = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/paseto.nra#L88)
-  PASETO v4.local under a purpose-bound 32-byte key. Tagged `.Final`. Since 0.3.0.
+  PASETO v4.local under a purpose-bound 32-byte key. Since 0.3.0.
 - **Paseto.Local** · [`export let init = func(local_key: SymmetricKey<Local>)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/paseto.nra#L94)
   Retains the key. A key of another length traps with invalid argument. Since 0.3.0.
 - **Paseto.Local** · [`export let encrypt = func(plaintext: uint8[list], footer: uint8[list], implicit_assertion: uint8[list]) -> Result<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/paseto.nra#L106)
@@ -36,7 +36,7 @@ The following public declarations are taken from the module source; each links t
 - **Paseto.Local** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/paseto.nra#L162)
   A fixed placeholder for the local key. Since 0.3.0.
 - **Paseto** · [`export let PublicSigner = class implements Signer<ed25519.Ed25519PrivateKey, string>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/paseto.nra#L168)
-  A signer producing PASETO v4.public tokens. Use a key dedicated to this purpose. Tagged `.Final`. Since 0.3.0.
+  A signer producing PASETO v4.public tokens. Use a key dedicated to this purpose. Since 0.3.0.
 - **Paseto.PublicSigner** · [`export let init = func(key: ed25519.Ed25519PrivateKey)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/paseto.nra#L174)
   Retains the Ed25519 private key for issuing v4.public tokens. Since 0.3.0.
 - **Paseto.PublicSigner** · [`export let algorithm = func -> Algorithm`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/paseto.nra#L181)
@@ -48,7 +48,7 @@ The following public declarations are taken from the module source; each links t
 - **Paseto.PublicSigner** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/paseto.nra#L201)
   A fixed placeholder for the signing key. Since 0.3.0.
 - **Paseto** · [`export let PublicVerifier = class implements Verifier<ed25519.Ed25519PublicKey, string>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/paseto.nra#L207)
-  A verifier accepting only PASETO v4.public tokens. Tagged `.Final`. Since 0.3.0.
+  A verifier accepting only PASETO v4.public tokens. Since 0.3.0.
 - **Paseto.PublicVerifier** · [`export let init = func(key: ed25519.Ed25519PublicKey)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/paseto.nra#L213)
   Retains the Ed25519 verification key. Since 0.3.0.
 - **Paseto.PublicVerifier** · [`export let algorithm = func -> Algorithm`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/paseto.nra#L220)

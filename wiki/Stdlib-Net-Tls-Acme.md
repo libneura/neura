@@ -39,17 +39,17 @@ The following public declarations are taken from the module source; each links t
 - **Acme** · [`export let tls_alpn01_extension_value = func(key_authorization: string) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/acme.nra#L125)
   The DER `extnValue` of the TLS-ALPN-01 `acmeIdentifier` extension: OCTET STRING (tag 4, length 32) of SHA-256(key authorization) (RFC 8737 section 3). Tagged `.NoDiscard`.
 - **Acme** · [`export let HttpsTransport = class implements http.Transport`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/acme.nra#L138)
-  A verified, non-redirecting HTTP/1.1 transport for ACME. An empty CA file uses system trust. Tagged `.Final`. Since 0.3.1.
+  A verified, non-redirecting HTTP/1.1 transport for ACME. An empty CA file uses system trust. Since 0.3.1.
 - **Acme.HttpsTransport** · [`export let init = func(ca_file: string = "")`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/acme.nra#L141)
 - **Acme.HttpsTransport** · [`export let fetch = func(request: http.ClientRequest) -> Result<http.Response>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/acme.nra#L145)
 - **Acme** · [`export let AccountSigner = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/acme.nra#L280)
-  An asymmetric account signing key. `sign` returns raw JOSE signature bytes for its algorithm. Tagged `.Final`. Since 0.3.1.
+  An asymmetric account signing key. `sign` returns raw JOSE signature bytes for its algorithm. Since 0.3.1.
 - **Acme.AccountSigner** · [`export last algorithm: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/acme.nra#L281)
 - **Acme.AccountSigner** · [`export last public_jwk: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/acme.nra#L282)
 - **Acme.AccountSigner** · [`export last sign: func(uint8[list]) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/acme.nra#L283)
 - **Acme.AccountSigner** · [`export let init = func(alg: string, jwk: string, sign_input: func(uint8[list]) -> Result<uint8[list]>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/acme.nra#L285)
 - **Acme** · [`export let AcmeClient = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/acme.nra#L324)
-  An ACME client bound to one HTTPS directory, verified transport and signing identity. Tagged `.Final`, `.NotThreadSafe`.
+  An ACME client bound to one HTTPS directory, verified transport and signing identity. Tagged `.NotThreadSafe`.
 - **Acme.AcmeClient** · [`export last directory_url: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/acme.nra#L326)
   The ACME directory URL.
 - **Acme.AcmeClient** · [`export last account_thumbprint: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/acme.nra#L328)

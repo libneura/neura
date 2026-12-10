@@ -20,7 +20,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **Scope** · [`export let Scope = class`](https://github.com/libneura/neura/blob/main/stdlib/std/concurrent/scope.nra#L15)
-  A scope's cancellation signal and deadline. Tagged `.Final`.
+  A scope's cancellation signal and deadline.
 - **Scope.Scope** · [`export let cancel = func`](https://github.com/libneura/neura/blob/main/stdlib/std/concurrent/scope.nra#L25)
   Requests cancellation of the scope's tasks and all their descendants. Idempotent, and it cannot be undone. It wakes their parked channel operations and cancellable host requests; it never interrupts a running task, and the scope's exit still waits for every task.
 - **Scope.Scope** · [`export let is_cancelled = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/concurrent/scope.nra#L30)

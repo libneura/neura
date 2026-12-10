@@ -10,7 +10,7 @@ Import `Std.Crypto.Pki.Csr` to use this module. The [package specification](Stdl
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **Csr** · [`export let Attribute = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/csr.nra#L33)
-  One Attribute: a type and the DER of each of its values. Tagged `.Final`. Since 0.3.0.
+  One Attribute: a type and the DER of each of its values. Since 0.3.0.
 - **Csr.Attribute** · [`export last type: Oid`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/csr.nra#L34)
 - **Csr.Attribute** · [`export last values: uint8[list][list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/csr.nra#L35)
 - **Csr.Attribute** · [`export let init = func(attribute: Oid, value_ders: uint8[list][list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/csr.nra#L37)
@@ -20,7 +20,7 @@ The following public declarations are taken from the module source; each links t
 - **Csr.Attribute** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/csr.nra#L55)
 - **Csr.Attribute** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/csr.nra#L60)
 - **Csr** · [`export let CertificationRequest = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/csr.nra#L65)
-  A parsed certification request. Equal requests have equal DER. Tagged `.Final`. Since 0.3.0.
+  A parsed certification request. Equal requests have equal DER. Since 0.3.0.
 - **Csr.CertificationRequest** · [`export last der_bytes: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/csr.nra#L66)
 - **Csr.CertificationRequest** · [`export last info_bytes: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/csr.nra#L68)
   The DER of CertificationRequestInfo, which the signature covers.

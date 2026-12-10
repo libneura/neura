@@ -63,7 +63,7 @@ The following public declarations are taken from the module source; each links t
 - **ProxyProtocol** · [`export let Detection = enum (NeedMore, V1, V2, NotProxy)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L90)
   What the first bytes of a connection are: too few to tell, a version 1 or 2 header, or not a PROXY header at all (section 2.2: such a connection must be dropped).
 - **ProxyProtocol** · [`export let Tlv = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L94)
-  One version 2 Type-Length-Value vector. Tagged `.Final`.
+  One version 2 Type-Length-Value vector.
 - **ProxyProtocol.Tlv** · [`export last type_code: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L96)
   The type, 0 to 255.
 - **ProxyProtocol.Tlv** · [`export last value: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L98)
@@ -77,7 +77,7 @@ The following public declarations are taken from the module source; each links t
 - **ProxyProtocol.Tlv** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L125)
   Text such as "Tlv(1, 2 bytes)": the type in decimal and the value length.
 - **ProxyProtocol** · [`export let SslInfo = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L131)
-  The decoded value of a `PP2_TYPE_SSL` TLV (section 2.2.6). Tagged `.Final`.
+  The decoded value of a `PP2_TYPE_SSL` TLV (section 2.2.6).
 - **ProxyProtocol.SslInfo** · [`export last client: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L133)
   The `PP2_CLIENT_*` bit field.
 - **ProxyProtocol.SslInfo** · [`export last verify: uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L135)
@@ -115,7 +115,7 @@ The following public declarations are taken from the module source; each links t
 - **ProxyProtocol.SslInfo** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L221)
   Text such as "SslInfo(client 7, verify 0, 5 sub-TLVs)".
 - **ProxyProtocol** · [`export let ProxyHeader = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L227)
-  A PROXY protocol header, parsed or to be sent. Tagged `.Final`.
+  A PROXY protocol header, parsed or to be sent.
 - **ProxyProtocol.ProxyHeader** · [`export last version: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L229)
   The protocol version it was read in or is meant for: 1 or 2.
 - **ProxyProtocol.ProxyHeader** · [`export last command: Command`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L231)
@@ -175,7 +175,7 @@ The following public declarations are taken from the module source; each links t
 - **ProxyProtocol** · [`export let parse = func(bytes: uint8[list]) -> Result<ProxyHeader>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L474)
   The header at the start of `bytes`, which must be complete; bytes after it are ignored. Tagged `.NoDiscard`.
 - **ProxyProtocol** · [`export let ProxyDecoder = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L489)
-  Reads one PROXY header from a byte stream that arrives in chunks of any size. Push bytes, then call `next`: it returns the header, `None` while more bytes are needed, or the failure. `needed` says how many more bytes `next` needs at least, so a reader can avoid reading past the header. After the header, `remaining` holds the bytes that followed it. After a failure the decoder stays failed. Tagged `.Final`, `.NotThreadSafe`.
+  Reads one PROXY header from a byte stream that arrives in chunks of any size. Push bytes, then call `next`: it returns the header, `None` while more bytes are needed, or the failure. `needed` says how many more bytes `next` needs at least, so a reader can avoid reading past the header. After the header, `remaining` holds the bytes that followed it. After a failure the decoder stays failed. Tagged `.NotThreadSafe`.
 - **ProxyProtocol.ProxyDecoder** · [`export let init = func`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L500)
   An empty decoder.
 - **ProxyProtocol.ProxyDecoder** · [`export let push = func(chunk: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L504)

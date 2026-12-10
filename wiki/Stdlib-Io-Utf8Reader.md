@@ -18,7 +18,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **Utf8Reader** · [`export let Utf8Reader = class`](https://github.com/libneura/neura/blob/main/stdlib/std/io/utf8-reader.nra#L12)
-  Decodes UTF-8 from a byte source and retains bytes read ahead. Tagged `.Final`, `.NotThreadSafe`.
+  Decodes UTF-8 from a byte source and retains bytes read ahead. Tagged `.NotThreadSafe`.
 - **Utf8Reader.Utf8Reader** · [`export let init = func(input: func(int) -> result.Result<uint8[list]>)`](https://github.com/libneura/neura/blob/main/stdlib/std/io/utf8-reader.nra#L21)
   Initializes the reader with a byte source and an empty buffer.
 - **Utf8Reader.Utf8Reader** · [`export let read_scalar = func -> result.Result<Optional<uint32>>`](https://github.com/libneura/neura/blob/main/stdlib/std/io/utf8-reader.nra#L30)

@@ -611,7 +611,7 @@ private:
     }
 
     // A program class may extend a library class only as source can: not a
-    // `.Final` or `sealed` one (E0912, E0913). Its constructors run the base's
+    // `const` or `sealed` one (E0912, E0913). Its constructors run the base's
     // as verify_ir requires of every derived class.
     void check_library_base(SymbolId cls, SymbolId base) {
         if (has_tag(symbol(base), TagId::Final) || has_tag(symbol(base), TagId::Sealed))

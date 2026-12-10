@@ -23,7 +23,7 @@ The following public declarations are taken from the module source; each links t
 - **Pool** · [`export let origin_key = func(url: string) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/pool.nra#L34)
   The origin key of a URL: lowercase "scheme://host:port", with port 80 or 443 filled in; "" when the URL is not absolute http or https. Tagged `.Pure`, `.ThreadSafe`.
 - **Pool** · [`export let HostLimits = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/pool.nra#L72)
-  Per-origin limits on exchanges in flight. Tagged `.Final`, `.NotThreadSafe`.
+  Per-origin limits on exchanges in flight. Tagged `.NotThreadSafe`.
 - **Pool.HostLimits** · [`export last default_limit: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/pool.nra#L74)
   The limit for origins without their own.
 - **Pool.HostLimits** · [`export let init = func`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/pool.nra#L86)
@@ -41,7 +41,7 @@ The following public declarations are taken from the module source; each links t
 - **Pool.HostLimits** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/pool.nra#L152)
   The text "HostLimits(default N)".
 - **Pool** · [`export let RetryPolicy = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/pool.nra#L167)
-  When and how long to retry. Tagged `.Final`, `.NotThreadSafe`.
+  When and how long to retry. Tagged `.NotThreadSafe`.
 - **Pool.RetryPolicy** · [`export last max_attempts: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/pool.nra#L169)
   The most attempts, the first included.
 - **Pool.RetryPolicy** · [`export last base_wait: durations.Duration`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/pool.nra#L171)
@@ -63,7 +63,7 @@ The following public declarations are taken from the module source; each links t
 - **Pool** · [`export let retry_after = func(response: http.Response, now: clocks.Clock) -> Optional<durations.Duration>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/pool.nra#L263)
   The wait a `Retry-After` field asks for: delay-seconds, or an HTTP-date minus the clock's now (zero when past, and `Duration.Max` for a date further ahead than a Duration holds); None when absent or invalid (RFC 9110 section 10.2.3). Tagged `.NoDiscard`.
 - **Pool** · [`export let PooledClient = class implements services.Service<http.ClientRequest, http.Response>, http.Transport`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/pool.nra#L307)
-  A client that limits exchanges per origin and retries by a policy, over a transport; a `Std.Net.Service<ClientRequest, Response>` and itself a `Transport`. Tagged `.Final`, `.NotThreadSafe`.
+  A client that limits exchanges per origin and retries by a policy, over a transport; a `Std.Net.Service<ClientRequest, Response>` and itself a `Transport`. Tagged `.NotThreadSafe`.
 - **Pool.PooledClient** · [`export last limits: HostLimits`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/pool.nra#L311)
   The per-origin limits.
 - **Pool.PooledClient** · [`export last policy: RetryPolicy`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/pool.nra#L313)

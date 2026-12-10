@@ -19,7 +19,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **TlsStream** · [`export let TlsStream = class implements StreamSocket<SocketAddr>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/tls-stream.nra#L56)
-  One TLS stream. Made by `TlsConnector.connect`, `TlsAcceptor.accept` and `adopt` of this module; its constructor is internal. Tagged `.Final`, `.NoDiscard(reason: "a stream must be closed")`, `.NotThreadSafe`.
+  One TLS stream. Made by `TlsConnector.connect`, `TlsAcceptor.accept` and `adopt` of this module; its constructor is internal. Tagged `.NoDiscard(reason: "a stream must be closed")`, `.NotThreadSafe`.
 - **TlsStream.TlsStream** · [`export last alpn: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/tls-stream.nra#L64)
   The ALPN protocol the handshake selected; empty when none.
 - **TlsStream.TlsStream** · [`export let read = func(max: int) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/tls-stream.nra#L103)

@@ -13,7 +13,7 @@ An override uses `override let` or `override const` and must match the inherited
 
 A bodyless class method declares a requirement. A class with an unimplemented requirement is abstract and cannot be instantiated; a concrete subclass must implement every inherited requirement. An intermediate subclass may remain abstract. The example's `Renderable` is abstract, `Text` implements `render`, and `Alert` overrides it again. This extends the existing use of bodyless function signatures in module interfaces to classes.
 
-The [`#Final` tag](Tags#final-and-sealed) on a class forbids subclasses (`E0912`), and on a method forbids overrides (`E0913`). `sealed` on a class or interface allows subclasses and implementations only inside the module that declares it, or its file for a type declared at the top of a file (`E0914`), so every subtype is known where the type is declared.
+A class declared [`const`](CoreLanguage#closed-and-open-declarations) forbids subclasses (`E0912`), and a method declared `const` forbids overrides (`E0913`). `sealed` on a class or interface allows subclasses and implementations only inside the module that declares it, or its file for a type declared at the top of a file (`E0914`), so every subtype is known where the type is declared.
 
 <!-- example: check -->
 ```neura
@@ -147,7 +147,7 @@ For constructor and destructor behavior, including cleanup through a base-typed 
 
 ## Interfaces
 
-An interface declares method signatures and can give methods default bodies. An interface extends other interfaces after its colon. A class lists implemented interfaces after `implements` and can also name one class base after its colon. A member that implements an interface's requirement is declared without `override`, which marks only the replacement of a base class's or module's member; `override` on a member that only implements a requirement is [E0591](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0591.md). An implementation is bound to the requirement it implements as an override is to its base member, written with the word or without it: a requirement marked `.Final` cannot be implemented ([E0913](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0913.md)), and one marked `.Deprecated` warns at each implementation.
+An interface declares method signatures and can give methods default bodies. An interface extends other interfaces after its colon. A class lists implemented interfaces after `implements` and can also name one class base after its colon. A member that implements an interface's requirement is declared without `override`, which marks only the replacement of a base class's or module's member; `override` on a member that only implements a requirement is [E0591](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0591.md). An implementation is bound to the requirement it implements as an override is to its base member, written with the word or without it: a requirement declared `const` cannot be implemented ([E0913](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0913.md)), and one marked `.Deprecated` warns at each implementation.
 
 <!-- example: check -->
 ```neura

@@ -1,0 +1,11 @@
+error[E0306]: 'high' is used before its declaration
+ --> $DIR/header-later-field.nra:6:29
+  |
+6 |     export let width: int = high - low;
+  |                             ^^^^ used here
+7 |     export let high: int = low + 10;
+  |                ---- 'high' is declared here, later in the file
+  |
+  = help: move the declaration of 'high' above its first use
+
+For more information about this error, try `neura explain E0306`.

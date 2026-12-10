@@ -12,7 +12,7 @@ The following public declarations are taken from the module source; each links t
 - **Rsa** · [`export const MaxExponentBits: int = 33`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/rsa.nra#L38)
   The most bits a public exponent may have. Since 0.3.1.
 - **Rsa** · [`export let RsaPublicKey = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/rsa.nra#L82)
-  An RSA public key (n, e). Equal keys have equal numbers. Tagged `.Final`. Since 0.3.0.
+  An RSA public key (n, e). Equal keys have equal numbers. Since 0.3.0.
 - **Rsa.RsaPublicKey** · [`export let init = func(modulus: uint8[list], exponent: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/rsa.nra#L90)
   The key of the big-endian n and e. A modulus outside 1024 to 16384 bits, an even modulus, or an exponent that is even, below 3, not below n or longer than 33 bits traps (use `parse_public_key` for outside input).
 - **Rsa.RsaPublicKey** · [`export let bits = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/rsa.nra#L100)
@@ -25,7 +25,7 @@ The following public declarations are taken from the module source; each links t
 - **Rsa.RsaPublicKey** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/rsa.nra#L117)
 - **Rsa.RsaPublicKey** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/rsa.nra#L125)
 - **Rsa** · [`export let RsaPrivateKey = class implements PrivateKey<RsaPrivateKey>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/rsa.nra#L132)
-  An RSA private key in CRT form. `expose` gives the concatenated big-endian numbers d, p, q, dP, dQ and qInv, each of n's byte length (or half of it for the last five), in secret memory. `to_string` never prints them. Tagged `.Final`. Since 0.3.0.
+  An RSA private key in CRT form. `expose` gives the concatenated big-endian numbers d, p, q, dP, dQ and qInv, each of n's byte length (or half of it for the last five), in secret memory. `to_string` never prints them. Since 0.3.0.
 - **Rsa.RsaPrivateKey** · [`export last public_key: RsaPublicKey`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/rsa.nra#L134)
   The public key.
 - **Rsa.RsaPrivateKey** · [`export let init = func(modulus: uint8[list], exponent: uint8[list], private_exponent: uint8[list], prime_p: uint8[list], prime_q: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/rsa.nra#L142)

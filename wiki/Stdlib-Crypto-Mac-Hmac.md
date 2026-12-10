@@ -18,7 +18,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **Hmac** · [`export let Hmac = class<H: StreamingDigest<H>> implements Authenticator`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/mac/hmac.nra#L15)
-  HMAC with the digest H, such as `Hmac<Sha256>`. A key longer than H's block is hashed first; a shorter one is padded with zeros. The policy is checked for HMAC and for H. Tagged `.Final`. Since 0.3.0.
+  HMAC with the digest H, such as `Hmac<Sha256>`. A key longer than H's block is hashed first; a shorter one is padded with zeros. The policy is checked for HMAC and for H. Since 0.3.0.
 - **Hmac.Hmac** · [`export let init = func(key: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/mac/hmac.nra#L23)
   Keys the MAC. The caller may wipe its key afterwards.
 - **Hmac.Hmac** · [`export let algorithm = func -> Algorithm`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/mac/hmac.nra#L44)

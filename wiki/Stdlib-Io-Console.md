@@ -27,7 +27,7 @@ The following public declarations are taken from the module source; each links t
 - **Console** · [`export let format = func(pattern: string, args: ...) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/io/console.nra#L60)
   Formats variadic arguments into text. Invalid formats trap.
 - **Console** · [`export let Formatter = class`](https://github.com/libneura/neura/blob/main/stdlib/std/io/console.nra#L64)
-  Exposes text formatting through a static method. Tagged `.Final`.
+  Exposes text formatting through a static method.
 - **Console.Formatter** · [`export static let format = func(pattern: string, args: ...) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/io/console.nra#L66)
   Formats variadic arguments into text with the console grammar. Invalid formats trap.
 - **Console.Formatter** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/io/console.nra#L69)

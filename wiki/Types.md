@@ -211,6 +211,79 @@ let entry = new LogEntry();
 entry.level = "INFO";
 ```
 
+### Class headers
+
+A class may have a header: a parenthesized list of components after `class` and its generics, the same grammar as a [record's](#records). Each component declares a field and a parameter of the class's one constructor, in order. The body follows the header and is optional, and `implements` stands between them.
+
+<!-- example: check -->
+```neura
+let Named = interface (
+    let name = func -> string;
+);
+
+export let Session = class (export id: int64, let user: string = "guest") implements Named (
+    export let name = func -> string => user;
+);
+
+let Point = class (export x: int, export y: int);
+
+let session = new Session(7);
+let origin = new Point(0, 0);
+```
+
+| Rule | Detail |
+| --- | --- |
+| A component is a field. | `[export] [let] name: type [= default]`, preceded by tags and a documentation comment as a member is. It is `last` unless written `let`, and unexported unless written `export`, as any member is. Any other word before the name, such as `const`, `static` or `last` (`last a: int` and `export last a: int` alike), is [E0202](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0202.md). A component is not named `last`, a keyword, `init`, which is the constructor, or `instance`, which the constructor's parameter of that name would hide ([E0311](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0311.md)). |
+| The header declares the one constructor. | It is exported: it can be called wherever the class can be named. It is `const` in a `const` class. A class that needs a narrower constructor writes an explicit `init` instead of a header. |
+| The components are stored before the body's field initializers run. | `new` evaluates its arguments, and the defaults of the components it does not give, left to right; the constructor stores the components in order; then the field initializers of the body run, in the order they are declared. |
+| A class with a header has no other `init`. | A second `init` is [E0302](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0302.md). |
+| A class with a base has no header. | Its constructor is an explicit `init` that calls `super.init(...)` first ([E0202](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0202.md)). |
+| A default is a literal constant. | As for a function's parameter, a default names no binding and no other component in this revision ([E0485](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0485.md)). It is evaluated at the call. |
+
+After `class` and its generics, the first `(` group is a header exactly when it begins as a component does, with any tags, then `export` or `let` or neither, then a name, and has no `;` at its top level; otherwise it is the body. So `class ()` is an empty body, and `class (let x: int = 1)` is a header with one `let` component. A `;` inside a string, an island or a nested block is not at the top level. A body whose members all end with `;` is never read as a header. Neither is a group that begins with the `|` of a hook clause, the `static scope` of a startup block, or a word no component takes, such as `override`, `const` or the `let.` of an accessor, so an unfinished member such as `class (override let f = func => 1)` is reported as a body's missing `;`. Such words followed by a name and `:`, as in `class (const x: int)`, or a keyword followed by `:`, begin a header, whose component is reported as above.
+
+A field initializer of the body may read the components and the body's fields declared before it; reading a field declared after it is [E0306](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0306.md). A method that a field initializer calls runs on the partly built instance, and reading a field that is not stored yet traps (reason: `read of an uninitialized field`). The order differs from a class with an explicit `init`, whose field initializers run before the body of `init` ([Object lifecycle](ObjectLifecycle#construction)): a header class whose field initializers read its components has no twin with an explicit `init` and the same initializers. It is the class whose `init` stores the components and then gives each of those fields its value.
+
+<!-- example: run -->
+```neura
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Range = class (export low: int, export high: int) (
+    export let width: int = high - low;
+);
+
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        console.print_line(new Range(3, 10).width.to_string());
+        return program.ExitCode.Ok;
+    };
+);
+```
+
+```text
+7
+```
+
+A header is the short form for the plain case: its constructor can be called wherever the class can be named, carries no tags and calls no base constructor. A class whose constructor needs a tag, such as `.Internal`, `.Deprecated` or `.Experimental`, or that has a base writes `init`. A tag before `class` is the class's and a tag on a component is its field's, so a header has no position for its constructor's tags; and a header has no place for the base constructor's arguments.
+
+<!-- example: check -->
+```neura
+let Base = class ();
+
+let Derived = class : Base (
+    export last x: int;
+
+    .Experimental
+    export let init = func(x: int) {
+        super.init();
+        instance.x = x;
+    };
+);
+```
+
+The constructor shorthand `init = func(x, y: int) => set;` is retired ([E0296](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0296.md)). `neura check --fix` writes the header in its place, or the explicit `init` with one assignment per parameter where a header would change the class: a base, a tagged constructor, a constructor that is not exported, fields in another order or with an initializer, an accessor or tag of their own, or a comment the rewrite would move. The explicit `init` keeps the constructor's tags and, in a class with a base, calls `super.init()` first. A shorthand without parameters stores nothing: the fix removes it, and the class has the constructor of a class without `init`. The fix never widens or narrows who can construct the class.
+
 ### Class inheritance
 
 Class inheritance parallels module inheritance: put a colon and the base class after `class`.
@@ -571,14 +644,14 @@ Function arguments can use one visible conversion when their type is otherwise i
 
 ### match.is
 
-`match.is (subject) { arms }` selects an arm by the type of the subject's value ([design](https://github.com/libneura/neura/blob/main/docs/design/Matching030.md), implemented, proposed). An arm's pattern is a type, `name: Type`, `nil`, or `_`, with an optional guard; `name: Type` binds a constant of that type, made by the checked refinement of the subject, never by a source `as`. The subject is evaluated once, and the arms are tried in written order. The subject is a class or interface reference, an optional one (`C?`), `class`, [`any`](#the-type-any), a scalar or a string; a bare type parameter is [E0411](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0411.md), and `as any` states the intent. A class or interface pattern matches a live reference of that type or a type derived from it, and is a passive test that runs no initializer. A scalar or string pattern matches a value of exactly that resolved type: `int32` never matches an `int64`, and no conversion takes part. `nil` matches an absent optional reference, and a type pattern never does; a pattern `name: D?` on a `C?` subject matches an absent subject or a `D`, as `x is D?` does ([Casts and optionals](#casts-and-optionals)). A pattern the subject's type can never have is [E0490](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0490.md), and an arm an earlier unguarded arm covers is [E0491](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0491.md). A class, interface, `class` or `any` subject ends with an unguarded `_`; a scalar or string subject needs an unguarded arm of its type, or `_` ([E0410](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0410.md)). A malformed `match.is` is [E0230](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0230.md).
+`match.is (subject) { arms }` selects an arm by the type of the subject's value ([design](https://github.com/libneura/neura/blob/main/docs/design/Matching030.md), implemented, proposed). An arm's pattern is a type, `name: Type`, `nil`, or `_`, with an optional guard; `name: Type` binds a constant of that type, made by the checked refinement of the subject, never by a source `as`. The subject is evaluated once, and the arms are tried in written order. The subject is a class or interface reference, an optional one (`C?`), `class`, [`any`](#the-type-any) or `any?`, a scalar or a string; a bare type parameter is [E0411](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0411.md), and `as any` states the intent. A class or interface pattern matches a live reference of that type or a type derived from it, and is a passive test that runs no initializer. A scalar or string pattern matches a value of exactly that resolved type: `int32` never matches an `int64`, and no conversion takes part. `nil` matches an absent optional reference, and a type pattern never does; a pattern `name: D?` on a `C?` subject matches an absent subject or a `D`, as `x is D?` does ([Casts and optionals](#casts-and-optionals)). On an `any?` subject, `nil` matches its absence and the other patterns are those of an `any`, tried on a present value; an optional type pattern there is E0490, since `nil` is its own arm. A pattern the subject's type can never have is [E0490](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0490.md), and an arm an earlier unguarded arm covers is [E0491](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0491.md). A class, interface, `class` or `any` subject ends with an unguarded `_`; a scalar or string subject needs an unguarded arm of its type, or `_` ([E0410](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0410.md)). A malformed `match.is` is [E0230](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0230.md).
 
 <!-- example: check -->
 ```neura
 let Shape = class ( export let sides: int = 0; );
 let Circle = class : Shape ( export let radius: int = 1; );
 
-let describe = func(value: class) -> string => match.is (value) {
+let describe = func(value: class?) -> string => match.is (value) {
     Circle => "a circle",
     shape: Shape if shape.sides > 4 => "a large shape",
     Shape => "a shape",
@@ -683,11 +756,15 @@ A class hook clause is a rule about every reference of a class: a `get` clause r
 ```neura
 import Std.Core.Failure as failure;
 
+let Sessions = module (
+    export let open: bool = true;
+);
+
 let Session = class (
     | get: instance;
     | set: {
-        if (value == nil) {
-            failure.trap("a Session reference is never nil");
+        if (!Sessions.open) {
+            failure.trap("no Session is stored once sessions are closed");
         }
         return value;
     };
@@ -708,12 +785,12 @@ let Admin = class:Session (
 - A class has at most one `get` and one `set` clause, in either order, each ending with `;` (`E0538`, `E0215`). A clause takes no tags and no `export`.
 - Both clauses yield a reference of the class: an expression of the class's type, or a block that returns one on every path or traps (`E0542`). In a getter `instance` is the reference being read; in a setter `value` is the incoming reference and `instance` what the destination held. Both are immutable.
 - A class without a clause of a kind inherits the nearest base class's. Replacing an inherited clause is written `| override get:` or `| override set:` (`E0539`); `override` with nothing to replace is `E0540`.
-- Interfaces, modules, enums and anonymous classes cannot declare clauses (`E0216`), nor can a class with `synchronized` methods or whose base has one (`E0541`). A clause of a class that is not `#Final` cannot return a `new` object (`E0543`), and a hook cannot use the scheduler (`E0544`).
+- Interfaces, modules, enums and anonymous classes cannot declare clauses (`E0216`), nor can a class with `synchronized` methods or whose base has one (`E0541`). A clause of a class that is not `const` cannot return a `new` object (`E0543`), and a hook cannot use the scheduler (`E0544`).
 - A field or static field of an optional class type, `C?`, whose class has a `set` clause needs an initializer (`E0545`), since it would otherwise start absent without the setter seeing it; `= nil` is one, which the setter then admits. Storage of `C` itself has no default to admit: a constructor assigns it ([definite initialization](ObjectLifecycle#definite-initialization)) or a static field has an initializer (`E0595`).
 
-A live object's dynamic class selects its hook. A nil keeps the class policy of the admission or getter that produced it. If an incoming nil has no policy, a setter uses the previous stored value's policy, then the declared class. A getter of a plain nil also falls back to the declared class. An empty interface or umbrella `class` binding supplies no fallback class of its own. All nils compare equal and fail a type test. A checked cast of a typed nil uses its policy to decide whether that cast is valid.
+A live object's dynamic class selects its hook. In this release the hooks also run on the absent value of storage of an optional class type `C?`, which reaches them as nil although `instance` and `value` have the type `C`: a clause that reads a member of either traps there. A nil keeps the class policy of the admission or getter that produced it. If an incoming nil has no policy, a setter uses the previous stored value's policy, then the declared class. A getter of a plain nil also falls back to the declared class. An empty interface or umbrella `class` binding supplies no fallback class of its own. All nils compare equal and fail a type test. A checked cast of a typed nil uses its policy to decide whether that cast is valid.
 
-The setter receives nil as its previous instance on a first initialization, parameter or result admission, or if the previous object is outside the clause's declaring class. Its result must be nil or an object of exactly the selected class. A trap preserves the previous destination. The right-hand side and the hook keep any effects they already performed. Each written argument is admitted before the next one is evaluated, and a result is admitted before the function leaves its scopes. A debugger can show `nil (policy Admin)` from raw storage.
+The setter receives nil as its previous instance on a first initialization, parameter or result admission, or if the previous object is outside the clause's declaring class. Its result must be an object of exactly the selected class; `return nil` is [E0425](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0425.md), since the clause's type is never absent. A trap preserves the previous destination. The right-hand side and the hook keep any effects they already performed. Each written argument is admitted before the next one is evaluated, and a result is admitted before the function leaves its scopes. A debugger can show `nil (policy Admin)` from raw storage.
 
 The compiler records clauses in NeuraIR 1.11 and derives events after linking. A library can therefore acquire a hooked subclass from its importer. The compiled NVR 1.8 image runs independently of either source file. [Hook event rules](https://github.com/libneura/neura/blob/main/docs/design/Hooks030.md#events) · [Runnable class hook example](https://github.com/libneura/neura/blob/main/examples/types/class-hooks.nra)
 
@@ -795,9 +872,9 @@ component := tag* name ":" type
 
 `record` is a contextual word. It begins a record only as the first token of the initializer of a `let` or `const` declaration without a type annotation, and only when `implements`, or `(` followed by any tags and then a name and `:`, follows it; everywhere else `record` is a [reserved word](CoreLanguage#reserved-words) that names only a member, so `names.record()`, `names.record("B")` and `names.record < limit` keep their meaning, and a member named `record` called with a named argument is a call: `let x = names.record(count: limit);`.
 
-Each component becomes an `export last` field, in order, and the record has exactly one constructor, `export let init = func(id: int64, name: string) => set;`, so a record is constructed like any class: `new User(7, "Ada")`, target-typed `new(7, "Ada")`, or with [named arguments](CoreLanguage#named-arguments) whose labels are the field names. A component takes no default, no modifier and no grouping ([E0570](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0570.md)); a record needs at least one component, and its body holds components only: no methods, constructors, accessors, nested types or static members. A record is not generic and has no base class.
+Each component becomes an `export last` field, in order, and the record has exactly one constructor, the one its header declares, as for a [class header](#class-headers), which evaluates the arguments and stores the components in order, so a record is constructed like any class: `new User(7, "Ada")`, target-typed `new(7, "Ada")`, or with [named arguments](CoreLanguage#named-arguments) whose labels are the field names. A component takes no default, no modifier and no grouping ([E0570](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0570.md)); a record needs at least one component, and its body holds components only: no methods, constructors, accessors, nested types or static members. A record is not generic and has no base class.
 
-A record behaves as a class tagged [`#Final`](Tags) and [`#Immutable`](#immutable-classes): extending it is [E0912](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0912.md), its instances are shared between tasks, and writing either tag changes nothing. It is a reference type: `nil` is a value of every record type, `==` compares identity, `is` and `as` work as for classes, and `destroy` of a record is [E0514](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0514.md), since copies share their children. A record may implement interfaces whose requirements its fields, its generated members or interface defaults satisfy.
+A record behaves as a class declared [`const`](CoreLanguage#closed-and-open-declarations) and tagged [`#Immutable`](#immutable-classes): extending it is [E0912](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0912.md), its instances are shared between tasks, and writing the tag changes nothing. It is a reference type: `nil` is a value of every record type, `==` compares identity, `is` and `as` work as for classes, and `destroy` of a record is [E0514](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0514.md), since copies share their children. A record may implement interfaces whose requirements its fields, its generated members or interface defaults satisfy.
 
 A field's type must be one a record can hold ([E0571](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0571.md)): `bool`, the integer and floating-point types, `string`, a record (including the record being declared), a tuple of eligible values, or an enum whose payloads are all eligible. This includes `Optional<Node>` when `Node` is a record.
 
@@ -1006,9 +1083,9 @@ still rejects it ([E0590](https://github.com/libneura/neura/blob/main/docs/diagn
 
 A value is packed where an `any` is expected: a binding, field or parameter of type `any`, an assignment to one, a `return` from a function that returns `any`, an element of a collection of `any`, each argument of a variadic `...any`, and each result of a conditional or `match` whose expected type is `any`. `value as any` packs anywhere. Nothing else produces an `any`: inference never solves a type parameter to `any` unless an argument is one, and packing ranks below every other match in overload selection. Packing an `any` gives the same `any`, and packing keeps a scalar's bits, width and signedness, a string's text and a reference's identity. An optional, `C?`, `V?` or `any?`, is not packed into an `any`, and neither is `nil`: an optional where an `any` is expected is [E0403](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0403.md), with the fixes `??`, a test that proves it present, or an expected `any?`, and `nil` is [E0425](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0425.md). Where `any?` is expected, a value is packed and lifted, an absent `C?` or `V?` becomes the absent `any?` and a present one packs its value, and `nil` is the absent `any?`; a `C??` there is E0403, since its two layers would become one. An argument of an untyped variadic parameter (`args: ...`) that is a class or interface `C?` is packed as `Argument.Object` with its absence, since that payload is a `class?`; any other optional argument there is E0403.
 
-A class type test inspects the saved reference without calling its getter. A binding such as `item: Session` in `match.is` reads the reference and admits it to `item` before the guard runs. If a hook produces nil, the pattern has already matched. Using `item` in the guard or result performs its own ordinary read.
+A class type test inspects the saved reference without calling its getter. A binding such as `item: Session` in `match.is` reads the reference and admits it to `item` before the guard runs. The getter runs only when `item` is read, so the pattern has matched before it runs, whatever it returns. Using `item` in the guard or result performs its own ordinary read.
 
-The only operations on an `any` are to copy, pass, return and store it, `is`, and [`match.is`](#matchis). Arithmetic, `==`, member access, `as`, `equals`, `hash_code`, `to_string` and formatting are [E0493](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0493.md): match first. An `any` is not [transferable](#transferable-types), and it is not the result of a spawned call ([E0498](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0498.md)). A parameter of type `any` takes no default. No type, module, alias or type parameter is named `any` ([E0311](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0311.md)); a function, field, parameter or local named `any` keeps its meaning.
+The only operations on an `any` are to copy, pass, return and store it, `is`, and [`match.is`](#matchis). An `any?` is tested the same way, `is` and `match.is` with a `nil` arm for its absence, and a test for `nil` narrows it to `any` as it narrows any optional ([Narrowing](#narrowing)). Arithmetic, `==`, member access, `as`, `equals`, `hash_code`, `to_string` and formatting are [E0493](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0493.md): match first. An `any` is not [transferable](#transferable-types), and it is not the result of a spawned call ([E0498](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0498.md)). A parameter of type `any` takes no default. No type, module, alias or type parameter is named `any` ([E0311](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0311.md)); a function, field, parameter or local named `any` keeps its meaning.
 
 <!-- example: check -->
 ```neura

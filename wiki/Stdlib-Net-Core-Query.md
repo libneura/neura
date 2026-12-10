@@ -21,7 +21,7 @@ The following public declarations are taken from the module source; each links t
 - **Query** · [`export let QueryMode = enum (Rfc3986, Form)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/query.nra#L27)
   How `+` is read and how text is encoded. Rfc3986: `+` is a literal plus and is written `%2B`, a space is written `%20`, and keys and values keep the RFC 3986 query characters except `&`, `=`, `+`. Form: application/x-www-form-urlencoded, where `+` is a space and only ALPHA, DIGIT, `*-._` stay unencoded. Since 0.3.0.
 - **Query** · [`export let QueryPair = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/query.nra#L31)
-  One decoded key and its optional value. Tagged `.Final`, `.Immutable`. Since 0.3.0.
+  One decoded key and its optional value. Tagged `.Immutable`. Since 0.3.0.
 - **Query.QueryPair** · [`export last key: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/query.nra#L33)
   The decoded key.
 - **Query.QueryPair** · [`export last value: optional.Optional<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/query.nra#L35)
@@ -37,7 +37,7 @@ The following public declarations are taken from the module source; each links t
 - **Query.QueryPair** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/query.nra#L62)
   The pair encoded in the Rfc3986 mode. Tagged `.Pure`.
 - **Query** · [`export let QueryString = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/query.nra#L68)
-  An ordered, mutable list of query pairs. Tagged `.Final`, `.NotThreadSafe`. Since 0.3.0.
+  An ordered, mutable list of query pairs. Tagged `.NotThreadSafe`. Since 0.3.0.
 - **Query.QueryString** · [`export let init = func`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/query.nra#L73)
   An empty query.
 - **Query.QueryString** · [`export let size = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/query.nra#L77)
@@ -69,7 +69,7 @@ The following public declarations are taken from the module source; each links t
 - **Query.QueryString** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/query.nra#L215)
   The query encoded in the Rfc3986 mode.
 - **Query** · [`export let QueryNode = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/query.nra#L221)
-  One node of the nested-key tree: the values assigned at its path and its children in first-seen order. Tagged `.Final`, `.NotThreadSafe`. Since 0.3.0.
+  One node of the nested-key tree: the values assigned at its path and its children in first-seen order. Tagged `.NotThreadSafe`. Since 0.3.0.
 - **Query.QueryNode** · [`export last name: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/query.nra#L223)
   The node's segment name; the root's is empty.
 - **Query.QueryNode** · [`export last values: string[list] = new`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/query.nra#L225)

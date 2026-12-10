@@ -14,6 +14,7 @@
 #include <set>
 #include <cstddef>
 #include <string_view>
+#include <unordered_map>
 #include <utility>
 
 namespace neura {
@@ -769,6 +770,7 @@ private:
             }
         }
         expect(")");
+        retired_set_shorthands(*body, ShorthandPlace{start, std::nullopt, std::nullopt, std::nullopt});
         expand_constructor_shorthands(*body);
         body->span = span_from(start);
         body->name_span = tokens_[start].span;
@@ -1166,6 +1168,83 @@ private:
     // (E0294). The fix removes the tag, or its item of a tag group, and
     // writes the word at its canonical place among the declaration's
     // modifiers, which start at token `first`.
+    // What removing a retired tag deletes: the tag, or its item of a tag
+    // group, or the group when the tag is its only item, with the blanks
+    // after it up to the next character, so that a tag alone on its line
+    // leaves no blank line. `comment` is set when a comment follows the tag
+    // or group, and `last` when that comment comes right before the
+    // declaration (no more tags follow it): removing the tag would then put
+    // the comment between a documentation comment and the declaration,
+    // which ends the documentation (CoreLanguage.md, Comments).
+    struct TagRemoval {
+        Span span;
+        bool comment{};
+        bool last{};
+    };
+
+    TagRemoval tag_removal(const TagSyntax& tag, const Token& sigil, const std::optional<Span>& group,
+                           const std::optional<Span>& removed_item, std::size_t first) const {
+        TagRemoval result{removed_item.value_or(group.value_or(Span{sigil.span.file, sigil.span.line,
+                                                                    sigil.span.column, sigil.span.offset,
+                                                                    tag.span.offset + tag.span.length -
+                                                                        sigil.span.offset}))};
+        if (removed_item) return result;
+        if (const auto file = SourceMap::global().find(result.span.file)) {
+            const auto& text = file->text();
+            const auto end = std::min(text.find_first_not_of(" \t\r\n", result.span.offset + result.span.length),
+                                      text.size());
+            if (text.compare(end, 2, "//") != 0 && text.compare(end, 2, "/*") != 0) {
+                // Up to the next line's indentation, or the next word on the
+                // same line.
+                result.span.length = end - result.span.offset;
+            } else {
+                result.comment = true;
+                result.last = first == 0 || tokens_[first - 1].span.offset < end;
+            }
+        }
+        return result;
+    }
+
+    // For a removed tag that begins its line and is followed by `//`
+    // comments before the next token: the removal of the tag, the comments
+    // and the space up to that token, which takes the tag's place, and the
+    // comments written again on their own lines above `documentation`.
+    // Nothing when other text shares the tag's line or a block or
+    // documentation comment follows it.
+    std::optional<std::vector<DiagnosticEdit>> moved_tag_comments(const Span& removed,
+                                                                   const DocComment& documentation) const {
+        const auto file = SourceMap::global().find(removed.file);
+        if (!file) return std::nullopt;
+        const auto& text = file->text();
+        const auto start = removed.offset;
+        const auto line = file->line_of(start);
+        const auto line_start = file->line_start(line);
+        if (text.find_first_not_of(" \t", line_start) != start) return std::nullopt;
+        const auto after = start + removed.length;
+        const auto next = std::ranges::find_if(tokens_, [&](const Token& token) { return token.span.offset >= after; });
+        if (next == tokens_.end() || documentation.span.offset >= start) return std::nullopt;
+        std::string comments;
+        const auto doc_line = file->line_of(documentation.span.offset);
+        const auto doc_start = file->line_start(doc_line);
+        if (text.find_first_not_of(" \t", doc_start) != documentation.span.offset) return std::nullopt;
+        const auto indent = text.substr(doc_start, documentation.span.offset - doc_start);
+        for (auto at = after; at < next->span.offset;) {
+            if (text[at] == ' ' || text[at] == '\t' || text[at] == '\r' || text[at] == '\n') {
+                ++at;
+                continue;
+            }
+            if (text.compare(at, 2, "//") != 0 || text.compare(at, 3, "///") == 0) return std::nullopt;
+            const auto end = std::min(text.find_first_of("\r\n", at), static_cast<std::size_t>(next->span.offset));
+            comments += std::string(text.substr(at, end - at)) + "\n" + std::string(indent);
+            at = end;
+        }
+        if (comments.empty()) return std::nullopt;
+        const Span gone{removed.file, removed.line, removed.column, start, next->span.offset - start};
+        const Span above{documentation.span.file, documentation.span.line, documentation.span.column,
+                         documentation.span.offset, 0};
+        return std::vector<DiagnosticEdit>{{above, comments}, {gone, ""}};
+    }
+
     void retired_modifier_tag(const TagSyntax& tag, const Token& sigil, const std::optional<Span>& group,
                               const std::optional<Span>& removed_item, std::size_t first) {
         const auto word = tag.name == "Sealed" ? std::string("sealed") : std::string("synchronized");
@@ -1175,41 +1254,21 @@ private:
             if (!modifier_token(token) || modifier_rank(token.text) > modifier_rank(word)) break;
             ++at;
         }
-        // The tag, or the group, with the blanks after it up to the next
-        // character, so that a tag alone on its line leaves no blank line.
-        Span removed = removed_item.value_or(group.value_or(Span{sigil.span.file, sigil.span.line, sigil.span.column,
-                                                                 sigil.span.offset,
-                                                                 tag.span.offset + tag.span.length - sigil.span.offset}));
+        const auto removal = tag_removal(tag, sigil, group, removed_item, first);
         const auto& place = tokens_[std::min(at, tokens_.size() - 1)].span;
         const Span insert{place.file, place.line, place.column, place.offset, 0};
-        std::vector<DiagnosticEdit> edits{{removed, ""}, {insert, word + " "}};
+        std::vector<DiagnosticEdit> edits{{removal.span, ""}, {insert, word + " "}};
         auto applicability = Applicability::MachineApplicable;
         std::optional<std::string> kept;
-        if (!removed_item) {
-            if (const auto file = SourceMap::global().find(removed.file)) {
-                const auto& text = file->text();
-                const auto end = std::min(text.find_first_not_of(" \t\r\n", removed.offset + removed.length),
-                                          text.size());
-                if (text.compare(end, 2, "//") != 0 && text.compare(end, 2, "/*") != 0) {
-                    // Up to the next line's indentation, or the next word on
-                    // the same line.
-                    removed.length = end - removed.offset;
-                    edits.front().span = removed;
-                } else if (first == 0 || tokens_[first - 1].span.offset < end) {
-                    // A comment lies between the tag and the declaration:
-                    // removing the tag would put it between a documentation
-                    // comment and the declaration, which ends the
-                    // documentation (CoreLanguage.md, Comments). The word
-                    // takes the tag's place instead; `neura fmt` orders the
-                    // modifiers.
-                    edits = {{removed, word}};
-                } else {
-                    // A comment and then more tags follow: neither the tag's
-                    // place (before tags) nor the removal keeps both.
-                    applicability = Applicability::MaybeIncorrect;
-                    kept = "a comment follows the tag; check that the declaration keeps its documentation";
-                }
-            }
+        if (removal.comment && removal.last) {
+            // The word takes the tag's place instead; `neura fmt` orders the
+            // modifiers.
+            edits = {{removal.span, word}};
+        } else if (removal.comment) {
+            // A comment and then more tags follow: neither the tag's place
+            // (before tags) nor the removal keeps both.
+            applicability = Applicability::MaybeIncorrect;
+            kept = "a comment follows the tag; check that the declaration keeps its documentation";
         }
         auto error = Diagnostic(tag.name_span, "the tag '." + tag.name + "' is retired; write the word '" + word + "'")
                          .with_code("E0294")
@@ -1217,6 +1276,72 @@ private:
                          .note("'sealed' and 'synchronized' are modifiers, written before 'let', 'const' or 'last'");
         if (kept) error.note(*kept);
         record(error.suggest("write '" + word + "' before the declaration", std::move(edits), applicability));
+    }
+
+    // The tag `.Final`, retired for the introducer `const` (E0234): a
+    // class or a method declared `const` is closed, as `.Final` made it.
+    // The fix removes the tag, or its item of a tag group, and writes
+    // `const` for the introducer `let`. It is offered only where `.Final`
+    // applied, a class or a function member of a class or an interface,
+    // and only for the sigil '.' (the fix of '#', E0272, comes first).
+    void retired_final_tag(const TagSyntax& tag, const Token& sigil, const std::optional<Span>& group,
+                           const std::optional<Span>& removed_item, std::size_t first, const Declaration& declaration,
+                           std::optional<Declaration::Kind> owner, bool shared) {
+        const bool method = declaration.kind == Declaration::Kind::Function &&
+                            (owner == Declaration::Kind::Class || owner == Declaration::Kind::Interface);
+        auto error = Diagnostic(tag.name_span, "the tag '.Final' is retired; " +
+                                                   std::string(declaration.kind == Declaration::Kind::Class
+                                                                   ? "declare the class 'const'"
+                                                                   : method ? "declare the method 'const'"
+                                                                            : "a class or method is declared 'const'"))
+                         .with_code("E0234")
+                         .label("retired tag")
+                         .note("a class or method declared 'const' is closed: no class extends the class and no "
+                               "method overrides the method");
+        std::optional<std::string> declined;
+        if (declaration.kind != Declaration::Kind::Class && !method)
+            declined = "'.Final' applied to a class or a method only";
+        else if (!tag.arguments.empty())
+            declined = "the tag has arguments, which '.Final' never took";
+        else if (sigil.text != ".")
+            declined = "write '.' for '#' first";
+        else if (declaration.last)
+            declined = "a class or method is declared with 'let' or 'const', not 'last'";
+        else if (shared)
+            declined = "another retired tag is written beside it, or '.Final' is written twice; fix the other first";
+        if (declined) {
+            error.note("no fix: " + *declined);
+            record(error);
+            return;
+        }
+        const auto removal = tag_removal(tag, sigil, group, removed_item, first);
+        std::vector<DiagnosticEdit> edits{{removal.span, ""}};
+        auto applicability = Applicability::MachineApplicable;
+        if (removal.comment && declaration.documentation) {
+            // The comment after the tag, left where it is, would stand
+            // between the documentation and the declaration and part them:
+            // it goes above the documentation instead.
+            if (auto moved = moved_tag_comments(removal.span, *declaration.documentation)) {
+                edits = std::move(*moved);
+            } else {
+                applicability = Applicability::MaybeIncorrect;
+                error.note("a comment follows the tag; check that the declaration keeps its documentation");
+            }
+        } else if (removal.comment) {
+            // Without documentation the comment stays where it is, at the
+            // start of the tag's place when it follows on the tag's line.
+            if (const auto file = SourceMap::global().find(removal.span.file)) {
+                const auto& text = file->text();
+                auto end = removal.span.offset + removal.span.length;
+                while (end < text.size() && (text[end] == ' ' || text[end] == '\t')) ++end;
+                if (text.compare(end, 2, "//") == 0 || text.compare(end, 2, "/*") == 0)
+                    edits.front().span.length = end - removal.span.offset;
+            }
+        }
+        if (!declaration.constant) edits.push_back({declaration.introducer, "const"});
+        record(error.suggest(declaration.constant ? "remove the tag: the declaration is 'const' already"
+                                                  : "remove the tag and write 'const' for 'let'",
+                             std::move(edits), applicability));
     }
 
 
@@ -1302,6 +1427,16 @@ private:
                 if (places) places->push_back({start, std::nullopt, std::nullopt});
             }
         }
+        // Tags of a parameter, an enum variant or a header component: the
+        // retired '.Final' has no declaration here to write 'const' on.
+        if (!places)
+            for (const auto& written : result)
+                if (written.name == "Final")
+                    record(Diagnostic(written.name_span, "the tag '.Final' is retired; a class or method is "
+                                                         "declared 'const'")
+                               .with_code("E0234")
+                               .label("retired tag")
+                               .note("no fix: '.Final' applied to a class or a method only"));
         return result;
     }
 
@@ -1424,10 +1559,28 @@ private:
                 .label(result.name_span.value_or(result.span), "'_' declares no name");
         }
         if (!result.documentation) result.documentation = documentation;
+        // A group that holds two retired tags has no fix for '.Final': the
+        // two removals would share the ', ' between them. Nor has a second
+        // '.Final' (E0906 names it once the first is fixed).
+        const auto retired = [&](std::size_t i) {
+            return ((tags[i].name == "Sealed" || tags[i].name == "Synchronized") && tags[i].arguments.empty()) ||
+                   tags[i].name == "Final";
+        };
+        std::unordered_map<std::size_t, std::size_t> retired_in_group;
         for (std::size_t i = 0; i < tags.size() && i < places.size(); ++i)
-            if ((tags[i].name == "Sealed" || tags[i].name == "Synchronized") && tags[i].arguments.empty())
+            if (retired(i)) ++retired_in_group[places[i].sigil];
+        bool final_seen = false;
+        for (std::size_t i = 0; i < tags.size() && i < places.size(); ++i) {
+            if (tags[i].name == "Final") {
+                const bool shared = final_seen || retired_in_group[places[i].sigil] > 1;
+                final_seen = true;
+                retired_final_tag(tags[i], tokens_[places[i].sigil], places[i].group, places[i].item,
+                                  declaration_start, result, owner, shared);
+            } else if (retired(i)) {
                 retired_modifier_tag(tags[i], tokens_[places[i].sigil], places[i].group, places[i].item,
                                      declaration_start);
+            }
+        }
         // The tags written before the modifiers come first, in source order.
         tags.insert(tags.end(), std::make_move_iterator(result.tags.begin()),
                     std::make_move_iterator(result.tags.end()));
@@ -1870,6 +2023,7 @@ private:
             }
         }
         const auto introducer = cursor_;
+        result.introducer = current().span;
         result.constant = match("const");
         if (!result.constant && at_last_declaration()) {
             advance();
@@ -1890,9 +2044,9 @@ private:
             result.override_place = Span{place.file, place.line, place.column, place.offset, 0};
         }
         for (const auto& modifier : modifiers) {
-            if (modifier.word == "extension" && result.constant)
-                record(Diagnostic(modifier.span, "'extension' does not combine with '" + tokens_[introducer].text + "'")
-                           .with_code("E0274").label("an extension function is declared with 'let'"));
+            if (modifier.word == "extension" && result.last)
+                record(Diagnostic(modifier.span, "'extension' does not combine with 'last'")
+                           .with_code("E0274").label("an extension function is declared with 'const'"));
             else if (modifier.word == "override" && result.last)
                 record(Diagnostic(modifier.span, "'override' does not combine with 'last'").with_code("E0274")
                            .label("an override is declared with 'let' or 'const'"));
@@ -2096,12 +2250,27 @@ private:
                 expect(")");
             } else if (at("module") || at("class") || at("interface") || at("singleton")) {
                 definition_has_no_annotation(result);
+                const auto class_token = cursor_;
                 const auto kind = advance().text;
                 result.singleton = kind == "singleton";
                 result.kind = kind == "class" || result.singleton ? Declaration::Kind::Class
                             : kind == "interface" ? Declaration::Kind::Interface : Declaration::Kind::Module;
                 if (result.kind != Declaration::Kind::Module && !result.singleton) {
                     result.generics = generic_parameters();
+                }
+                const auto header_place = cursor_;
+                // A class header (Types.md, Class headers): the first group
+                // after `class` and its generics, when it is not empty and
+                // has no ';' at its top level.
+                const bool header = result.kind == Declaration::Kind::Class && !result.singleton && at("(") &&
+                                    header_group();
+                if (header) {
+                    class_header(result);
+                    if (at(":"))
+                        throw Diagnostic(current().span, "a class with a header has no base").with_code("E0202")
+                            .label("a base after the header")
+                            .help("declare the fields in the body and write an explicit 'init' that calls "
+                                  "'super.init(...)' first");
                 }
                 if (result.kind == Declaration::Kind::Interface) {
                     if (match(":")) {
@@ -2121,6 +2290,14 @@ private:
                         result.interfaces.push_back(type());
                     } while (match(","));
                 }
+                if (!header && result.base && at("(") && header_group())
+                    throw Diagnostic(current().span, "a class with a base has no header").with_code("E0202")
+                        .label("a header after the base: a body's members each end with ';'")
+                        .help("declare the fields in the body and write an explicit 'init' that calls "
+                              "'super.init(...)' first");
+                // The body is optional after a header.
+                if (!header || at("(")) {
+                const auto body_open = cursor_;
                 expect("(");
                 hook_clauses(result, result.kind == Declaration::Kind::Class ? nullptr
                                      : result.kind == Declaration::Kind::Interface ? "an interface" : "a module");
@@ -2155,6 +2332,9 @@ private:
                     unfinished_at_end_ = true;
                 else
                     expect(")");
+                if (!header && result.kind == Declaration::Kind::Class && !unfinished_at_end_)
+                    retired_set_shorthands(result, ShorthandPlace{class_token, header_place, body_open, cursor_ - 1});
+                }
                 expand_constructor_shorthands(result);
             } else if (next_is_word(0, "derive") && cursor_ + 1 < tokens_.size() &&
                        tokens_[cursor_ + 1].kind == TokenKind::Identifier) {
@@ -2171,7 +2351,7 @@ private:
             } else if (at_law_initializer()) {
                 definition_has_no_annotation(result);
                 law_initializer(result, override_word);
-            } else if (!result.type && !result.last && record_initializer(result)) {
+            } else if (!result.type && record_initializer(result)) {
                 // A record (parser_records.inc).
             } else {
                 result.initializer = marked_expression();
@@ -2230,7 +2410,7 @@ private:
         return result;
     }
 
-    // `extension let` declares a function with a receiver parameter
+    // `extension const` declares a function with a receiver parameter
     // (Calls030.md, E0228).
     static void check_extension_form(const Declaration& declaration) {
         const auto& word = *declaration.extension_word;
@@ -2239,7 +2419,7 @@ private:
         };
         if (declaration.extension) {
             if (declaration.kind != Declaration::Kind::Function)
-                throw malformed("'extension let' declares a function, as in 'extension let name = func(receiver: T)'");
+                throw malformed("'extension const' declares a function, as in 'extension const name = func(receiver: T)'");
             const auto no_receiver = [](const Declaration& branch) { return branch.parameters.empty(); };
             if (no_receiver(declaration) || std::ranges::any_of(declaration.overloads, no_receiver))
                 throw malformed("an extension function takes its receiver as its first parameter");

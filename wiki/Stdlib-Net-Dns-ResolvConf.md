@@ -37,7 +37,7 @@ The following public declarations are taken from the module source; each links t
 - **ResolvConf** · [`export const DnsPort: int = 53`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/resolv-conf.nra#L54)
   The DNS port used by `nameserver_addresses` by default.
 - **ResolvConf** · [`export let ResolvConf = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/resolv-conf.nra#L59)
-  A parsed configuration. Fields are public for reading; build one with `parse`, `defaults`, or the constructor. Tagged `.Final`.
+  A parsed configuration. Fields are public for reading; build one with `parse`, `defaults`, or the constructor.
 - **ResolvConf.ResolvConf** · [`export last ndots: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/resolv-conf.nra#L65)
   The `ndots` threshold.
 - **ResolvConf.ResolvConf** · [`export last timeout_seconds: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/resolv-conf.nra#L67)

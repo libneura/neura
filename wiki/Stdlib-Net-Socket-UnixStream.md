@@ -19,7 +19,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **UnixStream** · [`export let UnixStream = class implements StreamSocket<UnixAddr>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/unix-stream.nra#L29)
-  One connected Unix-domain stream. Made by `connect` of this module and `UnixListener.accept`; its constructor is internal. Tagged `.Final`, `.NoDiscard(reason: "a socket must be closed")`, `.NotThreadSafe`.
+  One connected Unix-domain stream. Made by `connect` of this module and `UnixListener.accept`; its constructor is internal. Tagged `.NoDiscard(reason: "a socket must be closed")`, `.NotThreadSafe`.
 - **UnixStream.UnixStream** · [`export let read = func(max: int) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/unix-stream.nra#L55)
   Up to `max` bytes; an empty list once the peer has finished sending. A maximum below 1 traps. Tagged `.NoDiscard`.
 - **UnixStream.UnixStream** · [`export let write = func(data: uint8[list]) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/unix-stream.nra#L59)

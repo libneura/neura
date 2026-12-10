@@ -1,0 +1,29 @@
+// The class of order.header.nra written out: the 'init' comes right after
+// the stored field and gives the body's fields their values after storing
+// it.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Tally = class (
+    export last key: string;
+    export let init = func(key: string) {
+        instance.key = key;
+        instance.count = 0;
+        instance.total = 0;
+    };
+    export let count: int;
+    export let total: int;
+    export let add = func(amount: int) {
+        total += amount;
+        count += 1;
+    };
+);
+
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let t = new Tally("pears");
+        t.add(2);
+        console.print_line($"{t.key} {t.count} {t.total}");
+        return program.ExitCode.Ok;
+    };
+);

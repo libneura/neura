@@ -22,7 +22,7 @@ The following public declarations are taken from the module source; each links t
 - **BufferedWriter** · [`export const MinimumCapacity: int = 16`](https://github.com/libneura/neura/blob/main/stdlib/std/io/buffered-writer.nra#L16)
   The smallest supported buffer capacity in bytes.
 - **BufferedWriter** · [`export let BufferedWriter = class`](https://github.com/libneura/neura/blob/main/stdlib/std/io/buffered-writer.nra#L20)
-  Wraps a byte sink and batches small writes. Tagged `.Final`, `.NotThreadSafe`.
+  Wraps a byte sink and batches small writes. Tagged `.NotThreadSafe`.
 - **BufferedWriter.BufferedWriter** · [`export let buffered: int { get }`](https://github.com/libneura/neura/blob/main/stdlib/std/io/buffered-writer.nra#L30)
   The number of bytes waiting for flush. Read-only. Since 0.2.0.
 - **BufferedWriter.BufferedWriter** · [`export let init = func(output: func(uint8[list]) -> Result<Unit>, size: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/io/buffered-writer.nra#L34)

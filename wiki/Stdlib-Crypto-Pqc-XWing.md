@@ -18,7 +18,7 @@ The following public declarations are taken from the module source; each links t
 - **XWing** · [`export const SharedSecretLength = 32`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/x-wing.nra#L44)
   The shared secret, in bytes. Since 0.3.0.
 - **XWing** · [`export let XWingPublicKey = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/x-wing.nra#L49)
-  A 1216-byte X-Wing public key containing the ML-KEM-768 encapsulation key followed by the X25519 share. Tagged `.Final`. Since 0.3.0.
+  A 1216-byte X-Wing public key containing the ML-KEM-768 encapsulation key followed by the X25519 share. Since 0.3.0.
 - **XWing.XWingPublicKey** · [`export let init = func(bytes: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/x-wing.nra#L56)
   Validates and copies the public key. Invalid bytes trap. Use `parse_public_key` for untrusted input. Since 0.3.0.
 - **XWing.XWingPublicKey** · [`export let to_bytes = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/x-wing.nra#L70)
@@ -30,7 +30,7 @@ The following public declarations are taken from the module source; each links t
 - **XWing.XWingPublicKey** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/x-wing.nra#L96)
   The type and size, without the key contents. Since 0.3.0.
 - **XWing** · [`export let XWingPrivateKey = class implements PrivateKey<XWing>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/x-wing.nra#L102)
-  A private key stored as X-Wing's 32-byte private-key encoding. Tagged `.Final`. Since 0.3.0.
+  A private key stored as X-Wing's 32-byte private-key encoding. Since 0.3.0.
 - **XWing.XWingPrivateKey** · [`export let init = func(seed: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/x-wing.nra#L109)
   Derives the key from the 32-byte X-Wing seed. A wrong length traps. Since 0.3.0.
 - **XWing.XWingPrivateKey** · [`export let expose = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/x-wing.nra#L120)
@@ -48,7 +48,7 @@ The following public declarations are taken from the module source; each links t
 - **XWing.XWingPrivateKey** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/x-wing.nra#L150)
   A fixed placeholder for the private key. Since 0.3.0.
 - **XWing** · [`export let XWing = class implements KeyEncapsulation<XWingPublicKey, XWingPrivateKey, SecretBytes, uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/x-wing.nra#L156)
-  X-Wing key generation, encapsulation and decapsulation. Tagged `.Final`. Since 0.3.0.
+  X-Wing key generation, encapsulation and decapsulation. Since 0.3.0.
 - **XWing.XWing** · [`export let init = func`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/x-wing.nra#L164)
   Uses OS entropy or a caller's generator. Since 0.3.0.
 - **XWing.XWing** · [`export let algorithm = func -> Algorithm`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/x-wing.nra#L175)

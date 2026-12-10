@@ -19,7 +19,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **RetryFilter** · [`export let RetryFilter = class<Req, Resp> implements SimpleFilter<Req, Resp>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/retry-filter.nra#L21)
-  Retries the next service with backoff under a budget. Tagged `.Final`, `.NotThreadSafe`.
+  Retries the next service with backoff under a budget. Tagged `.NotThreadSafe`.
 - **RetryFilter.RetryFilter** · [`export let init = func(attempts: int, retry_if: func(Result<Resp>) -> bool, delays: backoffs.Backoff, limit: budgets.RetryBudget, source: Clock)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/retry-filter.nra#L39)
   A retry filter. `attempts` must be at least 1, else the constructor traps with "invalid argument: max_attempts".
 - **RetryFilter.RetryFilter** · [`export let apply = func(request: Req, next: Service<Req, Resp>) -> Result<Resp>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/retry-filter.nra#L52)

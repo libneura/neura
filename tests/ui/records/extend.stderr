@@ -1,10 +1,10 @@
-error[E0912]: class 'Q' extends the final class 'P'
+error[E0912]: class 'Q' extends the class 'P', which is declared 'const'
  --> $DIR/extend.nra:3:17
   |
 2 | let P = record (x: int);
-  |         ------ 'P' is marked .Final here
+  |         ------ 'P' is declared 'const' here
 3 | let Q = class : P ();
-  |                 ^ extends a final class
+  |                 ^ extends a class declared 'const'
   |
   = help: extend another class, or hold a 'P' in a field instead
 

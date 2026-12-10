@@ -19,7 +19,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **TokenBucket** · [`export let TokenBucket = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/token-bucket.nra#L19)
-  One token bucket over an injected clock. Tagged `.Final`, `.NotThreadSafe`.
+  One token bucket over an injected clock. Tagged `.NotThreadSafe`.
 - **TokenBucket.TokenBucket** · [`export let init = func(size: int, tokens: int, refill_period: durations.Duration, source: Clock)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/token-bucket.nra#L35)
   A full bucket. `capacity` and `tokens` must be positive and `period` positive, else the constructor traps with "invalid argument: <name>".
 - **TokenBucket.TokenBucket** · [`export let try_acquire = func(permits: int) -> Result<limiters.RateDecision>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/token-bucket.nra#L55)

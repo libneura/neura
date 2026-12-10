@@ -19,7 +19,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **UnixDatagram** · [`export let UnixDatagram = class implements DatagramSocket<UnixAddr>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/unix-datagram.nra#L27)
-  One Unix-domain datagram socket. Tagged `.Final`, `.NoDiscard(reason: "a socket must be closed")`, `.NotThreadSafe`.
+  One Unix-domain datagram socket. Tagged `.NoDiscard(reason: "a socket must be closed")`, `.NotThreadSafe`.
 - **UnixDatagram.UnixDatagram** · [`export let local_address = func -> Result<UnixAddr>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/unix-datagram.nra#L46)
   The bound address. An unbound socket has none: Err with InvalidInput. Tagged `.NoDiscard`.
 - **UnixDatagram.UnixDatagram** · [`export let send_to = func(data: uint8[list], target: UnixAddr) -> Result<int>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/unix-datagram.nra#L57)

@@ -16,7 +16,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **MemorySegment** · [`export let MemorySegment = class`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/memory-segment.nra#L18)
-  A native address, a size in bytes, and the scope that owns the memory. Tagged `.Final`, `.NotThreadSafe`.
+  A native address, a size in bytes, and the scope that owns the memory. Tagged `.NotThreadSafe`.
 - **MemorySegment.MemorySegment** · [`export let init = func(address_value: int64, size: int64, memory_scope: scopes.Scope)`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/memory-segment.nra#L27)
   Use Arena.allocate or of_address; this constructor trusts its arguments.
 - **MemorySegment.MemorySegment** · [`export let address = func -> int64`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/memory-segment.nra#L35)

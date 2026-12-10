@@ -18,7 +18,7 @@ The following public declarations are taken from the module source; each links t
 - **Jwe** · [`export const MaxDecompressedSize: int = 4194304`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L67)
   The largest plaintext a compressed JWE inflates to: 4 MiB, the profile's limit on a serialized JWE JSON. A larger one fails with crypto.invalid_jwe before more is produced. Since 0.3.1.
 - **Jwe** · [`export let DirectKey = class implements SecretMemory<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L139)
-  A direct JWE content encryption key. The only permitted key management algorithm is dir. Tagged `.Final`. Since 0.3.0.
+  A direct JWE content encryption key. The only permitted key management algorithm is dir. Since 0.3.0.
 - **Jwe.DirectKey** · [`export last encryption: ContentEncryption`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L143)
   The expected content encryption algorithm. Since 0.3.0.
 - **Jwe.DirectKey** · [`export let init = func(enc: ContentEncryption, bytes: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L149)
@@ -34,7 +34,7 @@ The following public declarations are taken from the module source; each links t
 - **Jwe.DirectKey** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L181)
   A fixed placeholder for the key. Since 0.3.0.
 - **Jwe** · [`export let WrappingKey = class implements SecretMemory<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L187)
-  An AES JWE key-encryption key with both expected algorithms fixed by the caller. Tagged `.Final`. Since 0.3.0.
+  An AES JWE key-encryption key with both expected algorithms fixed by the caller. Since 0.3.0.
 - **Jwe.WrappingKey** · [`export last algorithm: WrapAlgorithm`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L191)
   The expected key wrap algorithm. Since 0.3.0.
 - **Jwe.WrappingKey** · [`export last encryption: ContentEncryption`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L195)
@@ -56,7 +56,7 @@ The following public declarations are taken from the module source; each links t
 - **Jwe** · [`export let Pbes2Algorithm = enum (Hs256A128Kw, Hs384A192Kw, Hs512A256Kw)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L246)
   The PBES2 HMAC and AES Key Wrap algorithms bound to a password. Since 0.3.0.
 - **Jwe** · [`export let GcmWrappingKey = class implements SecretMemory<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L277)
-  An AES-GCM wrapping key bound to the expected key encryption and content algorithms. A wrapping IV must never repeat under a KEK. RFC 7518 limits AES-GCM to 2^32 encryption operations per KEK across its users. The caller manages that limit across key objects and processes. Tagged `.Final`. Since 0.3.0.
+  An AES-GCM wrapping key bound to the expected key encryption and content algorithms. A wrapping IV must never repeat under a KEK. RFC 7518 limits AES-GCM to 2^32 encryption operations per KEK across its users. The caller manages that limit across key objects and processes. Since 0.3.0.
 - **Jwe.GcmWrappingKey** · [`export last algorithm: GcmWrapAlgorithm`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L281)
   The expected key encryption algorithm. Since 0.3.0.
 - **Jwe.GcmWrappingKey** · [`export last encryption: ContentEncryption`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L286)
@@ -74,7 +74,7 @@ The following public declarations are taken from the module source; each links t
 - **Jwe.GcmWrappingKey** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L330)
   A fixed redacted display. Since 0.3.0.
 - **Jwe** · [`export let Pbes2Key = class implements SecretMemory<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L336)
-  A password bound to a PBES2 algorithm, a content algorithm, and a PBKDF2 iteration budget. Tagged `.Final`. Since 0.3.0.
+  A password bound to a PBES2 algorithm, a content algorithm, and a PBKDF2 iteration budget. Since 0.3.0.
 - **Jwe.Pbes2Key** · [`export last algorithm: Pbes2Algorithm`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L340)
   The expected key management algorithm. Since 0.3.0.
 - **Jwe.Pbes2Key** · [`export last encryption: ContentEncryption`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L345)
@@ -94,7 +94,7 @@ The following public declarations are taken from the module source; each links t
 - **Jwe.Pbes2Key** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L399)
   A fixed redacted display. Since 0.3.0.
 - **Jwe** · [`export let RsaWrappingKey = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L416)
-  An RSA public key bound to RSA-OAEP-256 and one content encryption algorithm. Tagged `.Final`. Since 0.3.0.
+  An RSA public key bound to RSA-OAEP-256 and one content encryption algorithm. Since 0.3.0.
 - **Jwe.RsaWrappingKey** · [`export last encryption: ContentEncryption`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L420)
   The expected content encryption algorithm. Since 0.3.0.
 - **Jwe.RsaWrappingKey** · [`export last public_key: rsa.RsaPublicKey`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L425)
@@ -108,7 +108,7 @@ The following public declarations are taken from the module source; each links t
 - **Jwe.RsaWrappingKey** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L454)
   The key management and content encryption names. Since 0.3.0.
 - **Jwe** · [`export let RsaUnwrappingKey = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L460)
-  An RSA private key bound to RSA-OAEP-256 and one content encryption algorithm. Tagged `.Final`. Since 0.3.0.
+  An RSA private key bound to RSA-OAEP-256 and one content encryption algorithm. Since 0.3.0.
 - **Jwe.RsaUnwrappingKey** · [`export last encryption: ContentEncryption`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L464)
   The expected content encryption algorithm. Since 0.3.0.
 - **Jwe.RsaUnwrappingKey** · [`export let init = func(enc: ContentEncryption, rsa_key: rsa.RsaPrivateKey)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L473)
@@ -118,7 +118,7 @@ The following public declarations are taken from the module source; each links t
 - **Jwe.RsaUnwrappingKey** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L550)
   A fixed placeholder for the key. Since 0.3.0.
 - **Jwe** · [`export let EcdhEncryptionKey = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L594)
-  A P-256, P-384, or P-521 recipient public key bound to ECDH-ES and the expected content algorithm. Tagged `.Final`. Since 0.3.0.
+  A P-256, P-384, or P-521 recipient public key bound to ECDH-ES and the expected content algorithm. Since 0.3.0.
 - **Jwe.EcdhEncryptionKey** · [`export last public_key: ecdsa.EcPublicKey`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L598)
   The recipient's public key. Since 0.3.0.
 - **Jwe.EcdhEncryptionKey** · [`export last algorithm: EcdhAlgorithm`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L603)
@@ -134,7 +134,7 @@ The following public declarations are taken from the module source; each links t
 - **Jwe.EcdhEncryptionKey** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L639)
   The configured algorithm names. Since 0.3.0.
 - **Jwe** · [`export let EcdhDecryptionKey = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L646)
-  An ECDH-ES recipient private key with a bound key-management and content algorithm. Tagged `.Final`. Since 0.3.0.
+  An ECDH-ES recipient private key with a bound key-management and content algorithm. Since 0.3.0.
 - **Jwe.EcdhDecryptionKey** · [`export last algorithm: EcdhAlgorithm`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L652)
   The expected key-management algorithm. Since 0.3.0.
 - **Jwe.EcdhDecryptionKey** · [`export last encryption: ContentEncryption`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwe.nra#L657)

@@ -10,7 +10,7 @@ This module provides mutable and read-only views of managed cell storage and bou
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **Pointer** · [`export let Pointer = class<T>:ManagedPointer`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L35)
-  A mutable view of a cell's retained storage. Tagged `.Final`, `.NotThreadSafe`. Since 0.3.1.
+  A mutable view of a cell's retained storage. Tagged `.NotThreadSafe`. Since 0.3.1.
 - **Pointer.Pointer** · [`export let init = func(storage: cell.Cell<T>)`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L39)
   Retains the storage of the supplied live cell.
 - **Pointer.Pointer** · [`export let read = func -> T`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L45)
@@ -22,13 +22,13 @@ The following public declarations are taken from the module source; each links t
 - **Pointer.Pointer** · [`export let clone = func -> Pointer<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L56)
   Returns another mutable view of the same storage.
 - **Pointer** · [`export let ConstPointer = class<T>:ManagedPointer`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L62)
-  A read-only view that keeps a cell's storage live. A Pointer to the same storage can still change it, so the view stays in the task that holds it. Tagged `.Final`, `.NotThreadSafe`. Since 0.3.1.
+  A read-only view that keeps a cell's storage live. A Pointer to the same storage can still change it, so the view stays in the task that holds it. Tagged `.NotThreadSafe`. Since 0.3.1.
 - **Pointer.ConstPointer** · [`export let read = func -> T`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L71)
   Reads the stored value. T must be deeply immutable.
 - **Pointer.ConstPointer** · [`export let clone = func -> ConstPointer<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L74)
   Returns another read-only view of the same storage.
 - **Pointer** · [`export let ListPointer = class<T>:ManagedPointer`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L79)
-  A non-copying, bounds-checked view of a contiguous array or list region. Tagged `.Final`, `.NotThreadSafe`. Since 0.3.1.
+  A non-copying, bounds-checked view of a contiguous array or list region. Tagged `.NotThreadSafe`. Since 0.3.1.
 - **Pointer.ListPointer** · [`export let init = func(values: T[], start: int, end: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L86)
   Creates a view of [start, end) in a fixed-length array.
 - **Pointer.ListPointer** · [`export let len = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L122)
@@ -42,7 +42,7 @@ The following public declarations are taken from the module source; each links t
 - **Pointer.ListPointer** · [`export let is_empty = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L160)
   Reports whether the view contains no elements.
 - **Pointer** · [`export let UniquePointer = class<T>:ManagedPointer`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L175)
-  Exclusive ownership of a class instance (Neura0.3.1.md section 2.4). The compiler checks that each owner is used once it has moved (E0460) and that no owner is copied out of a place it cannot follow (E0461). A use the compiler cannot see, through a field, is checked when it runs: an operation on a moved owner traps with `invalid state: moved UniquePointer`, and one that conflicts with an active borrow traps with `invalid state: UniquePointer already borrowed`. Tagged `.Final`, `.NotThreadSafe`. Since 0.3.1.
+  Exclusive ownership of a class instance (Neura0.3.1.md section 2.4). The compiler checks that each owner is used once it has moved (E0460) and that no owner is copied out of a place it cannot follow (E0461). A use the compiler cannot see, through a field, is checked when it runs: an operation on a moved owner traps with `invalid state: moved UniquePointer`, and one that conflicts with an active borrow traps with `invalid state: UniquePointer already borrowed`. Tagged `.NotThreadSafe`. Since 0.3.1.
 - **Pointer.UniquePointer** · [`export let init = func(target: T)`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L182)
   Takes exclusive ownership of `target`, which nothing else may refer to: a new object, or a local that holds one and is used only here (E0465).
 - **Pointer.UniquePointer** · [`export let move = func -> UniquePointer<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L192)
@@ -54,7 +54,7 @@ The following public declarations are taken from the module source; each links t
 - **Pointer.UniquePointer** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L243)
   Names the pointer; the target is not shown.
 - **Pointer** · [`export let SharedPointer = class<T>:ManagedPointer implements closeable.Closeable`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L298)
-  Shared ownership of a managed object (section 2.5). Each SharedPointer is one owner claim of a group; `clone`, and `upgrade` on a WeakPointer, add claims, and `release` ends one. When the last claim ends, the group expires: every WeakPointer of it returns None. Tasks may share a SharedPointer whose target type is deeply immutable. Tagged `.Final`. Since 0.3.1.
+  Shared ownership of a managed object (section 2.5). Each SharedPointer is one owner claim of a group; `clone`, and `upgrade` on a WeakPointer, add claims, and `release` ends one. When the last claim ends, the group expires: every WeakPointer of it returns None. Tasks may share a SharedPointer whose target type is deeply immutable. Since 0.3.1.
 - **Pointer.SharedPointer** · [`export let init = func(target: T)`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L304)
   Takes ownership of `target`, which nothing else may refer to: a new object, an array or list literal, or a local that holds one and is used only here (E0465).
 - **Pointer.SharedPointer** · [`export let clone = func -> SharedPointer<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L313)
@@ -74,7 +74,7 @@ The following public declarations are taken from the module source; each links t
 - **Pointer.SharedPointer** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L423)
   Names the pointer; the target is not shown.
 - **Pointer** · [`export let WeakPointer = class<T>:ManagedPointer`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L430)
-  A non-owning reference to a shared object (section 2.6). It does not extend the target's owner claims: once the target expires, `upgrade` returns None. The target expires when its last SharedPointer is released and no SoftPointer keeps it (section 2.7). Before that, the target stays allocated. Tagged `.Final`. Since 0.3.1.
+  A non-owning reference to a shared object (section 2.6). It does not extend the target's owner claims: once the target expires, `upgrade` returns None. The target expires when its last SharedPointer is released and no SoftPointer keeps it (section 2.7). Before that, the target stays allocated. Since 0.3.1.
 - **Pointer.WeakPointer** · [`export let init = func(shared: SharedGroup<T>, claim: Claim)`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L434)
   A weak reference to a group. Only SharedPointer.downgrade can name its arguments.
 - **Pointer.WeakPointer** · [`export let upgrade = func -> optional.Optional<SharedPointer<T>>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L440)
@@ -84,7 +84,7 @@ The following public declarations are taken from the module source; each links t
 - **Pointer.WeakPointer** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L487)
   Names the pointer.
 - **Pointer** · [`export let SoftPointer = class<T>:ManagedPointer`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L496)
-  A cache reference to a shared object (section 2.7). Each SoftPointer is one soft claim of the target's group: after the last SharedPointer is released, the target stays available to `fetch` until every soft claim is cleared, or until an allocation would otherwise exceed the heap limit. At that point the runtime drops every target that only soft claims hold, collects, and traps only if the allocation still does not fit. Strong owner claims always take precedence. Tasks may share a SoftPointer whose target type is deeply immutable. Tagged `.Final`. Since 0.3.1.
+  A cache reference to a shared object (section 2.7). Each SoftPointer is one soft claim of the target's group: after the last SharedPointer is released, the target stays available to `fetch` until every soft claim is cleared, or until an allocation would otherwise exceed the heap limit. At that point the runtime drops every target that only soft claims hold, collects, and traps only if the allocation still does not fit. Strong owner claims always take precedence. Tasks may share a SoftPointer whose target type is deeply immutable. Since 0.3.1.
 - **Pointer.SoftPointer** · [`export let init = func(strong: SharedPointer<T>)`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L501)
   A soft claim of `strong`'s target. `strong` stays an owner claim.
 - **Pointer.SoftPointer** · [`export let fetch = func -> optional.Optional<SharedPointer<T>>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L524)
@@ -96,7 +96,7 @@ The following public declarations are taken from the module source; each links t
 - **Pointer.SoftPointer** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L609)
   Names the pointer; the target is not shown.
 - **Pointer** · [`export let AtomicPointer = class<T>:ManagedPointer`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L617)
-  An atomically replaced reference to a deeply immutable object (section 2.8). The slot holds one owner claim of its current target. Every operation changes the slot and the owner counts in straight-line field operations after its last call, so no task switch splits it, and the operations on one AtomicPointer are totally ordered. Tagged `.Final`. Since 0.3.1.
+  An atomically replaced reference to a deeply immutable object (section 2.8). The slot holds one owner claim of its current target. Every operation changes the slot and the owner counts in straight-line field operations after its last call, so no task switch splits it, and the operations on one AtomicPointer are totally ordered. Since 0.3.1.
 - **Pointer.AtomicPointer** · [`export let init = func(initial: SharedPointer<T>)`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L621)
   An AtomicPointer whose slot holds a new owner claim of `initial`'s target.
 - **Pointer.AtomicPointer** · [`export let load = func -> SharedPointer<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L638)
@@ -110,7 +110,7 @@ The following public declarations are taken from the module source; each links t
 - **Pointer.AtomicPointer** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L728)
   Names the pointer.
 - **Pointer** · [`export let LockedPointer = class<T>:ManagedPointer`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L745)
-  State that tasks reach one at a time (section 2.9), through a Std.Concurrent guard: an operation of another task waits until the current one returns, first come, first served, and an operation of the same LockedPointer inside one traps with `invalid state: guard already held`. A trap ends the run, so the guard never needs repair. Tagged `.Final`. Since 0.3.1.
+  State that tasks reach one at a time (section 2.9), through a Std.Concurrent guard: an operation of another task waits until the current one returns, first come, first served, and an operation of the same LockedPointer inside one traps with `invalid state: guard already held`. A trap ends the run, so the guard never needs repair. Since 0.3.1.
 - **Pointer.LockedPointer** · [`export let init = func(initial: T)`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L749)
   A LockedPointer of a transferable value (E0602 otherwise; use `locked`).
 - **Pointer.LockedPointer** · [`export let read = func -> T`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L758)

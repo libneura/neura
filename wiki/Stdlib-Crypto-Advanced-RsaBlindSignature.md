@@ -12,7 +12,7 @@ The following public declarations are taken from the module source; each links t
 - **RsaBlindSignature** · [`export let Variant = enum (PssRandomized, PssZeroRandomized, PssDeterministic, PssZeroDeterministic)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/rsa-blind-signature.nra#L31)
   Randomized or identity preparation, each with a 48-byte or zero-byte salt. Since 0.3.0.
 - **RsaBlindSignature** · [`export let BlindRequest = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/rsa-blind-signature.nra#L42)
-  A blinded request and its private, one-use unblinding state. Tagged `.Final`, `.NotThreadSafe`. Since 0.3.0.
+  A blinded request and its private, one-use unblinding state. Tagged `.NotThreadSafe`. Since 0.3.0.
 - **RsaBlindSignature.BlindRequest** · [`export let message = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/rsa-blind-signature.nra#L60)
   A copy of the modulus-width message to send to the signer. Tagged `.NoDiscard`. Since 0.3.0.
 - **RsaBlindSignature.BlindRequest** · [`export let is_wiped = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/rsa-blind-signature.nra#L65)
@@ -22,7 +22,7 @@ The following public declarations are taken from the module source; each links t
 - **RsaBlindSignature.BlindRequest** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/rsa-blind-signature.nra#L86)
   A fixed placeholder for the request and inverse. Since 0.3.0.
 - **RsaBlindSignature** · [`export let Client = class implements Verifier<rsa.RsaPublicKey, uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/rsa-blind-signature.nra#L92)
-  The client and public verifier for one key and variant. Tagged `.Final`, `.NotThreadSafe`. Since 0.3.0.
+  The client and public verifier for one key and variant. Tagged `.NotThreadSafe`. Since 0.3.0.
 - **RsaBlindSignature.Client** · [`export let init = func(server_key: rsa.RsaPublicKey, variant: Variant)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/rsa-blind-signature.nra#L100)
   Uses the server's public key and the application's configured variant. Since 0.3.0.
 - **RsaBlindSignature.Client** · [`export let algorithm = func -> Algorithm`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/rsa-blind-signature.nra#L110)
@@ -48,7 +48,7 @@ The following public declarations are taken from the module source; each links t
 - **RsaBlindSignature.Client** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/rsa-blind-signature.nra#L281)
   The verifier's type. Since 0.3.0.
 - **RsaBlindSignature** · [`export let BlindSigner = class implements Signer<rsa.RsaPrivateKey, Result<uint8[list]>>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/rsa-blind-signature.nra#L287)
-  The server's signer under a dedicated RSA private key. Tagged `.Final`, `.NotThreadSafe`. Since 0.3.0.
+  The server's signer under a dedicated RSA private key. Tagged `.NotThreadSafe`. Since 0.3.0.
 - **RsaBlindSignature.BlindSigner** · [`export last variant: Variant`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/rsa-blind-signature.nra#L293)
   The only variant for which the application may use this key. Since 0.3.0.
 - **RsaBlindSignature.BlindSigner** · [`export let init = func(private_key: rsa.RsaPrivateKey, suite: Variant)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/rsa-blind-signature.nra#L298)

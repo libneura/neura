@@ -21,7 +21,7 @@ The following public declarations are taken from the module source; each links t
 - **GcraLimiter** · [`export const ContentionCode = "resilience.rate_store_contention"`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/gcra-limiter.nra#L35)
   The error code after too many lost compare-and-set races.
 - **GcraLimiter** · [`export let GcraLimiter = class implements limiters.RateLimiter`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/gcra-limiter.nra#L39)
-  A GCRA limiter over a rate store. Tagged `.Final`, `.NotThreadSafe`.
+  A GCRA limiter over a rate store. Tagged `.NotThreadSafe`.
 - **GcraLimiter.GcraLimiter** · [`export let init = func(rate: int, period: durations.Duration, burst_size: int, state: stores.RateStore, source: Clock, max_attempts: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/gcra-limiter.nra#L54)
   A limiter of `rate` requests per `period` with bursts of `burst`, over `state`. Traps with "invalid argument: <name>" unless `rate`, `burst`, and `max_attempts` are positive and `period / rate` is at least one nanosecond.
 - **GcraLimiter.GcraLimiter** · [`export let emission_interval = func -> durations.Duration`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/gcra-limiter.nra#L76)

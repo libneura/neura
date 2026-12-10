@@ -10,7 +10,7 @@ Import `Std.Crypto.Enclave.MemoryKeyStore` to use this module. The [package spec
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **MemoryKeyStore** · [`export let MemoryKeyHandle = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/memory-key-store.nra#L34)
-  A versioned key capability scoped to the store that issued it. Tagged `.Final`. Since 0.3.0.
+  A versioned key capability scoped to the store that issued it. Since 0.3.0.
 - **MemoryKeyStore.MemoryKeyHandle** · [`export last label: string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/memory-key-store.nra#L40)
   The key's textual label. Since 0.3.0.
 - **MemoryKeyStore.MemoryKeyHandle** · [`export last version: uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/memory-key-store.nra#L45)
@@ -24,7 +24,7 @@ The following public declarations are taken from the module source; each links t
 - **MemoryKeyStore.MemoryKeyHandle** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/memory-key-store.nra#L79)
   A fixed placeholder that hides key handles and labels. Since 0.3.0.
 - **MemoryKeyStore** · [`export let MemoryKeyStore = class implements VersionedKeyStore<MemoryKeyHandle>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/memory-key-store.nra#L112)
-  An isolated in-memory store. An instance belongs to one task at a time. Tagged `.Final`, `.NotThreadSafe`. Since 0.3.0.
+  An isolated in-memory store. An instance belongs to one task at a time. Tagged `.NotThreadSafe`. Since 0.3.0.
 - **MemoryKeyStore.MemoryKeyStore** · [`export let provider_name = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/memory-key-store.nra#L120)
   The provider name `memory`. Tagged `.NoDiscard`. Since 0.3.0.
 - **MemoryKeyStore.MemoryKeyStore** · [`export let generate_key = func(algorithm: Algorithm, label: string) -> Result<MemoryKeyHandle>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/memory-key-store.nra#L125)

@@ -23,7 +23,7 @@ The following public declarations are taken from the module source; each links t
 - **Codec** · [`export let content_type = func<T>(codec: RpcCodec<T>) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/codec.nra#L33)
   The gRPC content type of a codec: `application/grpc+<subtype>`. Tagged `.NoDiscard`.
 - **Codec** · [`export let RawCodec = class implements RpcCodec<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/codec.nra#L37)
-  Bytes as they are; subtype `proto` by default, since raw gRPC payloads are usually protobuf. Tagged `.Final`.
+  Bytes as they are; subtype `proto` by default, since raw gRPC payloads are usually protobuf.
 - **Codec.RawCodec** · [`export let init = func(subtype_name: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/codec.nra#L42)
   A raw codec reporting `subtype_name`.
 - **Codec.RawCodec** · [`export let encode = func(value: uint8[list]) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/codec.nra#L47)
@@ -35,7 +35,7 @@ The following public declarations are taken from the module source; each links t
 - **Codec.RawCodec** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/codec.nra#L56)
   `RawCodec(subtype)`.
 - **Codec** · [`export let JsonCodec = class implements RpcCodec<JsonValue>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/codec.nra#L61)
-  JSON values as UTF-8 JSON text (RFC 8259), subtype `json`. Tagged `.Final`.
+  JSON values as UTF-8 JSON text (RFC 8259), subtype `json`.
 - **Codec.JsonCodec** · [`export let init = func`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/codec.nra#L63)
   A JSON codec.
 - **Codec.JsonCodec** · [`export let encode = func(value: JsonValue) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/codec.nra#L67)
@@ -47,7 +47,7 @@ The following public declarations are taken from the module source; each links t
 - **Codec.JsonCodec** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/codec.nra#L82)
   `JsonCodec`.
 - **Codec** · [`export let MappedJsonCodec = class<T> implements RpcCodec<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/codec.nra#L87)
-  A type mapped to JSON through two functions, subtype `json`. Tagged `.Final`.
+  A type mapped to JSON through two functions, subtype `json`.
 - **Codec.MappedJsonCodec** · [`export let init = func(write: func(T) -> JsonValue, read: func(JsonValue) -> Result<T>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/codec.nra#L94)
   A codec from the two mappings.
 - **Codec.MappedJsonCodec** · [`export let encode = func(value: T) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/codec.nra#L100)
@@ -59,7 +59,7 @@ The following public declarations are taken from the module source; each links t
 - **Codec.MappedJsonCodec** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/codec.nra#L115)
   `MappedJsonCodec`.
 - **Codec** · [`export let ProtoCodec = class<T> implements RpcCodec<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/codec.nra#L120)
-  A type mapped to protobuf through a writer function and a reader function, subtype `proto`. Tagged `.Final`.
+  A type mapped to protobuf through a writer function and a reader function, subtype `proto`.
 - **Codec.ProtoCodec** · [`export let init = func(write: func(T, proto.ProtoWriter) -> void, read: func(proto.ProtoReader) -> Result<T>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/codec.nra#L127)
   A codec from the two functions.
 - **Codec.ProtoCodec** · [`export let encode = func(value: T) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/codec.nra#L133)
@@ -71,7 +71,7 @@ The following public declarations are taken from the module source; each links t
 - **Codec.ProtoCodec** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/codec.nra#L146)
   `ProtoCodec`.
 - **Codec** · [`export let FlatBuffersCodec = class<T> implements RpcCodec<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/codec.nra#L153)
-  A type mapped to a FlatBuffers table through a builder function and a reader function, subtype `flatbuffers`. The builder function writes the value's strings, vectors and tables and returns the root table's offset; the reader function reads the value from the root table. Tagged `.Final`.
+  A type mapped to a FlatBuffers table through a builder function and a reader function, subtype `flatbuffers`. The builder function writes the value's strings, vectors and tables and returns the root table's offset; the reader function reads the value from the root table.
 - **Codec.FlatBuffersCodec** · [`export last table: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/codec.nra#L155)
   The fully qualified table type, as the schema names it; informational.
 - **Codec.FlatBuffersCodec** · [`export let init = func(table_name: string, write: func(T, flat.FlatBuilder) -> int, read: func(flat.FlatTable) -> Result<T>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/codec.nra#L162)
@@ -85,7 +85,7 @@ The following public declarations are taken from the module source; each links t
 - **Codec.FlatBuffersCodec** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/codec.nra#L182)
   `FlatBuffersCodec(table)`.
 - **Codec** · [`export let CapnProtoCodec = class<T> implements RpcCodec<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/codec.nra#L190)
-  A type mapped to a Cap'n Proto message through a builder function and a reader function, subtype `capnp`. The builder function writes the value into the message's root struct, which it creates with `init_root`; the reader function reads the value from the root struct. Messages are framed with the stream segment table. Tagged `.Final`.
+  A type mapped to a Cap'n Proto message through a builder function and a reader function, subtype `capnp`. The builder function writes the value into the message's root struct, which it creates with `init_root`; the reader function reads the value from the root struct. Messages are framed with the stream segment table.
 - **Codec.CapnProtoCodec** · [`export last struct_name: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/codec.nra#L192)
   The fully qualified struct type, as the schema names it; informational.
 - **Codec.CapnProtoCodec** · [`export let init = func(name: string, write: func(T, capnp.CapnpBuilder) -> void, read: func(capnp.CapnpStruct) -> Result<T>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/codec.nra#L199)

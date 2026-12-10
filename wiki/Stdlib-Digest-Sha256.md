@@ -18,7 +18,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **Sha256** · [`export let Sha256 = class`](https://github.com/libneura/neura/blob/main/stdlib/std/digest/sha256.nra#L14)
-  A running digest. `finish` ends it: a later update or finish traps with "invalid state: digest finished". Tagged `.Final`.
+  A running digest. `finish` ends it: a later update or finish traps with "invalid state: digest finished".
 - **Sha256.Sha256** · [`export let init = func`](https://github.com/libneura/neura/blob/main/stdlib/std/digest/sha256.nra#L20)
   Initializes the state of a fresh digest.
 - **Sha256.Sha256** · [`export let update = func(bytes: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/digest/sha256.nra#L28)

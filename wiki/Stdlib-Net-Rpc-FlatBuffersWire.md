@@ -27,7 +27,7 @@ The following public declarations are taken from the module source; each links t
 - **FlatBuffersWire** · [`export const ReadFactor: int64 = 8`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L52)
   The work units per buffer byte `root` gives the reads of a buffer. Since 0.3.1.
 - **FlatBuffersWire** · [`export let ReadBudget = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L58)
-  What the reads of one buffer may still do: the deepest table nesting, and the work units left. A table, vector or string a read reaches costs one unit, a vector or string one more per element, and each byte copied out one more. Tagged `.Final`, `.NotThreadSafe`. Since 0.3.1.
+  What the reads of one buffer may still do: the deepest table nesting, and the work units left. A table, vector or string a read reaches costs one unit, a vector or string one more per element, and each byte copied out one more. Tagged `.NotThreadSafe`. Since 0.3.1.
 - **FlatBuffersWire.ReadBudget** · [`export last max_depth: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L60)
   The deepest nesting of tables, the root at depth 0.
 - **FlatBuffersWire.ReadBudget** · [`export let init = func(depth: int, units: int64)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L65)
@@ -39,7 +39,7 @@ The following public declarations are taken from the module source; each links t
 - **FlatBuffersWire.ReadBudget** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L93)
   "ReadBudget(depth D, N units left)".
 - **FlatBuffersWire** · [`export let FlatBuilder = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L99)
-  Builds one FlatBuffers buffer back to front. Tagged `.Final`, `.NotThreadSafe`.
+  Builds one FlatBuffers buffer back to front. Tagged `.NotThreadSafe`.
 - **FlatBuffersWire.FlatBuilder** · [`export let init = func`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L112)
   An empty builder.
 - **FlatBuffersWire.FlatBuilder** · [`export let size = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L117)
@@ -97,7 +97,7 @@ The following public declarations are taken from the module source; each links t
 - **FlatBuffersWire** · [`export let root_within = func(buffer: uint8[list], budget: ReadBudget) -> Result<FlatTable>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L387)
   As `root`, with the reads of the buffer bounded by `budget`. Tagged `.NoDiscard`. Since 0.3.1.
 - **FlatBuffersWire** · [`export let FlatTable = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L399)
-  One table of a buffer; every read checks the buffer's bounds. Tagged `.Final`, `.NotThreadSafe`.
+  One table of a buffer; every read checks the buffer's bounds. Tagged `.NotThreadSafe`.
 - **FlatBuffersWire.FlatTable** · [`export last position: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L403)
   The table's position.
 - **FlatBuffersWire.FlatTable** · [`export let init = func(bytes: uint8[list], at: int, table_vtable: int, vtable_bytes: int, inline_bytes: int, shared: ReadBudget, nesting: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L418)
@@ -137,7 +137,7 @@ The following public declarations are taken from the module source; each links t
 - **FlatBuffersWire.FlatTable** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L572)
   `FlatTable(at N)`.
 - **FlatBuffersWire** · [`export let FlatVector = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L619)
-  A vector of a buffer: its length and checked element reads. Tagged `.Final`, `.NotThreadSafe`.
+  A vector of a buffer: its length and checked element reads. Tagged `.NotThreadSafe`.
 - **FlatBuffersWire.FlatVector** · [`export last length: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L625)
   The number of elements.
 - **FlatBuffersWire.FlatVector** · [`export let init = func(bytes: uint8[list], first: int, count: int, shared: ReadBudget, nesting: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L633)

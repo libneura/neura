@@ -23,7 +23,7 @@ The following public declarations are taken from the module source; each links t
 - **CircuitBreaker** · [`export let SlidingWindow = enum (Count(int), Time { buckets: int, span: durations.Duration })`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/circuit-breaker.nra#L26)
   The window of recent outcomes the failure rate is computed over: the last `Count` calls, or the calls of the last `buckets` time buckets of length `span`.
 - **CircuitBreaker** · [`export let CircuitBreaker = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/circuit-breaker.nra#L30)
-  A failure-rate circuit breaker over an injected clock. Tagged `.Final`, `.NotThreadSafe`.
+  A failure-rate circuit breaker over an injected clock. Tagged `.NotThreadSafe`.
 - **CircuitBreaker.CircuitBreaker** · [`export let init = func(shape: SlidingWindow, failure_rate_threshold: int, minimum_calls: int, open_duration: durations.Duration, half_open_calls: int, source: Clock)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/circuit-breaker.nra#L75)
   A closed breaker. `threshold` is a percentage from 1 through 100; `minimum_calls`, `half_open_calls`, and the window size or bucket count must be positive; `open_duration` and a bucket span must be positive. A violation traps with "invalid argument: <name>".
 - **CircuitBreaker.CircuitBreaker** · [`export let state = func -> CircuitState`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/circuit-breaker.nra#L121)

@@ -21,7 +21,7 @@ The following public declarations are taken from the module source; each links t
 - **RateLimitFilter** · [`export const LimitedCode = "resilience.rate_limited"`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/rate-limit-filter.nra#L19)
   The error code of a request the limiter denied.
 - **RateLimitFilter** · [`export let RateLimitFilter = class<Req, Resp> implements SimpleFilter<Req, Resp>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/rate-limit-filter.nra#L23)
-  Admits requests through a keyed limiter. Tagged `.Final`, `.NotThreadSafe`.
+  Admits requests through a keyed limiter. Tagged `.NotThreadSafe`.
 - **RateLimitFilter.RateLimitFilter** · [`export let init = func(rates: limiters.RateLimiter, key: func(Req) -> string)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/rate-limit-filter.nra#L32)
   A filter that asks `rates` for one permit under `key(request)`.
 - **RateLimitFilter.RateLimitFilter** · [`export let apply = func(request: Req, next: Service<Req, Resp>) -> Result<Resp>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/rate-limit-filter.nra#L38)

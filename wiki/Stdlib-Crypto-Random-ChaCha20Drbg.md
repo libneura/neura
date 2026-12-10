@@ -18,7 +18,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **ChaCha20Drbg** · [`export let ChaCha20Drbg = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/random/cha-cha20-drbg.nra#L37)
-  A ChaCha20 generator. Seeded from caller bytes it is reproducible; `from_entropy` seeds it from the operating system. A fork-safe generator (`fork_safe`) checks Entropy.fork_generation before every output and reseeds from the operating system when it changes. It traps on a failed observation or reseed before producing output. Tagged `.Final`, `.NotThreadSafe`. Since 0.3.0.
+  A ChaCha20 generator. Seeded from caller bytes it is reproducible; `from_entropy` seeds it from the operating system. A fork-safe generator (`fork_safe`) checks Entropy.fork_generation before every output and reseeds from the operating system when it changes. It traps on a failed observation or reseed before producing output. Tagged `.NotThreadSafe`. Since 0.3.0.
 - **ChaCha20Drbg.ChaCha20Drbg** · [`export let init = func(seed: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/random/cha-cha20-drbg.nra#L46)
   A generator seeded with the bytes; a seed shorter than 32 bytes traps with "invalid argument: seed must be at least 32 bytes".
 - **ChaCha20Drbg.ChaCha20Drbg** · [`export let reseed = func(material: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/random/cha-cha20-drbg.nra#L55)

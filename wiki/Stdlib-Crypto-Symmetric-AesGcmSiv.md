@@ -18,7 +18,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **AesGcmSiv** · [`export let AesGcmSiv = class implements AeadCipher<SymmetricKey<AesGcmSiv>, uint8[list], uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/symmetric/aes-gcm-siv.nra#L23)
-  AEAD_AES_128_GCM_SIV or AEAD_AES_256_GCM_SIV, chosen by the key length (16 or 32 bytes). Tagged `.Final`. Since 0.3.0.
+  AEAD_AES_128_GCM_SIV or AEAD_AES_256_GCM_SIV, chosen by the key length (16 or 32 bytes). Since 0.3.0.
 - **AesGcmSiv.AesGcmSiv** · [`export let init = func(key: SymmetricKey<AesGcmSiv>)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/symmetric/aes-gcm-siv.nra#L29)
   Keys the cipher with a 16- or 32-byte key (typed, or raw bytes); another length traps.
 - **AesGcmSiv.AesGcmSiv** · [`export let algorithm = func -> Algorithm`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/symmetric/aes-gcm-siv.nra#L46)

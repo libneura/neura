@@ -19,7 +19,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **QuicStream** · [`export let QuicStream = class implements Closeable`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/quic-stream.nra#L50)
-  A stream of a connection. Made by `QuicConnection.open` and `QuicConnection.accept`; its constructor is internal. Tagged `.Final`, `.Immutable`.
+  A stream of a connection. Made by `QuicConnection.open` and `QuicConnection.accept`; its constructor is internal. Tagged `.Immutable`.
 - **QuicStream.QuicStream** · [`export last id: int64`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/quic-stream.nra#L54)
   The QUIC stream ID (RFC 9000 section 2.1).
 - **QuicStream.QuicStream** · [`export last local: bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/quic-stream.nra#L56)

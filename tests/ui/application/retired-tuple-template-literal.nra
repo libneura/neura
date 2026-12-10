@@ -1,4 +1,4 @@
 // A bracket literal that lowering makes a tuple in a standalone template
 // file is E0288, with its fix in the template's coordinates.
-let take = func(p: (int32, string)) -> int32 => p[0];
+const take = func(p: (int32, string)) -> int32 => p[0];
 let view = html(count: int32) from "./view.html";

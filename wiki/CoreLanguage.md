@@ -95,10 +95,10 @@ The parser accepts the modifiers in any order. `neura fmt` writes them in the ca
 | --- | --- |
 | `static` | `override`, `extension`, `synchronized` |
 | `override` | `static`, `extension`, `sealed`, `last` |
-| `extension` | `static`, `override`, `const` or `last` |
+| `extension` | `static`, `override`, `last` |
 | `proof` | every modifier but `export`, and `const` or `last` |
 
-`sealed` and `synchronized` stand for the tags `Sealed` and `Synchronized`: the compiler records them as those tags, after the tags written above the declaration, and the tag rules that name them apply, such as `.Final` with `sealed` ([E0907](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0907.md)). The tags `.Sealed` and `.Synchronized` are retired ([E0294](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0294.md)).
+`sealed` and `synchronized` stand for the tags `Sealed` and `Synchronized`: the compiler records them as those tags, after the tags written above the declaration, and the tag rules that name them apply, such as `sealed` with a `const` class ([E0907](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0907.md)). The tags `.Sealed` and `.Synchronized` are retired ([E0294](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0294.md)).
 
 A few words are modifiers in one position only, and nowhere else: `virtual` and `override` before the `get` or `set` of an accessor clause (`| virtual get:`, `| override set:`), `invariant` before `law` (`invariant law (...)`), and `reverse` before `rewrite` in a proof (`reverse rewrite`). The earlier spellings that wrote a modifier after a dot, such as `let.override`, `get.virtual` and `law.invariant`, are retired ([E0273](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0273.md)); writing the word both before and after the dot is E0274. `neura check --fix` rewrites each retired form, putting the word among the modifiers already written in the canonical order.
 
@@ -120,6 +120,33 @@ synchronized let Counter = class (
     };
 );
 ```
+
+### Closed and open declarations
+
+On a definition, the introducer also says whether it can be replaced. `const` is closed: a class declared `const` cannot be extended ([E0912](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0912.md)), and a method declared `const` cannot be overridden, nor implemented again where an interface gives it a body ([E0913](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0913.md)). `let` is open: a class or interface can be extended or implemented, and a method can be overridden. `last` is never a definition's introducer: `last` on a function, a method or a type is [E0582](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0582.md), with no fix. A local function value (`last f = func ...` in a block) is a value, and `last` may introduce it.
+
+| Declaration | `const` | `let` |
+| --- | --- | --- |
+| class | cannot be extended | can be extended |
+| method of a class or module | cannot be overridden | can be overridden |
+| `override` method | overrides and closes (`override const`) | overrides and stays open (`override let`) |
+
+Some definitions can only be closed, because nothing extends or overrides them, and are written `const`: a function at file level, a static function, an extension function, the function members of a `const` class (its constructor and destructor included) and of a `const` module, an enum, a record, a singleton and the function members of a singleton. `let` there is [E0582](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0582.md), whose fix writes `const`. An interface is open and is written `let`, and so is an interface's requirement without a body, which each class that implements the interface gives one; `const` on either is [E0583](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0583.md). A `let` function of a `let` class or module stays open, and nothing reports it. `let Alias = Type;` binds a name to a type that exists and is no definition, so neither error applies to it.
+
+<!-- example: check -->
+```neura
+let Shape = class (
+    export let area = func -> int => 0;
+    export const name = func -> string => "shape";
+);
+
+const Square = class:Shape (
+    export last side: int = 2;
+    export override const area = func -> int => side * side;
+);
+```
+
+`Square` cannot be extended, `Shape.name` cannot be overridden, and `Square.area` overrides `Shape.area` and closes it. A `const` class still dispatches through an interface it implements: `const` closes subclassing, not interface dispatch. A member whose type is written as a function type, `let f: func(int) -> int`, is a field that holds a function value, not a method: `let` makes it assignable. The tag `.Final`, which closed a class or method before, is retired ([E0234](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0234.md)).
 
 ### Deferred assignment
 

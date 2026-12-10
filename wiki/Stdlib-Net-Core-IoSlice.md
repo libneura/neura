@@ -19,7 +19,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **IoSlice** · [`export let IoSlice = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/io-slice.nra#L21)
-  A read-only window over a backing byte list. Tagged `.Final`, `.NoDiscard`. Since 0.3.0.
+  A read-only window over a backing byte list. Tagged `.NoDiscard`. Since 0.3.0.
 - **IoSlice.IoSlice** · [`export let init = func(bytes: uint8[list], offset: int, length: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/io-slice.nra#L31)
   Constructs the view of `bytes[offset]` to `bytes[offset + length - 1]`; traps when that range is not inside the list.
 - **IoSlice.IoSlice** · [`export let length = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/io-slice.nra#L41)
@@ -47,7 +47,7 @@ The following public declarations are taken from the module source; each links t
 - **IoSlice.IoSlice** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/io-slice.nra#L123)
   `IoSlice(offset N, length M)`; the bytes are not shown.
 - **IoSlice** · [`export let IoSliceList = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/io-slice.nra#L129)
-  An ordered list of views to be written as one gather (writev-style) vector. Tagged `.Final`, `.NoDiscard`. Since 0.3.0.
+  An ordered list of views to be written as one gather (writev-style) vector. Tagged `.NoDiscard`. Since 0.3.0.
 - **IoSlice.IoSliceList** · [`export let init = func`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/io-slice.nra#L134)
   Creates an empty list.
 - **IoSlice.IoSliceList** · [`export let add = func(slice: IoSlice)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/io-slice.nra#L139)

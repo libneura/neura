@@ -493,7 +493,7 @@ def enum_module(enum, summary, details, variants, ranges, text_lists, loose_name
         '#Since("0.3.0")',
         f"export let {enum} = module (",
         f"    /// @brief {text_lists[0][2]}",
-        f"    export let {enum} = enum (",
+        f"    export const {enum} = enum (",
         *wrap_items(variants, "        "),
         "    );",
         "",

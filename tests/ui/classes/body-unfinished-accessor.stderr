@@ -1,0 +1,7 @@
+error[E0202]: expected an identifier
+ --> $DIR/body-unfinished-accessor.nra:2:26
+  |
+2 | let Cell = class (let.as );
+  |                          ^ expected an identifier, found ')'
+
+For more information about this error, try `neura explain E0202`.

@@ -25,7 +25,7 @@ The following public declarations are taken from the module source; each links t
 - **Ledbat** · [`export const MinSegments: int64 = 2`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/ledbat.nra#L30)
   INIT_CWND and MIN_CWND, in segments.
 - **Ledbat** · [`export let Ledbat = class implements CongestionController`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/ledbat.nra#L36)
-  One connection's LEDBAT state. Tagged `.Final`, `.NotThreadSafe`.
+  One connection's LEDBAT state. Tagged `.NotThreadSafe`.
 - **Ledbat.Ledbat** · [`export last max_datagram_size: int64`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/ledbat.nra#L38)
   The MSS (maximum datagram size) in bytes.
 - **Ledbat.Ledbat** · [`export last target_micros: int64`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/ledbat.nra#L40)

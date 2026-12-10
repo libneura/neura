@@ -10,7 +10,7 @@ Import `Std.Crypto.Pki.Certificate` to use this module. The [package specificati
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **Certificate** · [`export let Certificate = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/certificate.nra#L72)
-  A parsed certificate. Equal certificates have equal DER. Tagged `.Final`. Since 0.3.0.
+  A parsed certificate. Equal certificates have equal DER. Since 0.3.0.
 - **Certificate.Certificate** · [`export last der_bytes: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/certificate.nra#L74)
   The DER of the whole certificate.
 - **Certificate.Certificate** · [`export last tbs_bytes: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/certificate.nra#L76)

@@ -18,7 +18,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **BigInteger** · [`export let BigInteger = class implements Comparable<BigInteger>`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L30)
-  An immutable signed integer with a normalized little-endian magnitude. Tagged `.Final`, `.NoDiscard`.
+  An immutable signed integer with a normalized little-endian magnitude. Tagged `.NoDiscard`.
 - **BigInteger.BigInteger** · [`export let init = func(sign: int, limbs: uint32[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L41)
   The value sign * limbs, limbs least significant first. Zero limbs at the top are dropped, and a zero magnitude has sign 0 whatever `sign` says; otherwise only the sign of `sign` matters. The new value owns `limbs`: the caller must not change the list afterwards.
 - **BigInteger.BigInteger** · [`export let sign = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L61)

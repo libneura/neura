@@ -23,7 +23,7 @@ The following public declarations are taken from the module source; each links t
 - **StubResolver** · [`export const EdnsPayloadSize: int = 1232`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/stub-resolver.nra#L56)
   The EDNS UDP payload size offered (the DNS flag day 2020 value).
 - **StubResolver** · [`export let Upstream = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/stub-resolver.nra#L61)
-  One upstream server: a datagram (or stream) transport and an optional stream transport for truncated answers. Tagged `.Final`.
+  One upstream server: a datagram (or stream) transport and an optional stream transport for truncated answers.
 - **StubResolver.Upstream** · [`export last primary: transports.DnsTransport`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/stub-resolver.nra#L63)
   The first transport tried.
 - **StubResolver.Upstream** · [`export last fallback: Optional<transports.DnsTransport>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/stub-resolver.nra#L65)
@@ -35,7 +35,7 @@ The following public declarations are taken from the module source; each links t
 - **StubResolver** · [`export let Source = enum (Hosts, Cache, Network)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/stub-resolver.nra#L81)
   Where an answer came from.
 - **StubResolver** · [`export let Answer = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/stub-resolver.nra#L85)
-  The outcome of a lookup. Tagged `.Final`.
+  The outcome of a lookup.
 - **StubResolver.Answer** · [`export last question: messages.Question`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/stub-resolver.nra#L87)
   The question finally answered (the last search candidate tried).
 - **StubResolver.Answer** · [`export last canonical_name: names.DnsName`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/stub-resolver.nra#L89)
@@ -59,7 +59,7 @@ The following public declarations are taken from the module source; each links t
 - **StubResolver.Answer** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/stub-resolver.nra#L138)
   Text such as "Answer(www.example.com. IN A, 2 records, Network)".
 - **StubResolver** · [`export let StubResolver = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/stub-resolver.nra#L162)
-  The resolver. Tagged `.Final`, `.NotThreadSafe`.
+  The resolver. Tagged `.NotThreadSafe`.
 - **StubResolver.StubResolver** · [`export last config: resolv_confs.ResolvConf`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/stub-resolver.nra#L164)
   Search list, ndots, attempts, rotate and edns0.
 - **StubResolver.StubResolver** · [`export last hosts: hosts_files.HostsFile`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/stub-resolver.nra#L166)

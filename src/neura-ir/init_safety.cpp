@@ -20,7 +20,7 @@ struct Violation {
     std::string what;
     std::vector<std::pair<Span, std::string>> chain;
     // The overridable method of a class that the operation runs, which
-    // marking `.Final` makes safe, or no_symbol.
+    // declaring `const` makes safe, or no_symbol.
     SymbolId method = no_symbol;
 };
 
@@ -82,7 +82,7 @@ private:
     }
 
     // A member that a subclass, an implementation or a derived module can
-    // replace: one that is not #Final in a type that is not #Final. A static
+    // replace: one that is not `const` in a type that is not `const`. A static
     // member is final: a call to it names its class, so no subclass replaces it.
     bool overridable(SymbolId id) const {
         if (id >= program_.symbols.size()) return true;
@@ -351,11 +351,12 @@ void check_init_safety(const IrProgram& program, std::size_t first_body,
                    "supplies would read them unassigned");
         if (found->method != no_symbol) {
             const auto& method = program.symbols[found->method];
-            error.help("mark '" + program.symbols[method.owner].name + "." + method.name +
-                       "' .Final, the least intrusive remedy, so that no subclass overrides it; or mark '" + name +
-                       "' .Final so that it has no subclasses, or call it after construction, from the caller");
+            error.help("declare '" + program.symbols[method.owner].name + "." + method.name +
+                       "' 'const', the least intrusive remedy, so that no subclass overrides it; or declare '" +
+                       name + "' 'const' so that it has no subclasses, or call it after construction, from the "
+                       "caller");
         } else {
-            error.help("mark '" + name + "' .Final so that it has no subclasses, or pass 'instance' to this code "
+            error.help("declare '" + name + "' 'const' so that it has no subclasses, or pass 'instance' to this code "
                        "after construction, from the caller");
         }
         throw error;

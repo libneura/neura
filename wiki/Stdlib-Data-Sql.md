@@ -18,7 +18,7 @@ The following public declarations are taken from the module source; each links t
 - **Sql** · [`export let ErrorKind = enum ( NotFound, InvalidInput, PermissionDenied, ConnectionFailed, ConnectionLost, TimedOut, Unsupported, CapabilityDenied, Cancelled, TooLarge, Busy, OutcomeUnknown, PoolExhausted, ConstraintViolation, Serialization, Other )`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L104)
   What went wrong. Host codes map as docs/runtime/Sql.md lists. The library adds NotFound (no row for `query_one`, no such column) and InvalidInput (a closed connection, transaction or cursor, a NULL or a value that does not convert). Since 0.3.0.
 - **Sql** · [`export let SqlError = class:errors.ErrorDetail`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L113)
-  A failed SQL operation: its kind, what was attempted, and the database's detail (a constraint, column or type name, or its message; never row data). Tagged `.Final`. Since 0.3.0.
+  A failed SQL operation: its kind, what was attempted, and the database's detail (a constraint, column or type name, or its message; never row data). Since 0.3.0.
 - **Sql.SqlError** · [`export last kind: ErrorKind`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L115)
   The kind of failure.
 - **Sql.SqlError** · [`export last action: string`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L117)
@@ -42,7 +42,7 @@ The following public declarations are taken from the module source; each links t
 - **Sql** · [`export let ValueKind = enum (Null, Bool, Int, Float, Text, Bytes)`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L264)
   The SQL types a value can have. Since 0.3.0.
 - **Sql** · [`export let Value = class`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L270)
-  One SQL value: NULL, a Boolean, a 64-bit integer, a 64-bit float, UTF-8 text or bytes. Values are immutable; build them with `null_value`, `bool_value`, `int_value`, `float_value`, `text_value` and `bytes_value`. Tagged `.Final`. Since 0.3.0.
+  One SQL value: NULL, a Boolean, a 64-bit integer, a 64-bit float, UTF-8 text or bytes. Values are immutable; build them with `null_value`, `bool_value`, `int_value`, `float_value`, `text_value` and `bytes_value`. Since 0.3.0.
 - **Sql.Value** · [`export last kind: ValueKind`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L272)
   The type of the value.
 - **Sql.Value** · [`export let init = func(value_kind: ValueKind, integer_value: int64, real_value: float64, text: string, data: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L283)
@@ -80,7 +80,7 @@ The following public declarations are taken from the module source; each links t
 - **Sql** · [`export let bytes_value = func(value: uint8[list]) -> Value`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L418)
   Bytes, copied. Tagged `.NoDiscard`.
 - **Sql** · [`export let Columns = class`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L583)
-  The column names of a result, shared by its rows. Tagged `.Final`. Since 0.3.0.
+  The column names of a result, shared by its rows. Since 0.3.0.
 - **Sql.Columns** · [`export last names: string[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L585)
   The names in result order.
 - **Sql.Columns** · [`export let init = func(list: string[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L588)
@@ -94,7 +94,7 @@ The following public declarations are taken from the module source; each links t
 - **Sql.Columns** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L639)
   The names separated by commas. Tagged `.Pure`.
 - **Sql** · [`export let Row = class`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L666)
-  One immutable result row. The typed accessors return Err for a missing column, a NULL in a required read, and a value that does not convert exactly; the `optional_` forms answer None for NULL. No integer is narrowed and no float rounded silently. Tagged `.Final`. Since 0.3.0.
+  One immutable result row. The typed accessors return Err for a missing column, a NULL in a required read, and a value that does not convert exactly; the `optional_` forms answer None for NULL. No integer is narrowed and no float rounded silently. Since 0.3.0.
 - **Sql.Row** · [`export let init = func(names: Columns, values: Value[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L673)
   Builds a row; results make these.
 - **Sql.Row** · [`export let column_count = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L680)
@@ -136,7 +136,7 @@ The following public declarations are taken from the module source; each links t
 - **Sql.Row** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L841)
   The columns and values, such as "Row(id=7, name='bolt')". Tagged `.Pure`.
 - **Sql** · [`export let Pool = class`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L919)
-  A pool the host declares, by name. Pools come from `pool(name)` or `Std.App.Context.sql_pool`; the connections stay in the host. Tagged `.Final`. Since 0.3.0.
+  A pool the host declares, by name. Pools come from `pool(name)` or `Std.App.Context.sql_pool`; the connections stay in the host. Since 0.3.0.
 - **Sql.Pool** · [`export last name: string`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L921)
   The pool's name in the host's configuration.
 - **Sql.Pool** · [`export let init = func(pool_name: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L924)
@@ -160,7 +160,7 @@ The following public declarations are taken from the module source; each links t
 - **Sql** · [`export let pool = func(name: string) -> Result<Pool>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1009)
   The pool named `name`, or NotFound when the host has none; CapabilityDenied without a host. Tagged `.NoDiscard`.
 - **Sql** · [`export let Connection = class implements Closeable`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1053)
-  A leased connection. `close` returns it to the pool, rolling back any transaction left open; after close every operation fails with InvalidInput. Statements run one at a time; while a cursor is open on the connection, other statements fail with InvalidInput. Made by `Pool.acquire`; its constructor is internal. Tagged `.Final`, `.NoDiscard(reason: "a connection must be closed")`, `.NotThreadSafe`. Since 0.3.0.
+  A leased connection. `close` returns it to the pool, rolling back any transaction left open; after close every operation fails with InvalidInput. Statements run one at a time; while a cursor is open on the connection, other statements fail with InvalidInput. Made by `Pool.acquire`; its constructor is internal. Tagged `.NoDiscard(reason: "a connection must be closed")`, `.NotThreadSafe`. Since 0.3.0.
 - **Sql.Connection** · [`export last pool_name: string`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1055)
   The pool's name.
 - **Sql.Connection** · [`export let is_open = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1074)
@@ -184,7 +184,7 @@ The following public declarations are taken from the module source; each links t
 - **Sql.Connection** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1153)
   The pool and state, such as "Connection(main, open)"; never the URL or a password. Tagged `.Pure`.
 - **Sql** · [`export let Transaction = class implements Closeable`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1162)
-  A transaction. It ends by `commit` or by `close`: `close` without a commit rolls back; after a commit that returned Ok, `close` only releases. A failed commit has rolled back, except OutcomeUnknown: the connection failed after COMMIT was sent, nothing is retried, and the connection is discarded. After the end every statement fails with InvalidInput. Tagged `.Final`, `.NoDiscard(reason: "a transaction must be closed")`, `.NotThreadSafe`. Since 0.3.0.
+  A transaction. It ends by `commit` or by `close`: `close` without a commit rolls back; after a commit that returned Ok, `close` only releases. A failed commit has rolled back, except OutcomeUnknown: the connection failed after COMMIT was sent, nothing is retried, and the connection is discarded. After the end every statement fails with InvalidInput. Tagged `.NoDiscard(reason: "a transaction must be closed")`, `.NotThreadSafe`. Since 0.3.0.
 - **Sql.Transaction** · [`export last pool_name: string`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1166)
   The pool's name.
 - **Sql.Transaction** · [`export let is_active = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1184)
@@ -208,7 +208,7 @@ The following public declarations are taken from the module source; each links t
 - **Sql** · [`export let in_transaction = func<T>(on: Pool, body: func(Transaction) -> Result<T>) -> Result<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1286)
   Runs `body` in a transaction of its own connection: commits when it returns Ok, rolls back when it returns Err, and returns the connection either way. The commit's error replaces an Ok. Tagged `.NoDiscard`.
 - **Sql** · [`export let Cursor = class implements Closeable`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1326)
-  The rows of a query read in pages. `close` ends the statement; the connection takes other statements only after it. Tagged `.Final`, `.NoDiscard(reason: "a cursor must be closed")`, `.NotThreadSafe`. Since 0.3.0.
+  The rows of a query read in pages. `close` ends the statement; the connection takes other statements only after it. Tagged `.NoDiscard(reason: "a cursor must be closed")`, `.NotThreadSafe`. Since 0.3.0.
 - **Sql.Cursor** · [`export last columns: Columns`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1330)
   The column names.
 - **Sql.Cursor** · [`export let has_more = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1345)

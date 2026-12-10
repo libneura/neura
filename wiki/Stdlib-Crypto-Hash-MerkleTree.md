@@ -22,7 +22,7 @@ The following public declarations are taken from the module source; each links t
 - **MerkleTree** · [`export let node_hash = func<H: StreamingDigest<H>>(left: uint8[list], right: uint8[list]) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/hash/merkle-tree.nra#L31)
   H(0x01 || left || right). Tagged `.NoDiscard`. Since 0.3.0.
 - **MerkleTree** · [`export let MerkleTree = class<H: StreamingDigest<H>>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/hash/merkle-tree.nra#L59)
-  An append-only tree of leaf hashes over the digest H. Tagged `.Final`. Since 0.3.0.
+  An append-only tree of leaf hashes over the digest H. Since 0.3.0.
 - **MerkleTree.MerkleTree** · [`export let init = func`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/hash/merkle-tree.nra#L64)
   An empty tree. Checks the policy for MerkleTree (and, at the first hash, for H).
 - **MerkleTree.MerkleTree** · [`export let size = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/hash/merkle-tree.nra#L69)

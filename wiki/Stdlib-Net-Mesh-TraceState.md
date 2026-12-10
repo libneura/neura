@@ -27,7 +27,7 @@ The following public declarations are taken from the module source; each links t
 - **TraceState** · [`export const MinPropagated: int = 512`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-state.nra#L28)
   The combined length every vendor should propagate at least.
 - **TraceState** · [`export let TraceState = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-state.nra#L32)
-  An ordered list of vendor entries, leftmost first. Tagged `.Final`.
+  An ordered list of vendor entries, leftmost first.
 - **TraceState.TraceState** · [`export let init = func(key_list: string[list], value_list: string[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-state.nra#L39)
   A state over parallel key and value lists (copied). Use `parse`, `empty` and `put`.
 - **TraceState.TraceState** · [`export let size = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-state.nra#L53)

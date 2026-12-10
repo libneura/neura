@@ -21,7 +21,7 @@ The following public declarations are taken from the module source; each links t
 - **SocketOptions** · [`export let SocketKind = enum (TcpStream, TcpListener, Udp, UnixStream, UnixDatagram)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L33)
   The kind of socket an option set is built for.
 - **SocketOptions** · [`export let SocketOptions = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L55)
-  A validated option set: the host option numbers and values in option-number order, and whether the socket uses Multipath TCP. Tagged `.Final`.
+  A validated option set: the host option numbers and values in option-number order, and whether the socket uses Multipath TCP.
 - **SocketOptions.SocketOptions** · [`export last kind: SocketKind`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L57)
   The kind the set was validated for.
 - **SocketOptions.SocketOptions** · [`export last multipath: bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L59)
@@ -41,7 +41,7 @@ The following public declarations are taken from the module source; each links t
 - **SocketOptions.SocketOptions** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L130)
   Text such as "SocketOptions(TcpStream: no_delay=1, keep_alive=1)".
 - **SocketOptions** · [`export let SocketOptionsBuilder = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L148)
-  Collects option values; `build` validates them for one socket kind. Setting an option again replaces its value. Tagged `.Final`, `.NotThreadSafe`.
+  Collects option values; `build` validates them for one socket kind. Setting an option again replaces its value. Tagged `.NotThreadSafe`.
 - **SocketOptions.SocketOptionsBuilder** · [`export let init = func`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L155)
   An empty builder.
 - **SocketOptions.SocketOptionsBuilder** · [`export let set_reuse_address = func(enabled: bool)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L165)

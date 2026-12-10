@@ -19,7 +19,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **Ipv6Addr** · [`export let Ipv6Addr = class implements NetAddress, Comparable<Ipv6Addr>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/ipv6-addr.nra#L26)
-  An IPv6 address and zone, ordered by the unsigned 128-bit value and then by the zone's bytes. Tagged `.Final`, `.NoDiscard`, `.Immutable`, `.ThreadSafe`. Since 0.3.0.
+  An IPv6 address and zone, ordered by the unsigned 128-bit value and then by the zone's bytes. Tagged `.NoDiscard`, `.Immutable`, `.ThreadSafe`. Since 0.3.0.
 - **Ipv6Addr.Ipv6Addr** · [`export last high: uint64`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/ipv6-addr.nra#L28)
   The most significant 64 bits (groups 1 to 4).
 - **Ipv6Addr.Ipv6Addr** · [`export last low: uint64`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/ipv6-addr.nra#L30)

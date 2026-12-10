@@ -19,7 +19,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **NewReno** · [`export let NewReno = class implements CongestionController`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/new-reno.nra#L18)
-  One connection's NewReno state. Tagged `.Final`, `.NotThreadSafe`.
+  One connection's NewReno state. Tagged `.NotThreadSafe`.
 - **NewReno.NewReno** · [`export last max_datagram_size: int64`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/new-reno.nra#L20)
   The maximum datagram size in bytes.
 - **NewReno.NewReno** · [`export let init = func(datagram_size: int64)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/new-reno.nra#L34)

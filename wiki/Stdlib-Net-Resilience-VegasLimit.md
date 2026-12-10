@@ -19,7 +19,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **VegasLimit** · [`export let VegasLimit = class implements limits.AdaptiveLimit`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/vegas-limit.nra#L30)
-  A TCP Vegas style adaptive limit. Tagged `.Final`, `.NotThreadSafe`.
+  A TCP Vegas style adaptive limit. Tagged `.NotThreadSafe`.
 - **VegasLimit.VegasLimit** · [`export let init = func(initial: int, minimum: int, maximum: int, weight: float64, alpha: int, beta: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/vegas-limit.nra#L48)
   A limit starting at `initial`. Traps with "invalid argument: <name>" unless 1 <= min <= initial <= max, 0 < smoothing <= 1, and alpha and beta are both 0 (the defaults) or 0 < alpha <= beta.
 - **VegasLimit.VegasLimit** · [`export let limit = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/vegas-limit.nra#L70)

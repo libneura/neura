@@ -21,7 +21,7 @@ The following public declarations are taken from the module source; each links t
 - **ReplayFilter** · [`export const MinSeedLength: int = 16`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/replay-filter.nra#L55)
   The shortest seed `create` and `restore` take, in bytes. Since 0.3.1.
 - **ReplayFilter** · [`export let ReplayFilter = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/replay-filter.nra#L70)
-  The double-hashing Bloom filter with two generations. Tagged `.Final`, `.NotThreadSafe`.
+  The double-hashing Bloom filter with two generations. Tagged `.NotThreadSafe`.
 - **ReplayFilter.ReplayFilter** · [`export last bits: int64`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/replay-filter.nra#L72)
   The number of bits per generation.
 - **ReplayFilter.ReplayFilter** · [`export last hashes: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/replay-filter.nra#L74)

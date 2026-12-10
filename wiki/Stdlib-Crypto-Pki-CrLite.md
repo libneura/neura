@@ -16,7 +16,7 @@ The following public declarations are taken from the module source; each links t
 - **CrLite** · [`export const MaxHashCount: int = 32`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/cr-lite.nra#L40)
   The most hash functions a layer may use. filter-cascade gives a layer ceil(log2(1 / p)) functions for a false-positive rate p, so 32 stands for p = 2^-32, far below any rate a cascade is built with; a lookup then derives at most 32 indices in each of at most 255 layers. Since 0.3.1.
 - **CrLite** · [`export let BloomLayer = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/cr-lite.nra#L44)
-  One Bloom filter layer. Tagged `.Final`. Since 0.3.0.
+  One Bloom filter layer. Since 0.3.0.
 - **CrLite.BloomLayer** · [`export last size: uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/cr-lite.nra#L46)
   The number of bits.
 - **CrLite.BloomLayer** · [`export last hash_count: uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/cr-lite.nra#L47)
@@ -28,7 +28,7 @@ The following public declarations are taken from the module source; each links t
   A hash of the layer dimensions and bytes. Tagged `.NoDiscard`. Since 0.3.0.
 - **CrLite.BloomLayer** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/cr-lite.nra#L72)
 - **CrLite** · [`export let FilterCascade = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/cr-lite.nra#L77)
-  A parsed filter cascade. Compared by its encoding. Tagged `.Final`. Since 0.3.0.
+  A parsed filter cascade. Compared by its encoding. Since 0.3.0.
 - **CrLite.FilterCascade** · [`export last version: int`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/cr-lite.nra#L78)
 - **CrLite.FilterCascade** · [`export last inverted: bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/cr-lite.nra#L79)
 - **CrLite.FilterCascade** · [`export last salt: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/cr-lite.nra#L80)

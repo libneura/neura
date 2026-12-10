@@ -18,7 +18,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **IntRange** · [`export let IntRange = class implements iterables.Iterable<int>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int-range.nra#L15)
-  An immutable half-open arithmetic progression with a nonzero stride. Tagged `.Final`, `.Immutable`, `.ThreadSafe`. Since 0.1.0.
+  An immutable half-open arithmetic progression with a nonzero stride. Tagged `.Immutable`, `.ThreadSafe`. Since 0.1.0.
 - **IntRange.IntRange** · [`export last start: int { get }`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int-range.nra#L18)
   The inclusive start bound. Since 0.2.0.
 - **IntRange.IntRange** · [`export last end: int { get }`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int-range.nra#L23)

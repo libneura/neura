@@ -19,7 +19,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **TlsConnector** · [`export let TlsConnector = class implements Connector<SocketAddr, TlsStream>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/tls-connector.nra#L27)
-  Dials `address()` and completes a TLS client handshake for each `connect`. Tagged `.Final`.
+  Dials `address()` and completes a TLS client handshake for each `connect`.
 - **TlsConnector.TlsConnector** · [`export last config: TlsConfig`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/tls-connector.nra#L31)
   The client configuration.
 - **TlsConnector.TlsConnector** · [`export let init = func(address: SocketAddr, client: TlsConfig)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/tls-connector.nra#L35)

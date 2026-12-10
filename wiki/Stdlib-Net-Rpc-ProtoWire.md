@@ -57,7 +57,7 @@ The following public declarations are taken from the module source; each links t
 - **ProtoWire** · [`export let tag = func(field: int, wire_type: int) -> uint64`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L122)
   The tag of field `field` with wire type `wire_type`. A field outside 1 to 536870911 traps with "invalid argument: field number"; a wire type outside 0 to 5 traps with "invalid argument: wire type". Tagged `.NoDiscard`.
 - **ProtoWire** · [`export let ProtoWriter = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L134)
-  Builds one protobuf message by appending fields. Tagged `.Final`, `.NotThreadSafe`.
+  Builds one protobuf message by appending fields. Tagged `.NotThreadSafe`.
 - **ProtoWire.ProtoWriter** · [`export let init = func`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L139)
   An empty writer.
 - **ProtoWire.ProtoWriter** · [`export let to_bytes = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L144)
@@ -105,7 +105,7 @@ The following public declarations are taken from the module source; each links t
 - **ProtoWire.ProtoWriter** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L238)
   The number of bytes written.
 - **ProtoWire** · [`export let FieldKey = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L250)
-  A field's number and wire type, as read from its tag. Tagged `.Final`.
+  A field's number and wire type, as read from its tag.
 - **ProtoWire.FieldKey** · [`export last field: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L252)
   The field number, 1 to 536870911.
 - **ProtoWire.FieldKey** · [`export last wire_type: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L254)
@@ -121,7 +121,7 @@ The following public declarations are taken from the module source; each links t
 - **ProtoWire** · [`export const DefaultMaxNesting: int = 100`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L281)
   How deep `read_message` follows embedded messages unless a reader is made with another limit. Since 0.3.1.
 - **ProtoWire** · [`export let ProtoReader = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L288)
-  Reads the fields of one protobuf message in order. Call `has_next`, then `read_key`, then the reader that fits the key's wire type, or `skip` for a field the program does not know. Offsets in errors are relative to the start of the bytes given to `of`. Tagged `.Final`, `.NotThreadSafe`.
+  Reads the fields of one protobuf message in order. Call `has_next`, then `read_key`, then the reader that fits the key's wire type, or `skip` for a field the program does not know. Offsets in errors are relative to the start of the bytes given to `of`. Tagged `.NotThreadSafe`.
 - **ProtoWire.ProtoReader** · [`export last depth: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L297)
   How many embedded messages enclose this reader's range. Since 0.3.1.
 - **ProtoWire.ProtoReader** · [`export last max_nesting: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L300)

@@ -21,7 +21,7 @@ The following public declarations are taken from the module source; each links t
 - **EventLoop** · [`export let EventLoopBackend = enum (IoUring, Epoll, Kqueue, Poll)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/event-loop.nra#L22)
   A kernel interface the driver can wait with.
 - **EventLoop** · [`export let Platform = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/event-loop.nra#L26)
-  An operating system and kernel version, as a deployment describes its target. Tagged `.Final`, `.Immutable`.
+  An operating system and kernel version, as a deployment describes its target. Tagged `.Immutable`.
 - **EventLoop.Platform** · [`export last system: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/event-loop.nra#L29)
   The lowercase system name: "linux", "macos", "freebsd", "openbsd", "netbsd", "dragonfly", "windows", or another.
 - **EventLoop.Platform** · [`export last major: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/event-loop.nra#L31)

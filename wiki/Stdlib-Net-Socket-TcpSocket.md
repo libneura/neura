@@ -19,7 +19,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **TcpSocket** · [`export let TcpSocket = class implements StreamSocket<SocketAddr>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/tcp-socket.nra#L39)
-  One connected TCP socket. Made by `connect` of this module, `TcpConnector.connect` and `TcpServer.accept`; its constructor is internal. Tagged `.Final`, `.NoDiscard(reason: "a socket must be closed")`, `.NotThreadSafe`.
+  One connected TCP socket. Made by `connect` of this module, `TcpConnector.connect` and `TcpServer.accept`; its constructor is internal. Tagged `.NoDiscard(reason: "a socket must be closed")`, `.NotThreadSafe`.
 - **TcpSocket.TcpSocket** · [`export last multipath: bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/tcp-socket.nra#L51)
   True when the socket was created with Multipath TCP.
 - **TcpSocket.TcpSocket** · [`export let read = func(max: int) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/tcp-socket.nra#L69)

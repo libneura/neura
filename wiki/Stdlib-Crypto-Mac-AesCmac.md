@@ -18,7 +18,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **AesCmac** · [`export let AesCmac = class implements Authenticator`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/mac/aes-cmac.nra#L26)
-  AES-CMAC under a 16-, 24- or 32-byte key, with a 16-byte tag. Tagged `.Final`. Since 0.3.0.
+  AES-CMAC under a 16-, 24- or 32-byte key, with a 16-byte tag. Since 0.3.0.
 - **AesCmac.AesCmac** · [`export let init = func(key: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/mac/aes-cmac.nra#L35)
   Keys the MAC; a key of another length traps.
 - **AesCmac.AesCmac** · [`export let algorithm = func -> Algorithm`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/mac/aes-cmac.nra#L44)

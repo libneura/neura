@@ -16,7 +16,7 @@ The following public declarations are taken from the module source; each links t
 - **Sss** · [`export const PrimeMaxSecretBytes = 65`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/sss.nra#L43)
   The longest secret the prime field takes. Since 0.3.0.
 - **Sss** · [`export let Gf256Share = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/sss.nra#L49)
-  A GF(2^8) share: the x-coordinate (1 to 255) and one y byte per secret byte, in secret memory. `to_string` never prints the y bytes. Equality is identity, as for `SecretBytes`. Tagged `.Final`. Since 0.3.0.
+  A GF(2^8) share: the x-coordinate (1 to 255) and one y byte per secret byte, in secret memory. `to_string` never prints the y bytes. Equality is identity, as for `SecretBytes`. Since 0.3.0.
 - **Sss.Gf256Share** · [`export last x: uint8`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/sss.nra#L53)
   The x-coordinate, from 1 to 255. Since 0.3.0.
 - **Sss.Gf256Share** · [`export let init = func(share_x: uint8, y: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/sss.nra#L59)
@@ -32,7 +32,7 @@ The following public declarations are taken from the module source; each links t
 - **Sss.Gf256Share** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/sss.nra#L97)
   A fixed display that redacts the share. Since 0.3.0.
 - **Sss** · [`export let PrimeShare = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/sss.nra#L104)
-  A prime-field share: the x-coordinate (at least 1) and the 66-byte big-endian value f(x) below 2^521 - 1, in secret memory. `to_string` never prints the value. Equality is identity. Tagged `.Final`. Since 0.3.0.
+  A prime-field share: the x-coordinate (at least 1) and the 66-byte big-endian value f(x) below 2^521 - 1, in secret memory. `to_string` never prints the value. Equality is identity. Since 0.3.0.
 - **Sss.PrimeShare** · [`export last x: int`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/sss.nra#L108)
   The x-coordinate, at least 1. Since 0.3.0.
 - **Sss.PrimeShare** · [`export let init = func(share_x: int, y: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/sss.nra#L115)

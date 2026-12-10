@@ -19,7 +19,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **SrvLookup** · [`export let SrvTarget = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/srv-lookup.nra#L31)
-  One SRV target. Tagged `.Final`.
+  One SRV target.
 - **SrvLookup.SrvTarget** · [`export last priority: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/srv-lookup.nra#L33)
   The priority (lower first).
 - **SrvLookup.SrvTarget** · [`export last weight: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/srv-lookup.nra#L35)
@@ -37,7 +37,7 @@ The following public declarations are taken from the module source; each links t
 - **SrvLookup.SrvTarget** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/srv-lookup.nra#L63)
   Text such as "10 60 5060 sip.example.com.".
 - **SrvLookup** · [`export let SrvLookup = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/srv-lookup.nra#L69)
-  SRV lookups through a resolver. Tagged `.Final`, `.NotThreadSafe`.
+  SRV lookups through a resolver. Tagged `.NotThreadSafe`.
 - **SrvLookup.SrvLookup** · [`export let init = func(stub: resolvers.StubResolver, source: RandomSource)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/srv-lookup.nra#L76)
   A lookup over `stub` choosing with `source`.
 - **SrvLookup.SrvLookup** · [`export let lookup = func(service: string, proto: string, domain: string) -> Result<SrvTarget[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/srv-lookup.nra#L84)

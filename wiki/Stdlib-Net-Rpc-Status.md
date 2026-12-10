@@ -47,7 +47,7 @@ The following public declarations are taken from the module source; each links t
 - **Status** · [`export let decode_message = func(text: string) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/status.nra#L170)
   Decodes a percent-encoded status message; never fails. A `%` not followed by two hex digits is kept as is; when the decoded bytes are not UTF-8 the raw text is returned unchanged (both allowed by PROTOCOL-HTTP2.md). Tagged `.NoDiscard`.
 - **Status** · [`export let RpcStatus = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/status.nra#L190)
-  A call's final status: a code, a message, and optional serialized `google.rpc.Status` details. Tagged `.Final`.
+  A call's final status: a code, a message, and optional serialized `google.rpc.Status` details.
 - **Status.RpcStatus** · [`export last code: Code`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/status.nra#L192)
   The code.
 - **Status.RpcStatus** · [`export last message: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/status.nra#L194)
@@ -75,7 +75,7 @@ The following public declarations are taken from the module source; each links t
 - **Status** · [`export let encode_rpc_status = func(status: RpcStatus) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/status.nra#L299)
   The `google.rpc.Status` message of a status: code (field 1), message (field 2); its `details` (field 3, `google.protobuf.Any`) are not modelled. Tagged `.NoDiscard`.
 - **Status** · [`export let RpcFailure = class:errors.ErrorDetail`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/status.nra#L312)
-  The error detail of a gRPC failure: the status a call ends with. Tagged `.Final`.
+  The error detail of a gRPC failure: the status a call ends with.
 - **Status.RpcFailure** · [`export last status: RpcStatus`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/status.nra#L314)
   The status.
 - **Status.RpcFailure** · [`export let init = func(value: RpcStatus)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/status.nra#L317)

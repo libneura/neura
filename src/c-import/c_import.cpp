@@ -954,7 +954,7 @@ private:
             }
         }
         out << "\n        /// @brief The struct's memory layout.\n";
-        out << "        export static let layout = func -> c_layout.MemoryLayout => c_layout.struct_layout(";
+        out << "        export static const layout = func -> c_layout.MemoryLayout => c_layout.struct_layout(";
         for (std::size_t i = 0; i < record.fields.size(); ++i) {
             const auto& field = record.fields[i];
             out << (i > 0 ? ", " : "");
@@ -966,7 +966,7 @@ private:
         }
         out << ");\n\n";
         out << "        /// @brief A value with the given fields.\n";
-        out << "        export static let of = func(";
+        out << "        export static const of = func(";
         bool first = true;
         for (const auto& field : record.fields) {
             out << (first ? "" : ", ") << field.name << "_value: " << neura_type(field.type)
@@ -979,7 +979,7 @@ private:
             out << "            value." << field.name << " = " << field.name << "_value;\n";
         out << "            return value;\n        };\n\n";
         out << "        /// @brief The struct stored at the start of `segment`.\n";
-        out << "        export static let read = func(segment: c_segment.MemorySegment) -> " << record.name << " {\n";
+        out << "        export static const read = func(segment: c_segment.MemorySegment) -> " << record.name << " {\n";
         out << "            let value = new " << record.name << "();\n";
         for (const auto& field : record.fields) {
             if (field.count >= 0) {

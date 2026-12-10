@@ -21,7 +21,7 @@ The following public declarations are taken from the module source; each links t
 - **NaptrLookup** · [`export const MaxRewrites: int = 8`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/naptr-lookup.nra#L22)
   The most non-terminal rewrites `follow` makes.
 - **NaptrLookup** · [`export let NaptrRule = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/naptr-lookup.nra#L26)
-  One NAPTR rule. Tagged `.Final`.
+  One NAPTR rule.
 - **NaptrLookup.NaptrRule** · [`export last order: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/naptr-lookup.nra#L28)
   ORDER (lower first; a different order is a different rule).
 - **NaptrLookup.NaptrRule** · [`export last preference: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/naptr-lookup.nra#L30)
@@ -47,7 +47,7 @@ The following public declarations are taken from the module source; each links t
 - **NaptrLookup.NaptrRule** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/naptr-lookup.nra#L86)
   Text such as "100 10 \"S\" \"SIP+D2U\" \"\" _sip._udp.example.com.".
 - **NaptrLookup** · [`export let NaptrLookup = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/naptr-lookup.nra#L92)
-  NAPTR lookups through a resolver. Tagged `.Final`, `.NotThreadSafe`.
+  NAPTR lookups through a resolver. Tagged `.NotThreadSafe`.
 - **NaptrLookup.NaptrLookup** · [`export let init = func(stub: resolvers.StubResolver)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/naptr-lookup.nra#L97)
   A lookup over `stub`.
 - **NaptrLookup.NaptrLookup** · [`export let lookup = func(domain: string) -> Result<NaptrRule[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/naptr-lookup.nra#L103)

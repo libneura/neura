@@ -18,7 +18,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **StringBuilder** · [`export let StringBuilder = class`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string-builder.nra#L21)
-  Accumulates mutable UTF-8 bytes and produces immutable string snapshots. Tagged `.Final`, `.NotThreadSafe`. Since 0.1.0.
+  Accumulates mutable UTF-8 bytes and produces immutable string snapshots. Tagged `.NotThreadSafe`. Since 0.1.0.
 - **StringBuilder.StringBuilder** · [`export let init = func(seal: Seal, owner: Cell<StringBuilder>)`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string-builder.nra#L28)
   Initializes a builder with the supplied backing bytes and construction token.
 - **StringBuilder.StringBuilder** · [`export let append = func(s: string) -> StringBuilder`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string-builder.nra#L33)

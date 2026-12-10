@@ -143,16 +143,16 @@ function(check_rejection name declarations body location message_pattern)
         message(FATAL_ERROR "${name}: expected a diagnostic at ${location} matching '${message_pattern}'\n${check_stderr}")
     endif()
 endfunction()
-check_rejection(worker_prints "let noisy = func(x: int) -> int { console.print_line(\"x\"); return x; };\n"
+check_rejection(worker_prints "const noisy = func(x: int) -> int { console.print_line(\"x\"); return x; };\n"
     "        let out = parallel.map<int, int>([1, 2], noisy, parallel.limits(1000, 1000));\n"
     "9:19" "the worker of a parallel map must compute in isolation: it reaches '[a-z_]+', which issues a host request")
-check_rejection(worker_writes_global "let hits: int = 0;\nlet counting = func(x: int) -> int { hits = hits + 1; return x; };\n"
+check_rejection(worker_writes_global "let hits: int = 0;\nconst counting = func(x: int) -> int { hits = hits + 1; return x; };\n"
     "        let out = parallel.map<int, int>([1, 2], counting, parallel.limits(1000, 1000));\n"
     "10:19" "the worker of a parallel map is not task-safe: it reaches 'counting', which uses the reassignable binding 'hits'")
-check_rejection(worker_spawns "let nested = func(x: int) -> int { scope { let t = spawn nested(x); } return x; };\n"
+check_rejection(worker_spawns "const nested = func(x: int) -> int { scope { let t = spawn nested(x); } return x; };\n"
     "        let out = parallel.map<int, int>([1, 2], nested, parallel.limits(1000, 1000));\n"
     "9:19" "must compute in isolation: [^\n]*starts or scopes tasks")
-check_rejection(result_not_transferable "let build = func(x: int) -> maps.HashMap<string, int> => maps.create<string, int>();\n"
+check_rejection(result_not_transferable "const build = func(x: int) -> maps.HashMap<string, int> => maps.create<string, int>();\n"
     "        let out = parallel.map<int, maps.HashMap<string, int>>([1, 2], build, parallel.limits(1000, 1000));\n"
     "9:19" "HashMap<string, int32> is not transferable, so it cannot be the result of a parallel item")
 check_rejection(guard_body_captures_object "let Box = class ( export let value: int; export let init = func(v: int) { value = v; }; );\n"

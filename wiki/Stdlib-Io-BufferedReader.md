@@ -22,7 +22,7 @@ The following public declarations are taken from the module source; each links t
 - **BufferedReader** · [`export const MinimumCapacity: int = 16`](https://github.com/libneura/neura/blob/main/stdlib/std/io/buffered-reader.nra#L15)
   The smallest supported buffer capacity in bytes.
 - **BufferedReader** · [`export let BufferedReader = class`](https://github.com/libneura/neura/blob/main/stdlib/std/io/buffered-reader.nra#L19)
-  Wraps a byte source and retains unread bytes between reads. Tagged `.Final`, `.NotThreadSafe`.
+  Wraps a byte source and retains unread bytes between reads. Tagged `.NotThreadSafe`.
 - **BufferedReader.BufferedReader** · [`export let init = func(input: func(int) -> Result<uint8[list]>, size: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/io/buffered-reader.nra#L30)
   Use create or with_capacity.
 - **BufferedReader.BufferedReader** · [`export let read = func(max: int) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/io/buffered-reader.nra#L40)

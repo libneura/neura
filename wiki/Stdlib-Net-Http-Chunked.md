@@ -23,7 +23,7 @@ The following public declarations are taken from the module source; each links t
 - **Chunked** · [`export const FramingFactor: int64 = 8`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/chunked.nra#L27)
   How many framing bytes a body may use per data byte, past `FramingFloor`. Since 0.3.1.
 - **Chunked** · [`export let ChunkedDecoder = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/chunked.nra#L35)
-  An incremental decoder of one chunked body. After the last chunk and the trailer section, the decoder is done and further bytes, including those of the feed that finished it, are kept as the remainder (the next message on the connection). After an error every `feed` returns the same error. Tagged `.Final`, `.NotThreadSafe`.
+  An incremental decoder of one chunked body. After the last chunk and the trailer section, the decoder is done and further bytes, including those of the feed that finished it, are kept as the remainder (the next message on the connection). After an error every `feed` returns the same error. Tagged `.NotThreadSafe`.
 - **Chunked.ChunkedDecoder** · [`export let init = func`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/chunked.nra#L64)
   A decoder with the default limits.
 - **Chunked.ChunkedDecoder** · [`export let feed = func(bytes: uint8[list]) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/chunked.nra#L74)

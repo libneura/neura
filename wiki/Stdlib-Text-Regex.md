@@ -18,7 +18,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **Regex** · [`export let RegexFlags = class`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L33)
-  Stores three matching options whose values participate in equality and hashing. Tagged `.Final`. Since 0.1.0.
+  Stores three matching options whose values participate in equality and hashing. Since 0.1.0.
 - **Regex.RegexFlags** · [`export let ignore_ascii_case: bool = false`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L35)
   Enables ASCII-only case-insensitive matching.
 - **Regex.RegexFlags** · [`export let multi_line: bool = false`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L37)
@@ -32,7 +32,7 @@ The following public declarations are taken from the module source; each links t
 - **Regex.RegexFlags** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L58)
   Formats the flags as a RegexFlags description. Tagged `.Pure`.
 - **Regex** · [`export let RegexMatch = class`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L65)
-  One match: group 0 is the whole match. Immutable. Tagged `.Final`. Since 0.1.0.
+  One match: group 0 is the whole match. Immutable. Since 0.1.0.
 - **Regex.RegexMatch** · [`export last start: int { get }`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L75)
   The inclusive byte offset of the whole match. Since 0.2.0.
 - **Regex.RegexMatch** · [`export last end: int { get }`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L80)
@@ -54,7 +54,7 @@ The following public declarations are taken from the module source; each links t
 - **Regex.RegexMatch** · [`export let named_group = func(name: string) -> optional.Optional<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L136)
   The named group's text, or None when it did not participate. A name the pattern does not define traps with "invalid argument: no such group". Tagged `.NoDiscard`, `.Pure`.
 - **Regex** · [`export let Regex = class`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L149)
-  Stores a compiled pattern and provides matching, replacement, and splitting. Tagged `.Final`, `.NotThreadSafe`. Since 0.1.0.
+  Stores a compiled pattern and provides matching, replacement, and splitting. Tagged `.NotThreadSafe`. Since 0.1.0.
 - **Regex.Regex** · [`export last pattern: string { get }`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L157)
   The original pattern text. Since 0.2.0.
 - **Regex.Regex** · [`export last group_count: int { get }`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L162)

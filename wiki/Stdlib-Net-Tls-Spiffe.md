@@ -23,7 +23,7 @@ The following public declarations are taken from the module source; each links t
 - **Spiffe** · [`export const MaxTrustDomainLength: int = 255`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/spiffe.nra#L42)
   The longest trust domain name, in bytes (section 2.3).
 - **Spiffe** · [`export let SpiffeId = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/spiffe.nra#L49)
-  A validated SPIFFE ID. Tagged `.Final`, `.Immutable`.
+  A validated SPIFFE ID. Tagged `.Immutable`.
 - **Spiffe.SpiffeId** · [`export last trust_domain: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/spiffe.nra#L51)
   The trust domain name.
 - **Spiffe.SpiffeId** · [`export last path: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/spiffe.nra#L53)

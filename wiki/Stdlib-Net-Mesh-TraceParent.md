@@ -31,7 +31,7 @@ The following public declarations are taken from the module source; each links t
 - **TraceParent** · [`export const ParentIdBytes: int = 8`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-parent.nra#L30)
   The parent id length in bytes.
 - **TraceParent** · [`export let TraceParent = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-parent.nra#L34)
-  One parsed or generated `traceparent` value. Tagged `.Final`.
+  One parsed or generated `traceparent` value.
 - **TraceParent.TraceParent** · [`export last version: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-parent.nra#L37)
   The version the value was parsed from (0 for a value this library made). Emission always writes version 00.
 - **TraceParent.TraceParent** · [`export last trace_id: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-parent.nra#L39)

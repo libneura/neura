@@ -55,14 +55,14 @@ Minor version 16 is the version without class hooks, which 0.3.1 removed. It add
 
 ### Version 1.17
 
-Minor version 17 belongs to another step of the 0.3.1 language revision (value records), which this runtime does not implement: the loader and the writer refuse an image that declares it.
+Minor version 17 adds the `RECD` section of [record descriptors](#record-descriptors-117), which a 1.17 image has. A writer that writes the section declares 1.17 or later; in an image of 1.16 or less a section tagged `RECD` is opaque.
 
 ### Version 1.18
 
 Minor version 18 marks the words that hold a `char` in the optional `NAME` section: their names end in `.$char` ([Names](#names)). Nothing that execution reads changes, and the loader accepts an image of an earlier version with such names, which a tool reads as plain `uint32` words. `neura build` declares 1.18 only for an image whose `NAME` section has the marker, so an image built with `--no-source-map`, or for a program without a `char` binding, keeps its lower version.
 
 - A writer emits the lowest minor version whose features the image uses. A writer that re-encodes a loaded image keeps at least the minor version the image declared.
-- The loader accepts major version 1 with minor versions 0 through 16 and 18, and refuses 17 ([Version 1.17](#version-117)). A feature newer than the version declared by the image makes the image malformed.
+- The loader accepts major version 1 with minor versions 0 through 18. A feature newer than the version declared by the image makes the image malformed.
 - An unknown required section or graph profile produces an unsupported-image error. A recognized version can carry unknown optional sections. The loader keeps their bytes so that re-encoding the image reproduces them; execution ignores them. A known section must carry the required flag given in the table below. Executable sections never reference optional sections.
 
 | Tag | Contents | Required |
@@ -72,6 +72,7 @@ Minor version 18 marks the words that hold a `char` in the optional `NAME` secti
 | `FUNC` | Function, frame, block, and exit records | Yes |
 | `GETR` | Fields the program reads through a getter, for the debugger (checked by the loader; never read by execution) | Optional |
 | `GLOB` | Global slot declarations | Yes |
+| `RECD` | [Record descriptors](#record-descriptors-117) (1.17): the records of the image and the words that hold each; checked by the loader | Optional; a 1.17 image has it |
 | `GRPH` | Neuron graph records | Yes |
 | `IMPT` | Host import declarations | Yes |
 | `KERN` | Kernel records (1.6); present exactly when the image has a kernel exit | Yes, when present |
@@ -493,6 +494,30 @@ Names are qualified source names, such as `Objects.Counter.bump`, or description
 A value of several words is named by its first word and then by suffixes on the same name (`pair.0`, `pair.1`; for an enum `x.tag` and `x.Some.0`). Two suffixes mark a value whose words a debugger should show as one: `.$any.tag` on the first word of an `any` ([Backend](../Backend.md)), and `.$optional.tag` on the tag word of an instance of the library's `Optional` enum, whose payload words are then named `.Some.0` and the rest of the payload's own suffixes after it. Where an optional holds an optional or an `any`, each layer carries its own marker (`x.Some.0.$optional.tag`). A `char` payload keeps its `.$char` after the payload's suffixes, under every layer (`x.Some.0.$char`, `x.Some.0.Some.0.$char`); a pooled word of an enum is marked only when every variant that uses it holds a `char` there. The marker is decided by the compiler's own record of the enum, not by a name, so a user enum keeps `.tag`. These are names, which a loader never reads: an image written without them or with older names runs and re-encodes identically, an older debugger shows the words under the names it finds, and the image's executable sections are the same bytes with or without the markers. They add no format version of their own; `.$optional` belongs to the definition of version 15.
 
 Every record must name an entity of the image: `index` is below the image's count of functions, layouts or globals, a field's `sub` is below its layout's field count, a slot's `sub` is below its function's frame size, and `sub` is zero for the other kinds. A section with a record that does not, or that is truncated, has trailing bytes or an unknown kind, is unreadable as a whole, and tools show no names. The loader does not check the section, so the image loads and runs the same either way.
+### Record descriptors (1.17)
+
+A [record](../lang/Types.md#records) is stored as the words of its components, in frame slots, fields, globals and collection elements, so nothing else in an image says which words form one record. The `RECD` section does. It is execution data, not provenance: `neura build` writes it whenever the program holds a record anywhere, with or without `--no-source-map`, and an image built from `.nir` has the same bytes as one built from source. A writer that writes the section declares 1.17. In an image that declares 1.16 or less a section tagged `RECD` is an unknown optional section, kept as opaque bytes, so such images load and run as before.
+
+All integers are little-endian; a text is `length:u32` and that many UTF-8 bytes. The section contains `version:u32` (1), `records:u32`, and the records; then `placements:u32` and the placements.
+
+- A record is `name:text`, `components:u32`, and per component `name:text`, `kind:u8` and its contents: kind 0 is words, `count:u32` and that many type indexes; kind 1 is a record held inline, `record:u32`; kind 2 is a `T?` of a record, `tag:u32`, the type of its tag word, then `record:u32`. A component names only an earlier record, so no record holds itself.
+- A placement is `place:u8` (0 frame slots of a function, 1 fields of a layout, 2 elements of a collection, 3 globals), `owner:u32` (the function, the layout, the element type, or 0 for globals), `first:u32`, the first word, `record:u32` and `optional:u8`: 1 when the place holds a `T?` of the record, a tag word followed by the record's words. Placements are in ascending order of place, owner and first word.
+
+The words of a record are its components' words in order, a kind 2 component's tag word before its record's. A `T?` of a record is described only when its payload words follow the tag in component order; when the pooling of [payload words](#types-constants-and-storage) reorders them, as for a record whose components repeat a word type apart, the place has no descriptor. A record element of one word has none either, since its element type is the word's own.
+
+The loader reads a 1.17 image's section after the validator and refuses the image as invalid, naming the reason, when:
+
+- the image has no `RECD` section;
+- a range runs past its slot, field or element (`a record range runs past its slot, field or element`);
+- two ranges of one owner overlap, or placements are out of order (`record ranges overlap or are out of order`);
+- a component's type differs from the type of the word it describes (`a component's type differs from its word's type`);
+- an element placement names an object type (`a record descriptor is on a class-reference word`): a record is held inline, never behind a reference;
+- an optional placement or a kind 2 component has a tag word that is not `uint32` (`an optional record has no tag word`);
+- a record names two components alike (`has two components named`);
+- a placement or a component names a function, layout, type or record the image lacks (`a record descriptor names a type the image lacks`).
+
+A section whose bytes do not parse makes the image malformed. The decompiler shows each record and each placement as read from the section, marked `[descriptors]` ([Decompiler](../Decompiler.md#reconstruction-form)). Execution reads no descriptor: `typeof`, a record's default `to_string`, derived codecs and reflection compile the names they need into constants ([Project](../Project.md)).
+
 
 ### Getter reads
 

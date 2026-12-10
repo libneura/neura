@@ -41,3 +41,4 @@ Each file is an image that a campaign of `neura_image_fuzz` mutated from a seed 
 | `34-trapped-step-limit-exceeded-n-steps-item-n-of-a-parallel-map.nvr` | append-run | `ran-12-17284` | trapped step limit exceeded (100000 steps (item 0 of a parallel map)) |
 | `35-trapped-step-limit-exceeded-n-steps-task-n.nvr` | append-run | `ran-12-20468` | trapped step limit exceeded (4000 steps (task 0)) |
 | `36-trapped-step-limit-exceeded-n-steps.nvr` | none | `ran-15-15970` | trapped step limit exceeded (4000 steps) |
+| `37-completed-record-descriptors.nvr` | none | `tests/backend/record-descriptors.nvra` | completed; an NVR 1.17 image whose RECD section describes a slot run, fields and an optional field |

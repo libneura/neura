@@ -1,0 +1,23 @@
+// Records in a slot, a field, an optional field and list elements: the image
+// has record descriptors (NVR 1.17) for the fuzzer to vary.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+const Point = record (x: int32, label: string, flag: bool);
+
+let Holder = class (
+    export let point: Point = Point(1, "a", true);
+    export let maybe: Point? = nil;
+    export let init = func { };
+);
+
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let holder = new Holder();
+        let local: Point? = Point(2, "b", false);
+        let points: Point[list] = new;
+        points.append(holder.point);
+        console.print_line(holder.point.label + (local?.label ?? "-") + points[0].label);
+        return program.ExitCode.Ok;
+    };
+);

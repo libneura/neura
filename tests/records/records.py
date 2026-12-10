@@ -141,12 +141,21 @@ export let Main = module : program.Entry (
                      '// provenance: Badge.$get_name\n', '// provenance: UserJson.encode\n'):
             self.assertIn(text, named.stdout)
         self.assertNotRegex(named.stdout, r'// provenance: User(\.init|\.equals)?\n')
+        # The record's structure is execution data of the image (its RECD
+        # descriptors), shown as such with or without provenance; no other
+        # line shows a source construct.
+        descriptor = 'record R0 User (id: int64, name: text)  [descriptors]\n'
+        self.assertIn(descriptor, named.stdout)
         for line in named.stdout.splitlines():
+            if line.endswith('[descriptors]'):
+                continue
             code = re.sub(r'"(?:\\.|[^"\\])*"', '""', line.split('//', 1)[0])
             self.assertNotRegex(code, r'\b(record|derive)\b|\bnew with\b', line)
         bare = run('decompile', '--no-provenance', 'app.nvr', cwd=self.directory)
         self.assertEqual(bare.returncode, 0, bare.stderr)
-        self.assertNotRegex(bare.stdout, r'User|Badge|UserJson|\$get_')
+        self.assertIn(descriptor, bare.stdout)
+        undescribed = '\n'.join(line for line in bare.stdout.splitlines() if not line.endswith('[descriptors]'))
+        self.assertNotRegex(undescribed, r'User|Badge|UserJson|\$get_')
 
     def test_a_record_from_a_nir_module_behaves_as_from_source(self):
         expected = EXPECTED.format(hash=segment_hash())

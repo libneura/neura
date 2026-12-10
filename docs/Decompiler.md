@@ -67,6 +67,7 @@ A value is `slot:TYPE:INDEX`, `constant:TYPE:INDEX`, or `lanes:TYPE:FIRST-LANE`.
 | Label | Meaning |
 | --- | --- |
 | `[decoded]` | The block's graph computes nothing: its exits read slots and constants. Everything shown is read from the image tables. |
+| `[descriptors]` | A record and the slots, fields, elements and globals that hold it, read from the image's `RECD` section ([NVR](runtime/NVR.md#record-descriptors-117)), which the loader checked against the words. Not inferred from the circuit, and shown with or without `--no-provenance`. |
 | `[lifted: structural]` | The graph computes the operations shown. Proven by regeneration: building the block again from the shown operations with the compiler's own circuit library produces a graph identical to the image's, neuron for neuron and weight for weight, and identical exits. |
 | `[lifted: exhaustive]` | No structural match, but the shown operations agree with the graph on every input. Used only for blocks with at most 20 input lanes. |
 | `[circuit]` | Not lifted. The block's graph, its inputs, and its exits are shown, and the values its exits read are shown as output lanes. |

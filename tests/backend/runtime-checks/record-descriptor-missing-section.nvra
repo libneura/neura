@@ -1,0 +1,19 @@
+; expect-load: an NVR 1.17 image has no RECD section
+; A 1.17 image has its record descriptors.
+nvr 1.17 profile 1
+entry 0
+
+type 0 text
+type 1 array 0
+type 2 signed 32
+type 3 unsigned 32
+type 4 object 0
+layout 0 parent - fields [ 2 0 ] interfaces [ ]
+layout 1 parent - fields [ 3 2 0 2 0 ] interfaces [ ]
+constant 0 type 2 bytes 00000000
+
+graph 0 inputs 0 outputs [ ]
+
+function 0 parameters 1 result 2 frame [ 1 2 0 ]
+  block 0 graph 0 selector 0 inputs [ ]
+    exit return arguments [ constant:2:0 ] assign [ ]

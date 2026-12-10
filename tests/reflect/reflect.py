@@ -59,6 +59,14 @@ import Std.Reflect.Type.TypeDescriptor as types;
 import Std.Reflect.Dynamic.Variant as variants;
 
 export let Main = module : program.Entry (
+    let pin_tag = func(described: types.TypeDescriptor) -> string {{
+        const pin = described.field("pin");
+        if (pin == nil) {{
+            return "none";
+        }}
+        return pin.attributes[0].name;
+    }};
+
     export override let main = func(args: string[]) -> program.ExitCode {{
         let account = new accounts.Account();
         account.owner = accounts.Owner("Ada", 36);
@@ -68,10 +76,7 @@ export let Main = module : program.Entry (
         let back: accounts.Account = bridge.decode_as<accounts.Account>(text);
         console.print_line((back.owner?.to_string() ?? "nil") + " " + back.balance.to_string());
         let described = types.of<accounts.Account>();
-        const pin = described.field("pin");
-        if (pin != nil) {{
-            console.print_line(described.qualified_name + " " + pin.attributes[0].name);
-        }}
+        console.print_line(described.qualified_name + " " + pin_tag(described));
         return program.ExitCode.Ok;
     }};
 );

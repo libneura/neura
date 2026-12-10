@@ -48,10 +48,9 @@ inline constexpr std::uint16_t optional_minor_version = 15;
 // compiler declares it for an image that needs 1.15, so a 0.3.0 loader
 // refuses that image.
 inline constexpr std::uint16_t no_hooks_minor_version = 16;
-// A minor version that another step of the 0.3.1 language revision takes
-// (value records) and this code does not implement: the loader and the
-// writer refuse an image that declares it.
-inline constexpr std::uint16_t reserved_minor_version = 17;
+// The minor version that adds the RECD section of record descriptors
+// (records.hpp), which an image of this version has.
+inline constexpr std::uint16_t record_descriptors_minor_version = 17;
 // The minor version from which the NAME section marks a word that holds a
 // `char` (names.hpp, char_name_marker). A tool shows such a word as a
 // character only in an image of this version or later; the loader does not

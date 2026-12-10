@@ -1136,6 +1136,25 @@ NEURA_TEST(vm, hand_built_images_are_refused_where_the_loader_or_the_runtime_che
     check(traps >= 15 && rejections >= 15, "the corpus has its run-time and load-time cases");
 }
 
+// Record descriptors (NVR 1.17): the described image loads and runs, a RECD
+// section of an image older than 1.17 (1.15, or 1.16, the minor without
+// class hooks) is opaque.
+NEURA_TEST(vm, record_descriptors_load_from_1_17_and_stay_opaque_before) {
+    const auto path = backend_dir(environment) / "record-descriptors.nvra";
+    std::ifstream file(path);
+    const std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    const auto bytes = nvr::encode(decompiler::assemble(text));
+    check(bytes[6] == nvr::record_descriptors_minor_version && bytes[7] == 0, "an image with RECD is written as 1.17");
+    const auto image = nvr::load(bytes);
+    check(image.minor_version == nvr::record_descriptors_minor_version, "the described image loads as 1.17");
+    auto older = bytes;
+    older[6] = 15;
+    check(nvr::load(older).minor_version == 15, "a RECD section of a 1.15 image is opaque");
+    auto no_hooks = bytes;
+    no_hooks[6] = nvr::no_hooks_minor_version;
+    check(nvr::load(no_hooks).minor_version == nvr::no_hooks_minor_version, "a RECD section of a 1.16 image is opaque");
+}
+
 // Managed list runs (docs/runtime/NVM.md; docs/design/MemorySafety031.md,
 // gap 13): a batch is clamped by the remaining steps, the heap room below the
 // collection threshold and the storage limit, and must stop where the

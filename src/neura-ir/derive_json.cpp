@@ -46,7 +46,7 @@ public:
              << "> => from_json(CodecSupport.parse(text)?);\n";
         for (std::size_t i = 0; i < shapes_.size(); ++i) {
             const auto& shape = shapes_[i];
-            if (shape.type.kind != TypeKind::Enum && shape.type.kind != TypeKind::Object) continue;
+            if (shape.type.kind != TypeKind::Enum && shape.type.kind != TypeKind::Record) continue;
             out_ << "    let encode" << i << " = func(value: " << shape.spelling
                  << ", path: string) -> CodecResult<CodecJson> {\n";
             encode(shape);
@@ -85,7 +85,7 @@ private:
         const auto& shape = shapes_[index];
         if (shape.type.kind != TypeKind::Tuple) {
             const auto direction = std::string(encoding ? "encode" : "decode");
-            const bool aggregate = shape.type.kind == TypeKind::Object || shape.type.kind == TypeKind::Enum;
+            const bool aggregate = shape.type.kind == TypeKind::Record || shape.type.kind == TypeKind::Enum;
             const auto callee = aggregate ? direction + std::to_string(index)
                                           : "CodecSupport." + direction + "_" + shape.spelling;
             return callee + "(" + value + ", " + path + ")?";
@@ -267,7 +267,8 @@ private:
             out_ << "        match (value) {\n"
                  << "        CodecJson.Object(items) => {\n";
             decode_slots(s.slots, true, result, "");
-            out_ << "        return CodecResult<" << result << ">.Ok(new " << result << "(";
+            // A record is constructed without `new`, from every component.
+            out_ << "        return CodecResult<" << result << ">.Ok(" << result << "(";
             for (std::size_t i = 0; i < s.slots.size(); ++i) {
                 if (i) out_ << ", ";
                 out_ << nth(i);

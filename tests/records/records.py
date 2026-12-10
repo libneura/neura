@@ -115,8 +115,7 @@ let Badge = class implements Named (
     export let name: string = "badge";
         | get: "badge " + name;
 );
-const Mood = enum (Calm, Sharp { level: int });
-let MoodJson = derive json.Codec<Mood>;
+let UserJson = derive json.Codec<User>;
 
 const show = func<T: Named>(item: T) {
     console.print_line(item.name);
@@ -127,7 +126,7 @@ export let Main = module : program.Entry (
         show(User(1 as int64, "ada"));
         show(new Badge());
         console.print_line((User(2 as int64, "bo") == User(2 as int64, "bo")).to_string());
-        match (MoodJson.encode(Mood.Sharp { level: 2 })) {
+        match (UserJson.encode(User(2 as int64, "bo"))) {
             Result.Ok(text) => { console.print_line(text); },
             Result.Err(_) => { return program.ExitCode.Failure; },
         }
@@ -135,11 +134,11 @@ export let Main = module : program.Entry (
     };
 );
 ''')
-        self.assertEqual(self.build_and_run('decompiled.nra'), 'ada\nbadge badge\ntrue\n{"variant":"Sharp","payload":{"level":2}}\n')
+        self.assertEqual(self.build_and_run('decompiled.nra'), 'ada\nbadge badge\ntrue\n{"id":2,"name":"bo"}\n')
         named = run('decompile', 'app.nvr', cwd=self.directory)
         self.assertEqual(named.returncode, 0, named.stderr)
         for text in ('// provenance: record ==\n', '// provenance: User.$get_name\n', '// provenance: show<User>\n',
-                     '// provenance: Badge.$get_name\n', '// provenance: MoodJson.encode\n'):
+                     '// provenance: Badge.$get_name\n', '// provenance: UserJson.encode\n'):
             self.assertIn(text, named.stdout)
         self.assertNotRegex(named.stdout, r'// provenance: User(\.init|\.equals)?\n')
         for line in named.stdout.splitlines():
@@ -147,7 +146,7 @@ export let Main = module : program.Entry (
             self.assertNotRegex(code, r'\b(record|derive)\b|\bnew with\b', line)
         bare = run('decompile', '--no-provenance', 'app.nvr', cwd=self.directory)
         self.assertEqual(bare.returncode, 0, bare.stderr)
-        self.assertNotRegex(bare.stdout, r'User|Badge|MoodJson|\$get_')
+        self.assertNotRegex(bare.stdout, r'User|Badge|UserJson|\$get_')
 
     def test_a_record_from_a_nir_module_behaves_as_from_source(self):
         expected = EXPECTED.format(hash=segment_hash())

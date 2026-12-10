@@ -43,14 +43,18 @@ std::size_t Lowering::codec_shape(const IrType& input, const Span& at, const std
         for (std::size_t i = 0; i < input.arguments.size(); ++i)
             shape.slots.push_back(slot(no_symbol, std::to_string(i), input.arguments[i], false));
         break;
-    case TypeKind::Object:
-        if (!record_class(input.symbol)) throw invalid(describe(input) + " is not a record");
+    case TypeKind::Object: throw invalid(describe(input) + " is not a record");
+    case TypeKind::Record: {
+        // A record's components, read and written directly: the codec never
+        // holds the record anywhere but in its own words.
+        const auto arguments = enum_arguments(input);
         for (SymbolId id = 0; id < program_.symbols.size(); ++id) {
             if (symbol(id).owner != input.symbol || symbol(id).kind != SymbolKind::Field) continue;
             resolve(id);
-            shape.slots.push_back(slot(id, std::string(symbol(id).name), IrType(symbol(id).type), true));
+            shape.slots.push_back(slot(id, std::string(symbol(id).name), substitute(symbol(id).type, arguments), true));
         }
         break;
+    }
     case TypeKind::Enum: {
         if (library_enum_type(input, "std/core/optional.nra", "Optional"))
             throw invalid("Optional is supported only as the type of a record field");
@@ -245,7 +249,7 @@ void Lowering::expand_derivation(SymbolId id) {
     if (syntax.arguments.size() != 1)
         throw Diagnostic(at, "Json.Codec expects one type argument").with_code("E0417");
     const auto root = type(syntax.arguments.front(), ctx);
-    if ((root.kind != TypeKind::Object || !record_class(root.symbol)) && root.kind != TypeKind::Enum)
+    if (root.kind != TypeKind::Record && root.kind != TypeKind::Enum)
         throw Diagnostic(syntax.arguments.front().span, "a JSON codec root must be a record or an enum; got " + describe(root))
             .with_code("E0590");
     std::vector<IrType> active;

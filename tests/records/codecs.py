@@ -197,7 +197,7 @@ import Std.Program as program;
 import * from Std.Core.Result;
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {{
-        match (m.KeyJson.encode(new m.Key(8))) {{
+        match (m.KeyJson.encode(m.Key(8))) {{
             Result.Ok(text) => {{ console.print_line(text); }},
             Result.Err(_) => {{ return program.ExitCode.Failure; }},
         }}

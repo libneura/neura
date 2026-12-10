@@ -1,0 +1,26 @@
+// One specialization of Parallel.map is given a named worker at one call and
+// a parameter at another. The named worker passes alone; the parameter is
+// checked by its type, and the error is at the call that gives it, with a
+// label at 'plain', the function of that type that fails (E0601).
+import Std.Concurrent.Parallel as parallel;
+
+let Named = class (
+    export override let to_string = func -> string => "named";
+);
+
+let Plain = class (
+    export let size: int = 1;
+);
+
+let named = func(n: int) -> int => new Named().to_string().byte_length + n;
+
+let plain = func(n: int) -> int => new Plain().to_string().byte_length + n;
+
+let limits = parallel.limits(100000000, 100000);
+
+let map_with = func(starts: int[], worker: func(int) -> int) -> int[] => parallel.map<int, int>(starts, worker, limits);
+
+let run = func(starts: int[]) -> int {
+    last first = parallel.map<int, int>(starts, named, limits);
+    return first.length + map_with(starts, plain).length;
+};

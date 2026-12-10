@@ -9,6 +9,7 @@
 #include "neura-ir/tags.hpp"
 #include "parser/html_template.hpp"
 #include "util/line_endings.hpp"
+#include "util/work_counts.hpp"
 
 #include <algorithm>
 #include <array>
@@ -652,6 +653,7 @@ std::string EditorDocument::editor_text(std::string_view text) const {
 }
 
 void AnalysisSession::parse_document(EditorDocument &document) {
+    work::add(work::Count::DocumentsParsed);
     document.line_starts.assign(1, 0);
     for (std::size_t i = 0; i < document.source.size(); ++i) {
         if (document.source[i] == '\r') {
@@ -926,6 +928,7 @@ void AnalysisSession::analyze(std::string_view uri) {
     DiagnosticSink warnings;
     const DiagnosticSinkScope warning_scope(warnings);
     try {
+        work::add(work::Count::AnalysesRun);
         program = lower_sources({active->path}, source_roots, library);
     } catch (const Diagnostic &error) {
         diagnostics.push_back(error);
@@ -2080,7 +2083,10 @@ Json AnalysisSession::semantic_tokens(const EditorDocument &doc) const {
 // end, stands before the word: the word begins a new statement.
 static std::vector<std::string_view> completion_words(const std::vector<const Token *> &preceding, bool broken,
                                                       std::string_view following) {
-    const auto text = [&](std::size_t index) -> std::string_view { return preceding[index]->text; };
+    const auto text = [&](std::size_t index) -> std::string_view {
+        work::add(work::Count::CompletionTokensRead);
+        return preceding[index]->text;
+    };
     const auto opener = [](std::string_view t) { return t == "(" || t == "[" || t == "{"; };
     const auto closer = [](std::string_view t) { return t == ")" || t == "]" || t == "}"; };
     // The index of the opener that the closer at `index` closes, or npos.

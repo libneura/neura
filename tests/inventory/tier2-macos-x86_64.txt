@@ -101,6 +101,7 @@ expressions-nil-warnings
 expressions-range-loop-stack
 expressions-string-joins
 expressions-returned-conditionals
+expressions-interpolation-text
 frontend
 fs-prefix-race
 hook-operations

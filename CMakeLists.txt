@@ -2120,6 +2120,11 @@ if(BUILD_TESTING AND NEURA_SDK)
     add_test(NAME expressions-returned-conditionals COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/returned-conditionals.py" "$<TARGET_FILE:neura>")
     set_tests_properties(expressions-returned-conditionals PROPERTIES TIMEOUT 300)
+    # An interpolation without format specifications is its pieces joined: the
+    # formatter's text in every tier, built optimized and not.
+    add_test(NAME expressions-interpolation-text COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/interpolation-text.py" "$<TARGET_FILE:neura>")
+    set_tests_properties(expressions-interpolation-text PROPERTIES TIMEOUT 300)
     # Calls of private members run the member they name, in every tier, from
     # source and through emit-ir, and an old .nir module keeps its bytes.
     add_test(NAME calls-private-members COMMAND "${Python3_EXECUTABLE}"

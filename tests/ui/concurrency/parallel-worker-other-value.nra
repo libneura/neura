@@ -1,0 +1,24 @@
+// A worker given to Parallel.map by name is checked alone: another function
+// of its type that the program makes into a value, but never gives to a
+// parallel map, does not make the call fail.
+import Std.Concurrent.Parallel as parallel;
+
+let Named = class (
+    export override let to_string = func -> string => "named";
+);
+
+let Plain = class (
+    export let size: int = 1;
+);
+
+let named = func(n: int) -> int => new Named().to_string().byte_length + n;
+
+let plain = func(n: int) -> int => new Plain().to_string().byte_length + n;
+
+let limits = parallel.limits(100000000, 100000);
+
+let run = func(starts: int[]) -> int {
+    last other: func(int) -> int = plain;
+    last mapped = parallel.map<int, int>(starts, named, limits);
+    return mapped.length + other(1);
+};

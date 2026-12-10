@@ -202,6 +202,7 @@ stdlib-crypto-fuzz 15
 stdlib-local-date-time 14
 app-ui-retained 14
 expressions-returned-conditionals 14
+expressions-interpolation-text 5
 backend-jit-off 14
 backend-floats 14
 stdlib-accessors 14

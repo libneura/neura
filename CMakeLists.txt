@@ -533,8 +533,6 @@ add_library(neura_compiler STATIC
     src/neura-ir/reflect.cpp
     src/neura-ir/containment.cpp
     src/neura-ir/inline_limit.cpp
-    src/neura-ir/hook_arguments.cpp
-    src/neura-ir/class_hooks.cpp
     src/neura-ir/value_layout.cpp
     src/neura-ir/storage.cpp
     src/neura-ir/static_initialization.cpp
@@ -2368,7 +2366,6 @@ if(BUILD_TESTING AND NEURA_SDK)
         tests/ir-optimization/summaries_tests.cpp
         tests/ir-optimization/evaluator.cpp
         tests/ir-optimization/float_reference.cpp
-        tests/ir-optimization/hooks_tests.cpp
         tests/ir-optimization/main.cpp
         tests/ir-optimization/pass_tests.cpp
         tests/ir-optimization/structure_tests.cpp
@@ -2381,7 +2378,7 @@ if(BUILD_TESTING AND NEURA_SDK)
 
     # Each suite is a separate test, so a failure names the kind of evidence
     # that broke.
-    foreach(suite IN ITEMS structure verifier behavior concurrency hooks)
+    foreach(suite IN ITEMS structure verifier behavior concurrency)
         add_test(NAME ir-optimization-${suite}
             COMMAND neura_ir_tests ${suite} "${CMAKE_CURRENT_SOURCE_DIR}")
     endforeach()

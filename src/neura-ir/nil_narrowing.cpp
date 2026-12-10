@@ -1,8 +1,6 @@
 #include "nil_narrowing.hpp"
 
 #include "attributes.hpp"
-#include "class_hooks.hpp"
-#include "hook_arguments.hpp"
 #include "host_binding.hpp"
 #include "module_dispatch.hpp"
 #include "nominal.hpp"
@@ -170,8 +168,8 @@ const IrNode* checked_resource(const IrNode& branch) {
 
 class Analysis {
 public:
-    Analysis(const IrProgram& program, const HookIndex& hooks, const std::map<SymbolId, IrNilResult>& summaries)
-        : program_(program), hooks_(hooks), modules_(program), summaries_(summaries) {
+    Analysis(const IrProgram& program, const std::map<SymbolId, IrNilResult>& summaries)
+        : program_(program), modules_(program), summaries_(summaries) {
         for (const auto& contract : program.nil_bindings) contracts_.emplace(contract.binding, &contract);
     }
 
@@ -203,7 +201,6 @@ public:
 
 private:
     const IrProgram& program_;
-    const HookIndex& hooks_;
     ModuleDispatch modules_;
     const std::map<SymbolId, IrNilResult>& summaries_;
     std::map<SymbolId, const IrNilBinding*> contracts_;
@@ -232,14 +229,6 @@ private:
         return file != no_symbol && program_.symbols[file].library_path == "std/core/optional.nra";
     }
 
-    bool hooked(const IrType& type) const {
-        if (type.kind == TypeKind::Object) return !hooks_.targets(type, HookKind::Get).empty();
-        for (const auto& view : nominal_views(program_, type)) {
-            if (view.kind == TypeKind::Object && !hooks_.targets(view, HookKind::Get).empty()) return true;
-        }
-        return false;
-    }
-
     bool stable(SymbolId id) {
         if (id >= program_.symbols.size()) return false;
         if (const auto found = eligible_.find(id); found != eligible_.end()) return found->second;
@@ -249,7 +238,7 @@ private:
         const bool binding_kind = binding.kind == SymbolKind::Local ||
             binding.kind == SymbolKind::Parameter || (binding.kind == SymbolKind::Global && binding.constant);
         const bool eligible = binding_kind && !binding.name.starts_with('$') &&
-            class_reference(binding.type) && !hooked(binding.type);
+            class_reference(binding.type);
         eligible_.emplace(id, eligible);
         return eligible;
     }
@@ -896,10 +885,9 @@ private:
 } // namespace
 
 void analyze_nil_references(IrProgram& program, std::size_t first_body) {
-    const HookIndex hooks(program, true);
     std::map<SymbolId, IrNilResult> summaries;
     for (const auto& summary : program.nil_results) summaries.emplace(summary.function, summary);
-    Analysis analysis(program, hooks, summaries);
+    Analysis analysis(program, summaries);
     std::vector<const IrBody*> functions;
     const auto source_bodies = program.bodies | std::views::drop(first_body);
     for (const auto& body : source_bodies) {

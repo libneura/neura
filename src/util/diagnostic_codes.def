@@ -272,12 +272,10 @@ NEURA_RETIRED_DIAGNOSTIC(E0540, "`override` on a class hook that overrides nothi
 NEURA_RETIRED_DIAGNOSTIC(E0541, "class hook on a class with synchronized methods")  // class hooks are removed
 NEURA_RETIRED_DIAGNOSTIC(E0542, "class hook that does not yield its class")  // class hooks are removed
 NEURA_RETIRED_DIAGNOSTIC(E0543, "class hook that returns a new object")  // class hooks are removed
-#undef NEURA_RETIRED_DIAGNOSTIC
-NEURA_DIAGNOSTIC(E0544, "class hook that may suspend")
-#define NEURA_RETIRED_DIAGNOSTIC(code, title) NEURA_DIAGNOSTIC(code, title)
+NEURA_RETIRED_DIAGNOSTIC(E0544, "class hook that may suspend")  // class hooks are removed
 NEURA_RETIRED_DIAGNOSTIC(E0545, "hooked class storage without an initializer")  // class hooks are removed
+NEURA_RETIRED_DIAGNOSTIC(E0546, "hooked class reference at a bodyless function")  // class hooks are removed
 #undef NEURA_RETIRED_DIAGNOSTIC
-NEURA_DIAGNOSTIC(E0546, "hooked class reference at a bodyless function")
 NEURA_DIAGNOSTIC(E0550, "event emitted under a monitor guard")
 NEURA_DIAGNOSTIC(E0560, "parameter names differ from the overridden method")
 NEURA_DIAGNOSTIC(E0561, "incompatible default in an override or implementation")

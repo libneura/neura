@@ -390,7 +390,6 @@ expressions-optional-scaling 2  # estimate: not yet measured on Windows (ten neu
 expressions-nil-summary-kinds 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 expressions-nil-table 1  # estimated: one emit-ir per program, like expressions-nil-summary-kinds
 hpack-codec 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
-ir-optimization-hooks 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 kernels-abi 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 kernels-digest 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 kernels-encoding 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)

@@ -18,9 +18,7 @@ namespace neura {
 //
 // Nothing here is stored. Every fact is derived from a declaration, its type,
 // the tree of a body and the result summaries of PurityAnalysis, and checked
-// against them; no attribute, node field or .nir record carries one. Class
-// reference policy provenance is reserved for the class-hook milestone and
-// has no encoding here.
+// against them; no attribute, node field or .nir record carries one.
 //
 // check_storage() turns every finding into a diagnostic (E0451, E0452,
 // E0453 and E0479). The source loader runs it on the lowered program, and

@@ -3415,8 +3415,8 @@ private:
     }
 
     void scheduler_exit(const nvr::Exit& exit, const std::vector<std::uint64_t>& arguments) {
-        // A hook cannot use the scheduler (E0544): an event never spans a
-        // suspension.
+        // A hook in a released image cannot use the scheduler (0.3.0
+        // reported E0544): an event never spans a suspension.
         if (!frames_.hooks.empty()) fault(TrapKind::InvalidHook, "a scheduler operation with a class hook event open");
         if (nvr::is_request_operation(exit.scheduler)) {
             request_exit(exit, arguments);

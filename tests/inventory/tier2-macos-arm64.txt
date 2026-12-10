@@ -110,7 +110,6 @@ image-fuzz-corpus
 ir-optimization-behavior
 ir-optimization-cli
 ir-optimization-concurrency
-ir-optimization-hooks
 ir-optimization-structure
 ir-optimization-verifier
 kernels-abi

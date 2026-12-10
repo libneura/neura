@@ -291,8 +291,7 @@ LawTerm Lowering::law_term(const IrNode& input, LawEnvironment& env) {
     case IrOp::ClassHash:
     case IrOp::ClassText:
     case IrOp::ValueEquals:
-    case IrOp::HookRead:
-        throw Diagnostic(input.span, "host, task, identity and hooked operations are forbidden in laws")
+        throw Diagnostic(input.span, "host, task and identity operations are forbidden in laws")
             .with_code("E1410");
     case IrOp::Index:
     case IrOp::ClassCast:

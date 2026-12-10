@@ -346,7 +346,7 @@ NEURA_TEST(structure, summaries_report_allocation_traps_host_scheduler_and_class
     const PurityAnalysis purity(program);
     const auto& quiet = summary_of(program, purity, "Facts.quiet");
     check_equal(static_cast<int>(quiet.allocation()), static_cast<int>(Allocation::Free), "quiet is allocation-free");
-    check(!quiet.traps && !quiet.host && !quiet.scheduler && !quiet.class_init && !quiet.hooks,
+    check(!quiet.traps && !quiet.host && !quiet.scheduler && !quiet.class_init,
           "quiet has no other fact");
 
     const auto& adds = summary_of(program, purity, "Facts.adds");
@@ -375,12 +375,6 @@ NEURA_TEST(structure, summaries_report_allocation_traps_host_scheduler_and_class
     check_equal(touches.class_init->span.line, line_of(summaries(environment) / "facts.nra", "Counter.created;"),
                 "the initializer is attributed to the access that runs it");
     check(!quiet.class_init && !adds.class_init, "functions that touch no class run no initializer");
-
-    for (SymbolId id = 0; id < program.symbols.size(); ++id) {
-        if (const auto* found = purity.summary(id)) {
-            check(!found->hooks, "nothing sets the reserved hook fact: " + program.symbols[id].name);
-        }
-    }
 }
 
 NEURA_TEST(structure, summaries_reach_a_fixed_point_over_mutual_recursion) {

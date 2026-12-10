@@ -17,8 +17,7 @@
 // once, then calls the getter, computes, and calls the setter.
 
 constexpr const char* misplaced_hook_note =
-    "a '|' clause after a member is an accessor clause of that member; class hooks are written after the "
-    "class's '(', before its first member";
+    "a '|' clause after a member is an accessor clause of that member; a class has no hook clauses";
 
 namespace accessor_text {
 
@@ -190,15 +189,7 @@ void Lowering::lower_accessors(SymbolId field) {
             expected_origin_ = ExpectedOrigin{name_span(field), "'" + name + "' has type " + describe(field_type) +
                                                                     ", which its getter returns"};
             auto result = node(IrOp::Return, clause.expression->span);
-            try {
-                result.operands.push_back(value(*clause.expression, ctx, &field_type));
-            } catch (Diagnostic& error) {
-                // `| get: instance;` after a member reads as a class hook
-                // written in the wrong place.
-                if (clause.expression->kind == ExprKind::Name && clause.expression->text == "instance")
-                    error.note(misplaced_hook_note);
-                throw;
-            }
+            result.operands.push_back(value(*clause.expression, ctx, &field_type));
             instructions.push_back(std::move(result));
         } else {
             const auto* declaration = entries_[field].declaration;

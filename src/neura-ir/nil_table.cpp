@@ -543,8 +543,6 @@ private:
             }
             [[fallthrough]];
         case IrOp::Convert:
-        case IrOp::HookRead:
-        case IrOp::HookAdmit:
             if (node.operands.empty()) return present(node);
             {
                 auto value = visit(node.operands.front());

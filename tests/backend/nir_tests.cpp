@@ -1115,6 +1115,34 @@ NEURA_TEST(nir, task_files_are_rejected_when_malformed_or_newer) {
     }
 }
 
+NEURA_TEST(nir, operation_tags_keep_their_numbers_without_the_hook_events) {
+    // The tags as the 0.3.1 pre-release compiler (commit 81ed2a2a3) numbered
+    // them. 64 and 65 were the class hook events and stay unused; every
+    // other operation keeps its tag, so released files read unchanged.
+    const std::vector<std::pair<IrOp, int>> tags{
+        {IrOp::Initialize, 0}, {IrOp::Store, 1}, {IrOp::Load, 2}, {IrOp::Reference, 3}, {IrOp::Receiver, 4},
+        {IrOp::Field, 5}, {IrOp::Index, 6}, {IrOp::Collection, 7}, {IrOp::Integer, 8}, {IrOp::Float, 9},
+        {IrOp::String, 10}, {IrOp::Boolean, 11}, {IrOp::Unary, 12}, {IrOp::Binary, 13}, {IrOp::ShortCircuit, 14},
+        {IrOp::Call, 15}, {IrOp::VirtualCall, 16}, {IrOp::ExternalCall, 17}, {IrOp::BaseInitialize, 18},
+        {IrOp::Allocate, 19}, {IrOp::Length, 20}, {IrOp::Append, 21}, {IrOp::RemoveAt, 22}, {IrOp::Return, 23},
+        {IrOp::Block, 24}, {IrOp::Branch, 25}, {IrOp::Loop, 26}, {IrOp::Break, 27}, {IrOp::Continue, 28},
+        {IrOp::Destroy, 29}, {IrOp::Discard, 30}, {IrOp::Convert, 31}, {IrOp::CollectionVersion, 32},
+        {IrOp::Fail, 33}, {IrOp::Tuple, 34}, {IrOp::Project, 35}, {IrOp::EnumConstruct, 36}, {IrOp::EnumTag, 37},
+        {IrOp::EnumProject, 38}, {IrOp::ComparisonChain, 39}, {IrOp::ScopedValue, 40}, {IrOp::SelectValue, 41},
+        {IrOp::MakeClosure, 42}, {IrOp::CallClosure, 43}, {IrOp::TextLength, 44}, {IrOp::TextByteAt, 45},
+        {IrOp::TextSlice, 46}, {IrOp::TextFromUtf8, 47}, {IrOp::TextEqual, 48}, {IrOp::ReinterpretFloat, 49},
+        {IrOp::TrapMessage, 50}, {IrOp::Nil, 51}, {IrOp::ClassHash, 52}, {IrOp::ClassText, 53}, {IrOp::ClassIs, 54},
+        {IrOp::ClassCast, 55}, {IrOp::ValueEquals, 56}, {IrOp::ValueHash, 57}, {IrOp::ValueText, 58},
+        {IrOp::RepeatCollection, 59}, {IrOp::ReferencePlace, 60}, {IrOp::TaskScope, 61}, {IrOp::Spawn, 62},
+        {IrOp::SchedulerCall, 63}, {IrOp::AnyPack, 66}, {IrOp::AnyTag, 67}, {IrOp::AnyUnpack, 68},
+        {IrOp::ConformanceCall, 69}, {IrOp::Cleanup, 70}, {IrOp::Pending, 71}, {IrOp::Yield, 72},
+        {IrOp::ConcatText, 73}, {IrOp::TypeOf, 74}, {IrOp::Reflect, 75}, {IrOp::RetainCellStorage, 76},
+        {IrOp::RetainObjectStorage, 77}, {IrOp::RegisterSoftCell, 78}};
+    for (const auto& [op, tag] : tags)
+        check_equal(static_cast<int>(op), tag, "the tag of operation " + std::to_string(tag));
+    check_equal(tags.size(), static_cast<std::size_t>(IrOp::RegisterSoftCell) - 1, "every operation is listed");
+}
+
 NEURA_TEST(nir, linking_coalesces_shared_definitions_and_preserves_metadata) {
     const auto shared = R"(
         export let Shared = module (

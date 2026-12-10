@@ -13,7 +13,6 @@
 #include "neura-ir/aggregate.hpp"
 #include "neura-ir/any.hpp"
 #include "neura-ir/attributes.hpp"
-#include "neura-ir/class_hooks.hpp"
 #include "neura-ir/dispatch.hpp"
 #include "neura-ir/float.hpp"
 #include "neura-ir/host_binding.hpp"
@@ -198,7 +197,7 @@ private:
                       const std::vector<std::uint32_t>& types, const std::vector<std::size_t>& positions,
                       const Span& span, bool receiver_non_nil = false);
     void write_words(nvr::StateOp operation, std::uint32_t base, std::vector<Operand> prefix, Values words,
-                     const Span& span, bool atomic = false, bool receiver_non_nil = false);
+                     const Span& span, bool receiver_non_nil = false);
     // An inline value at a one-word runtime boundary: allocated into its
     // heap layout, and read back from it.
     Operand box(const IrType& value, Values words, const Span& span);
@@ -229,8 +228,8 @@ private:
     void release_region(const ExitWork& entry, const Span& span);
     bool has_cleanup(std::size_t depth = 0) const;
     void return_statement(const IrNode& node);
-    void return_arms(const IrNode& node, const IrNode& select, std::vector<const IrType*> fits);
-    void return_value(Values value, const IrNode& source, const IrNode& node);
+    void return_arms(const IrNode& node, const IrNode& select);
+    void return_value(Values value, const IrNode& node);
     Values pending_values(const IrNode& node);
     // Generators: the resume chain at the start of a `$resume` method, and
     // a Yield, which stores its index and returns true.
@@ -251,9 +250,6 @@ private:
     void region(const std::vector<IrNode>& statements, std::size_t from = 0);
     void statement(const IrNode& node);
     void store(const IrNode& node);
-    void store_hook(const IrNode& destination, const IrNode& admission);
-    Values previous_words(nvr::StateOp op, std::uint32_t base, const Values& place,
-                          const IrType& type, const Span& span);
     void branch_statement(const IrNode& node);
     void loop(const IrNode& node);
     const IrNode* do_while_condition(const IrNode& node) const;
@@ -266,16 +262,7 @@ private:
     Values pack_any(const IrNode& node);
     Values unpack_any(const IrNode& node);
     Values reference_cast(const IrNode& node);
-    Values fit_reference(Values words, const IrType& destination);
-    Operand repeat_hooked(const IrNode& node);
-    Values hook_event(const IrNode& node, Values incoming, Values previous = {});
-    Operand policy_of(const Values& reference, const Operand& fallback, const Span& span);
-    Operand present(const Operand& value);
-    Operand same_word(const Operand& left, const Operand& right);
     Operand choose(const Operand& condition, const Operand& yes, const Operand& no);
-    Values snapshot(Values words, const Span& span);
-    Values normalize_hook_result(Values value, const IrNode& source, const Span& span);
-    std::vector<std::pair<std::uint32_t, SymbolId>> policies(const IrType& view, HookKind kind, const Span& span);
     std::set<SymbolId> deferred_;
 
     // The words of an inline node at `positions`, in that order. Reading a
@@ -330,7 +317,7 @@ private:
     // A select_value stored into a frame slot assigns the slot in each arm.
     bool assigns_in_arms(const IrNode& select, const IrType& destination) const;
     void assign_arms(std::uint32_t slot, const IrNode& select);
-    void assign_arm_tree(std::uint32_t slot, const IrNode& select, std::vector<const IrType*> fits,
+    void assign_arm_tree(std::uint32_t slot, const IrNode& select,
                          std::uint32_t join);
     Operand to_index(const Operand& index, const IrType& type, const Span& span);
     Operand receiver_value(const IrNode& node);
@@ -2467,12 +2454,7 @@ Values FunctionCompiler::slots_at(std::uint32_t first, const std::vector<std::si
 }
 
 void FunctionCompiler::write_words(nvr::StateOp operation, std::uint32_t base, std::vector<Operand> prefix,
-                                   Values words, const Span& span, bool atomic, bool receiver_non_nil) {
-    if (atomic && words.size() > 1) {
-        prefix.insert(prefix.end(), words.begin(), words.end());
-        state(operation, base, std::move(prefix), c_.scalar(nvr::TypeKind::Void), span, receiver_non_nil);
-        return;
-    }
+                                   Values words, const Span& span, bool receiver_non_nil) {
     if (words.size() > 1) {
         for (auto& operand : prefix) spill(operand);
         for (auto& word : words) spill(word);
@@ -2656,9 +2638,8 @@ void FunctionCompiler::statement(const IrNode& node) {
     switch (node.op) {
     case IrOp::Initialize: {
         if (c_.symbol(node.symbol).kind == SymbolKind::Global && origin_.role == Role::Start) {
-            auto value = fit_reference(values(node.operands.front()), c_.symbol(node.symbol).type);
-            write_words(nvr::StateOp::WriteGlobal, c_.global(node.symbol, node.span), {}, std::move(value), node.span,
-                        c_.value_layout(c_.symbol(node.symbol).type, node.span).carries_policy);
+            auto value = values(node.operands.front());
+            write_words(nvr::StateOp::WriteGlobal, c_.global(node.symbol, node.span), {}, std::move(value), node.span);
             return;
         }
         if (c_.symbol(node.symbol).kind != SymbolKind::Local) {
@@ -2681,7 +2662,7 @@ void FunctionCompiler::statement(const IrNode& node) {
             assign_arms(slot, node.operands.front());
             return;
         }
-        auto value = fit_reference(values(node.operands.front()), c_.symbol(node.symbol).type);
+        auto value = values(node.operands.front());
         for (std::size_t i = 0; i < value.size(); ++i) assign(slot + static_cast<std::uint32_t>(i), value[i]);
         return;
     }
@@ -2784,65 +2765,9 @@ void FunctionCompiler::statement(const IrNode& node) {
     }
 }
 
-Values FunctionCompiler::previous_words(nvr::StateOp op, std::uint32_t base, const Values& place,
-                                        const IrType& type, const Span& span) {
-    const auto words = c_.word_types(type, span);
-    Values previous;
-    for (std::size_t i = 0; i < words.size(); ++i) {
-        auto arguments = place;
-        if (op != nvr::StateOp::ReadComponent) arguments.push_back(immediate(words[i], 0));
-        previous.push_back(state(op, base + static_cast<std::uint32_t>(i), std::move(arguments), words[i], span));
-    }
-    return previous;
-}
-
-void FunctionCompiler::store_hook(const IrNode& destination, const IrNode& admission) {
-    const auto& span = destination.span;
-    const auto& type = destination.type;
-    if (destination.op == IrOp::Load && c_.symbol(destination.symbol).kind != SymbolKind::Global) {
-        const auto slot = slots_.at(destination.symbol);
-        auto incoming = snapshot(values(admission.operands.front()), span);
-        auto previous = deferred_.contains(destination.symbol) ? Values{} : slot_values(slot, 2);
-        auto result = hook_event(admission, std::move(incoming), std::move(previous));
-        assign(slot, result[0]);
-        assign(slot + 1, result[1]);
-        return;
-    }
-    nvr::StateOp read, write;
-    std::uint32_t base = 0;
-    Values place;
-    if (destination.op == IrOp::Field) {
-        read = nvr::StateOp::ReadField;
-        write = nvr::StateOp::WriteField;
-        base = c_.field_index(destination.symbol, span);
-        place = snapshot({expression(destination.operands.front())}, span);
-    } else if (destination.op == IrOp::Index) {
-        read = nvr::StateOp::ReadComponent;
-        write = nvr::StateOp::WriteComponent;
-        place = snapshot({expression(destination.operands[0])}, span);
-        auto index = expression(destination.operands[1]);
-        place.push_back(to_index(index, destination.operands[1].type, span));
-        place = snapshot(std::move(place), span);
-    } else if (destination.op == IrOp::Load) {
-        read = nvr::StateOp::ReadGlobal;
-        write = nvr::StateOp::WriteGlobal;
-        base = c_.global(resolve_global(destination), span);
-    } else {
-        throw Diagnostic(span, "unsupported class reference assignment destination").with_code("E0801");
-    }
-    auto incoming = snapshot(values(admission.operands.front()), span);
-    auto previous = previous_words(read, base, place, type, span);
-    auto result = hook_event(admission, std::move(incoming), std::move(previous));
-    write_words(write, base, std::move(place), std::move(result), span, true);
-}
-
 void FunctionCompiler::store(const IrNode& node) {
     const auto& destination = node.operands[0];
     const auto& source = node.operands[1];
-    if (source.op == IrOp::HookAdmit) {
-        store_hook(destination, source);
-        return;
-    }
     if (destination.op == IrOp::Pending) {
         auto value = values(source);
         pending_values(destination);
@@ -2850,7 +2775,6 @@ void FunctionCompiler::store(const IrNode& node) {
             assign(pending_->first + static_cast<std::uint32_t>(i), value[i]);
         return;
     }
-    const bool atomic = c_.value_layout(destination.type, node.span).carries_policy;
     switch (destination.op) {
     case IrOp::Load: {
         const auto kind = c_.symbol(destination.symbol).kind;
@@ -2865,7 +2789,7 @@ void FunctionCompiler::store(const IrNode& node) {
             return;
         }
         const auto global = c_.global(resolve_global(destination), destination.span);
-        write_words(nvr::StateOp::WriteGlobal, global, {}, values(source), node.span, atomic);
+        write_words(nvr::StateOp::WriteGlobal, global, {}, values(source), node.span);
         return;
     }
     case IrOp::Field: {
@@ -2877,7 +2801,7 @@ void FunctionCompiler::store(const IrNode& node) {
             check_borrow_owner(destination, object);
         }
         write_words(nvr::StateOp::WriteField, c_.field_index(destination.symbol, destination.span),
-                    {resolve(object)}, std::move(parts[1]), node.span, atomic,
+                    {resolve(object)}, std::move(parts[1]), node.span,
                     c_.proves_non_nil(destination.operands.front()));
         return;
     }
@@ -2886,7 +2810,7 @@ void FunctionCompiler::store(const IrNode& node) {
         auto index = to_index(parts[1].front(), destination.operands[1].type, destination.span);
         // A tuple of several words is one aggregate element: each word is a component.
         if (parts[2].size() > 1) {
-            write_words(nvr::StateOp::WriteComponent, 0, {parts[0].front(), index}, std::move(parts[2]), node.span, atomic);
+            write_words(nvr::StateOp::WriteComponent, 0, {parts[0].front(), index}, std::move(parts[2]), node.span);
         } else {
             state(nvr::StateOp::WriteElement, 0, {parts[0].front(), index, parts[2].front()},
                   c_.scalar(nvr::TypeKind::Void), node.span);
@@ -3371,15 +3295,6 @@ Operand FunctionCompiler::integer_literal(const IrNode& node) {
     return immediate(type, c_.literal(node, type).value());
 }
 
-// The policy word is zero on a live reference and layout + 1 on a typed nil.
-Operand FunctionCompiler::present(const Operand& value) {
-    return bits(c_.scalar(nvr::TypeKind::Bool), {current().synth.circuit().any(lanes(value))});
-}
-
-Operand FunctionCompiler::same_word(const Operand& left, const Operand& right) {
-    return bits(c_.scalar(nvr::TypeKind::Bool), {equal(current().synth.circuit(), lanes(left), lanes(right))});
-}
-
 Operand FunctionCompiler::choose(const Operand& condition, const Operand& yes, const Operand& no) {
     const auto test = lanes(condition).front();
     auto word = lanes(yes);
@@ -3389,192 +3304,10 @@ Operand FunctionCompiler::choose(const Operand& condition, const Operand& yes, c
     return bits(yes.type, std::move(word));
 }
 
-Values FunctionCompiler::snapshot(Values words, const Span& span) {
-    // Capture mutable slots as well as graph values before another operand
-    // can change their source. The fresh slots are initialized on one exit.
-    if (std::ranges::all_of(words, [](const auto& word) {
-            return word.kind == Operand::Kind::Immediate || word.kind == Operand::Kind::Constant;
-        })) return words;
-    std::vector<std::uint32_t> slots;
-    for (const auto& word : words) {
-        slots.push_back(new_slot(word.type));
-        assign(slots.back(), word);
-    }
-    const auto next = new_block();
-    jump(next);
-    begin(next, span);
-    for (std::size_t i = 0; i < words.size(); ++i) words[i] = slot_operand(slots[i]);
-    return words;
-}
-
-Operand FunctionCompiler::policy_of(const Values& reference, const Operand& fallback, const Span& span) {
-    if (reference.front().kind == Operand::Kind::Immediate && reference.front().bits == 0)
-        return reference.size() == 1 ? fallback : choose(present(reference[1]), reference[1], fallback);
-    const auto result = new_slot(fallback.type);
-    const auto live = new_block(), nil = new_block(), done = new_block();
-    branch(present(reference.front()), live, nil);
-    begin(live, span);
-    const auto tag = state(nvr::StateOp::ReadTag, 0, {reference.front()}, fallback.type, span);
-    assign(result, bits(fallback.type, add(current().synth.circuit(), lanes(tag), constant_word(1, 32), false).value));
-    jump(done);
-    begin(nil, span);
-    assign(result, reference.size() == 1 ? fallback : choose(present(reference[1]), reference[1], fallback));
-    jump(done);
-    begin(done, span);
-    return slot_operand(result);
-}
-
-std::vector<std::pair<std::uint32_t, SymbolId>> FunctionCompiler::policies(const IrType& view, HookKind kind,
-                                                                         const Span& span) {
-    std::vector<std::pair<std::uint32_t, SymbolId>> result;
-    for (SymbolId cls = 0; cls < c_.program().symbols.size(); ++cls) {
-        const auto& item = c_.symbol(cls);
-        if (item.kind == SymbolKind::Class && item.generics.empty() && effective_hook(c_.program(), cls, kind) != no_symbol &&
-            c_.derives(cls, view.symbol))
-            result.emplace_back(c_.layout(cls, span) + 1, cls);
-    }
-    std::ranges::sort(result);
-    return result;
-}
-
-Operand FunctionCompiler::repeat_hooked(const IrNode& node) {
-    const auto& span = node.span;
-    const auto& admission = node.operands[1];
-    const auto length = snapshot(values(node.operands[0]), span).front();
-    const auto fill = snapshot(values(admission.operands.front()), span);
-    const auto words = c_.word_types(admission.type, span);
-    const auto type = c_.type_of(node.type, span);
-    const bool region = c_.uses_region(node);
-    Values arguments{length, immediate(words[0], 0), immediate(words[1], 0)};
-    if (region) arguments.insert(arguments.begin(), region_token());
-    const auto collection = state(region ? nvr::StateOp::RegionRepeat : nvr::StateOp::RepeatCollection,
-                                  type, std::move(arguments), type, span);
-    const auto position = new_slot(length.type);
-    assign(position, immediate(length.type, 0));
-    const auto head = new_block(), body = new_block(), done = new_block();
-    jump(head);
-    begin(head, span);
-    branch(same_word(slot_operand(position), length), done, body);
-    begin(body, span);
-    auto value = hook_event(admission, fill);
-    write_words(nvr::StateOp::WriteComponent, 0, {collection, slot_operand(position)}, std::move(value), span, true);
-    assign(position, bits(length.type, add(current().synth.circuit(), lanes(slot_operand(position)), constant_word(1, 64), false).value));
-    jump(head);
-    begin(done, span);
-    return collection;
-}
-
-Values FunctionCompiler::fit_reference(Values words, const IrType& destination) {
-    if (destination.kind == TypeKind::Object) {
-        if (c_.inline_value(destination) && words.size() == 1)
-            words.push_back(immediate(c_.scalar(nvr::TypeKind::Unsigned, 32), 0));
-        else if (!c_.inline_value(destination) && words.size() == 2) words.resize(1);
-    }
-    return words;
-}
-
 Values FunctionCompiler::reference_cast(const IrNode& node) {
     auto inputs = values(node.operands.front());
-    if (inputs.size() == 2) spill(inputs[1]);
     const auto type = c_.type_of(node.type, node.span);
-    auto result = state(nvr::StateOp::ClassCast, c_.layout(node.type.symbol, node.span), inputs, type, node.span);
-    if (!c_.inline_value(node.type)) return {result};
-    return {result, inputs.size() == 2 ? resolve(inputs[1]) : immediate(c_.scalar(nvr::TypeKind::Unsigned, 32), 0)};
-}
-
-Values FunctionCompiler::hook_event(const IrNode& node, Values incoming, Values previous) {
-    const auto& span = node.span;
-    const auto kind = node.op == IrOp::HookRead ? HookKind::Get : HookKind::Set;
-    const auto words = c_.word_types(node.type, span);
-    const auto zero = immediate(words[1], 0);
-    incoming = snapshot(std::move(incoming), span);
-    if (incoming.size() == 1) incoming.push_back(zero);
-    const bool has_previous = !previous.empty();
-    if (!has_previous) previous = {immediate(words[0], 0), zero};
-    previous = snapshot(std::move(previous), span);
-    const auto& declared = c_.symbol(node.type.symbol);
-    auto fallback = immediate(words[1], declared.kind == SymbolKind::Class && declared.name != "$class" ?
-                                         c_.layout(node.type.symbol, span) + 1 : 0);
-    auto selected = policy_of(incoming, zero, span);
-    // Read the previous object's header only if the incoming value supplies
-    // no policy. A getter has no previous destination.
-    const auto selected_slot = new_slot(words[1]);
-    const auto use_previous = new_block(), ready = new_block();
-    assign(selected_slot, selected);
-    branch(present(selected), ready, use_previous);
-    begin(use_previous, span);
-    assign(selected_slot, kind == HookKind::Set ? policy_of(previous, fallback, span) : fallback);
-    jump(ready);
-    begin(ready, span);
-    selected = slot_operand(selected_slot);
-    const auto result = new_slots(words);
-    const auto done = new_block();
-    for (const auto& [policy, cls] : policies(node.type, kind, span)) {
-        const auto target = effective_hook(c_.program(), cls, kind);
-        const auto owner = hook_owner(c_.symbol(target));
-        const auto type = c_.type_of(c_.symbol(owner).type, span);
-        const auto layout = c_.layout(owner, span);
-        const auto call_block = new_block(), next = new_block();
-        branch(same_word(selected, immediate(words[1], policy)), call_block, next);
-        begin(call_block, span);
-        Values arguments{type == incoming[0].type ? incoming[0] :
-                         state(nvr::StateOp::ClassCast, layout, {incoming[0]}, type, span)};
-        arguments.push_back(choose(present(arguments[0]), zero, selected));
-        if (kind == HookKind::Set && !has_previous) {
-            arguments.push_back(immediate(type, 0));
-            arguments.push_back(selected);
-        } else if (kind == HookKind::Set) {
-            spill(arguments[1]);
-            const auto matches = state(nvr::StateOp::ClassIs, layout, {previous[0]}, c_.scalar(nvr::TypeKind::Bool), span);
-            const auto compatible = choose(matches, previous[0], immediate(previous[0].type, 0));
-            auto old = state(nvr::StateOp::ClassCast, layout, {compatible}, type, span);
-            arguments.push_back(old);
-            arguments.push_back(choose(present(old), zero, selected));
-        }
-        for (auto& arg : arguments) arg = resolve(arg);
-        arguments.push_back(selected);
-        auto returned = invoke_values({Role::Function, target, cls}, std::move(arguments),
-                                      {type, words[1]}, span);
-        auto handle = returned.front();
-        if (handle.type != words[0]) handle = state(nvr::StateOp::ClassCast, c_.layout(node.type.symbol, span),
-                                                    {handle}, words[0], span);
-        assign(result, handle);
-        assign(result + 1, returned[1]);
-        jump(done);
-        begin(next, span);
-    }
-    assign(result, incoming[0]);
-    assign(result + 1, choose(present(incoming[0]), zero, selected));
-    jump(done);
-    begin(done, span);
-    return slot_values(result, 2);
-}
-
-Values FunctionCompiler::normalize_hook_result(Values value, const IrNode& source, const Span& span) {
-    const auto& function = c_.symbol(origin_.symbol);
-    const auto selected = slot_operand(slots_.at(function.parameters.back()));
-    const auto zero = immediate(selected.type, 0);
-    value = snapshot(std::move(value), span);
-    // The incoming handle has the selected policy by construction. A setter's
-    // previous instance may be a sibling with the same inherited clause.
-    if (source.op != IrOp::Nil && !(source.op == IrOp::Load && source.symbol == function.parameters.front())) {
-        const auto live = new_block(), success = new_block(), bad = new_block();
-        branch(present(value.front()), live, success);
-        begin(live, span);
-        const auto tag = state(nvr::StateOp::ReadTag, 0, {value.front()}, selected.type, span);
-        const auto actual = bits(selected.type, add(current().synth.circuit(), lanes(tag), constant_word(1, 32), false).value);
-        branch(same_word(actual, selected), success, bad);
-        begin(bad, span);
-        ExitSpec trap;
-        trap.kind = nvr::ExitKind::MessageTrap;
-        const auto text = c_.scalar(nvr::TypeKind::Text);
-        const auto name = c_.symbol(origin_.receiver).name;
-        trap.arguments = {{Operand::Kind::Constant, text, c_.text_constant("class hook result is not a " + name, span), 0, {}}};
-        close({trap});
-        begin(success, span);
-    }
-    state(nvr::StateOp::HookLeave, 0, {}, c_.scalar(nvr::TypeKind::Void), span);
-    return {value.front(), choose(present(value.front()), zero, selected)};
+    return {state(nvr::StateOp::ClassCast, c_.layout(node.type.symbol, node.span), inputs, type, node.span)};
 }
 
 // Every inactive handle is overwritten. The collector sees precisely the
@@ -3589,7 +3322,6 @@ Values FunctionCompiler::pack_any(const IrNode& node) {
     packed[0] = immediate(types[0], tag);
     if (operand.type.kind == TypeKind::Object) {
         packed[3] = source.front();
-        if (source.size() == 2) packed[4] = source[1];
     } else if (operand.type.kind == TypeKind::String) {
         packed[2] = source.front();
     } else {
@@ -3617,24 +3349,8 @@ Values FunctionCompiler::values(const IrNode& node) {
     switch (node.op) {
     case IrOp::AnyPack: return pack_any(node);
     case IrOp::AnyUnpack: return unpack_any(node);
-    case IrOp::HookAdmit:
-    case IrOp::HookRead:
-        return hook_event(node, values(node.operands.front()));
-    case IrOp::ClassCast:
-        return reference_cast(node);
-    case IrOp::Allocate:
-    case IrOp::Receiver:
-    case IrOp::Nil: {
-        const auto type = c_.type_of(node.type, node.span);
-        const auto handle = node.op == IrOp::Allocate ? allocate(node) :
-                            node.op == IrOp::Receiver ? receiver_value(node) : immediate(type, 0);
-        return {handle, immediate(c_.scalar(nvr::TypeKind::Unsigned, 32), 0)};
-    }
     case IrOp::Tuple: {
-        auto fields = groups(node.operands);
-        for (std::size_t i = 0; i < fields.size(); ++i)
-            fields[i] = fit_reference(std::move(fields[i]), node.type.arguments[i]);
-        return flatten(fields);
+        return flatten(groups(node.operands));
     }
     case IrOp::EnumConstruct:
         return aggregate_value(node.type, node.symbol, groups(node.operands), node.text, node.span);
@@ -3730,7 +3446,6 @@ Values FunctionCompiler::select(const IrNode& node, const std::vector<std::size_
 }
 
 Operand FunctionCompiler::expression(const IrNode& node) {
-    if (node.type.kind == TypeKind::Object && c_.inline_value(node.type)) return values(node).front();
     if (c_.inline_value(node.type))
         throw std::logic_error("an inline value reached the one-word path at " + node.span.file + ":" +
                                std::to_string(node.span.line));
@@ -3851,7 +3566,6 @@ Operand FunctionCompiler::expression(const IrNode& node) {
         return state(nvr::StateOp::AllocateCollection, type, std::move(elements), type, node.span);
     }
     case IrOp::RepeatCollection: {
-        if (node.operands[1].op == IrOp::HookAdmit) return repeat_hooked(node);
         auto arguments = sequence(node.operands);
         const auto type = c_.type_of(node.type, node.span);
         if (c_.uses_region(node)) {
@@ -4496,19 +4210,7 @@ Values FunctionCompiler::virtual_call(const IrNode& node) {
     if (receiver.type.kind != TypeKind::Object) {
         throw Diagnostic(receiver.span, "unsupported method receiver").with_code("E0801");
     }
-    const auto& last = node.operands.back();
-    if (last.op == IrOp::HookAdmit && last.symbol != no_symbol && c_.symbol(last.symbol).kind == SymbolKind::Field) {
-        auto place = snapshot({expression(receiver)}, node.span);
-        auto incoming = snapshot(values(last.operands.front()), node.span);
-        auto previous = previous_words(nvr::StateOp::ReadField, c_.field_index(last.symbol, node.span), place,
-                                       last.type, node.span);
-        auto admitted = hook_event(last, std::move(incoming), std::move(previous));
-        place.insert(place.end(), admitted.begin(), admitted.end());
-        return dispatch_call(receiver.type.symbol, node.symbol, std::move(place), results, node.span, node.poll,
-                             c_.proves_non_nil(receiver));
-    }
     auto parts = groups(node.operands);
-    parts.front().resize(1);
     return dispatch_call(receiver.type.symbol, node.symbol, flatten(parts), results, node.span,
                          node.poll, c_.proves_non_nil(receiver));
 }
@@ -4751,7 +4453,7 @@ Values FunctionCompiler::select_values(const IrNode& node) {
     branch(condition, when_true, when_false);
     const auto emit_arm = [&](std::uint32_t block, const IrNode& arm) {
         begin(block, arm.span);
-        auto value = fit_reference(values(arm), node.type);
+        auto value = values(arm);
         for (std::size_t i = 0; i < value.size(); ++i) assign(result + static_cast<std::uint32_t>(i), value[i]);
         jump(join);
     };
@@ -4782,26 +4484,22 @@ bool FunctionCompiler::assigns_in_arms(const IrNode& select, const IrType& desti
 
 void FunctionCompiler::assign_arms(std::uint32_t slot, const IrNode& select) {
     const auto join = new_block();
-    assign_arm_tree(slot, select, {}, join);
+    assign_arm_tree(slot, select, join);
     begin(join, select.span);
 }
 
-void FunctionCompiler::assign_arm_tree(std::uint32_t slot, const IrNode& select, std::vector<const IrType*> fits,
-                                       std::uint32_t join) {
+void FunctionCompiler::assign_arm_tree(std::uint32_t slot, const IrNode& select, std::uint32_t join) {
     auto condition = expression(select.operands.front());
     const auto when_true = new_block();
     const auto when_false = new_block();
     branch(condition, when_true, when_false);
-    // Innermost first, as each select_value would have fitted its arm.
-    fits.insert(fits.begin(), &select.type);
     for (const auto& [block, arm] : {std::pair{when_true, &select.body.front()}, {when_false, &select.alternative.front()}}) {
         begin(block, arm->span);
         if (arm->op == IrOp::SelectValue) {
-            assign_arm_tree(slot, *arm, fits, join);
+            assign_arm_tree(slot, *arm, join);
             continue;
         }
         auto value = values(*arm);
-        for (const auto* type : fits) value = fit_reference(std::move(value), *type);
         for (std::size_t i = 0; i < value.size(); ++i) assign(slot + static_cast<std::uint32_t>(i), value[i]);
         // An arm that left (a `?` that returned) has closed its block.
         if (open()) jump(join);
@@ -4877,8 +4575,7 @@ void FunctionCompiler::set_borrow_owner(SymbolId box, Operand handle, std::optio
     if (field == no_symbol) return;
     const auto type = c_.type_of(c_.symbol(field).type, span);
     Values words{owner ? *owner : zero_word(type, span)};
-    if (c_.inline_value(c_.symbol(field).type)) words.push_back(immediate(c_.scalar(nvr::TypeKind::Unsigned, 32), 0));
-    write_words(nvr::StateOp::WriteField, c_.field_index(field, span), {handle}, std::move(words), span, true);
+    write_words(nvr::StateOp::WriteField, c_.field_index(field, span), {handle}, std::move(words), span);
 }
 
 void FunctionCompiler::check_borrow_owner(const IrNode& field, const Operand& box) {
@@ -4976,8 +4673,7 @@ void FunctionCompiler::field_initializers(SymbolId cls) {
         }
         auto value = values(initializer->operands.front());
         write_words(nvr::StateOp::WriteField, c_.field_index(initializer->symbol, initializer->span),
-                    {slot_operand(self_slot_)}, std::move(value), initializer->span,
-                    c_.value_layout(c_.symbol(initializer->symbol).type, initializer->span).carries_policy);
+                    {slot_operand(self_slot_)}, std::move(value), initializer->span);
     }
 }
 
@@ -4993,9 +4689,7 @@ void FunctionCompiler::compile_function() {
                                c_.symbol(owner).kind == SymbolKind::Interface)) {
         self_parameter(owner);
     } else if (owner != no_symbol && c_.symbol(owner).kind == SymbolKind::Module) {
-        // An inherited clause is compiled for the concrete event policy, but
-        // its static names still belong to the declaring class.
-        receiver_module_ = hook_owner(function) == no_symbol ? origin_.receiver : owner;
+        receiver_module_ = origin_.receiver;
     }
     parameters(origin_.symbol);
     // A tuple result is several words (NVR 1.7): the first is the result type.
@@ -5012,14 +4706,6 @@ void FunctionCompiler::compile_function() {
     // body's. Source cannot spell the `$` of the copy's name.
     const auto entry = c_.debug_statements() && function.name.starts_with("$locked.") ? Span{} : function.span;
     begin(new_block(), entry);
-    if (hook_owner(function) != no_symbol) {
-        const auto kind = function.parameters.size() == 3 ? HookKind::Set : HookKind::Get;
-        const auto text = c_.scalar(nvr::TypeKind::Text);
-        Operand name{Operand::Kind::Constant, text, c_.text_constant(c_.symbol(origin_.receiver).name, function.span), 0, {}};
-        state(nvr::StateOp::HookEnter, static_cast<std::uint32_t>(kind),
-              {slot_operand(slots_.at(function.parameters.back())), slot_operand(slots_.at(function.parameters.front())), name},
-              c_.scalar(nvr::TypeKind::Void), function.span);
-    }
     static_initializer_ = is_static_initializer(function);
     resume_chain();
     lexical_region(c_.body(origin_.symbol), entry);
@@ -5805,7 +5491,6 @@ Conversion build(IrProgram program, const BuildOptions& options) {
     // Tuples and payload enums are stored inline, a recursive payload boxed,
     // and an inline shape has a limit (E0449).
     check_inline_limit(program);
-    elaborate_class_hooks(program);
     if (options.optimize) {
         optimize(program);
     } else {

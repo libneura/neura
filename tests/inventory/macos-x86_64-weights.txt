@@ -392,7 +392,6 @@ neura-libclang-load 1
 project-resolve 1
 image-fuzz-corpus 1
 kernel-fuzz 1
-ir-optimization-hooks 1
 service-unit-environment 1
 specialization-growing-arguments 1
 kernels-math 1

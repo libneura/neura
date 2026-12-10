@@ -306,8 +306,6 @@ private:
             case IrOp::ValueText:
                 return at(node, "runs 'equals', 'hash_code' or 'to_string' on 'instance', which a subclass can "
                                 "override");
-            case IrOp::HookRead:
-            case IrOp::HookAdmit: return at(node, "runs a class hook on 'instance'");
             case IrOp::ConformanceCall: return at(node, "calls an interface member on 'instance'");
             default: return at(node, "uses 'instance' in an operation the check does not follow");
             }

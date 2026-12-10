@@ -143,6 +143,10 @@ struct IrSymbol {
 // Class-owned namespace for class-level storage and receiver-free functions.
 inline constexpr const char* static_scope_name = "$static";
 
+// The text of the Nil that lowering inserts for an omitted `nil` default,
+// which tells it apart from a written `nil`.
+inline constexpr std::string_view default_argument_nil = "$default_nil";
+
 inline bool is_static_scope(const IrSymbol& symbol) {
     return symbol.kind == SymbolKind::Module && symbol.name == static_scope_name;
 }
@@ -187,12 +191,9 @@ enum class IrOp {
     // for the operation its text names; the scheduler defines each
     // operation's arguments and result.
     TaskScope, Spawn, SchedulerCall,
-    // Class hooks (docs/design/Hooks030.md). Present only after
-    // elaborate_class_hooks and never written to .nir. HookRead is one read
-    // event on its operand's value; HookAdmit is one admission of its
-    // operand to a destination of the node's type, whose previous value is
-    // what its parent writes over, or the field `symbol` names.
-    HookRead, HookAdmit,
+    // 64 and 65 are retired and never reused: they were the class hook
+    // events HookRead and HookAdmit, which no .nir file holds. The reader
+    // refuses both tags (nir_format.cpp).
     // NeuraIR 1.12 (docs/design/Matching030.md, any.hpp). AnyPack has one
     // operand of a type an `any` can hold and yields an `any`. AnyTag
     // yields the uint32 tag of its `any` operand. AnyUnpack yields the
@@ -200,7 +201,7 @@ enum class IrOp {
     // a constant local inside the region that a Branch or SelectValue
     // selects when that local's AnyTag equals the tag of the node's type; a
     // reference is unpacked as the root class.
-    AnyPack, AnyTag, AnyUnpack,
+    AnyPack = 66, AnyTag, AnyUnpack,
     // NeuraIR nir_records_minor (docs/design/Records030.md, Static interface
     // requirements). A call of a static requirement through a type: its
     // symbol is the bodyless static function of an interface, its one type
@@ -417,9 +418,6 @@ struct IrProgram {
     // information from lowering, for navigation and rename; not part of a
     // .nir file, and later stages leave it as lowering wrote it.
     std::vector<std::pair<Span, SymbolId>> name_uses{};
-    // Set by elaborate_class_hooks on a program whose events it derived; not
-    // part of a .nir file.
-    bool hooks_elaborated = false;
     std::vector<DerivedCodec> derived_codecs{};
     // Stylesheets and assets of the program's stylesheet forms and templates,
     // each once, and the stylesheets index.html links, in cascade order. Not

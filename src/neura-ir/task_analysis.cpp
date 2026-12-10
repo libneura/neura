@@ -90,7 +90,6 @@ void insert_polls(IrProgram& program) {
 }
 
 TaskAnalysis::TaskAnalysis(const IrProgram& program) : program_(program), dispatch_(program) {
-    if (program.hooks_elaborated) hooks_.emplace(program);
     for (const auto& body : program.bodies) bodies_.emplace(body.owner, &body);
     for (SymbolId id = 0; id < program.symbols.size(); ++id) {
         const auto& item = program.symbols[id];
@@ -587,12 +586,6 @@ void TaskAnalysis::callees(const IrNode& node, std::vector<std::pair<SymbolId, S
     switch (node.op) {
     case IrOp::Call:
         add(node.symbol);
-        break;
-    case IrOp::HookRead:
-    case IrOp::HookAdmit:
-        if (hooks_) {
-            for (const auto id : hooks_->targets(node)) add(id);
-        }
         break;
     case IrOp::VirtualCall: {
         // The union over every implementation the call can reach: every

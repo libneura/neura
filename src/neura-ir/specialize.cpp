@@ -10,7 +10,6 @@
 #include "attributes.hpp"
 #include "type_of.hpp"
 #include "reflect.hpp"
-#include "class_hooks.hpp"
 #include "linker.hpp"
 
 #include "monitors.hpp"
@@ -260,41 +259,18 @@ private:
     }
 
     bool in_template(SymbolId id) const {
-        bool hook = false;
         for (auto scope = id; scope != no_symbol && scope < original_symbols_;
              scope = program_.symbols[scope].owner) {
             const auto& item = program_.symbols[scope];
             if (!item.generics.empty() || item.kind == SymbolKind::TypeParameter) {
                 return true;
             }
-            hook = hook || has_attribute(item, AttributeId::HookOf);
             // Class static members are shared across all instances and
-            // Static interface requirements and hook functions specialize
-            // with their declaring type.
-            if (is_static_scope(item) && !hook && !requirement_signature(id, item)) return false;
+            // Static interface requirements specialize with their declaring
+            // type.
+            if (is_static_scope(item) && !requirement_signature(id, item)) return false;
         }
         return false;
-    }
-
-    // The hook function of `generic`'s class hook clause, cloned for
-    // `instance` with the instance as its class.
-    void clone_hooks(SymbolId generic, SymbolId instance, const Substitution& substitution, const Context& context) {
-        for (const auto kind : {HookKind::Get, HookKind::Set}) {
-            const auto function = declared_hook(program_.symbols[generic], kind);
-            if (function == no_symbol || function >= original_symbols_) continue;
-            const auto copy = clone_function(function, program_.symbols[function].owner, substitution,
-                                             program_.symbols[function].name, context);
-            set_attribute(symbol(copy), AttributeId::HookOf,
-                          attribute_list({attribute_symbol(instance),
-                                          attribute_unsigned(kind == HookKind::Set ? 1 : 0)}));
-            member_map_[instance][function] = copy;
-        }
-    }
-
-    bool generic_hook(SymbolId id) const {
-        if (id == no_symbol || id >= original_symbols_) return false;
-        const auto cls = hook_owner(program_.symbols[id]);
-        return cls != no_symbol && cls < original_symbols_ && !program_.symbols[cls].generics.empty();
     }
 
     std::size_t depth(const IrType& type) const {
@@ -393,19 +369,6 @@ private:
                 .with_code("E0418").label("in '" + bounded(name) + "'");
             label(error);
             if (pointer != PointerKind::Atomic) error.help("hold a value in a LockedPointer, or in a Pointer to a Cell");
-            throw error;
-        }
-        // A get or set clause of the target's class, or of a class
-        // assignable to it, runs with the instance on every read or store
-        // and can keep it, which no ownership check sees.
-        if (pointer == PointerKind::Unique && has_class_hooks(program_) && HookIndex(program_, true).carrying(target)) {
-            auto error = Diagnostic(where, "a UniquePointer cannot own an instance of a class with a get or set clause")
-                .with_code("E0466")
-                .label("'" + bounded(type_text(target)) + "' or a class assignable to it has a class hook");
-            label(error);
-            error.note("a get or set clause runs with the instance whenever it is read or stored, and can keep it, "
-                       "so the owner would not be the only reference to its target");
-            error.help("own an instance of a class without a get or set clause, or share it with a SharedPointer");
             throw error;
         }
         if (pointer == PointerKind::Atomic) {
@@ -578,7 +541,7 @@ private:
                     return;
                 }
             }
-            if (context.instance != no_symbol && (owned_by_generic_class(item) || generic_hook(item)))
+            if (context.instance != no_symbol && owned_by_generic_class(item))
                 item = member_of(item, context.instance);
         });
         return attributes;
@@ -733,7 +696,6 @@ private:
                 }
             }
         }
-        if (symbol(generic).kind == SymbolKind::Class) clone_hooks(generic, instance, substitution, inner);
         // Every eager member exists now, so links between members resolve.
         specialize_attributes(instance, inner);
         std::vector<SymbolId> copies;
@@ -1653,12 +1615,8 @@ void specialize(IrProgram& program, const SpecializationLimits& limits) {
     // spawns; the guard operations are then part of what the isolation
     // checks see.
     lower_synchronized(program);
-    // Hooked programs get their implicit calls during hook elaboration, and
-    // are checked there.
-    if (!has_class_hooks(program)) {
-        check_task_safety(program);
-        check_ownership(program);
-    }
+    check_task_safety(program);
+    check_ownership(program);
     PointerConstruction(program).check();
 }
 

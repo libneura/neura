@@ -95,20 +95,27 @@ bool valid_non_nil_use(const IrProgram& program, const Span& use, SymbolId id) {
             (binding.type.kind == TypeKind::Object && !binding.type.name.starts_with('&')));
 }
 
-bool valid_nil_binding(const IrProgram& program, const IrNilBinding& record) {
-    if (record.binding >= program.symbols.size() || record.initializer.file.empty()) return false;
-    const auto& symbol = program.symbols[record.binding];
+// The nil summaries and nil-narrowing facts of NeuraIR 1.16 to 1.21
+// (docs/NirFormat.md, Revision 1.22): the reader validates them and discards
+// them. Result states 3 to 6 were proved_non_nil, contract_non_nil, unknown
+// and maybe_nil; 0 to 2 their prerelease encodings.
+constexpr std::uint8_t nil_state_maybe_nil = 6;
+
+bool valid_nil_binding(const IrProgram& program, SymbolId binding, const Span& initializer) {
+    if (binding >= program.symbols.size() || initializer.file.empty()) return false;
+    const auto& symbol = program.symbols[binding];
     return (symbol.kind == SymbolKind::Field || symbol.kind == SymbolKind::Global) &&
         (symbol.type.kind == TypeKind::Object || symbol.type.kind == TypeKind::TypeParameter);
 }
 
-bool valid_nil_result(const IrProgram& program, const IrNilResult& record) {
-    if (record.function >= program.symbols.size()) return false;
-    const auto& symbol = program.symbols[record.function];
-    return record.state >= NilState::ProvedNonNil && record.state <= NilState::MaybeNil &&
+// `state` is a current encoding, 3 to 6.
+bool valid_nil_result(const IrProgram& program, SymbolId function, std::uint8_t state, const Span& nil_return) {
+    if (function >= program.symbols.size()) return false;
+    const auto& symbol = program.symbols[function];
+    return state >= 3 && state <= nil_state_maybe_nil &&
         symbol.kind == SymbolKind::Function && !symbol.external && symbol.has_body &&
         (symbol.type.kind == TypeKind::Object || symbol.type.kind == TypeKind::TypeParameter) &&
-        (record.state == NilState::MaybeNil ? !record.nil_return.file.empty() : record.nil_return.file.empty());
+        (state == nil_state_maybe_nil ? !nil_return.file.empty() : nil_return.file.empty());
 }
 
 bool hook_attribute(const IrSymbol& symbol) {
@@ -364,9 +371,6 @@ public:
             }
         }
         for (const auto& constant : program.static_constants) paths(constant.value);
-        for (const auto& record : program.nil_bindings) path(record.initializer.file);
-        for (const auto& record : program.nil_results) path(record.nil_return.file);
-        for (const auto& use : program.non_nil_uses) path(use.first.file);
         for (const auto& law : program.laws) {
             law_paths(law.statement);
             if (law.certificate) law_paths(*law.certificate);
@@ -424,8 +428,6 @@ public:
             }))
             version = std::max(version, nir_lifetime_minor);
         if (!program.laws.empty()) version = std::max(version, nir_laws_minor);
-        if (!program.non_nil_uses.empty() || !program.nil_bindings.empty() || !program.nil_results.empty())
-            version = std::max(version, nir_narrowing_minor);
         // Payload names are written whenever the version can carry them. Below
         // 1.13 they raise the version when a reader could observe them, and
         // when a standard library file declares them, so that linking compares
@@ -508,32 +510,6 @@ public:
                 }
                 u8(law.certificate.has_value());
                 if (law.certificate) proof(*law.certificate, 0);
-            }
-        }
-        if (!program.nil_bindings.empty() || !program.nil_results.empty()) {
-            for (const char letter : nil_summaries_tag) u8(letter);
-            count(program.nil_bindings.size());
-            for (const auto& record : program.nil_bindings) {
-                if (!valid_nil_binding(program, record)) throw NirError("invalid nil binding contract");
-                reference(record.binding);
-                u8(record.initialized_nil);
-                span(record.initializer);
-            }
-            count(program.nil_results.size());
-            for (const auto& record : program.nil_results) {
-                if (!valid_nil_result(program, record)) throw NirError("invalid nil result summary");
-                reference(record.function);
-                u8(static_cast<std::uint8_t>(record.state));
-                span(record.nil_return);
-            }
-        }
-        if (!program.non_nil_uses.empty()) {
-            for (const char letter : non_nil_uses_tag) u8(letter);
-            count(program.non_nil_uses.size());
-            for (const auto& [use, binding] : program.non_nil_uses) {
-                if (!valid_non_nil_use(program, use, binding)) throw NirError("invalid nil-narrowing fact");
-                span(use);
-                reference(binding);
             }
         }
         return std::move(bytes_);
@@ -884,48 +860,46 @@ public:
         })) {
             fail("missing NeuraIR 1.16 law table");
         }
-        if (remaining() >= nil_summaries_tag.size() &&
-            std::equal(nil_summaries_tag.begin(), nil_summaries_tag.end(), bytes_.begin() + position_)) {
+        // NeuraIR 1.16 to 1.21 may end with the retired nil tables; they
+        // are validated and discarded (docs/NirFormat.md, Revision 1.22).
+        if (at_tag(nil_summaries_tag)) {
             if (minor_ < nir_narrowing_minor) fail("nil summaries require NeuraIR format 1.16");
+            if (minor_ >= nir_no_hooks_minor)
+                fail("nil summaries are not part of NeuraIR format 1." + std::to_string(minor_));
             position_ += nil_summaries_tag.size();
             const auto bindings = count(41);
             std::set<SymbolId> seen;
             for (std::uint32_t i = 0; i < bindings; ++i) {
-                IrNilBinding record{required_reference(), tag(1, "nil binding contract") != 0, span()};
-                if (!valid_nil_binding(program, record) || !seen.insert(record.binding).second)
+                const auto binding = required_reference();
+                tag(1, "nil binding contract");
+                const auto initializer = span();
+                if (!valid_nil_binding(program, binding, initializer) || !seen.insert(binding).second)
                     fail("invalid or repeated nil binding contract");
-                program.nil_bindings.push_back(std::move(record));
             }
             const auto results = count(41);
             if (bindings == 0 && results == 0) fail("empty nil summary table");
             seen.clear();
             for (std::uint32_t i = 0; i < results; ++i) {
                 const auto function = required_reference();
-                const auto kind = tag(static_cast<std::uint8_t>(NilState::MaybeNil), "nil result");
-                const bool legacy = kind < static_cast<std::uint8_t>(NilState::ProvedNonNil);
-                const auto state = legacy ? (kind == 1 ? NilState::MaybeNil : NilState::Unknown)
-                                          : static_cast<NilState>(kind);
-                IrNilResult record{function, state, span()};
-                if (!valid_nil_result(program, record) || !seen.insert(record.function).second)
+                const auto kind = tag(nil_state_maybe_nil, "nil result");
+                // A prerelease encoding: 1 was maybe-nil, 0 and 2 non-nil.
+                const auto state = kind >= 3 ? kind : kind == 1 ? nil_state_maybe_nil : std::uint8_t{5};
+                const auto nil_return = span();
+                if (!valid_nil_result(program, function, state, nil_return) || !seen.insert(function).second)
                     fail("invalid or repeated nil result summary");
-                // Older summaries conflated proof with contracts and
-                // assumed a closed set of dispatch targets.
-                if (legacy) record = {function, NilState::Unknown, {}};
-                program.nil_results.push_back(std::move(record));
             }
         }
-        if (remaining() >= non_nil_uses_tag.size() &&
-            std::equal(non_nil_uses_tag.begin(), non_nil_uses_tag.end(), bytes_.begin() + position_)) {
+        if (at_tag(non_nil_uses_tag)) {
             if (minor_ < nir_narrowing_minor) fail("nil-narrowing facts require NeuraIR format 1.16");
+            if (minor_ >= nir_no_hooks_minor)
+                fail("nil-narrowing facts are not part of NeuraIR format 1." + std::to_string(minor_));
             position_ += non_nil_uses_tag.size();
             const auto entries = count(40);
             if (entries == 0) fail("empty nil-narrowing table");
-            program.non_nil_uses.reserve(entries);
             for (std::uint32_t i = 0; i < entries; ++i) {
-                auto use = span();
+                const auto use = span();
                 const auto binding = required_reference();
                 if (!valid_non_nil_use(program, use, binding)) fail("invalid nil-narrowing fact");
-                program.non_nil_uses.emplace_back(std::move(use), binding);
             }
         }
         if (position_ != bytes_.size()) {
@@ -1009,6 +983,11 @@ private:
     }
 
     std::size_t remaining() const { return bytes_.size() - position_; }
+
+    // Whether the next bytes are `tag`.
+    bool at_tag(std::string_view tag) const {
+        return remaining() >= tag.size() && std::equal(tag.begin(), tag.end(), bytes_.begin() + position_);
+    }
 
     std::uint64_t little_endian(std::size_t width) {
         if (remaining() < width) {

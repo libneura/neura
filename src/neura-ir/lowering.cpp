@@ -21,8 +21,6 @@
 #include "monitors.hpp"
 #include "pointer_safety.hpp"
 #include "frozen.hpp"
-#include "nil_narrowing.hpp"
-#include "nil_table.hpp"
 #include "presence.hpp"
 #include "nominal.hpp"
 #include "purity.hpp"
@@ -1862,9 +1860,6 @@ Substitution Lowering::type_arguments(const std::vector<SymbolId>& params,
             throw Diagnostic(args[i].span, "a value of type " + describe(actual) +
                                            " cannot leave its scope: it cannot be a type argument").with_code("E0605");
         written_type_arguments_.push_back({params[i], actual, args[i].span});
-        if (!program_.written_types.empty() && program_.written_types.back().span.offset == args[i].span.offset &&
-            program_.written_types.back().span.file == args[i].span.file)
-            program_.written_types.back().parameter = neura::canonical_type(program_, symbol(params[i]).type);
         result.emplace(params[i], std::move(actual));
     }
     for (std::size_t i = 0; i < args.size(); ++i) {
@@ -1889,11 +1884,7 @@ Substitution Lowering::type_arguments(const std::vector<SymbolId>& params,
 }
 
 IrType Lowering::type(const TypeSyntax& syntax, const Context& context) {
-    auto result = written_type(syntax, context);
-    // The nullability migrator's table of written types (ir.hpp).
-    if (neura::written_types_recorded() && !syntax.span.file.empty() && syntax.span.length != 0)
-        program_.written_types.push_back({syntax.span, neura::canonical_type(program_, result)});
-    return result;
+    return written_type(syntax, context);
 }
 
 IrType Lowering::written_type(const TypeSyntax& syntax, const Context& context) {
@@ -7850,16 +7841,6 @@ IrProgram Lowering::run(const std::vector<ParsedFile>& files, LinkedImports link
     // No event is emitted under a monitor guard (Lifetime030.md, Events).
     check_event_guards(program_);
     check_render_factories(program_, prebuilt);
-    for (SymbolId id = linked_symbols; id < entries_.size(); ++id) {
-        const auto* decl = entries_[id].declaration;
-        const auto& binding = symbol(id);
-        if (decl && decl->initializer && (binding.kind == SymbolKind::Field || binding.kind == SymbolKind::Global) &&
-            class_reference(binding.type)) {
-            const auto& init = *decl->initializer;
-            program_.nil_bindings.push_back({id, init.kind == ExprKind::Nil, init.span});
-        }
-    }
-    analyze_nil_references(program_, linked_bodies);
     check_reserved_names(linked_symbols);
     // Warnings that #Deny made errors, and the retired forms reported on the
     // way (report_retired_form), end lowering here: a program with either is

@@ -1,0 +1,19 @@
+// A class result, which the analysis retired in 0.3.1 summarized in a NILS
+// table, and an `is` test of a class binding, whose narrowed read it listed
+// in an NNIL table. A 1.22 file holds neither table.
+let Thing = class (
+    export last ready = true;
+);
+
+let Sub = class : Thing (
+    export last more = true;
+);
+
+const make = func() -> Thing => new Thing();
+
+const more = func(item: Thing) -> bool {
+    if (item is Sub) {
+        return (item as Sub).more;
+    }
+    return item.ready;
+};

@@ -97,16 +97,12 @@ doc-examples
 expressions-equivalence
 collections-equivalence
 collections-scale
-expressions-nil-dispatch
 expressions-nil-elision
 expressions-nil-loop-scaling
 expressions-optional-layout
 expressions-optional-scaling
 expressions-nil-narrowing
 expressions-optional-steps
-expressions-nil-override-defaults
-expressions-nil-summary-kinds
-expressions-nil-table
 expressions-range-loop-stack
 expressions-string-joins
 expressions-returned-conditionals
@@ -467,7 +463,6 @@ tooling-test_protocol
 tools-compiler-stack-reserve
 tools-components
 tools-install
-tools-nil-migrate
 tools-parity
 typed-numeric-literals
 ui-accessors

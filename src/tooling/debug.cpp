@@ -779,7 +779,14 @@ InspectedValue Adapter::inspect(DebugWords words, WordNames names, std::size_t w
 
 std::string Adapter::type_text(const InspectedValue& value) const {
     if (!value.type.empty()) return value.type;
-    return value.any ? "any" : value.character ? "char" : type_name(value.raw);
+    if (value.any) return "any";
+    if (value.character) return "char";
+    auto name = type_name(value.raw);
+    // An array or list of characters, nested or not: the image's element
+    // type is the uint32 that a char is stored as.
+    if (value.characters == "*")
+        if (const auto at = name.rfind("uint32"); at != std::string::npos) name.replace(at, 6, "char");
+    return name;
 }
 
 // `T?` as the library's Optional enum is stored: a tag word and the words of
@@ -825,7 +832,7 @@ InspectedValue Adapter::inspect_optional(DebugWords words, WordNames names, std:
             if (layout_name.starts_with("$closure") || layout_name.starts_with("$signature")) {
                 if (nil) inner.type = "func";
             } else {
-                inner.type = type_name(inner.raw) + "?";
+                inner.type = type_text(inner) + "?";
                 // Present, holding an absent `C?`: not the same as absent.
                 if (nil && words[0].bits != 0) inner.raw.text = "Some(nil)";
             }

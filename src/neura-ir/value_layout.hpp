@@ -38,6 +38,10 @@ struct ValueLayout {
     // The type of each word: never a tuple or another several-word value.
     // A pooled word has the type of its first use.
     std::vector<IrType> words;
+    // Whether each word holds a `char` in every value that uses it: a char
+    // shares the uint32 pool, whose type is its first use's, so `words`
+    // does not say (the image's NAME marker, docs/runtime/NVR.md, Names).
+    std::vector<bool> characters;
     // The types this value holds directly: a tuple's elements, or every
     // payload of every variant of an enum, in declaration order.
     std::vector<IrType> parts;

@@ -1172,7 +1172,7 @@ std::vector<std::string> Converter::word_names(const std::string& name, const Ir
         // A `char` word is a uint32 in the image; the marker lets the
         // debugger show it as a character (docs/runtime/NVR.md, Names).
         if (i >= layout.words.size()) continue;
-        if (layout.words[i].kind == TypeKind::Char) names.back() += nvr::char_name_marker;
+        if (layout.characters[i]) names.back() += nvr::char_name_marker;
         // An array or list of characters, nested or not.
         // A single word may be stored as its handle: the binding's type says
         // what it holds.
@@ -1186,9 +1186,9 @@ std::vector<std::string> Converter::word_names(const std::string& name, const Ir
         } else if (inline_value(*element)) {
             // A tuple element: the positions of its char words.
             std::string positions;
-            const auto& words = value_layout(*element, Span{}).words;
-            for (std::size_t w = 0; w < words.size(); ++w)
-                if (words[w].kind == TypeKind::Char) positions += (positions.empty() ? "" : ",") + std::to_string(w);
+            const auto& characters = value_layout(*element, Span{}).characters;
+            for (std::size_t w = 0; w < characters.size(); ++w)
+                if (characters[w]) positions += (positions.empty() ? "" : ",") + std::to_string(w);
             if (!positions.empty()) names.back() += std::string(nvr::char_elements_marker) + "@" + positions;
         }
     }

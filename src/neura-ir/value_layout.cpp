@@ -197,6 +197,7 @@ ValueLayout ValueLayouts::build(const IrType& type, const Span& where) {
     ValueLayout result;
     if (!inline_value(type)) {
         result.words = {type};
+        result.characters = {type.kind == TypeKind::Char};
         result.suffixes = {""};
         return result;
     }
@@ -205,6 +206,7 @@ ValueLayout ValueLayouts::build(const IrType& type, const Span& where) {
         result.words = {tag_type, IrType{TypeKind::Integer, "uint64", no_symbol, {}},
                         IrType{TypeKind::String, "string", no_symbol, {}}, any_reference_};
         result.suffixes = {".$any.tag", ".bits", ".text", ".reference"};
+        result.characters.assign(result.words.size(), false);
         return result;
     }
     if (type.kind == TypeKind::Tuple) {
@@ -216,6 +218,7 @@ ValueLayout ValueLayouts::build(const IrType& type, const Span& where) {
             for (std::size_t word = 0; word < inner.words.size(); ++word) {
                 positions.push_back(result.words.size());
                 result.words.push_back(inner.words[word]);
+                result.characters.push_back(inner.characters[word]);
                 result.suffixes.push_back("." + std::to_string(i) + inner.suffixes[word]);
             }
         }
@@ -240,6 +243,7 @@ ValueLayout ValueLayouts::build(const IrType& type, const Span& where) {
         std::size_t payload;
         std::size_t pool;
         std::string suffix;
+        bool character;
     };
     std::vector<std::vector<Word>> uses(result.variants.size());
     for (std::size_t v = 0; v < result.variants.size(); ++v) {
@@ -261,7 +265,8 @@ ValueLayout ValueLayouts::build(const IrType& type, const Span& where) {
                 const auto pool = static_cast<std::size_t>(found - pools.begin());
                 if (own.size() <= pool) own.resize(pool + 1, 0);
                 found->count = std::max(found->count, ++own[pool]);
-                uses[v].push_back({p, pool, variant.name + "." + std::to_string(p) + inner.suffixes[w]});
+                uses[v].push_back({p, pool, variant.name + "." + std::to_string(p) + inner.suffixes[w],
+                                   inner.characters[w]});
             }
         }
     }
@@ -272,6 +277,8 @@ ValueLayout ValueLayouts::build(const IrType& type, const Span& where) {
         result.words.insert(result.words.end(), pool.count, pool.type);
     }
     std::vector<std::vector<std::string>> names(result.words.size());
+    // A word is a character's when every use of it is one.
+    std::vector<int> characters(result.words.size(), -1);
     for (std::size_t v = 0; v < result.variants.size(); ++v) {
         auto& payloads = result.payloads.emplace_back(program_.symbols[result.variants[v]].payload_types.size());
         std::vector<std::size_t> cursor(pools.size(), 0);
@@ -279,8 +286,10 @@ ValueLayout ValueLayouts::build(const IrType& type, const Span& where) {
             const auto position = pools[use.pool].start + cursor[use.pool]++;
             payloads[use.payload].push_back(position);
             names[position].push_back(use.suffix);
+            characters[position] = (characters[position] != 0 && use.character) ? 1 : 0;
         }
     }
+    for (const auto character : characters) result.characters.push_back(character == 1);
     result.suffixes.push_back(library_optional(type.symbol) ? ".$optional.tag" : ".tag");
     for (std::size_t i = 1; i < names.size(); ++i) {
         std::string suffix = ".";

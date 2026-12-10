@@ -858,6 +858,75 @@ let App = module:program.Entry (
         self.assertEqual(self.client.event('exited')['exitCode'], 0)
         self.client.event('terminated')
 
+    def test_an_optional_char_is_one_variable_shown_as_a_character(self):
+        # A `char?` payload word is named `<name>.Some.0.$char` (NVR.md,
+        # Names): the fold takes it as the one word it is, so the variable
+        # is the character or nil, of type `char?`, as a local, a field and
+        # a global, and under a second optional layer.
+        source = r'''import Std.Program as program;
+let Glyph = class (
+    export let mark: char? = 'm';
+    export let none: char? = nil;
+);
+let Marks = module (
+    export let first: char? = 'f';
+    export let missing: char? = nil;
+);
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let present: char? = 'A';
+        let absent: char? = nil;
+        let control: char? = '\n';
+        let twice: char?? = 'B' as char?;
+        let twice_inner_nil: char?? = nil as char? as char??;
+        let letters: List<char> = new(['x', 'y']);
+        let maybe_letters: List<char>? = letters;
+        let held: any? = 'Z';
+        let glyph = new Glyph();
+        let checkpoint = Marks.first ?? 'q';
+        return program.ExitCode.Ok;
+    };
+);
+'''
+        frame, scopes = self.stop_at('optional-char.nra', source, '        return program.ExitCode.Ok;')
+        locals_ = self.walk(scopes[0]['variablesReference'])
+        globals_ = self.walk(scopes[1]['variablesReference'])
+
+        def shown(table, name):
+            return table[name]['type'], table[name]['value']
+
+        self.assertEqual(shown(locals_, 'present'), ('char?', "'A' U+0041"))
+        self.assertEqual(shown(locals_, 'absent'), ('char?', 'nil'))
+        self.assertEqual(shown(locals_, 'control'), ('char?', "'\\n' U+000A"))
+        self.assertEqual(shown(locals_, 'twice'), ('char??', "'B' U+0042"))
+        self.assertEqual(shown(locals_, 'twice_inner_nil')[0], 'char??')
+        self.assertEqual(shown(locals_, 'held'), ('any?', "any<char> 'Z' U+005A"))
+        self.assertEqual(shown(locals_, 'glyph/mark'), ('char?', "'m' U+006D"))
+        self.assertEqual(shown(locals_, 'glyph/none'), ('char?', 'nil'))
+        self.assertEqual(shown(globals_, 'Marks.first'), ('char?', "'f' U+0066"))
+        self.assertEqual(shown(globals_, 'Marks.missing'), ('char?', 'nil'))
+        self.assertEqual(shown(locals_, 'checkpoint'), ('char', "'f' U+0066"))
+        # A list of characters, plain or optional, shows its elements as characters.
+        self.assertEqual(shown(locals_, 'letters/[1]'), ('char', "'y' U+0079"))
+        self.assertEqual(locals_['maybe_letters']['type'], 'List<char>?')
+        self.assertEqual(shown(locals_, 'maybe_letters/[0]'), ('char', "'x' U+0078"))
+        for table in (locals_, globals_):
+            for name in table:
+                with self.subTest(name=name):
+                    self.assertNotIn('$char', name)
+                    self.assertNotIn('$optional', name)
+                    self.assertFalse(name.endswith(('.tag', '.Some.0')), name)
+        for expression, expected in (('present', ('char?', "'A' U+0041")), ('absent', ('char?', 'nil')),
+                                     ('glyph.mark', ('char?', "'m' U+006D")),
+                                     ('twice', ('char??', "'B' U+0042")),
+                                     ('held', ('any?', "any<char> 'Z' U+005A"))):
+            with self.subTest(expression=expression):
+                result = self.client.request('evaluate', {'frameId': frame['id'], 'expression': expression})
+                self.assertEqual((result['type'], result['result']), expected)
+        self.client.request('continue')
+        self.assertEqual(self.client.event('exited')['exitCode'], 0)
+        self.client.event('terminated')
+
     def test_an_optional_before_it_is_assigned_is_uninitialized_not_split(self):
         source = r'''import Std.Program as program;
 let App = module:program.Entry (

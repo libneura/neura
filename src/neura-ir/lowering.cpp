@@ -2585,7 +2585,7 @@ void Lowering::resolve_binding(SymbolId id, const Declaration& decl) {
     // A field's or a global's initializer narrows as a body does (Types.md,
     // Optional types): `if (n != nil) n + "!" else "-"` reads a `last` field
     // `n` as present, as a method or a constructor would.
-    if (decl.initializer) merge_present_reads(proved_present_reads({}, *decl.initializer));
+    if (decl.initializer) merge_present_reads(proved_present_reads({}, *decl.initializer, presence_resolver(ctx)));
     if (decl.initializer && decl.initializer->kind == ExprKind::Import) {
         if (decl.type) throw Diagnostic(decl.span, "import aliases cannot have a type annotation").with_code("E0704");
         auto target = resolve_import(*decl.initializer);

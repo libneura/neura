@@ -44,8 +44,9 @@ inline constexpr std::uint16_t started_request_minor_version = 14;
 // AbsentOptional, the unwrap of an absent optional.
 inline constexpr std::uint16_t optional_minor_version = 15;
 // The minor version in which class hooks are gone (0.3.1): an image of it
-// holds neither a hook operation nor an extended reference state form. An
-// image that needs 1.15 is written as it, so a 0.3.0 loader refuses it.
+// holds neither a hook operation nor an extended reference state form. The
+// compiler declares it for an image that needs 1.15, so a 0.3.0 loader
+// refuses that image.
 inline constexpr std::uint16_t no_hooks_minor_version = 16;
 inline constexpr std::uint32_t graph_profile = 1;
 

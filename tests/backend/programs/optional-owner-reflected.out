@@ -3,4 +3,4 @@
 true
 {"count":3}
 4 true
-{"$schema":"https://json-schema.org/draft/2020-12/schema","$ref":"#/$defs/Keeper","$defs":{"Keeper":{"type":"object","properties":{"count":{"type":"integer"}},"required":["count"]}}}
+{"$schema":"https://json-schema.org/draft/2020-12/schema","$ref":"#/$defs/Keeper","$defs":{"Keeper":{"type":"object","properties":{"count":{"type":"integer"}},"required":[]}}}

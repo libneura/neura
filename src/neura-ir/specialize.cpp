@@ -339,8 +339,8 @@ private:
             if (type.arguments.empty())
                 if (const auto payload = library_optional_payload(program_, type.symbol)) return written(*payload) + "?";
         }
-        if ((type.kind == TypeKind::Array || type.kind == TypeKind::List) && type.arguments.size() == 1)
-            return written(type.arguments.front()) + (type.kind == TypeKind::Array ? "[]" : "[list]");
+        if (type.kind == TypeKind::Array && type.arguments.size() == 1) return written(type.arguments.front()) + "[]";
+        if (type.kind == TypeKind::List && type.arguments.size() == 1) return "List" + written(type.arguments);
         if (type.kind == TypeKind::Tuple) {
             std::string text = "(";
             for (std::size_t i = 0; i < type.arguments.size(); ++i) text += (i ? ", " : "") + written(type.arguments[i]);

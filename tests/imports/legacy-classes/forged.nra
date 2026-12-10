@@ -40,7 +40,7 @@ let Probe = class (
     };
 );
 
-let resource = func(give: bool) -> Resource {
+const resource = func(give: bool) -> Resource {
     if (give) {
         return new Resource();
     }
@@ -48,7 +48,7 @@ let resource = func(give: bool) -> Resource {
     return spare;
 };
 
-let numbers = func(give: bool) -> Numbers {
+const numbers = func(give: bool) -> Numbers {
     if (give) {
         return new Numbers();
     }
@@ -56,7 +56,7 @@ let numbers = func(give: bool) -> Numbers {
     return spare;
 };
 
-let probe = func(give: bool) -> Probe {
+const probe = func(give: bool) -> Probe {
     if (give) {
         return new Probe();
     }
@@ -64,7 +64,7 @@ let probe = func(give: bool) -> Probe {
     return spare;
 };
 
-let acquire = func(give: bool) -> Result<int> {
+const acquire = func(give: bool) -> Result<int> {
     console.print_line("acquire");
     using (const source = resource(give)) {
         console.print_line("body " + source.name);
@@ -74,7 +74,7 @@ let acquire = func(give: bool) -> Result<int> {
 
 // legacy-classes.py also forges the file with this `using` token reading
 // the parameter instead of the binding, which the build refuses.
-let hold = func(given: Resource) -> Result<int> {
+const hold = func(given: Resource) -> Result<int> {
     console.print_line("hold");
     using (const source = given) {
         console.print_line("body " + source.name);
@@ -82,22 +82,22 @@ let hold = func(given: Resource) -> Result<int> {
     }
 };
 
-let walk = func(give: bool) -> void {
+const walk = func(give: bool) -> void {
     console.print_line("walk");
     for (let item in numbers(give)) {
         console.print_line(item.to_string());
     }
 };
 
-let later = func(give: bool) -> void {
+const later = func(give: bool) -> void {
     console.print_line("later");
     defer probe(give).note("deferred");
     console.print_line("after defer");
 };
 
-let compute = func(give: bool) -> int => if (give) 3 else 4;
+const compute = func(give: bool) -> int => if (give) 3 else 4;
 
-let started = func(give: bool) -> void {
+const started = func(give: bool) -> void {
     console.print_line("started");
     scope {
         let task = spawn compute(give);
@@ -105,7 +105,7 @@ let started = func(give: bool) -> void {
     }
 };
 
-let matched = func(give: bool) -> void {
+const matched = func(give: bool) -> void {
     let text = match.is (probe(give)) {
         found: Probe => "probe " + found.name,
         _ => "other",

@@ -11,7 +11,7 @@ let Keeper = class (
     export let owner: UniquePointer<Point> = new(new Point());
 );
 
-let steal = func<T>(keeper: Keeper, tag: T) -> void {
+const steal = func<T>(keeper: Keeper, tag: T) -> void {
     let taken = keeper.owner;
 };
 

@@ -301,7 +301,7 @@ NEURA_DIAGNOSTIC(E0595, "static field without an initializer")
 NEURA_DIAGNOSTIC(E0580, "type is not deeply immutable")
 NEURA_DIAGNOSTIC(E0581, "frozen storage is exposed or changed")
 NEURA_DIAGNOSTIC(E0582, "let on a declaration that is closed")
-NEURA_DIAGNOSTIC(E0583, "const on an interface")
+NEURA_DIAGNOSTIC(E0583, "const on an interface or its requirement")
 
 // Concurrency
 NEURA_DIAGNOSTIC(E0601, "function is not task-safe")

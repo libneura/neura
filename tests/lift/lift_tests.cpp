@@ -640,6 +640,45 @@ NEURA_TEST(proof, regenerated_blocks_are_accepted_and_edits_are_not) {
     check(!lift::lift_and_prove(image, 0, 0, &forged).block, "a hint without the value is rejected");
 }
 
+NEURA_TEST(proof, selects_are_found_and_proved_and_edits_are_not) {
+    // A choice in a graph between an input word and a constant on a word
+    // compared with zero, as the converter builds one, is found by the search
+    // and proved by regeneration. A choice between two constants is the tag
+    // of a one-word optional (tests/backend/decompiler_tests.cpp). A
+    // select's constants come from the search's small values and from the
+    // constants the graph spells; another constant is not found.
+    const auto nonzero = lift::binary("!=", Bool, lift::input(I32, 0), lift::immediate(I32, 0));
+    const auto flag = lift::input(Bool, 2);
+    for (const auto& value : {lift::select(I32, nonzero, lift::input(I32, 1), lift::immediate(I32, 0)),
+                              lift::select(I32, flag, lift::immediate(I32, 5), lift::input(I32, 1))}) {
+        auto image = op_image();
+        LiftedForm form;
+        check(construct(image, {I32, I32, Bool}, value, nullptr, form), "the select assembles");
+        const auto& block = image.functions[0].blocks[0];
+        const auto& graph = image.graphs[0];
+        const auto recognition = lift::recognize(image, 0, 0);
+        check(recognition.status == lift::Recognition::Status::Lifted,
+              std::string("the select is recognized: ") + recognition.reason);
+        const auto found = recognition.form.values.begin()->second;
+        check(found->kind == Expression::Kind::Select, "the recognized value is a select");
+        check(lift::prove_structure(image, block, graph, recognition.form), "the recognized select proves");
+        std::size_t edited = 0;
+        for (std::size_t n = 0; n < graph.nodes.size(); n += 3) {
+            if (graph.nodes[n].edges.empty()) continue;
+            auto corrupted = graph;
+            corrupted.nodes[n].edges.front().weight += 1;
+            check(!lift::prove_structure(image, block, corrupted, recognition.form), "an edited weight fails the proof");
+            if (edited < 4) {
+                auto edited_image = image;
+                edited_image.graphs[0] = corrupted;
+                check(!lift::lift_and_prove(edited_image, 0, 0).block, "an edited select is not accepted by search");
+            }
+            ++edited;
+        }
+        check(edited > 0, "the graph has edges to edit");
+    }
+}
+
 NEURA_TEST(proof, corpus_forms_reprove_and_edits_fail) {
     // Every block the recognizer lifts in a compiled program re-proves from
     // its form, and changing any one weight of its graph breaks the proof.

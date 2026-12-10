@@ -1,0 +1,10 @@
+// 'is' without a binding on an optional is false when the value is absent:
+// on an any? it is the test of an any on a present value, and on a C? the
+// class test of a present reference.
+let Shape = class (
+    export let sides: int = 0;
+);
+let Circle = class:Shape ();
+let counted = func(value: any?) -> bool => value is int;
+let other = func(value: any?) -> bool => value !is Shape;
+let round = func(shape: Shape?) -> bool => shape is Circle && shape !is Shape;

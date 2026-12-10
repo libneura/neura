@@ -1,0 +1,2 @@
+// An any? is never a value an any cannot hold.
+let read = func(value: any?) -> bool => value is (int, int);

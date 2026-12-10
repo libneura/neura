@@ -15,7 +15,12 @@ where it exists:
     to_string, as order.out recorded with vformat;
   * worker.nra and http-worker.nra interpolate in the worker of a parallel
     map, the second through the HTTP/1 head parser; pure.nra in a .Pure
-    function.
+    function;
+  * references.nra holds class and interface references, which are never
+    absent, optional references, scalars and strings, absent and present,
+    and an enum, in main, in a .Pure function and in a parallel worker; an
+    optional reference's object is turned into text after every hole is
+    evaluated, as a reference's is.
 
 Usage: interpolation-text.py <neura>
 """

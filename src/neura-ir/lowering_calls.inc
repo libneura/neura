@@ -392,9 +392,17 @@ void Lowering::record_defaults(SymbolId function, const Declaration& decl, Conte
     }
 }
 
+// A nil default (kind 5 of parameter.default) is no default: it was the
+// default of a class parameter while a class type held nil, and nothing
+// typed by a class, an interface or a type parameter is absent now. Source
+// writes `= nil` only on an optional parameter, where it is the None
+// variant (parameter.default.variant); a nil default that an artifact
+// records or a base passes on leaves the argument to the call, so
+// default_value never makes a nil.
 bool Lowering::has_default(SymbolId parameter) const {
     const auto& item = symbol(parameter);
-    return literal_parameter_default(program_, parameter) || has_attribute(item, AttributeId::ParameterDefaultVariant);
+    return (literal_parameter_default(program_, parameter) && !has_nil_parameter_default(program_, parameter)) ||
+           has_attribute(item, AttributeId::ParameterDefaultVariant);
 }
 
 IrNode Lowering::default_value(SymbolId parameter, const IrType& type, const Span& span) {
@@ -432,11 +440,9 @@ IrNode Lowering::default_value(SymbolId parameter, const IrType& type, const Spa
         result.text = literal.text;
         return result;
     }
-    default: {
-        auto result = node(IrOp::Nil, span, type);
-        result.text = default_argument_nil;
-        return result;
-    }
+    default:
+        // A nil default is no default (has_default).
+        throw Diagnostic(span, "parameter '" + item.name + "' has no default").with_code("E0899");
     }
 }
 
@@ -468,14 +474,31 @@ Diagnostic Lowering::ambiguous_overload(const Expr& expr, std::size_t first, Sym
     return error;
 }
 
+// A parameter that can take an inherited nil default: an optional one,
+// whose `nil` is its None, or, for an artifact's nil default, a class one.
+bool Lowering::inherits_nil_default(SymbolId parameter) const {
+    const auto& type = symbol(parameter).type;
+    return !has_default(parameter) && (optional_payload(type) || class_reference(type));
+}
+
+// An override or an implementation that omits a base parameter's literal
+// nil default takes it (CoreLanguage.md, Default values): the None variant of an
+// optional parameter of the same optional type, or a recorded nil default.
 void Lowering::inherit_nil_defaults(SymbolId method, SymbolId base) {
     if (symbol(base).kind != SymbolKind::Function) return;
     const auto& ours = symbol(method).parameters;
     const auto& theirs = symbol(base).parameters;
     if (ours.size() != theirs.size()) return;
     for (std::size_t i = 0; i < ours.size(); ++i) {
-        if (!has_default(ours[i]) && class_reference(symbol(ours[i]).type) &&
-            has_nil_parameter_default(program_, theirs[i])) {
+        if (!inherits_nil_default(ours[i])) continue;
+        const auto& type = symbol(ours[i]).type;
+        if (const auto* variant = find_attribute(symbol(theirs[i]), AttributeId::ParameterDefaultVariant)) {
+            const auto none = variant->value.symbol;
+            if (optional_payload(type) && none < program_.symbols.size() && symbol(none).name == "None" &&
+                symbol(none).owner == type.symbol && !find_attribute(symbol(ours[i]), AttributeId::ParameterDefault))
+                set_attribute(symbol(ours[i]), AttributeId::ParameterDefaultVariant, variant->value);
+        } else if (class_reference(type) && has_nil_parameter_default(program_, theirs[i]) &&
+                   !find_attribute(symbol(ours[i]), AttributeId::ParameterDefault)) {
             set_nil_parameter_default(symbol(ours[i]));
         }
     }
@@ -488,7 +511,7 @@ void Lowering::prepare_nil_defaults(SymbolId method) {
     if (decl.cast_target || decl.static_member || decl.name == "init" || decl.name == "deinit" ||
         (!class_or_interface(kind) && kind != SymbolKind::Module) ||
         std::ranges::none_of(symbol(method).parameters, [&](SymbolId parameter) {
-            return class_reference(symbol(parameter).type) && !has_default(parameter);
+            return inherits_nil_default(parameter);
         })) return;
 
     // Calls can resolve a method before its declaration's body is lowered.
@@ -508,7 +531,7 @@ void Lowering::prepare_nil_defaults(SymbolId method) {
 void Lowering::inherit_interface_nil_defaults(SymbolId method, const IrType& receiver) {
     if (receiver.kind != TypeKind::Object || static_member(method) ||
         std::ranges::none_of(symbol(method).parameters, [&](SymbolId parameter) {
-            return class_reference(symbol(parameter).type) && !has_default(parameter);
+            return inherits_nil_default(parameter);
         })) return;
     const auto name = symbol(method).name;
     for (const auto& view : nominal_views(program_, receiver)) {
@@ -1505,9 +1528,23 @@ IrNode Lowering::interpolation(const Expr& expr, Context& context) {
         }
         if (input.type.kind == TypeKind::Any)
             throw any_operation(hole.span, "formatting").note("an any is not formatted; match it first");
+        if (const auto* payload = optional_payload(input.type); payload && payload->kind == TypeKind::Any)
+            throw Diagnostic(hole.span, "operation is not defined for any").with_code("E0493")
+                .label("formatting is not defined for any?")
+                .note("an any? is not formatted; match it first")
+                .help("match the value first, with 'match.is'");
         types.push_back(input.type);
-        // An optional hole, a C? included, is formatted as the optional's
-        // text: nil when absent (Types.md, Optional types).
+        // A hole of a class or interface reference, `C` or `C?`, is turned
+        // into text after every hole is evaluated, as the formatter's Object
+        // argument is, and as `nil` when absent: direct_interpolation uses
+        // the static type's to_string, so it keeps the value, and packing
+        // widens it to the Object payload below.
+        const auto* optional = optional_payload(input.type);
+        const bool reference = class_reference(input.type) ||
+                               (optional && optional->kind == TypeKind::Object && !is_primitive_reference(*optional));
+        if (reference) unpacked.push_back(input);
+        // Any other optional hole is formatted as the optional's text: nil
+        // when absent (Types.md, Optional types).
         std::string variant = "Text";
         std::optional<FormatKind> kind = FormatKind::Text;
         const IrType* widened = nullptr;
@@ -1522,7 +1559,7 @@ IrNode Lowering::interpolation(const Expr& expr, Context& context) {
         } else if (input.type.kind == TypeKind::Bool) {
             variant = "Boolean";
             kind = FormatKind::Boolean;
-        } else if (class_reference(input.type)) {
+        } else if (reference) {
             variant = "Object";
             const auto payload = symbol(own_member(argument, "Object")).payload_types;
             if (!payload.empty() && optional_payload(payload.front()))
@@ -1536,7 +1573,7 @@ IrNode Lowering::interpolation(const Expr& expr, Context& context) {
             text.operands.push_back(std::move(input));
             input = std::move(text);
         }
-        unpacked.push_back(input);
+        if (unpacked.size() < types.size()) unpacked.push_back(input);
         if (widened && *widened != input.type) {
             auto converted = node(IrOp::Convert, hole.span, *widened);
             converted.operands.push_back(std::move(input));
@@ -1589,9 +1626,9 @@ IrNode Lowering::interpolation(const Expr& expr, Context& context) {
 // its pieces joined (docs/lang/CoreLanguage.md, Interpolated strings): every
 // hole is evaluated into a constant local, once and in written order, and
 // then each is turned into text in written order, a string as it is, a
-// class or interface reference as `nil` or by its own to_string, which
-// dispatches on the hole's static type, and any other value by its value
-// text. A value type's hole already holds its text, made when the hole is
+// class or interface reference by its own to_string, which dispatches on
+// the hole's static type, an optional one, `C?`, as `nil` when absent and
+// otherwise as C's, and any other value by its value text. A value type's hole already holds its text, made when the hole is
 // evaluated, as the formatter's argument held it. The result is what
 // Std.Io.Console.vformat writes for the same holes, without a call that can
 // reach every class's to_string, so an interpolation is as pure and as
@@ -1648,27 +1685,28 @@ std::optional<IrNode> Lowering::direct_interpolation(const Expr& expr, std::vect
         value.symbol = locals[index];
         return value;
     };
+    // The to_string of a reference of type `type`, dispatched on the object.
+    const auto to_string_of = [&](const IrType& type, IrNode reference, const Span& span) {
+        auto to_string = value_member(type, "to_string", true);
+        if (to_string == no_symbol) to_string = member(root_class(), "to_string", true);
+        auto call = node(IrOp::VirtualCall, span, string_type);
+        call.symbol = to_string;
+        call.operands.push_back(std::move(reference));
+        return call;
+    };
     const auto text_of = [&](std::size_t index) -> IrNode {
         const auto& span = expr.operands[index].span;
         const auto type = symbol(locals[index]).type;
         if (type == string_type) return load(index);
-        if (class_reference(type)) {
-            auto to_string = value_member(type, "to_string", true);
-            if (to_string == no_symbol) to_string = member(root_class(), "to_string", true);
-            auto call = node(IrOp::VirtualCall, span, string_type);
-            call.symbol = to_string;
-            call.operands.push_back(load(index));
+        // A class or interface reference is never absent.
+        if (class_reference(type)) return to_string_of(type, load(index), span);
+        if (const auto* payload = optional_payload(type);
+            payload && payload->kind == TypeKind::Object && !is_primitive_reference(*payload)) {
             auto absent = node(IrOp::String, span, string_type);
             absent.text = "nil";
-            auto select = node(IrOp::SelectValue, span, string_type);
-            auto absent_test = node(IrOp::Binary, span, bool_type);
-            absent_test.text = "==";
-            absent_test.operands.push_back(load(index));
-            absent_test.operands.push_back(node(IrOp::Nil, span, type));
-            select.operands.push_back(std::move(absent_test));
-            select.body.push_back(std::move(absent));
-            select.alternative.push_back(std::move(call));
-            return select;
+            const auto present = *payload;
+            return on_present(load(index), span, context, string_type, std::move(absent),
+                              [&](IrNode value) { return to_string_of(present, std::move(value), span); });
         }
         auto value_text = node(IrOp::ValueText, span, string_type);
         value_text.operands.push_back(load(index));

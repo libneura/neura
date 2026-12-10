@@ -2356,6 +2356,84 @@ export let Main = module : program.Entry (
     fs::remove_all(directory);
 }
 
+// A type parameter is never absent either, whatever its bound: an absent T
+// is T?'s None. An artifact whose generic function returns nil typed T, or
+// compares a T with such a nil, is refused before it is specialized, so no
+// instantiation puts nil into a slot of a class type; a bound by a class
+// or an interface does not make the nil a class reference.
+NEURA_TEST(nir, nil_of_a_type_parameter_is_refused) {
+    const auto directory = fs::temp_directory_path() / "neura-nir-type-parameter-nil";
+    fs::create_directories(directory);
+    const auto source = directory / "pick.nra";
+    std::ofstream(source) << R"(import Std.Io.Console as console;
+import Std.Program as program;
+
+let Shape = interface (
+    let size = func() -> int;
+);
+let Box = class implements Shape (
+    export let size = func() -> int => 7;
+);
+
+let by_class = func<T: Box>(x: T) -> T => x;
+let by_interface = func<T: Shape>(x: T) -> T => x;
+let unbounded = func<T>(x: T) -> T => x;
+let same = func<T: Box>(x: T, y: T) -> bool => x === y;
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let box = new Box();
+        console.print_line((by_class(box).size() + by_interface(box).size() + unbounded(1)).to_string());
+        console.print_line(same(box, box).to_string());
+        return program.ExitCode.Ok;
+    };
+);
+)";
+    const auto lowered = lower_files({source});
+    require_valid_lowered_ir(lowered, "before specialization");
+    // The function `function`'s last load of a parameter, replaced with nil
+    // of the parameter's type T.
+    const auto forge = [&](std::string_view function) {
+        auto program = read_nir(write_nir(lowered), "pick.nir");
+        IrNode* last = nullptr;
+        const std::function<void(IrNode&)> visit = [&](IrNode& node) {
+            if (node.op == IrOp::Load && node.type.kind == TypeKind::TypeParameter) last = &node;
+            for (auto& child : node.operands) visit(child);
+            for (auto& child : node.body) visit(child);
+            for (auto& child : node.alternative) visit(child);
+        };
+        for (auto& body : program.bodies)
+            if (body.owner < program.symbols.size() && program.symbols[body.owner].name == function)
+                for (auto& node : body.instructions) visit(node);
+        check(last != nullptr, std::string(function) + ": the forge found a load of a T");
+        if (!last) return;
+        IrNode nil;
+        nil.op = IrOp::Nil;
+        nil.type = last->type;
+        nil.span = last->span;
+        *last = std::move(nil);
+        const auto forged = read_nir(write_nir(program), "forged.nir");
+        const auto issues = verify_ir(forged);
+        check(std::ranges::any_of(issues, [](const VerificationIssue& issue) {
+                  return issue.message.find("nil must have a class or interface type, not T") != std::string::npos;
+              }),
+              std::string(function) + ": the verifier names the nil of T");
+        try {
+            require_valid_lowered_ir(forged, "before specialization");
+            fail(std::string(function) + ": nil of a type parameter was accepted");
+        } catch (const Diagnostic& error) {
+            check_equal(std::string(error.code()), std::string("E0899"), std::string(function) + ": " + error.what());
+        }
+    };
+    forge("by_class");
+    forge("by_interface");
+    forge("unbounded");
+    // The right operand of `x === y`: an identity comparison exempts a nil
+    // of a class type, never one of a type parameter.
+    forge("same");
+    fs::remove_all(directory);
+}
+
 // The unwrap of an optional names its failure in NeuraIR (NirFormat.md):
 // lowering writes `absent-optional`, and specialization, which makes `C?`
 // one word, rewrites the unwrap of such an optional to `absent-reference`,
@@ -3787,6 +3865,9 @@ import * from Std.Core.Optional;
 
 let work = func(x: int) -> int => x + 1;
 
+// A program enum with a variant named Some, as the library's Optional has.
+let Choice = enum<T> (Empty, Some(T));
+
 let Timed = class : stopwatches.Stopwatch (
     export let init = func(clock: clocks.Clock) {
         super.init(clock);
@@ -3797,7 +3878,7 @@ export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(random.seeded(1).next_uint64().to_string());
         last maybe = Optional<int32>.Some(3);
-        console.print_line((maybe as int32).to_string());
+        console.print_line((maybe ?? 0).to_string());
         console.print_line(string_maps.create<int32>().size().to_string());
         scope (group) {
             let task = spawn work(41);
@@ -4479,6 +4560,86 @@ NEURA_TEST(nir, program_bodies_reach_the_library_only_as_source_can) {
         parameter.span = span;
         program.symbols.push_back(std::move(parameter));
         refused(program, "type parameter bounded by the seal", "Random.Seal");
+    }
+
+    // 13. The unguarded projection of Some that the rule admits is the
+    // present value of the library's Optional of a class or interface: it
+    // gives nil, never another object. Of an optional of an internal enum it
+    // gives the enum's first variant, Seal.Token, which is the capability;
+    // and a program enum with a variant named Some is not the library's
+    // Optional, whatever its argument. Both projections are refused.
+    {
+        const auto optional_some = fixture.find("", [&](const IrNode& node) {
+            return node.op == IrOp::EnumConstruct && in_range(honest, node.symbol) &&
+                   honest.symbols[node.symbol].name == "Some";
+        });
+        SymbolId choice = no_symbol;
+        for (SymbolId id = 0; id < honest.symbols.size() && choice == no_symbol; ++id)
+            if (honest.symbols[id].kind == SymbolKind::Enum && honest.symbols[id].name == "Choice" &&
+                fixture.file_of(honest, id).empty())
+                choice = id;
+        const auto variant_of = [&](SymbolId owner, std::string_view name) {
+            for (SymbolId id = 0; id < honest.symbols.size(); ++id)
+                if (honest.symbols[id].kind == SymbolKind::Variant && honest.symbols[id].owner == owner &&
+                    honest.symbols[id].name == name)
+                    return id;
+            return no_symbol;
+        };
+        check(optional_some.has_value() && choice != no_symbol, "the program builds an Optional and declares Choice");
+        // `held` initialized with the payload-less variant `empty` of `type`,
+        // then an unguarded projection of `some` out of it, typed `payload`.
+        const auto unguarded = [&](std::string_view label, const IrType& type, SymbolId empty, SymbolId some,
+                                   const IrType& payload) {
+            auto program = honest;
+            IrSymbol held{};
+            held.kind = SymbolKind::Local;
+            held.name = "held";
+            held.owner = fixture.main;
+            held.span = span;
+            held.constant = true;
+            held.type = type;
+            program.symbols.push_back(std::move(held));
+            const auto held_id = static_cast<SymbolId>(program.symbols.size() - 1);
+            IrNode initialize = literal(IrOp::Initialize, IrType{TypeKind::Void, "void", no_symbol, {}}, "", span);
+            initialize.symbol = held_id;
+            IrNode value = literal(IrOp::EnumConstruct, type, "", span);
+            value.symbol = empty;
+            initialize.operands.push_back(std::move(value));
+            IrNode load = literal(IrOp::Load, type, "", span);
+            load.symbol = held_id;
+            IrNode project = literal(IrOp::EnumProject, payload, "0", span);
+            project.symbol = some;
+            project.operands.push_back(std::move(load));
+            for (auto& body : program.bodies)
+                if (body.owner == fixture.main) {
+                    body.instructions.insert(body.instructions.begin(), with_discard(std::move(project)));
+                    body.instructions.insert(body.instructions.begin(), std::move(initialize));
+                }
+            const auto name = std::string(label);
+            if (const auto structural = verify_ir(program); !structural.empty()) {
+                problems.push_back(name + ": not otherwise valid NeuraIR: " + structural.front().message);
+                return;
+            }
+            const auto issues = verify_library_visibility(program);
+            if (std::ranges::none_of(issues, [](const VerificationIssue& issue) {
+                    return issue.message.find("projection") != std::string::npos;
+                }))
+                problems.push_back(name + ": the projection is not refused");
+        };
+        if (optional_some && choice != no_symbol) {
+            const auto optional = optional_some->type.symbol;
+            auto sealed_optional = optional_some->type;
+            sealed_optional.arguments = {seal_type};
+            unguarded("unguarded Some of an optional seal", sealed_optional, variant_of(optional, "None"),
+                      optional_some->symbol, seal_type);
+            if (internal_class != no_symbol) {
+                const auto internal_type = honest.symbols[internal_class].type;
+                auto choice_type = honest.symbols[choice].type;
+                choice_type.arguments = {internal_type};
+                unguarded("unguarded Some of a program enum of an internal class", choice_type,
+                          variant_of(choice, "Empty"), variant_of(choice, "Some"), internal_type);
+            }
+        }
     }
     if (internal_class != no_symbol) {
         // The interfaces a declaration states: an internal type there is

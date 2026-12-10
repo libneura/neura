@@ -840,7 +840,8 @@ IrNode Lowering::nil_cast(const Expr& expr, const IrType& target) {
 // `e as T` and `e is T` where either type is optional (docs/lang/Types.md,
 // Casts and optionals). A layer is removed or added only as one row of the
 // table says, never two at once, and never collapsed. `e is T` is true
-// exactly when `e as T` would not trap, and a row that converts or lifts is
+// exactly when `e as T` would not trap (on an `any?`, where `as` is E0493,
+// as the test of an `any` on a present value), and a row that converts or lifts is
 // not a test.
 IrNode Lowering::optional_cast(const Expr& expr, IrNode source, const IrType& target, Context& context) {
     const bool test = expr.kind == ExprKind::TypeTest;
@@ -867,9 +868,15 @@ IrNode Lowering::optional_cast(const Expr& expr, IrNode source, const IrType& ta
             error.help("give a value for absence with '?\?', test it first, or expect 'any?'");
             throw error;
         }
+        // `v is T` on an `any?` is false when `v` is absent and the test of
+        // an `any` on its payload otherwise.
+        if (from->kind == TypeKind::Any && target.kind != TypeKind::Any && test)
+            return on_present(std::move(source), expr.span, context, bool_type, constant(false), [&](IrNode present) {
+                return any_type_test(std::move(present), target, expr.span, context);
+            });
         if (from->kind == TypeKind::Any && target.kind != TypeKind::Any)
             throw Diagnostic(expr.span, "operation is not defined for any").with_code("E0493")
-                .label(std::string("'") + (test ? "is" : "as") + "' is not defined for any?")
+                .label("'as' is not defined for any?")
                 .help("match the value instead: a 'match.is' arm 'name: " + describe(target) + "'");
         if (optional_payload(*from)) {
             auto error = refuse("a cast removes one optional layer");

@@ -220,21 +220,12 @@ const IrAttributeValue& nil_default_payload() {
 
 } // namespace
 
+// The root class's equals(other) had an implicit nil default while a class
+// type held nil. Its parameter has the type `class`, which is never absent
+// now, so it has none: a call passes the other object.
 const IrAttributeValue* literal_parameter_default(const IrProgram& program, SymbolId id) {
-    const auto& parameter = program.symbols[id];
-    if (const auto* recorded = find_attribute(parameter, AttributeId::ParameterDefault))
-        return &recorded->value;
-
-    // The built-in class signature is known to the compiler. Keeping its
-    // default implicit preserves the wire format for programs that do not
-    // declare a default or an override of equals.
-    if (parameter.kind != SymbolKind::Parameter || parameter.name != "other" ||
-        parameter.owner >= program.symbols.size()) return nullptr;
-    const auto& method = program.symbols[parameter.owner];
-    if (method.name != "equals" || method.owner >= program.symbols.size()) return nullptr;
-    const auto& owner = program.symbols[method.owner];
-    return owner.kind == SymbolKind::Class && owner.name == "$class" && owner.owner == no_symbol
-        ? &nil_default_payload() : nullptr;
+    const auto* recorded = find_attribute(program.symbols[id], AttributeId::ParameterDefault);
+    return recorded ? &recorded->value : nullptr;
 }
 
 bool has_nil_parameter_default(const IrProgram& program, SymbolId id) {

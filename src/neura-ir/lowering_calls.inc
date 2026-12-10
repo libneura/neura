@@ -392,9 +392,17 @@ void Lowering::record_defaults(SymbolId function, const Declaration& decl, Conte
     }
 }
 
+// A nil default (kind 5 of parameter.default) is no default: it was the
+// default of a class parameter while a class type held nil, and nothing
+// typed by a class, an interface or a type parameter is absent now. Source
+// writes `= nil` only on an optional parameter, where it is the None
+// variant (parameter.default.variant); a nil default that an artifact
+// records or a base passes on leaves the argument to the call, so
+// default_value never makes a nil.
 bool Lowering::has_default(SymbolId parameter) const {
     const auto& item = symbol(parameter);
-    return literal_parameter_default(program_, parameter) || has_attribute(item, AttributeId::ParameterDefaultVariant);
+    return (literal_parameter_default(program_, parameter) && !has_nil_parameter_default(program_, parameter)) ||
+           has_attribute(item, AttributeId::ParameterDefaultVariant);
 }
 
 IrNode Lowering::default_value(SymbolId parameter, const IrType& type, const Span& span) {
@@ -432,11 +440,9 @@ IrNode Lowering::default_value(SymbolId parameter, const IrType& type, const Spa
         result.text = literal.text;
         return result;
     }
-    default: {
-        auto result = node(IrOp::Nil, span, type);
-        result.text = default_argument_nil;
-        return result;
-    }
+    default:
+        // A nil default is no default (has_default).
+        throw Diagnostic(span, "parameter '" + item.name + "' has no default").with_code("E0899");
     }
 }
 
@@ -468,14 +474,31 @@ Diagnostic Lowering::ambiguous_overload(const Expr& expr, std::size_t first, Sym
     return error;
 }
 
+// A parameter that can take an inherited nil default: an optional one,
+// whose `nil` is its None, or, for an artifact's nil default, a class one.
+bool Lowering::inherits_nil_default(SymbolId parameter) const {
+    const auto& type = symbol(parameter).type;
+    return !has_default(parameter) && (optional_payload(type) || class_reference(type));
+}
+
+// An override or an implementation that omits a base parameter's literal
+// nil default takes it (CoreLanguage.md, Default values): the None variant of an
+// optional parameter of the same optional type, or a recorded nil default.
 void Lowering::inherit_nil_defaults(SymbolId method, SymbolId base) {
     if (symbol(base).kind != SymbolKind::Function) return;
     const auto& ours = symbol(method).parameters;
     const auto& theirs = symbol(base).parameters;
     if (ours.size() != theirs.size()) return;
     for (std::size_t i = 0; i < ours.size(); ++i) {
-        if (!has_default(ours[i]) && class_reference(symbol(ours[i]).type) &&
-            has_nil_parameter_default(program_, theirs[i])) {
+        if (!inherits_nil_default(ours[i])) continue;
+        const auto& type = symbol(ours[i]).type;
+        if (const auto* variant = find_attribute(symbol(theirs[i]), AttributeId::ParameterDefaultVariant)) {
+            const auto none = variant->value.symbol;
+            if (optional_payload(type) && none < program_.symbols.size() && symbol(none).name == "None" &&
+                symbol(none).owner == type.symbol && !find_attribute(symbol(ours[i]), AttributeId::ParameterDefault))
+                set_attribute(symbol(ours[i]), AttributeId::ParameterDefaultVariant, variant->value);
+        } else if (class_reference(type) && has_nil_parameter_default(program_, theirs[i]) &&
+                   !find_attribute(symbol(ours[i]), AttributeId::ParameterDefault)) {
             set_nil_parameter_default(symbol(ours[i]));
         }
     }
@@ -488,7 +511,7 @@ void Lowering::prepare_nil_defaults(SymbolId method) {
     if (decl.cast_target || decl.static_member || decl.name == "init" || decl.name == "deinit" ||
         (!class_or_interface(kind) && kind != SymbolKind::Module) ||
         std::ranges::none_of(symbol(method).parameters, [&](SymbolId parameter) {
-            return class_reference(symbol(parameter).type) && !has_default(parameter);
+            return inherits_nil_default(parameter);
         })) return;
 
     // Calls can resolve a method before its declaration's body is lowered.
@@ -508,7 +531,7 @@ void Lowering::prepare_nil_defaults(SymbolId method) {
 void Lowering::inherit_interface_nil_defaults(SymbolId method, const IrType& receiver) {
     if (receiver.kind != TypeKind::Object || static_member(method) ||
         std::ranges::none_of(symbol(method).parameters, [&](SymbolId parameter) {
-            return class_reference(symbol(parameter).type) && !has_default(parameter);
+            return inherits_nil_default(parameter);
         })) return;
     const auto name = symbol(method).name;
     for (const auto& view : nominal_views(program_, receiver)) {

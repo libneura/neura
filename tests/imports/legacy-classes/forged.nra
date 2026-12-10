@@ -106,7 +106,7 @@ const started = func(give: bool) -> void {
 };
 
 const matched = func(give: bool) -> void {
-    let text = match.is (probe(give)) {
+    let text = match (probe(give)) {
         found: Probe => "probe " + found.name,
         _ => "other",
     };

@@ -145,9 +145,11 @@ with tempfile.TemporaryDirectory(prefix="neura-optn-") as scratch:
     assert (0, True) in captures and (1, False) in captures, captures
     # The frame line marks a parameter's slot from its record and every
     # other reference slot as unknown (Main.main's below). measure's frame is
-    # its two parameters: its presence test compares the reference with nil.
+    # its two parameters and the local that holds spare's present reference
+    # for the narrowed read (optional_layout.cpp, `$present`): a local, so
+    # it has no record.
     frame = text.splitlines()[text.splitlines().index(measure_line(text)) + 1]
-    assert re.search(r"frame: s0:L\d+\(box\) s1:L\d+\?\(spare\)$", frame), frame
+    assert re.search(r"frame: s0:L\d+\(box\) s1:L\d+\?\(spare\) s2:L\d+ /\* nullability unknown \*/$", frame), frame
     main = next(line for line in text.splitlines() if line.startswith("function ") and line.endswith("provenance: Main.main"))
     frame = text.splitlines()[text.splitlines().index(main) + 1]
     assert re.search(r" s\d+:L\d+\(holder\) /\* nullability unknown \*/", frame), frame

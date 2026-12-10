@@ -144,6 +144,18 @@ namespace {
 // The number of bits of an integer type whose every value a match can
 // list, 8, or 0: the 65,536 arms of a 16-bit type would lower past the
 // nesting limit (E0810).
+// The steps that coverage takes on one match at most (E0810), about a
+// second's work: each call of `useful` counts one, and one more for each
+// pattern of the matrix it is given. A match of 6,144 literal arms, the
+// most that lowering nests, takes about 19 million.
+constexpr std::size_t coverage_step_limit = 60'000'000;
+
+std::string grouped(std::size_t value) {
+    auto text = std::to_string(value);
+    for (auto at = text.size(); at > 3; at -= 3) text.insert(at - 3, ",");
+    return text;
+}
+
 unsigned listable_bits(const IrType& type) {
     if (type.kind != TypeKind::Integer) return 0;
     return type.name == "int8" || type.name == "uint8" ? 8 : 0;
@@ -223,14 +235,59 @@ std::string Lowering::unlisted_literal(const IrType& type, const std::set<std::s
     return {};
 }
 
+// Whether every value that `specific` matches, `general` matches too, as
+// far as the patterns show it without the column's type.
+bool Lowering::subsumes(const CoverPattern& general, const CoverPattern& specific) const {
+    using Kind = CoverPattern::Kind;
+    if (general.kind == Kind::Wildcard) return true;
+    if (specific.kind == Kind::Or)
+        return std::ranges::all_of(specific.arguments, [&](const CoverPattern& item) { return subsumes(general, item); });
+    if (general.kind == Kind::Or)
+        return std::ranges::any_of(general.arguments, [&](const CoverPattern& item) { return subsumes(item, specific); });
+    if (general.kind != specific.kind) return false;
+    switch (general.kind) {
+    case Kind::Constructor: {
+        if (general.constructor != specific.constructor) return false;
+        const auto count = std::max(general.arguments.size(), specific.arguments.size());
+        for (std::size_t i = 0; i < count; ++i) {
+            const CoverPattern any{};
+            const auto& left = i < general.arguments.size() ? general.arguments[i] : any;
+            const auto& right = i < specific.arguments.size() ? specific.arguments[i] : any;
+            if (!subsumes(left, right)) return false;
+        }
+        return true;
+    }
+    case Kind::Literal: return general.literal == specific.literal;
+    case Kind::Type: return type_covers(general.type, specific.type);
+    default: return false;
+    }
+}
+
 // Whether `row` is useful after the rows of `matrix`, all of the column
 // types `types`: some value matches `row` and no row of the matrix. The
 // witness is such a value, as a pattern, when the result is true.
 bool Lowering::useful(const std::vector<std::vector<CoverPattern>>& matrix, const std::vector<CoverPattern>& row,
                       const std::vector<IrType>& types, std::vector<CoverPattern>& witness) {
+    // Coverage can take time exponential in the columns of a match (deciding
+    // it is NP-hard), so the engine counts its steps and stops at a limit
+    // that is the same on every machine.
+    coverage_steps_ += 1 + matrix.size() * std::max<std::size_t>(row.size(), 1);
+    if (coverage_steps_ > coverage_step_limit && coverage_match_)
+        throw Diagnostic(coverage_match_->span, "checking the coverage of this match takes more than " +
+                                                    grouped(coverage_step_limit) + " steps")
+            .with_code("E0810").label("the arms of this match are too many and too entangled to check")
+            .help("split it into nested matches on fewer values at a time");
     if (row.empty()) {
         witness.clear();
         return matrix.empty();
+    }
+    // A row of the matrix that matches every value the row matches leaves
+    // it useless: no search needed. This keeps repeated and covered rows,
+    // and a final `_`, linear in the columns.
+    for (const auto& line : matrix) {
+        bool all = line.size() == row.size();
+        for (std::size_t i = 0; all && i < row.size(); ++i) all = subsumes(line[i], row[i]);
+        if (all) return false;
     }
     // Alternatives in the row: useful when one of them is.
     if (row.front().kind == CoverPattern::Kind::Or) {
@@ -492,6 +549,91 @@ std::optional<IrType> Lowering::named_type(const std::string& name, const Span& 
     } catch (const Diagnostic&) {
         return std::nullopt;
     }
+}
+
+// What a pattern says about an optional subject, on the pattern as lowering
+// resolves it (Types.md, Narrowing and Match): whether it matches the absent
+// value, and whether every value it matches is present. The narrowing
+// analysis asks it before the body is lowered, and lowering checks each arm
+// of a match on an optional against it (check_arm_presence), so the two can
+// never decide differently. A name is resolved, never compared by its
+// spelling: a variant is library Optional's `None` only when it resolves to
+// it, whatever enum or alias names it, and a type can be absent when it
+// resolves to an optional, also through an alias. A pattern that does not
+// resolve says nothing; lowering reports it.
+ArmPresence Lowering::arm_presence(const PatternSyntax& pattern, Context& context) {
+    using Kind = PatternSyntax::Kind;
+    SpeculativeDiagnostics speculative;
+    const auto typed = [&](const IrType& type) {
+        const bool absent = optional_payload(type) != nullptr;
+        return ArmPresence{absent, !absent};
+    };
+    try {
+        switch (pattern.kind) {
+        case Kind::Nil:
+        case Kind::Wildcard:
+            return {true, false};
+        case Kind::Binding:
+            if (!pattern.type) return {true, false};
+            return typed(type(*pattern.type, context));
+        case Kind::Type:
+            return typed(type(*pattern.type, context));
+        case Kind::Literal:
+        case Kind::Tuple:
+            return {false, true};
+        case Kind::Variant:
+            break;
+        }
+        SymbolId variant = no_symbol;
+        try {
+            variant = qualified(pattern.name, pattern.span, context);
+        } catch (const Diagnostic&) {
+            variant = no_symbol;
+        }
+        if (variant != no_symbol && symbol(variant).kind == SymbolKind::Variant) {
+            const auto owner = symbol(variant).owner;
+            const bool optional = library_enum_type(symbol(owner).type, "std/core/optional.nra", "Optional");
+            if (optional && variant == library_variant(owner, "None", pattern.span))
+                return {!pattern.payload, false};
+            // Optional's `Some`, or a variant of another enum, which on an
+            // optional subject tests the present value.
+            return {false, true};
+        }
+        if (const auto named = named_type(pattern.name, pattern.span, context)) {
+            if (pattern.payload) return {false, true};
+            return typed(*named);
+        }
+    } catch (const Diagnostic&) {
+    }
+    return {};
+}
+
+PresenceResolver Lowering::presence_resolver(Context& context) {
+    return {[this, &context](const PatternSyntax& pattern) { return arm_presence(pattern, context); },
+            [this, &context](const TypeSyntax& syntax) {
+                SpeculativeDiagnostics speculative;
+                try {
+                    return optional_payload(type(syntax, context)) != nullptr;
+                } catch (const Diagnostic&) {
+                    // An unresolved type is reported where it is lowered;
+                    // until then it narrows nothing.
+                    return true;
+                }
+            }};
+}
+
+// The arm's facts that the narrowing analysis used, checked against what
+// its lowered pattern covers on an optional subject: an arm the analysis
+// read as matching the absent value covers it, and one it read as proving
+// presence covers only present values. A difference is a defect in
+// arm_presence, never a program's.
+void Lowering::check_arm_presence(const PatternSyntax& pattern, const IrType& subject, bool covers_absent,
+                                  bool only_present, Context& context) {
+    if (!optional_payload(subject)) return;
+    const auto facts = arm_presence(pattern, context);
+    if ((facts.matches_absent && !covers_absent) || (facts.proves_present && !only_present))
+        throw std::logic_error("the narrowing facts of a match arm disagree with its pattern at " + pattern.span.file +
+                               ":" + std::to_string(pattern.span.line));
 }
 
 // A local bound by a pattern, constant and assigned once, declared ahead of
@@ -771,7 +913,11 @@ Lowering::CoverPattern Lowering::literal_pattern(const PatternSyntax& pattern, c
 }
 
 // The canonical text of a lowered literal, by which coverage compares two
-// literal patterns: equal values have one text whatever their spelling.
+// literal patterns: equal values have one text whatever their spelling. It
+// is built from the literal's value, never from its source text: an
+// integer's value, a string's decoded bytes (escapes decoded, no Unicode
+// normalisation: two strings are one key when their UTF-8 bytes are equal,
+// as `==` compares them), a Boolean's value.
 std::optional<std::string> Lowering::literal_key(const IrNode& literal) const {
     switch (literal.op) {
     case IrOp::Boolean:
@@ -792,17 +938,19 @@ std::optional<std::string> Lowering::literal_key(const IrNode& literal) const {
         }
         return text + "\"";
     }
-    case IrOp::Integer: {
-        auto text = literal.text;
-        if (text == "-0") text = "0";
-        return text;
+    // An integer's key is its value, in decimal without leading zeros:
+    // `10`, `010`, `1'0` and `10s8` are one key, and `-0` is `0`.
+    case IrOp::Integer:
+    case IrOp::Unary: {
+        const bool negated = literal.op == IrOp::Unary;
+        if (negated && (literal.text != "-" || literal.operands.size() != 1 ||
+                        literal.operands.front().op != IrOp::Integer))
+            return std::nullopt;
+        const auto parsed = parse_integer_literal(negated ? literal.operands.front().text : literal.text);
+        if (!parsed) return std::nullopt;
+        const bool negative = parsed->negative != negated && parsed->magnitude != 0;
+        return (negative ? "-" : "") + std::to_string(parsed->magnitude);
     }
-    case IrOp::Unary:
-        if (literal.text == "-" && literal.operands.size() == 1 && literal.operands.front().op == IrOp::Integer) {
-            const auto& digits = literal.operands.front().text;
-            return digits == "0" ? std::string("0") : "-" + digits;
-        }
-        return std::nullopt;
     default:
         return std::nullopt;
     }
@@ -937,7 +1085,7 @@ Lowering::CoverPattern Lowering::is_pattern(const PatternSyntax& pattern, const 
         // Types.md, Casts and optionals); the later steps run only once it
         // is present.
         if (const auto tested = type(*pattern.type, context); optional_payload(tested)) {
-            if (payload->kind == TypeKind::Any)
+            if (payload->kind == TypeKind::Any && tested != subject)
                 throw Diagnostic(pattern.type->span, "an optional type pattern on a value of type any?")
                     .with_code("E0490").label("the subject has type any?")
                     .help("match absence with a 'nil' arm and the type with a pattern of " +
@@ -1041,6 +1189,15 @@ Lowering::CoverPattern Lowering::optional_pattern(const PatternSyntax& pattern, 
                                                   const IrType& tested, std::vector<PatternStep>& steps,
                                                   std::vector<IrNode>& declarations, Context& context, SymbolId owner) {
     const auto& subject = value.type;
+    // The subject's own optional type matches every value, absent or not,
+    // whatever its payload (`V?`, `any?`, `T??`): it tests nothing.
+    if (tested == subject) {
+        if (pattern.kind == PatternSyntax::Kind::Binding) {
+            const auto local = pattern_binding(pattern, tested, declarations, context, owner);
+            steps.push_back({std::nullopt, store_local(local, tested, value, pattern.span)});
+        }
+        return {};
+    }
     const auto& payload = *optional_payload(subject);
     const auto& wanted = *optional_payload(tested);
     if (!class_reference(wanted) || optional_payload(wanted) ||
@@ -1262,6 +1419,18 @@ IrNode Lowering::general_match(const Statement& stmt, Context& context, bool pro
 
     // Phase one, with coverage: an arm that the earlier unguarded arms
     // cover is unreachable, and the unguarded arms must cover every value.
+    // A match in a guard is checked with its own count of steps.
+    struct CoverageScope {
+        Lowering& lowering;
+        std::size_t steps;
+        const Statement* match;
+        ~CoverageScope() {
+            lowering.coverage_steps_ = steps;
+            lowering.coverage_match_ = match;
+        }
+    } coverage_scope{*this, coverage_steps_, coverage_match_};
+    coverage_steps_ = 0;
+    coverage_match_ = &stmt;
     std::vector<IrNode> declarations;
     std::vector<IrNode> tests;
     std::vector<Names> arm_scopes;
@@ -1276,6 +1445,18 @@ IrNode Lowering::general_match(const Statement& stmt, Context& context, bool pro
         const auto subject_value = load_local(temporary, subject_type, arm.pattern->span);
         std::optional<std::size_t> by;
         const auto cover = lower_pattern(*arm.pattern, subject_value, steps, declarations, context, owner);
+        if (optional_payload(subject_type)) {
+            const auto none = library_variant(subject_type.symbol, "None", arm.pattern->span);
+            const auto some = library_variant(subject_type.symbol, "Some", arm.pattern->span);
+            using CoverKind = CoverPattern::Kind;
+            const auto is_none = [&](const CoverPattern& item) {
+                return item.kind == CoverKind::Constructor && item.constructor == none;
+            };
+            check_arm_presence(*arm.pattern, subject_type,
+                               cover.kind == CoverKind::Wildcard || is_none(cover) ||
+                                   (cover.kind == CoverKind::Or && std::ranges::any_of(cover.arguments, is_none)),
+                               cover.kind == CoverKind::Constructor && cover.constructor == some, context);
+        }
         std::vector<CoverPattern> witness;
         const bool reachable = useful(covered, {cover}, column, witness);
         for (std::size_t i = 0; !reachable && i < covered.size() && !by; ++i)
@@ -1349,7 +1530,7 @@ IrNode Lowering::general_match(const Statement& stmt, Context& context, bool pro
                                        arm_index(stmt.arms.size(), stmt.span), stmt.span));
         auto trap = node(IrOp::TrapMessage, stmt.span);
         auto message = node(IrOp::String, stmt.span, string_type);
-        message.text = "no match arm matches the value";
+        message.text = std::string(unmatched_trap_reason);
         trap.operands.push_back(std::move(message));
         none.body.push_back(std::move(trap));
         result.body.push_back(std::move(none));

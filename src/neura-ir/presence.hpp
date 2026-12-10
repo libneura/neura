@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <map>
 #include <set>
 #include <span>
@@ -8,7 +9,26 @@ namespace neura {
 
 struct Expr;
 struct Parameter;
+struct PatternSyntax;
 struct Statement;
+struct TypeSyntax;
+
+// What a pattern says about an optional subject, decided by lowering on the
+// resolved pattern: whether it matches the absent value, and whether every
+// value it matches is present. Lowering, the coverage of a match and this
+// analysis use the one decision (Lowering::arm_presence), never a spelling.
+struct ArmPresence {
+    bool matches_absent = false;
+    bool proves_present = false;
+};
+
+// How the analysis asks lowering about the names it cannot resolve: the
+// facts of a match arm's pattern, and whether a type in `x is T` can be the
+// absent value (an optional type, through any alias).
+struct PresenceResolver {
+    std::function<ArmPresence(const PatternSyntax&)> arm;
+    std::function<bool(const TypeSyntax&)> can_be_absent;
+};
 
 // The reads that a test proves present (docs/lang/Types.md, Optional types,
 // Narrowing). It runs on one function body before lowering, over the
@@ -16,7 +36,7 @@ struct Statement;
 // every way to it passed a test that proves the place present and no
 // assignment to the place, or to a place it is reached through, since:
 // `x != nil`, `x !== nil`, `x === nil` negated, `x` as a condition,
-// `x is T`, through `!`, `&&`, `||`, the arms of an `if` and of an `if`
+// `x is T` where T cannot be absent, through `!`, `&&`, `||`, the arms of an `if` and of an `if`
 // expression, and the code after an `if` whose other branch cannot
 // complete. The analysis does not know types; lowering gives such a read
 // the payload type when the place is optional.
@@ -40,8 +60,10 @@ struct PresentReads {
     std::map<const Expr*, bool> paths;
 };
 
-PresentReads proved_present_reads(std::span<const Parameter> parameters, std::span<const Statement> body);
+PresentReads proved_present_reads(std::span<const Parameter> parameters, std::span<const Statement> body,
+                                  const PresenceResolver& resolver);
 // The same for one expression, with the parameters in scope (a law's claim).
-PresentReads proved_present_reads(std::span<const Parameter> parameters, const Expr& expr);
+PresentReads proved_present_reads(std::span<const Parameter> parameters, const Expr& expr,
+                                  const PresenceResolver& resolver);
 
 } // namespace neura

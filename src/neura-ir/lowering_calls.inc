@@ -994,7 +994,7 @@ IrNode Lowering::untyped_lambda(const Declaration& declaration, Context& context
     const auto method = closure_method(environment.layout, callable_type(provisional, span), span, names);
     if (declaration.result_written) result_spans_.emplace(method, declaration.type->span);
     Context inner{method, method, context.receiver, 0, {entries_[method].names}, &environment};
-    check_definite_assignment(declaration, no_symbol);
+    check_definite_assignment(declaration, no_symbol, inner);
     std::vector<IrNode> instructions;
     const auto& only = declaration.body.front();
     if (!result) {

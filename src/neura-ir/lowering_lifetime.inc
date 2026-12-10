@@ -320,7 +320,7 @@ IrNode Lowering::generator_lambda(const Declaration& declaration, Context& conte
     ClosureEnvironment environment{closure_layout(span, context), context, {}, {}};
     const auto method = closure_method(environment.layout, callable, span, names);
     Context inner{method, method, context.receiver, 0, {entries_[method].names}, &environment};
-    check_definite_assignment(declaration, no_symbol);
+    check_definite_assignment(declaration, no_symbol, inner);
     auto instructions = generator_factory(declaration, inner, method);
     program_.bodies.push_back({method, std::move(instructions)});
     return closure_value(callable, environment, span);

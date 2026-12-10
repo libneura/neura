@@ -68,12 +68,10 @@ bool nil_comparison(const Expr& expr) {
            (is_nil(expr.operands[0]) || is_nil(expr.operands[1]));
 }
 
-bool optional_type(const TypeSyntax& type) {
-    return std::ranges::find(type.suffixes, TypeSuffix::Optional) != type.suffixes.end();
-}
-
 class Analysis {
 public:
+    explicit Analysis(const PresenceResolver& resolver) : resolver_(resolver) {}
+
     PresentReads run(std::span<const Parameter> parameters, std::span<const Statement> body) {
         for (const auto& stmt : body) borrowed_in(stmt);
         scopes_.emplace_back();
@@ -97,6 +95,8 @@ public:
     }
 
 private:
+    const PresenceResolver& resolver_;
+    std::map<const PatternSyntax*, ArmPresence> arm_facts_;
     std::vector<std::map<std::string, std::optional<std::size_t>, std::less<>>> scopes_;
     std::vector<std::string> names_;
     // Names passed anywhere in the body as a `&` argument.
@@ -362,8 +362,9 @@ private:
                 const auto index = place(operand, true);
                 if (!index) read(operand, in);
                 else read_receiver(operand, in);
-                // `x is T` with a non-optional T is false for an absent x.
-                if (expr.type && !optional_type(*expr.type)) return {with(in, index), in};
+                // `x is T` with a T that cannot be absent is false for an
+                // absent x; lowering resolves T, aliases included.
+                if (expr.type && !resolver_.can_be_absent(*expr.type)) return {with(in, index), in};
                 return {in, in};
             }
             break;
@@ -433,36 +434,27 @@ private:
         for (const auto& binding : arm.bindings) hide(binding.text);
     }
 
-    // Whether an arm matches every absent value of the subject: `nil` or
-    // `Optional.None` as the whole pattern, without a guard. The arms after
-    // it run only for a present subject. Another enum's `None`, such as
-    // `Choice.None` on a `Choice?`, matches a present value.
-    static bool absent_arm(const MatchArm& arm) {
-        if (!arm.pattern || arm.guard) return false;
-        using Kind = PatternSyntax::Kind;
-        const auto& pattern = *arm.pattern;
-        return pattern.kind == Kind::Nil ||
-               (pattern.kind == Kind::Variant && !pattern.payload && pattern.name == "Optional.None");
+    // The facts of an arm's pattern, as lowering resolves it, asked once.
+    const ArmPresence& facts_of(const PatternSyntax& pattern) {
+        const auto found = arm_facts_.find(&pattern);
+        if (found != arm_facts_.end()) return found->second;
+        return arm_facts_.emplace(&pattern, resolver_.arm(pattern)).first->second;
+    }
+
+    // Whether an arm matches every absent value of the subject: its pattern
+    // matches the absent value and it has no guard. The arms after it run
+    // only for a present subject.
+    bool absent_arm(const MatchArm& arm) {
+        return arm.pattern && !arm.guard && facts_of(*arm.pattern).matches_absent;
     }
 
     // The facts in an arm whose pattern proves an optional subject present
-    // (Types.md, Narrowing): a type pattern whose type is not optional, a
-    // literal, tuple or record pattern, and a name other than `None` (a
-    // type, a variant of the payload's enum, or `Optional.Some(...)`), and
-    // any arm after an unguarded `nil` arm. Its guard and result read the
-    // subject's place as present.
+    // (Types.md, Narrowing), and in any arm after an unguarded arm that
+    // matches the absent value. Its guard and result read the subject's
+    // place as present.
     Present arm_facts(const Expr& subject, const MatchArm& arm, const Present& in, bool absent_matched) {
         if (!arm.pattern) return in;
-        using Kind = PatternSyntax::Kind;
-        const auto& pattern = *arm.pattern;
-        bool proves = absent_matched;
-        if ((pattern.kind == Kind::Type || pattern.kind == Kind::Binding) && pattern.type)
-            proves = proves || !optional_type(*pattern.type);
-        else if (pattern.kind == Kind::Literal || pattern.kind == Kind::Tuple)
-            proves = true;
-        else if (pattern.kind == Kind::Variant)
-            proves = proves || (pattern.name != "None" && !pattern.name.ends_with(".None"));
-        if (!proves) return in;
+        if (!absent_matched && !facts_of(*arm.pattern).proves_present) return in;
         return with(in, place(subject, true));
     }
 
@@ -696,12 +688,14 @@ private:
 
 } // namespace
 
-PresentReads proved_present_reads(std::span<const Parameter> parameters, std::span<const Statement> body) {
-    return Analysis().run(parameters, body);
+PresentReads proved_present_reads(std::span<const Parameter> parameters, std::span<const Statement> body,
+                                  const PresenceResolver& resolver) {
+    return Analysis(resolver).run(parameters, body);
 }
 
-PresentReads proved_present_reads(std::span<const Parameter> parameters, const Expr& expr) {
-    return Analysis().run(parameters, expr);
+PresentReads proved_present_reads(std::span<const Parameter> parameters, const Expr& expr,
+                                  const PresenceResolver& resolver) {
+    return Analysis(resolver).run(parameters, expr);
 }
 
 } // namespace neura

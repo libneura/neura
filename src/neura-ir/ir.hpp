@@ -260,6 +260,11 @@ enum class IrOp {
 // function; a bare bound value records the receiver form for diagnostics.
 inline constexpr std::string_view bound_closure = "$bound";
 inline constexpr std::string_view owned_lambda = "$new_func";
+// The reason of the trap that ends a match with no arm for the value
+// (Types.md, Match). Every value of the subject's type matches an arm, so
+// only a forged artifact reaches it; a law reads the trap's branch as never
+// taken (law_core.cpp).
+inline constexpr std::string_view unmatched_trap_reason = "no match arm matches the value";
 // A bare generator expression (docs/design/Lifetime030.md): a capturing one
 // that escapes needs `new iterator` (E0479). `new iterator` is owned_lambda.
 inline constexpr std::string_view generator_closure = "$iterator";

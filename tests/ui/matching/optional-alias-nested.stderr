@@ -1,0 +1,10 @@
+error[E0592]: a member read or call through an optional
+  --> $DIR/optional-alias-nested.nra:11:67
+   |
+11 | const nested = func(x: Box??) -> int => match (x) { MaybeMaybe => x.v, };
+   |                                                                   ^^^
+   |                                                                   - this has type Box??, which may be absent
+   |
+   = help: or test it first: inside 'if (x != nil) { ... }' it is a Box?
+
+For more information about this error, try `neura explain E0592`.

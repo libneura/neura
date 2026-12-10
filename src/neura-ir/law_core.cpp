@@ -973,6 +973,13 @@ struct LawCheckSession::Checker {
                 return statements(node.body, 0, node.body.size(), std::move(state), mode, remaining);
             case IrOp::Branch: {
                 if (node.operands.size() != 1) ill_typed(node.span, "malformed branch in law call");
+                // The trap that ends a match with no arm for the value: every
+                // value of the subject's type has an arm, so the branch is
+                // never taken for the values a law ranges over.
+                if (node.body.size() == 1 && node.body.front().op == IrOp::TrapMessage && node.alternative.empty() &&
+                    node.body.front().operands.size() == 1 && node.body.front().operands.front().op == IrOp::String &&
+                    node.body.front().operands.front().text == unmatched_trap_reason)
+                    return statements(node.alternative, 0, 0, std::move(state), mode, remaining);
                 const auto condition = pure_value(node.operands.front(), state, mode);
                 const auto run = [&](bool yes) {
                     auto local = state;

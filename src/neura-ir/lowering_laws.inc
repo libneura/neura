@@ -97,7 +97,7 @@ LawTerm Lowering::law_term(const Expr& syntax, LawEnvironment& env, const IrType
     try {
         // A test in the term narrows a `for?` binder, a C?, as in code
         // (Types.md, Narrowing).
-        if (!env.binders.empty()) merge_present_reads(proved_present_reads(env.binders, syntax));
+        if (!env.binders.empty()) merge_present_reads(proved_present_reads(env.binders, syntax, presence_resolver(env.context)));
         // A `for?` binder where its class is expected stands for itself: the
         // proof checker requires it to be non-nil there (Laws.md).
         if (expected && !nullable_class && syntax.kind == ExprKind::Name) {

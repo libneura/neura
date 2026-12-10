@@ -49,6 +49,21 @@ ROWS = [
     ('int', '0 => 1, -0 => 2, _ => 3,', ('E0491', 2)),
     ('int64', '16 => 1, 16s64 => 2, _ => 3,', ('E0491', 2)),
     ('uint8', ''.join(f'{i} => 1, ' for i in range(255)), ('E0410', "'255' is not covered")),
+    # The key is the value, never the spelling: leading zeros and a suffix
+    # repeat a value, and a respelled value still covers it.
+    ('int8', '10 => 1, 010 => 2, _ => 3,', ('E0491', 2)),
+    ('int8', '10 => 1, 10s8 => 2, _ => 3,', ('E0491', 2)),
+    ('int8', '-5 => 1, -0005 => 2, _ => 3,', ('E0491', 2)),
+    ('int8', '0 => 1, 00 => 2, -0 => 3, _ => 4,', ('E0491', 2)),
+    ('uint8', ''.join(f'{"0010" if i == 10 else i} => 1, ' for i in range(256)), OK),
+    ('uint8', ''.join(f'{i} => 1, ' for i in range(256) if i != 11) + '010 => 2,', ('E0491', 256)),
+    # A string's key is its decoded bytes: an escape is its character, and
+    # no Unicode normalisation applies (a composed and a decomposed letter
+    # are two values, as `==` compares them).
+    ('string', '"A" => 1, "\\x41" => 2, _ => 3,', ('E0491', 2)),
+    ('string', '"A" => 1, "\\u{41}" => 2, _ => 3,', ('E0491', 2)),
+    ('string', '"\\n" => 1, "\\x0A" => 2, _ => 3,', ('E0491', 2)),
+    ('string', '"\u00e9" => 1, "e\\u{301}" => 2, _ => 3,', OK),
     # A literal takes the type of the value it matches.
     ('uint8', '300 => 1, _ => 2,', ('E0424', 'outside the range of uint8')),
     ('uint8', '-1 => 1, _ => 2,', ('E0424', 'outside the range of uint8')),

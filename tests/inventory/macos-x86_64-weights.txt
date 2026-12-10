@@ -296,6 +296,9 @@ hook-operations 4
 hook-forms 5
 released-hooks030 3
 matching-nir 3
+matching-coverage 3  # estimated: about fifty small checks
+matching-forged 10  # estimated: four builds and two dozen runs of two programs
+matching-hostile 150  # estimated: about five hundred small checks, three large ones and one stopped at 20 s
 stdlib-lists 3
 ui-modules 3
 source-tag-style 3

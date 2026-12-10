@@ -1,0 +1,14 @@
+error[E0592]: a member read or call through an optional
+  --> $DIR/optional-alias-bare.nra:11:62
+   |
+11 | const bare = func(x: Box?) -> int => match (x) { MaybeBox => x.v, };
+   |                                                              ^^^
+   |                                                              - this has type Box?, which may be absent
+   |
+   = help: or test it first: inside 'if (x != nil) { ... }' it is a Box
+help: unwrap it, which traps when it is absent
+   |
+11 | const bare = func(x: Box?) -> int => match (x) { MaybeBox => (x as Box).v, };
+   |                                                              + ++++++++
+
+For more information about this error, try `neura explain E0592`.

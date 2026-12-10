@@ -2,9 +2,12 @@
 """What a test of an optional class reference costs (docs/lang/Types.md, Optional types).
 
 `C?` is one word, nil when absent. A `match` on it, with its `nil` arm first
-or last, and `if (o != nil)` followed by a narrowed read, take exactly the
-tier-0 steps of the same dispatch on an enum of two variants, which is what
-the optional cost before it was one word: no program pays more for it.
+or last, takes exactly the tier-0 steps of the same dispatch on an enum of
+two variants, which is what the optional cost before it was one word: no
+program pays more for it. A match without `_` tests its last arm's variant
+too and traps when no arm matches (Types.md, Match), one step each time the
+last arm runs: 334 times when the absent case is last, 666 when the present
+case is. `if (o != nil)` followed by a narrowed read takes no such step.
 
 Usage: optional-steps.py <neura>
 """
@@ -52,7 +55,7 @@ SHAPES = {
     "if-narrowed": dict(OPTIONAL, test="if (o != nil) { t += o.n; } else { t += 2; }"),
 }
 # Exact counts at tier 0; a change that moves them must say why.
-EXPECTED_STEPS = 7691
+EXPECTED_STEPS = {"enum": 8025, "match": 8025, "match-nil-first": 8357, "if-narrowed": 7691}
 
 
 def steps(directory, name, shape, flags=()):
@@ -83,5 +86,5 @@ with tempfile.TemporaryDirectory(prefix="neura-optional-steps-") as scratch:
         kept = steps(Path(scratch), name, shape, ("--no-nil-check-elision",))
         assert removed < kept, f"{name}: the unwrap's test was not removed: {removed} steps, {kept} without elision"
 for name, count in counts.items():
-    assert count == EXPECTED_STEPS, f"{name}: {count} tier-0 steps, expected {EXPECTED_STEPS} ({counts})"
+    assert count == EXPECTED_STEPS[name], f"{name}: {count} tier-0 steps, expected {EXPECTED_STEPS[name]} ({counts})"
 print("optional-steps: " + ", ".join(f"{name} {count}" for name, count in counts.items()))

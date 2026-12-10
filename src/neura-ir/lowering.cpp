@@ -701,7 +701,11 @@ private:
     // `last` bindings (definite_assignment.hpp).
     void mark_last_member(SymbolId id, const Declaration& decl, SymbolKind kind);
     [[noreturn]] void assign_last(const IrNode& destination) const;
-    void check_definite_assignment(const Declaration& function, SymbolId id);
+    void check_definite_assignment(const Declaration& function, SymbolId id, Context& body_context);
+    ArmPresence arm_presence(const PatternSyntax& pattern, Context& context);
+    PresenceResolver presence_resolver(Context& context);
+    void check_arm_presence(const PatternSyntax& pattern, const IrType& subject, bool covers_absent,
+                            bool only_present, Context& context);
     IrNode save_temporary(IrNode initializer, std::vector<IrNode>& instructions,
                           Context& context, std::string name, bool constant = true);
     IrNode capture_place(const Expr& expr, std::vector<IrNode>& instructions, Context& context);
@@ -740,6 +744,11 @@ private:
     std::string unlisted_literal(const IrType& type, const std::set<std::string>& present) const;
     bool useful(const std::vector<std::vector<CoverPattern>>& matrix, const std::vector<CoverPattern>& row,
                 const std::vector<IrType>& types, std::vector<CoverPattern>& witness);
+    bool subsumes(const CoverPattern& general, const CoverPattern& specific) const;
+    // The coverage engine's work on the match being checked, in calls of
+    // `useful`, and the match (E0810 past coverage_step_limit).
+    std::size_t coverage_steps_ = 0;
+    const Statement* coverage_match_ = nullptr;
     std::string cover_text(const CoverPattern& pattern, const IrType& type) const;
     bool plain_fallback(const MatchArm& arm) const;
     bool fallback_fix(Diagnostic& error, const MatchArm& arm) const;
@@ -2467,7 +2476,7 @@ IrNode Lowering::lambda(const Declaration& declaration, Context& context, const 
     const auto method = closure_method(environment.layout, callable, span, names);
     if (declaration.type && symbol(method).type.kind != TypeKind::Void) result_spans_.emplace(method, declaration.type->span);
     Context inner{method, method, context.receiver, 0, {entries_[method].names}, &environment};
-    check_definite_assignment(declaration, no_symbol);
+    check_definite_assignment(declaration, no_symbol, inner);
     auto instructions = body(declaration.body, inner);
     if (symbol(method).type.kind != TypeKind::Void && !always_returns(instructions))
         throw missing_return(span, method, declaration);
@@ -6455,7 +6464,7 @@ void Lowering::assign_last(const IrNode& destination) const {
 
 // Runs the definite-assignment analysis on a function or lambda body before
 // lowering it. In a constructor it also covers the class's deferred fields.
-void Lowering::check_definite_assignment(const Declaration& function, SymbolId id) {
+void Lowering::check_definite_assignment(const Declaration& function, SymbolId id, Context& body_context) {
     std::vector<DeferredField> fields;
     DefiniteAssignmentOptions options;
     const auto owner = id == no_symbol ? no_symbol : symbol(id).owner;
@@ -6480,7 +6489,7 @@ void Lowering::check_definite_assignment(const Declaration& function, SymbolId i
     if (!fields.empty()) options.constructor = &constructor;
     auto accepted = neura::check_definite_assignment(function.parameters, function.body, fields, options);
     deferred_assignments_.insert(accepted.begin(), accepted.end());
-    merge_present_reads(proved_present_reads(function.parameters, function.body));
+    merge_present_reads(proved_present_reads(function.parameters, function.body, presence_resolver(body_context)));
 }
 
 namespace {
@@ -7962,8 +7971,13 @@ IrNode Lowering::lower_match(const Statement& stmt, Context& context, bool produ
         return general_match(stmt, context, produces_value, expected, call_argument, use, std::move(subject));
     // A `nil` arm beside another that matches absence (a second `nil`, or
     // None) keeps the general match, which reports the unreachable arm.
+    // An arm matches absence when it is `nil` or resolves to Optional's
+    // `None`, whatever spells it.
+    const auto library_none = optional_payload(enum_type) ? library_variant(enum_type.symbol, "None", stmt.span)
+                                                          : no_symbol;
     const auto absent_arms = std::ranges::count_if(stmt.arms, [&](const MatchArm& arm) {
-        return nil_arm(arm) || arm.variant == "None" || arm.variant.ends_with(".None");
+        return nil_arm(arm) || (library_none != no_symbol && arm.variant != "_" &&
+                                variant_of(arm.variant, arm.span, context, enum_type) == library_none);
     });
     if (enum_type.kind == TypeKind::Tuple ||
         (std::ranges::any_of(stmt.arms, nil_arm) &&
@@ -8011,6 +8025,9 @@ IrNode Lowering::lower_match(const Statement& stmt, Context& context, bool produ
         }
         if (!wildcard && !seen.insert(variant).second)
             throw Diagnostic(arm.span, "duplicate match arm for '" + arm.variant + "'").with_code("E0412");
+        if (arm.pattern && optional_payload(enum_type))
+            check_arm_presence(*arm.pattern, enum_type, wildcard || variant == library_none,
+                               !wildcard && variant != library_none, context);
         auto fields = wildcard ? std::vector<IrType>{} : symbol(variant).payload_types;
         for (auto& field : fields) field = substitute(std::move(field), replacements);
         const auto names = wildcard ? std::vector<std::string>{} : symbol(variant).payload_names;
@@ -8089,23 +8106,42 @@ IrNode Lowering::lower_match(const Statement& stmt, Context& context, bool produ
         save_tag.operands.push_back(std::move(tag));
         result.body.push_back(std::move(save_tag));
     }
-    auto remaining = std::move(arms.back().second);
-    arms.pop_back();
-    for (auto it = arms.rbegin(); it != arms.rend(); ++it) {
-        const auto& span = it->second.span;
+    const auto compare_tag = [&](SymbolId variant, const Span& span, const char* op) {
         auto comparison = node(IrOp::Binary, span, bool_type);
-        comparison.text = "==";
+        comparison.text = op;
         auto left = node(IrOp::Load, span, tag_type);
         left.symbol = tag_slot;
         auto right = node(IrOp::Reference, span, enum_type);
         if (tag_type.kind == TypeKind::Integer) {
             right = node(IrOp::Integer, span, tag_type);
-            right.text = std::to_string(enum_ordinal(program_, it->first));
+            right.text = std::to_string(enum_ordinal(program_, variant));
         } else {
-            right.symbol = it->first;
+            right.symbol = variant;
         }
         comparison.operands.push_back(std::move(left));
         comparison.operands.push_back(std::move(right));
+        return comparison;
+    };
+    auto remaining = std::move(arms.back().second);
+    // The last arm of a match without `_` runs only for its own variant: a
+    // value whose tag names no arm's variant, which only a forged artifact
+    // can bring, traps by name before the arm reads a payload, as a general
+    // match does.
+    if (!wildcard && arms.size() > 1) {
+        const auto& span = remaining.span;
+        auto guard = node(IrOp::Branch, span);
+        guard.operands.push_back(compare_tag(arms.back().first, span, "!="));
+        auto trap = node(IrOp::TrapMessage, span);
+        auto message = node(IrOp::String, span, string_type);
+        message.text = std::string(unmatched_trap_reason);
+        trap.operands.push_back(std::move(message));
+        guard.body.push_back(std::move(trap));
+        remaining.body.insert(remaining.body.begin(), std::move(guard));
+    }
+    arms.pop_back();
+    for (auto it = arms.rbegin(); it != arms.rend(); ++it) {
+        const auto& span = it->second.span;
+        auto comparison = compare_tag(it->first, span, "==");
         auto branch = node(produces_value ? IrOp::SelectValue : IrOp::Branch, span, result.type);
         branch.operands.push_back(std::move(comparison));
         branch.body.push_back(std::move(it->second));
@@ -8235,7 +8271,7 @@ void Lowering::lower_declaration(SymbolId id) {
             }
         }
         if (declaration.type && symbol(id).type.kind != TypeKind::Void) result_spans_.emplace(id, declaration.type->span);
-        check_definite_assignment(declaration, id);
+        check_definite_assignment(declaration, id, ctx);
         auto instructions = declaration.generator ? generator_factory(declaration, ctx, id)
             : declaration.initializer && declaration.initializer->html_factory
             ? html_body(id, *declaration.initializer, ctx) : body(declaration.body, ctx);
@@ -8543,7 +8579,7 @@ IrProgram Lowering::run(const std::vector<ParsedFile>& files, LinkedImports link
             } else {
                 const auto accepted = neura::check_definite_assignment({}, std::span(&stmt, 1));
                 deferred_assignments_.insert(accepted.begin(), accepted.end());
-                merge_present_reads(proved_present_reads({}, std::span(&stmt, 1)));
+                merge_present_reads(proved_present_reads({}, std::span(&stmt, 1), presence_resolver(ctx)));
                 instructions.push_back(stmt.startup ? startup_block(stmt, ctx) : statement(stmt, ctx));
             }
         }

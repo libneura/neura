@@ -1,0 +1,10 @@
+error[E0403]: expected Choice, got Choice?
+ --> $DIR/optional-variant-some.nra:7:15
+  |
+4 | const take = func(choice: Choice) -> int => 1;
+  |                   ------ parameter 'choice' is declared here
+...
+7 |     _ => take(choice),
+  |               ^^^^^^ expected Choice, found Choice?
+
+For more information about this error, try `neura explain E0403`.

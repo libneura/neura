@@ -491,5 +491,5 @@ stdlib-net-fuzz-sse 5  # estimate: not yet measured on Windows; about three time
 stdlib-net-fuzz-grpc 10  # estimate: not yet measured on Windows; about three times its Linux time
 stdlib-net-fuzz-multipart 10  # estimate: not yet measured on Windows; about three times its Linux time
 matching-coverage 2  # estimated: about forty small checks
-matching-hostile 120  # estimated: about five hundred small checks and three large ones
-matching-forged 5  # estimated: three builds and a dozen runs of one program
+matching-hostile 150  # estimated: about five hundred small checks, three large ones and one stopped at 20 s
+matching-forged 10  # estimated: four builds and two dozen runs of two programs

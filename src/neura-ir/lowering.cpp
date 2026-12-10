@@ -3706,7 +3706,10 @@ IrNode Lowering::select(const Expr& expr, Context& context, bool for_call) {
     const bool exported = !inside(lexical_owner(context), nominal.symbol);
     auto target = type_reference || nominal.kind != TypeKind::Object
         ? member(nominal.symbol, expr.text, exported) : no_symbol;
-    if (target == no_symbol && nominal.kind == TypeKind::Object)
+    // A record's value also has the default members of its interfaces,
+    // which specialization copies into the record.
+    const bool views = nominal.kind == TypeKind::Object || (nominal.kind == TypeKind::Record && !type_reference);
+    if (target == no_symbol && views)
         target = value_member(receiver.type, expr.text, exported);
     // A static requirement is not called through its interface or a value.
     if (static_requirement(target)) requirement_misuse(expr.span, expr.text, false);
@@ -3727,7 +3730,7 @@ IrNode Lowering::select(const Expr& expr, Context& context, bool for_call) {
             .arg("kind", "member").arg("name", expr.text).arg("owner", describe(nominal));
         auto hidden = type_reference || nominal.kind != TypeKind::Object
             ? member(nominal.symbol, expr.text, false) : no_symbol;
-        if (hidden == no_symbol && nominal.kind == TypeKind::Object) hidden = value_member(receiver.type, expr.text, false);
+        if (hidden == no_symbol && views) hidden = value_member(receiver.type, expr.text, false);
         if (hidden != no_symbol && exported) {
             not_exported(error, hidden);
         } else {

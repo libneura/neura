@@ -1,0 +1,7 @@
+18 shape 18 20
+rect:10 rect:1 2
+derived derived derived derived
+v (v, v) [0, 1, 2]false [0, 1, 2]false false true
+[0, 1]true [0]false;[0, 1]true;
+[0, 1, 2, 3]true
+[0, 1]true

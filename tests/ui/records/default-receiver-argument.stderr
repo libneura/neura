@@ -1,0 +1,13 @@
+error[E0596]: the default member 'doubled' of 'Shape' uses its receiver as a value, and the record 'Square' is not converted to 'Shape'
+  --> $DIR/default-receiver-argument.nra:5:51
+   |
+ 5 |     export let doubled = func() -> int => measure(instance) * 2;
+   |                                                   ^^^^^^^^ the receiver is used here other than to call one of its members
+...
+12 | let eighteen = twice(Square(3));
+   |                ---------------- the default is called on 'Square' here
+   |
+   = note: a record gets an interface's default member as a copy whose receiver is the record
+   = help: declare 'doubled' in 'Square', or declare 'Square' as a class
+
+For more information about this error, try `neura explain E0596`.

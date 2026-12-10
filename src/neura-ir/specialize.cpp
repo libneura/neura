@@ -1024,6 +1024,7 @@ private:
             (*context.symbols)[node.symbol] = copy;
         }
         result.operands = region(node.operands, context);
+        if (default_copies_.contains(context.owner)) check_default_receiver(node, result, context);
         result.body = region(node.body, context);
         result.alternative = region(node.alternative, context);
         result.type = type(node.type, context, node.span);
@@ -1240,6 +1241,14 @@ private:
         }
         case IrOp::Receiver:
         case IrOp::Destroy:
+            if (node.op == IrOp::Receiver && default_copies_.contains(context.owner) &&
+                node.symbol < program_.symbols.size() && symbol(node.symbol).kind == SymbolKind::Interface) {
+                // An interface default copied into a record: its receiver is
+                // the record.
+                result.symbol = context.instance;
+                result.type = symbol(context.instance).type;
+                break;
+            }
             if (node.symbol < original_symbols_ && !program_.symbols[node.symbol].generics.empty()) {
                 result.symbol = node.op == IrOp::Receiver ? context.instance : result.operands.front().type.symbol;
             }
@@ -1284,6 +1293,10 @@ private:
                 result.type_arguments.clear();
             } else if (owned_by_generic_class(target)) {
                 result.symbol = member_of(target, owner);
+            }
+            if (!result.operands.empty() && result.operands.front().type.kind == TypeKind::Record) {
+                const auto copy = record_default(result.operands.front().type.symbol, result.symbol, node.span, context);
+                if (copy != no_symbol) result.symbol = copy;
             }
             break;
         }
@@ -1369,6 +1382,112 @@ private:
         }
     }
 
+    // Records (Types.md, Records): a record gets the default members of the
+    // interfaces it implements by specialization, with no interface value.
+    // A call of an interface member on a record whose own members do not
+    // include it runs the most specific default of that name among the
+    // record's interfaces, as dispatch would for a class, copied into the
+    // record with the record as its receiver. The copy is made once per
+    // record and default, before its body is copied, so defaults that call
+    // one another end.
+    SymbolId record_default(SymbolId record, SymbolId called, const Span& span, const Context& context) {
+        if (!record_declaration(program_, record) || called >= program_.symbols.size()) return no_symbol;
+        const auto& wanted = symbol(called);
+        const auto owner = wanted.owner;
+        if (wanted.kind != SymbolKind::Function || owner >= program_.symbols.size() ||
+            symbol(owner).kind != SymbolKind::Interface)
+            return no_symbol;
+        const auto name = wanted.name;
+        const auto arity = wanted.parameters.size();
+        const auto functions = [&](SymbolId scope) {
+            std::vector<SymbolId> found;
+            for (SymbolId id = 0; id < program_.symbols.size(); ++id) {
+                const auto& item = program_.symbols[id];
+                if (item.owner == scope && item.kind == SymbolKind::Function && item.name == name &&
+                    item.parameters.size() == arity && !default_copies_.contains(id))
+                    found.push_back(id);
+            }
+            return found;
+        };
+        // The record's own member runs; the eraser calls it directly.
+        if (!functions(record).empty()) return no_symbol;
+        if (const auto found = record_defaults_.find({record, called}); found != record_defaults_.end())
+            return found->second;
+        // The candidates: each interface of the record that has a default of
+        // that name; the one that derives from every other is chosen.
+        std::vector<SymbolId> candidates;
+        for (const auto& view : nominal_views(program_, symbol(record).type)) {
+            if (view.kind != TypeKind::Object || symbol(view.symbol).kind != SymbolKind::Interface) continue;
+            for (const auto function : functions(view.symbol))
+                if (symbol(function).has_body) candidates.push_back(function);
+        }
+        SymbolId chosen = no_symbol;
+        for (const auto candidate : candidates) {
+            const auto views = nominal_views(program_, symbol(symbol(candidate).owner).type);
+            if (std::ranges::all_of(candidates, [&](SymbolId other) {
+                    return std::ranges::any_of(views, [&](const IrType& view) {
+                        return view.symbol == symbol(other).owner;
+                    });
+                })) {
+                chosen = candidate;
+                break;
+            }
+        }
+        if (chosen == no_symbol) return no_symbol;
+        // The declaration to copy, and the type arguments of the interface
+        // instance that owns it (an interface declares no generic method).
+        auto original = chosen;
+        Substitution substitution;
+        if (const auto instance = instance_of_.find(symbol(chosen).owner); instance != instance_of_.end()) {
+            const auto& [generic, arguments] = instance->second;
+            const auto& generics = program_.symbols[generic].generics;
+            for (std::size_t i = 0; i < generics.size() && i < arguments.size(); ++i)
+                substitution.emplace(generics[i], arguments[i]);
+            for (const auto& [member, copy] : member_map_[symbol(chosen).owner])
+                if (copy == chosen) original = member;
+        }
+        // A copy made from code that is itself a copy keeps that chain's
+        // start; otherwise the call is where the copy is needed.
+        const auto origin = context.copying ? context.origin : Origin{span, name};
+        Context inner{&substitution, nullptr, no_symbol, record, record, origin, true};
+        const auto copy = clone_function(original, record, substitution, name, inner);
+        record_defaults_.emplace(std::pair{record, called}, copy);
+        default_copies_.insert(copy);
+        default_origin_.emplace(copy, original);
+        return copy;
+    }
+
+    // In a default copied into a record, the receiver is the record, a value:
+    // the copy may call members on it, but may not use it as a value of the
+    // interface, which no record is converted to (E0596).
+    void check_default_receiver(const IrNode& node, const IrNode& result, const Context& context) const {
+        for (std::size_t i = 0; i < result.operands.size(); ++i) {
+            const auto& operand = result.operands[i];
+            if (operand.op != IrOp::Receiver || operand.type.kind != TypeKind::Record) continue;
+            if (i == 0 && (node.op == IrOp::Call || node.op == IrOp::VirtualCall) &&
+                node.symbol < program_.symbols.size()) {
+                const auto& called = program_.symbols[node.symbol];
+                const auto owner = called.owner;
+                if (owner < program_.symbols.size() && program_.symbols[owner].kind == SymbolKind::Interface) continue;
+                if ((called.name == "to_string" || called.name == "hash_code") && result.operands.size() == 1) continue;
+            }
+            const auto& record = program_.symbols[context.instance];
+            const auto& original = program_.symbols[default_origin_.at(context.owner)];
+            const auto& interface = program_.symbols[original.owner];
+            auto error = Diagnostic(operand.span, "the default member '" + original.name + "' of '" + interface.name +
+                                                      "' uses its receiver as a value, and the record '" + record.name +
+                                                      "' is not converted to '" + interface.name + "'")
+                .with_code("E0596")
+                .label("the receiver is used here other than to call one of its members");
+            if (!context.origin.span.file.empty() && context.origin.span.offset != operand.span.offset)
+                error.label(context.origin.span, "the default is called on '" + record.name + "' here");
+            error.note("a record gets an interface's default member as a copy whose receiver is the record");
+            error.help("declare '" + original.name + "' in '" + record.name + "', or declare '" + record.name +
+                       "' as a class");
+            throw error;
+        }
+    }
+
     IrProgram& program_;
     SpecializationLimits limits_;
     const std::size_t original_symbols_;
@@ -1394,6 +1513,11 @@ private:
     std::map<std::string, SymbolId> callable_types_;
     std::map<SymbolId, SymbolId> callable_methods_;
     std::deque<Work> work_;
+    // Interface defaults copied into records: by record and the member
+    // called, the copy; the copies; and the declaration each was copied from.
+    std::map<std::pair<SymbolId, SymbolId>, SymbolId> record_defaults_;
+    std::set<SymbolId> default_copies_;
+    std::map<SymbolId, SymbolId> default_origin_;
 };
 
 // NeuraIR 1.20: a `request.take` of Std.Core.Unit, which a generic

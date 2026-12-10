@@ -1,0 +1,5 @@
+// A header component's default is a constant (E0485): an instance of a
+// class is a field of the class body instead.
+let Node = class (export id: int = 0);
+
+const Holder = class (export node: Node = new Node(3));

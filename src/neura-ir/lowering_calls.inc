@@ -328,10 +328,30 @@ void Lowering::record_defaults(SymbolId function, const Declaration& decl, Conte
         if (mentions_type_parameter(type) && !(optional_payload(type) && written.kind == ExprKind::Nil))
             reject("only an optional type takes a default, nil, when its type mentions a type parameter");
         const auto not_constant = [&] {
-            return Diagnostic(written.span, "a default is a literal, nil, or a variant without payload")
+            auto error = Diagnostic(written.span, "a default is a literal, nil, or a variant without payload")
                 .with_code("E0485")
-                .label("not a constant")
-                .help("use an overload, or test for a marker value in the body");
+                .label("not a constant");
+            // A class header's component (Types.md, Class headers) whose
+            // default constructs a value, or whose type is a class or a list,
+            // can be a field of the class body instead: its initializer runs
+            // in each construction, after the components are stored.
+            const bool constructs = written.kind == ExprKind::New || written.kind == ExprKind::Call;
+            const bool reference = type.kind == TypeKind::Object || type.kind == TypeKind::List;
+            if (decl.header && (constructs || reference)) {
+                const Declaration* field = nullptr;
+                if (const auto owner = symbol(function).owner; owner < entries_.size() && entries_[owner].declaration)
+                    for (const auto& member : entries_[owner].declaration->members)
+                        if (member.component && member.name == parameter.name) field = &member;
+                const auto type_text = source_text(parameter.type.span);
+                const auto value_text = source_text(written.span);
+                if (field && type_text && value_text) {
+                    error.help("declare it in the class body instead of the header: '" +
+                               std::string(field->exported ? "export " : "") + (field->last ? "last " : "let ") +
+                               parameter.name + ": " + *type_text + " = " + *value_text + ";'");
+                    return error;
+                }
+            }
+            return error.help("use an overload, or test for a marker value in the body");
         };
         if (!default_shape(written)) throw not_constant();
         auto lowered = value(written, context, &type);

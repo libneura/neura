@@ -1,0 +1,9 @@
+// A generic record's type arguments are written after its name, or come from
+// the expected type; they are not inferred from the components (E0417).
+const Box = record<T> (item: T);
+
+let typed: Box<int> = Box(5);
+let written = Box<int>(6);
+const wrap = func<T>(item: T) -> Box<T> => Box(item);
+
+let bare = Box(4);

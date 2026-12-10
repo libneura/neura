@@ -1,0 +1,9 @@
+error[E0417]: the generic record Box needs its type arguments here
+ --> $DIR/generic-without-arguments.nra:9:12
+  |
+9 | let bare = Box(4);
+  |            ^^^^^^
+  |
+  = help: write them after the name, as in 'Box<int>(...)'
+
+For more information about this error, try `neura explain E0417`.

@@ -763,7 +763,14 @@ IrType Lowering::written_record_type(const Expr& expr, Context& context, IrType 
         for (const auto& argument : expr.type_arguments) record.arguments.push_back(type(argument, context));
         return record;
     }
-    if (generics.empty() || !record.arguments.empty()) return record;
+    // A reference to the generic record itself carries its own parameters as
+    // arguments; an instance, as through an alias, carries others.
+    const auto own_parameters = record.arguments.size() == generics.size() &&
+        std::ranges::equal(record.arguments, generics,
+                           [](const IrType& argument, SymbolId generic) {
+                               return argument.kind == TypeKind::TypeParameter && argument.symbol == generic;
+                           });
+    if (generics.empty() || (!record.arguments.empty() && !own_parameters)) return record;
     if (expected && expected->kind == TypeKind::Record && expected->symbol == record.symbol) return *expected;
     throw Diagnostic(expr.span, "the generic record " + record.name + " needs its type arguments here")
         .with_code("E0417")

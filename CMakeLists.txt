@@ -2559,6 +2559,11 @@ if(BUILD_TESTING AND NEURA_SDK)
     add_test(NAME nir-visibility-routes COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/tools/nir-visibility-routes.py" "$<TARGET_FILE:neura>"
         "$<TARGET_FILE:neura_backend_tests>" "${CMAKE_CURRENT_SOURCE_DIR}")
+    # A forged artifact cannot make a never-absent value nil: each forge traps
+    # at its projection in both builds, at every tier, with the JIT on and off.
+    add_test(NAME nir-absent-reference-forges COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/tools/absent-reference-forges.py" "$<TARGET_FILE:neura>"
+        "$<TARGET_FILE:neura_backend_tests>" "${CMAKE_CURRENT_SOURCE_DIR}")
     # The sanitizer jobs raise it: backend-tier3 took 5,419 s of its 9,000 there (Tier 2 run 46275845565)
     # and reached the limit when it shared a shard with pointer-qualification (run 46302333378).
     set(NEURA_BACKEND_TIER3_TEST_TIMEOUT 1500 CACHE STRING

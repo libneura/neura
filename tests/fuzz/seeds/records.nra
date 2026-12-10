@@ -1,13 +1,19 @@
-// Records in a slot, a field, an optional field and list elements: the image
-// has record descriptors (NVR 1.17) for the fuzzer to vary.
+// Records in a slot, a field, an optional field and list elements, and a
+// record whose `T?` has its words out of component order, in a slot, a field,
+// list elements and a component: the image has record descriptors (NVR 1.17)
+// with word lists in and out of order for the fuzzer to vary.
 import Std.Io.Console as console;
 import Std.Program as program;
 
 const Point = record (x: int32, label: string, flag: bool);
+const Spread = record (a: int32, label: string, b: int32);
+const Outer = record (inner: Spread?, n: int32);
 
 let Holder = class (
     export let point: Point = Point(1, "a", true);
     export let maybe: Point? = nil;
+    export let spread: Spread? = Spread(3, "c", 4);
+    export let outer: Outer = Outer(nil, 5);
     export let init = func { };
 );
 
@@ -17,7 +23,10 @@ let App = module:program.Entry (
         let local: Point? = Point(2, "b", false);
         let points: Point[list] = new;
         points.append(holder.point);
-        console.print_line(holder.point.label + (local?.label ?? "-") + points[0].label);
+        let spreads: Spread?[list] = new([holder.spread, nil]);
+        let outer = Outer(holder.spread, 6);
+        console.print_line(holder.point.label + (local?.label ?? "-") + points[0].label +
+            (spreads[0]?.label ?? "-") + (outer.inner?.label ?? "-") + holder.outer.n.to_string());
         return program.ExitCode.Ok;
     };
 );

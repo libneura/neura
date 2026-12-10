@@ -734,8 +734,10 @@ Decompilation decompile(const nvr::Image& image, const DecompileOptions& options
         }
         out << "\n";
     }
-    // Records come from the RECD descriptors (NVR 1.17), which the loader
-    // checks against the words they describe; they are not inferred.
+    // Records come from the RECD descriptors (NVR 1.17), metadata that the
+    // loader checks against the words they describe; they are not inferred
+    // from the circuit. Without the section a record's words are shown as
+    // the words they are.
     std::optional<nvr::RecordDescriptors> records;
     if (std::max(image.minor_version, nvr::required_minor_version(image)) >= nvr::record_descriptors_minor_version) {
         try {
@@ -757,7 +759,10 @@ Decompilation decompile(const nvr::Image& image, const DecompileOptions& options
                         out << (w == 0 ? "" : " ") << type_name(image, component.types[w]);
                     break;
                 case nvr::RecordComponentKind::Record: out << "R" << component.record; break;
-                case nvr::RecordComponentKind::OptionalRecord: out << "R" << component.record << "?"; break;
+                case nvr::RecordComponentKind::OptionalRecord:
+                    out << "R" << component.record << "? words";
+                    for (const auto word : component.words) out << " " << word;
+                    break;
                 }
             }
             out << ")  [descriptors]\n";
@@ -771,7 +776,9 @@ Decompilation decompile(const nvr::Image& image, const DecompileOptions& options
             case nvr::RecordPlace::Element: out << " " << type_name(image, placement.owner); break;
             case nvr::RecordPlace::Global: break;
             }
-            out << ", word " << placement.first << "  [descriptors]\n";
+            out << (placement.words.size() == 1 ? ", word" : ", words");
+            for (const auto word : placement.words) out << " " << word;
+            out << "  [descriptors]\n";
         }
     }
     for (std::uint32_t i = 0; i < image.globals.size(); ++i) {

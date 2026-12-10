@@ -379,18 +379,32 @@ private:
     // The image's record of fields read through a getter (its GETR section).
     std::set<nvr::FieldWord> getter_reads_;
     // The image's record descriptors (its RECD section), and each
-    // placement by place, owner and first word.
+    // placement by place, owner and the index of its first listed word (a
+    // `T?`'s tag word).
     std::optional<nvr::RecordDescriptors> records_;
     std::map<std::tuple<nvr::RecordPlace, std::uint32_t, std::size_t>, nvr::RecordPlacement> record_places_;
     const nvr::RecordPlacement* record_at(nvr::RecordPlace place, std::uint32_t owner, std::size_t first) const {
         const auto found = record_places_.find({place, owner, first});
         return found == record_places_.end() ? nullptr : &found->second;
     }
-    std::size_t record_width(const nvr::RecordPlacement& placement) const {
-        return nvr::record_word_types(*records_, placement.record).size() + (placement.optional ? 1 : 0);
+    // The lowest index a placement names and one past the highest.
+    static std::pair<std::size_t, std::size_t> record_span(const nvr::RecordPlacement& placement) {
+        const auto [low, high] = std::ranges::minmax(placement.words);
+        return {low, std::size_t{high} + 1};
     }
-    // The record of `words` as its descriptor gives it, or nil for an
-    // absent `T?`.
+    // The words a placement names, in its order, from `raw`, the place's
+    // words from index `base`; nothing when one lies outside `raw`.
+    static std::optional<std::vector<nvm::DebugValue>> record_words(DebugWords raw, const nvr::RecordPlacement& placement,
+                                                                    std::size_t base = 0) {
+        std::vector<nvm::DebugValue> words;
+        for (const auto at : placement.words) {
+            if (at < base || at - base >= raw.size()) return std::nullopt;
+            words.push_back(raw[at - base]);
+        }
+        return words;
+    }
+    // The record of `words`, in its descriptor's word order after the tag
+    // word of a `T?`, as its descriptor gives it, or nil for an absent `T?`.
     InspectedValue record_value(DebugWords words, std::uint32_t record, bool optional) const;
     fs::path cwd_;
     std::map<std::string, Source> sources_;
@@ -917,7 +931,17 @@ InspectedValue Adapter::record_value(DebugWords words, std::uint32_t record, boo
             const bool nested_optional = component.kind == nvr::RecordComponentKind::OptionalRecord;
             width = nvr::record_word_types(*records_, component.record).size() + (nested_optional ? 1 : 0);
             if (offset + width > words.size()) return uninitialized;
-            value = record_value(words.subspan(offset, width), component.record, nested_optional);
+            if (nested_optional) {
+                // The tag and the record's words at their listed positions.
+                std::vector<nvm::DebugValue> listed;
+                for (const auto at : component.words) {
+                    if (at >= width) return uninitialized;
+                    listed.push_back(words[offset + at]);
+                }
+                value = record_value(listed, component.record, true);
+            } else {
+                value = record_value(words.subspan(offset, width), component.record, false);
+            }
         }
         if (!value.raw.initialized) return uninitialized;
         shown += (result.members.empty() ? "" : ", ") + component.name + ": " + value.raw.text;
@@ -1117,8 +1141,10 @@ void Adapter::launch(const Json& arguments) {
         records_ = nvr::decode_record_descriptors(*image_);
         if (records_)
             for (const auto& placement : records_->placements)
-                record_places_.emplace(std::tuple{placement.place, placement.owner, std::size_t{placement.first}},
-                                       placement);
+                if (!placement.words.empty())
+                    record_places_.emplace(std::tuple{placement.place, placement.owner,
+                                                      std::size_t{placement.words.front()}},
+                                           placement);
     }
     for (const auto& at : *image_->source_map) {
         locations_.emplace(std::pair{at.function, at.block}, &at);
@@ -1617,9 +1643,9 @@ Json Adapter::variables(const Json& arguments) {
             if (i < covered) return;
             // A record's words are one variable, named by its binding.
             if (const auto* record = place && records_ ? record_at(place->first, place->second, i) : nullptr) {
-                const auto length = record_width(*record);
-                if (i + length <= raw.size() && !name.empty()) {
-                    covered = i + length;
+                const auto listed = record_words(raw, *record);
+                if (listed && !name.empty()) {
+                    covered = std::max(covered, record_span(*record).second);
                     if (reference.kind != Variables::Kind::Children && name.starts_with('$')) return;
                     const auto logical = position++;
                     if (logical < first || logical - first >= count) return;
@@ -1627,7 +1653,7 @@ Json Adapter::variables(const Json& arguments) {
                     if (displayed.starts_with("$local") && displayed.find(':') != std::string::npos)
                         displayed = displayed.substr(displayed.find(':') + 1);
                     result.push_back(variable(std::move(displayed),
-                                              record_value(raw.subspan(i, length), record->record, record->optional)));
+                                              record_value(*listed, record->record, record->optional)));
                     return;
                 }
             }
@@ -1874,8 +1900,11 @@ InspectedValue Adapter::expression(std::string_view text, const FrameRef& select
                     if (names[i].substr(0, names[i].find('.')) != field) continue;
                     const auto* record = adapter.record_at(nvr::RecordPlace::Field, raw.layout, i);
                     if (!record) continue;
-                    const auto words = adapter.execution_->debug_children(raw.type, raw.bits, i, adapter.record_width(*record));
-                    return adapter.record_value(words, record->record, record->optional);
+                    const auto [low, high] = adapter.record_span(*record);
+                    const auto words = adapter.execution_->debug_children(raw.type, raw.bits, low, high - low);
+                    const auto listed = adapter.record_words(words, *record, low);
+                    if (!listed) throw std::runtime_error("field is not initialized");
+                    return adapter.record_value(*listed, record->record, record->optional);
                 }
                 throw std::runtime_error("unknown stored field: " + field);
             }
@@ -1922,9 +1951,9 @@ InspectedValue Adapter::expression(std::string_view text, const FrameRef& select
             for (std::size_t i = 0; i < names.size() && i < slots.size(); ++i) {
                 if (names[i].substr(0, names[i].find('.')) != identifier) continue;
                 const auto* record = adapter.record_at(nvr::RecordPlace::Slot, f.function, i);
-                if (!record || i + adapter.record_width(*record) > slots.size()) continue;
-                auto value = adapter.record_value(slots.subspan(i, adapter.record_width(*record)), record->record,
-                                                  record->optional);
+                const auto listed = record ? adapter.record_words(slots, *record) : std::nullopt;
+                if (!listed) continue;
+                auto value = adapter.record_value(*listed, record->record, record->optional);
                 if (!found || value.raw.initialized) found = std::move(value);
             }
             if (found && !found->raw.initialized) throw std::runtime_error(identifier + " is not initialized");

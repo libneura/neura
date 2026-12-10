@@ -502,13 +502,18 @@ let App = module:program.Entry (
         # A record local, a T? of a record present and absent, a record in a
         # field and a nested record: the variables view and a watch show
         # the components, or nil, as the image's record descriptors give
-        # them (docs/runtime/NVR.md, Record descriptors).
+        # them (docs/runtime/NVR.md, Record descriptors). A Spread? has its
+        # record's words out of component order (a, b, then label), in a
+        # local, a field and a component.
         path = self.source('values.nra', '''import Std.Io.Console as console;
 import Std.Program as program;
 const Point = record (x: int32, label: string);
 const Line = record (from: Point, to: Point?);
+const Spread = record (a: int32, label: string, b: int32);
+const Outer = record (inner: Spread?, n: int32);
 let Holder = class (
     export let point: Point = Point(5, "held");
+    export let spread: Spread? = Spread(3, "far", 4);
     export let init = func { };
 );
 let App = module:program.Entry (
@@ -518,13 +523,15 @@ let App = module:program.Entry (
         let none: Point? = nil;
         let line = Line(point, nil);
         let holder = new Holder();
+        let spread: Spread? = Spread(1, "near", 2);
+        let outer = Outer(spread, 9);
         console.print_line(point.label);
         return program.ExitCode.Ok;
     };
 );
 ''')
         self.launch(path)
-        self.client.request('setBreakpoints', {'source': {'path': str(path)}, 'breakpoints': [{'line': 16}]})
+        self.client.request('setBreakpoints', {'source': {'path': str(path)}, 'breakpoints': [{'line': 22}]})
         self.client.request('configurationDone')
         self.assertEqual(self.client.event('stopped')['reason'], 'breakpoint')
         frame = self.frame()
@@ -546,7 +553,17 @@ let App = module:program.Entry (
         self.assertEqual(line['to']['value'], 'nil')
         held = children(children(variables['holder'])['point'])
         self.assertEqual(held['x']['value'], '5')
-        for expression, expected in (('point.x', '7'), ('some.x', '8'), ('line.from.x', '7'), ('holder.point.x', '5')):
+        spread = children(variables['spread'])
+        self.assertEqual((spread['a']['value'], spread['b']['value']), ('1', '2'))
+        self.assertIn('near', spread['label']['value'])
+        inner = children(children(variables['outer'])['inner'])
+        self.assertEqual((inner['a']['value'], inner['b']['value']), ('1', '2'))
+        far = children(children(variables['holder'])['spread'])
+        self.assertEqual((far['a']['value'], far['b']['value']), ('3', '4'))
+        self.assertIn('far', far['label']['value'])
+        for expression, expected in (('point.x', '7'), ('some.x', '8'), ('line.from.x', '7'), ('holder.point.x', '5'),
+                                     ('spread.b', '2'), ('outer.inner.b', '2'), ('outer.n', '9'),
+                                     ('holder.spread.b', '4')):
             result = self.client.request('evaluate', {'frameId': frame['id'], 'expression': expression})
             self.assertEqual(result['result'], expected, expression)
         self.assertEqual(self.client.request('evaluate', {'frameId': frame['id'], 'expression': 'none'})['result'],

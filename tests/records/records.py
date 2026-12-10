@@ -7,6 +7,7 @@ the record's attributes survive the round trip.
 
 Usage: records.py <neura>
 """
+import os
 import pathlib
 import re
 import struct
@@ -49,9 +50,9 @@ EXPECTED = ('Shapes.Segment(start: Shapes.Point(x: 1, y: 2), end: Shapes.Point(x
             'Shapes.Segment(start: Shapes.Point(x: 0, y: 0), end: Shapes.Point(x: 3, y: 4), label: t) true\n')
 
 
-def run(*arguments, cwd=None):
+def run(*arguments, cwd=None, env=None):
     return subprocess.run([str(NEURA), *arguments], capture_output=True, text=True, timeout=120, cwd=cwd,
-                          env={'NEURA_GPU': 'off', 'PATH': '/usr/bin:/bin'})
+                          env={'NEURA_GPU': 'off', 'PATH': '/usr/bin:/bin', **(env or {})})
 
 
 def segment_hash():
@@ -141,7 +142,7 @@ export let Main = module : program.Entry (
                      '// provenance: Badge.$get_name\n', '// provenance: UserJson.encode\n'):
             self.assertIn(text, named.stdout)
         self.assertNotRegex(named.stdout, r'// provenance: User(\.init|\.equals)?\n')
-        # The record's structure is execution data of the image (its RECD
+        # The record's structure is metadata of the image (its RECD
         # descriptors), shown as such with or without provenance; no other
         # line shows a source construct.
         descriptor = 'record R0 User (id: int64, name: text)  [descriptors]\n'
@@ -550,6 +551,174 @@ export let Main = module : program.Entry (
                     # A repeated build reproduces the image.
                     self.assertEqual(run('build', str(source), '-o', str(second)).returncode, 0)
                     self.assertEqual(first.read_bytes(), second.read_bytes())
+
+
+def without_section(data, tag):
+    """The image `data` without its section `tag`, other bytes kept: the
+    header's count and size and each later section's offset shift."""
+    count = struct.unpack_from('<I', data, 12)[0]
+    entries = [struct.unpack_from('<4sIQQ', data, 24 + 24 * i) for i in range(count)]
+    kept = [entry for entry in entries if entry[0] != tag]
+    offset = 24 + 24 * len(kept)
+    directory, body = b'', b''
+    for name, flags, start, size in kept:
+        directory += struct.pack('<4sIQQ', name, flags, offset, size)
+        body += data[start:start + size]
+        offset += size
+    return data[:12] + struct.pack('<IQ', len(kept), offset) + directory + body
+
+
+class RecordDescriptorTests(unittest.TestCase):
+    """The RECD section is metadata: nothing executes from it. Each record
+    program runs the same with and without it, output, status, trap and step
+    count alike, at every tier and with native code on and off; the
+    decompiler shows record structure only from it."""
+
+    DIRECTORY = pathlib.Path(__file__).resolve().parent / 'equivalence'
+    MODES = [['--tier=0'], ['--tier=1'], ['--tier=2'], ['--jit=off'], *([['--jit=on']] if os.name != 'nt' else [])]
+
+    def test_a_program_runs_the_same_without_its_record_descriptors(self):
+        sources = sorted(self.DIRECTORY.glob('record-*.nra'))
+        self.assertGreaterEqual(len(sources), 20)
+        with tempfile.TemporaryDirectory() as scratch:
+            for source in sources:
+                with self.subTest(program=source.name):
+                    # One name in two directories: a trap names the image.
+                    image = pathlib.Path(scratch) / 'described' / (source.stem + '.nvr')
+                    stripped = pathlib.Path(scratch) / 'stripped' / (source.stem + '.nvr')
+                    image.parent.mkdir(exist_ok=True)
+                    stripped.parent.mkdir(exist_ok=True)
+                    result = run('build', str(source), '-o', str(image))
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    data = image.read_bytes()
+                    self.assertIn(b'RECD', data[24:24 + 24 * struct.unpack_from('<I', data, 12)[0]])
+                    stripped.write_bytes(without_section(data, b'RECD'))
+                    self.assertEqual(stripped.read_bytes()[6:8], data[6:8])
+                    for mode in self.MODES:
+                        outcomes = []
+                        for path in (image, stripped):
+                            result = run('run', '--stats', *mode, path.name, cwd=path.parent)
+                            # The image's size and directory are what differ.
+                            errors = re.sub(r', image bytes \d+', '', result.stderr).replace(
+                                str(path.parent.resolve()), '<directory>')
+                            outcomes.append((result.returncode, result.stdout, errors))
+                        self.assertEqual(outcomes[0], outcomes[1], mode)
+                        self.assertRegex(outcomes[0][2], r'stats: steps \d+', mode)
+
+    def test_the_decompiler_shows_records_only_from_their_descriptors(self):
+        source = self.DIRECTORY / 'record-pooled-optional.nra'
+        with tempfile.TemporaryDirectory() as scratch:
+            image = pathlib.Path(scratch) / 'app.nvr'
+            # A build without debugging data keeps the descriptors.
+            result = run('build', '--no-source-map', str(source), '-o', str(image))
+            self.assertEqual(result.returncode, 0, result.stderr)
+            described = run('decompile', str(image))
+            self.assertEqual(described.returncode, 0, described.stderr)
+            self.assertIn('record R0 Spread (a: int32, label: text, b: int32)  [descriptors]\n', described.stdout)
+            self.assertIn('record R1 Outer (inner: R0? words 0 1 3 2, n: int32)  [descriptors]\n', described.stdout)
+            self.assertRegex(described.stdout, r'\n  R0\? at global, words (\d+) (\d+) (\d+) (\d+)  \[descriptors\]\n')
+            for line in described.stdout.splitlines():
+                if re.match(r'(record R|  R)\d', line):
+                    self.assertTrue(line.endswith('  [descriptors]'), line)
+            image.write_bytes(without_section(image.read_bytes(), b'RECD'))
+            bare = run('decompile', str(image))
+            self.assertEqual(bare.returncode, 0, bare.stderr)
+            self.assertNotIn('[descriptors]', bare.stdout)
+            self.assertNotRegex(bare.stdout, r'(?m)^(record R|  R)\d')
+            # The words themselves are shown as they are without the section.
+            undescribed = lambda text: [line for line in text.splitlines() if not line.endswith('[descriptors]')]
+            self.assertEqual(undescribed(described.stdout), undescribed(bare.stdout))
+
+    # A record list whose elements are written in a loop and read in another,
+    # so that the reads run in regions and native code when tiers allow. The
+    # forged images change one word of each element as written.
+    FORGED = """
+import Std.Io.Console as console;
+import Std.Program as program;
+import * from Std.Core.Optional;
+
+const Box = class (export let v: int = 1);
+const R = record (c: Box, n: int);
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {{
+        let box = new Box();
+        let rs: {element}[list] = new;
+        for (let i = 0; i < 200; i++) {{
+            rs.append(R(box, i));
+        }}
+        let total = 0;
+        for (let r in rs) {{
+            {read}
+        }}
+        console.print_line(total.to_string());
+        return program.ExitCode.Ok;
+    }};
+);
+"""
+    FORGED_MODES = [(['--tier=0'], {}), (['--tier=1'], {}), (['--tier=2'], {}), (['--jit=off'], {'NEURA_TIER_EAGER': '1'}),
+                    *([(['--jit=on'], {'NEURA_TIER_EAGER': '1'})] if os.name != 'nt' else []),
+                    ([], {'NEURA_TIER3': 'interp', 'NEURA_TIER_EAGER': '1'})]
+
+    def forged_runs(self, element, read, forge):
+        """Builds the program, applies `forge(listing, append, constant)` to
+        its listing, where `append` is the element append's argument list and
+        `constant` the next constant index, and runs the image in each mode."""
+        with tempfile.TemporaryDirectory() as scratch:
+            directory = pathlib.Path(scratch)
+            (directory / 'app.nra').write_text(self.FORGED.format(element=element, read=read))
+            result = run('build', '--no-source-map', 'app.nra', '-o', 'app.nvr', cwd=directory)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            result = run('disassemble', 'app.nvr', '-o', 'app.nvra', cwd=directory)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            listing = (directory / 'app.nvra').read_text()
+            appends = re.findall(r'exit state append-element immediate 0 arguments \[ ([^]]*) \]', listing)
+            self.assertEqual(len(appends), 1, 'the program appends its records in one place')
+            constants = re.findall(r'(?m)^constant (\d+) ', listing)
+            forged = forge(listing, appends[0], len(constants))
+            self.assertNotEqual(forged, listing)
+            (directory / 'forged.nvra').write_text(forged)
+            result = run('assemble', 'forged.nvra', '-o', 'forged.nvr', cwd=directory)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            outcomes = []
+            for tier, env in self.FORGED_MODES:
+                result = run('run', *tier, 'forged.nvr', cwd=directory, env=env)
+                outcomes.append((result.returncode, result.stdout, result.stderr))
+            return outcomes
+
+    @staticmethod
+    def add_constant(listing, line):
+        last = list(re.finditer(r'(?m)^constant .*\n', listing))[-1]
+        return listing[:last.end()] + line + '\n' + listing[last.end():]
+
+    def test_a_nil_class_word_in_a_never_absent_record_traps_at_every_tier(self):
+        # The loader takes the image: it checks word types, not values.
+        def forge(listing, append, constant):
+            words = append.split()
+            reference = next(word for word in words[1:] if word.startswith('slot:'))
+            object_type = reference.split(':')[1]
+            forged = listing.replace(append, append.replace(reference, f'constant:{object_type}:{constant}'))
+            return self.add_constant(forged, f'constant {constant} type {object_type} bytes -')
+        for status, stdout, stderr in self.forged_runs('R', 'total += r.c.v + r.n;', forge):
+            self.assertEqual((status, stdout), (139, ''), stderr)
+            self.assertIn('trap: nil class reference', stderr)
+
+    def test_a_tag_word_out_of_range_in_an_optional_record_reads_only_its_words(self):
+        # A `T?` tag of 7, which no variant has. The compiled code reads any
+        # tag but 0 as present, so each element's words are read as the
+        # record's: the run neither traps nor reads a word the element does
+        # not hold, and every tier agrees.
+        def forge(listing, append, constant):
+            words = append.split()
+            tag = next(word for word in words[1:] if word.startswith('constant:'))
+            tag_type = tag.split(':')[1]
+            forged = listing.replace(append, append.replace(tag, f'constant:{tag_type}:{constant}'))
+            return self.add_constant(forged, f'constant {constant} type {tag_type} bytes 07000000')
+        for read in ('if (r != nil) { total += r.c.v + r.n; }',
+                     'total += match (r) { nil => 0, Optional.Some(present) => present.c.v + present.n, };'):
+            with self.subTest(read=read):
+                for outcome in self.forged_runs('R?', read, forge):
+                    self.assertEqual(outcome, (0, '20100\n', ''))
 
 
 CLOSED = '''let Shape = class (

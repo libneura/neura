@@ -55,7 +55,7 @@ Minor version 16 is the version without class hooks, which 0.3.1 removed. It add
 
 ### Version 1.17
 
-Minor version 17 adds the `RECD` section of [record descriptors](#record-descriptors-117), which a 1.17 image has. A writer that writes the section declares 1.17 or later; in an image of 1.16 or less a section tagged `RECD` is opaque.
+Minor version 17 adds the optional `RECD` section of [record descriptors](#record-descriptors-117). A writer that writes the section declares 1.17 or later; in an image of 1.16 or less a section tagged `RECD` is opaque.
 
 ### Version 1.18
 
@@ -72,7 +72,7 @@ Minor version 18 marks the words that hold a `char` in the optional `NAME` secti
 | `FUNC` | Function, frame, block, and exit records | Yes |
 | `GETR` | Fields the program reads through a getter, for the debugger (checked by the loader; never read by execution) | Optional |
 | `GLOB` | Global slot declarations | Yes |
-| `RECD` | [Record descriptors](#record-descriptors-117) (1.17): the records of the image and the words that hold each; checked by the loader | Optional; a 1.17 image has it |
+| `RECD` | [Record descriptors](#record-descriptors-117) (1.17): the records of the image and the words that hold each; metadata that the loader checks | Optional |
 | `GRPH` | Neuron graph records | Yes |
 | `IMPT` | Host import declarations | Yes |
 | `KERN` | Kernel records (1.6); present exactly when the image has a kernel exit | Yes, when present |
@@ -496,27 +496,31 @@ A value of several words is named by its first word and then by suffixes on the 
 Every record must name an entity of the image: `index` is below the image's count of functions, layouts or globals, a field's `sub` is below its layout's field count, a slot's `sub` is below its function's frame size, and `sub` is zero for the other kinds. A section with a record that does not, or that is truncated, has trailing bytes or an unknown kind, is unreadable as a whole, and tools show no names. The loader does not check the section, so the image loads and runs the same either way.
 ### Record descriptors (1.17)
 
-A [record](../lang/Types.md#records) is stored as the words of its components, in frame slots, fields, globals and collection elements, so nothing else in an image says which words form one record. The `RECD` section does. It is execution data, not provenance: `neura build` writes it whenever the program holds a record anywhere, with or without `--no-source-map`, and an image built from `.nir` has the same bytes as one built from source. A writer that writes the section declares 1.17. In an image that declares 1.16 or less a section tagged `RECD` is an unknown optional section, kept as opaque bytes, so such images load and run as before.
+A [record](../lang/Types.md#records) is stored as the words of its components, in frame slots, fields, globals and collection elements, so nothing else in an image says which words form one record. The `RECD` section does. It is metadata: nothing executes from it, and an image runs the same without it, its output, traps, step count and peak heap cells alike, at every tier. `neura build` writes it whenever the program holds a record anywhere, with or without `--no-source-map` (which omits only debugging data, while this section is checked by the loader), and an image built from `.nir` has the same bytes as one built from source. A writer that writes the section declares 1.17; an image of 1.17 without the section loads and runs. In an image that declares 1.16 or less a section tagged `RECD` is an unknown optional section, kept as opaque bytes, so such images load and run as before.
 
-All integers are little-endian; a text is `length:u32` and that many UTF-8 bytes. The section contains `version:u32` (1), `records:u32`, and the records; then `placements:u32` and the placements.
+All integers are little-endian; a text is `length:u32` and that many UTF-8 bytes, and a word list is `count:u32` and that many `u32` word indices. The section contains `version:u32` (1), `records:u32`, and the records; then `placements:u32` and the placements.
 
-- A record is `name:text`, `components:u32`, and per component `name:text`, `kind:u8` and its contents: kind 0 is words, `count:u32` and that many type indexes; kind 1 is a record held inline, `record:u32`; kind 2 is a `T?` of a record, `tag:u32`, the type of its tag word, then `record:u32`. A component names only an earlier record, so no record holds itself.
-- A placement is `place:u8` (0 frame slots of a function, 1 fields of a layout, 2 elements of a collection, 3 globals), `owner:u32` (the function, the layout, the element type, or 0 for globals), `first:u32`, the first word, `record:u32` and `optional:u8`: 1 when the place holds a `T?` of the record, a tag word followed by the record's words. Placements are in ascending order of place, owner and first word.
+- A record is `name:text`, `components:u32`, and per component `name:text`, `kind:u8` and its contents: kind 0 is words, `count:u32` and that many type indexes; kind 1 is a record held inline, `record:u32`; kind 2 is a `T?` of a record, `tag:u32`, the type of its tag word, then `record:u32` and a word list: the position, among the component's own words, of the tag word and then of each of the record's words in the record's order. A component names only an earlier record, so no record holds itself.
+- A placement is `place:u8` (0 frame slots of a function, 1 fields of a layout, 2 elements of a collection, 3 globals), `owner:u32` (the function, the layout, the element type, or 0 for globals), `record:u32`, `optional:u8` (1 when the place holds a `T?` of the record) and a word list: the index of each word of the place that holds the record, in the record's order, after the index of the tag word for a `T?`. Placements are in ascending order of place, owner and word list.
 
-The words of a record are its components' words in order, a kind 2 component's tag word before its record's. A `T?` of a record is described only when its payload words follow the tag in component order; when the pooling of [payload words](#types-constants-and-storage) reorders them, as for a record whose components repeat a word type apart, the place has no descriptor. A record element of one word has none either, since its element type is the word's own.
+The words of a record are its components' words in order. A kind 0 or kind 1 component's words are in the component's order; a `T?` of a record, as a kind 2 component or an optional placement, has its tag word and its record's words wherever its word list says, because the pooling of [payload words](#types-constants-and-storage) puts a record whose components repeat a word type apart out of component order. `neura build` describes the frame slots of each local and parameter, each class field, each global and the elements of each collection whose type is a record or a `T?` of one, except a record element of one word: its element type is the word's own type, which a collection of that word type shares, so a placement on it would describe both. A record held inside a tuple or inside the payload of an enum other than `T?` is described only as that value's words.
 
-The loader reads a 1.17 image's section after the validator and refuses the image as invalid, naming the reason, when:
+The loader reads a 1.17 image's section, when it has one, after the validator and refuses the image as invalid, naming the reason, when:
 
-- the image has no `RECD` section;
-- a range runs past its slot, field or element (`a record range runs past its slot, field or element`);
-- two ranges of one owner overlap, or placements are out of order (`record ranges overlap or are out of order`);
+- a word index of a placement or of a kind 2 component is past its slot, field, element or component (`a record word index is past its slot, field or element`);
+- a word list names one word twice (`a record's word list names one word twice`);
+- a word list's length is not that of its record's words, with the tag word for a `T?` (`a record's word list differs in length from its record`);
+- placements are not in ascending order (`record placements are out of order`);
+- two placements of one place and owner name one word (`two record placements name one word`);
 - a component's type differs from the type of the word it describes (`a component's type differs from its word's type`);
 - an element placement names an object type (`a record descriptor is on a class-reference word`): a record is held inline, never behind a reference;
 - an optional placement or a kind 2 component has a tag word that is not `uint32` (`an optional record has no tag word`);
 - a record names two components alike (`has two components named`);
 - a placement or a component names a function, layout, type or record the image lacks (`a record descriptor names a type the image lacks`).
 
-A section whose bytes do not parse makes the image malformed. The decompiler shows each record and each placement as read from the section, marked `[descriptors]` ([Decompiler](../Decompiler.md#reconstruction-form)). Execution reads no descriptor: `typeof`, a record's default `to_string`, derived codecs and reflection compile the names they need into constants ([Project](../Project.md)).
+The loader checks the descriptors against the image's types, not against the values the words hold at run time. In particular it does not refuse a record whose words could hold what the language never puts there, such as nil in a class component the record's type says is never absent, or a tag word other than 0 or 1 in a `T?`: an image carries no proof of which values a word holds, and the loader does no data flow, so no such check could be sound. The words keep the run-time checks of their own types, so neither reads a word the place does not hold: a nil reference traps where the program uses it, and the compiled code reads any tag word but 0 as present, so the record's words, each of its own type, are read, the same at every tier.
+
+A section whose bytes do not parse makes the image malformed. The decompiler shows each record and each placement as read from the section, marked `[descriptors]` ([Decompiler](../Decompiler.md#reconstruction-form)); without the section it shows the words alone. Execution reads no descriptor: `typeof`, a record's default `to_string`, derived codecs and reflection compile the names they need into constants ([Project](../Project.md)).
 
 
 ### Getter reads

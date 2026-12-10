@@ -2517,8 +2517,10 @@ Image load(std::span<const std::uint8_t> bytes, const LoadLimits& limits) {
         }
     }
     Validator(image).run();
-    // An image of 1.17 or later has its record descriptors, and they must
-    // describe its words; before 1.17 a RECD section is opaque.
+    // The record descriptors of an image of 1.17 or later, when it has them,
+    // must describe its words; before 1.17 a RECD section is opaque. They are
+    // metadata that nothing executes from, so an image without them runs the
+    // same and loads.
     if (minor >= record_descriptors_minor_version) {
         std::optional<RecordDescriptors> descriptors;
         try {
@@ -2526,8 +2528,8 @@ Image load(std::span<const std::uint8_t> bytes, const LoadLimits& limits) {
         } catch (const std::exception& error) {
             fail(Kind::Malformed, error.what());
         }
-        if (!descriptors) fail(Kind::Invalid, "directory: an NVR 1.17 image has no RECD section");
-        if (const auto refusal = record_descriptor_refusal(image, *descriptors)) fail(Kind::Invalid, *refusal);
+        if (descriptors)
+            if (const auto refusal = record_descriptor_refusal(image, *descriptors)) fail(Kind::Invalid, *refusal);
     }
     return image;
 }

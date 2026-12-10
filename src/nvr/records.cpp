@@ -31,6 +31,13 @@ public:
         if (std::uint64_t{value} * size > remaining()) throw std::invalid_argument("RECD: a count runs past the section");
         return value;
     }
+    std::vector<std::uint32_t> words() {
+        const auto length = count(4);
+        std::vector<std::uint32_t> result;
+        result.reserve(length);
+        for (std::uint32_t i = 0; i < length; ++i) result.push_back(u32());
+        return result;
+    }
     std::string text() {
         const auto length = count(1);
         std::string result(bytes_.begin() + static_cast<std::ptrdiff_t>(position_),
@@ -46,6 +53,11 @@ private:
 
 void put(std::vector<std::uint8_t>& bytes, std::uint32_t value) {
     for (int i = 0; i < 4; ++i) bytes.push_back(static_cast<std::uint8_t>(value >> (8 * i)));
+}
+
+void put(std::vector<std::uint8_t>& bytes, const std::vector<std::uint32_t>& words) {
+    put(bytes, static_cast<std::uint32_t>(words.size()));
+    for (const auto word : words) put(bytes, word);
 }
 
 void put(std::vector<std::uint8_t>& bytes, const std::string& text) {
@@ -78,6 +90,7 @@ RawSection encode_record_descriptors(const RecordDescriptors& descriptors) {
             case RecordComponentKind::OptionalRecord:
                 put(bytes, component.types.empty() ? 0 : component.types.front());
                 put(bytes, component.record);
+                put(bytes, component.words);
                 break;
             }
         }
@@ -86,9 +99,9 @@ RawSection encode_record_descriptors(const RecordDescriptors& descriptors) {
     for (const auto& placement : descriptors.placements) {
         bytes.push_back(static_cast<std::uint8_t>(placement.place));
         put(bytes, placement.owner);
-        put(bytes, placement.first);
         put(bytes, placement.record);
         bytes.push_back(placement.optional ? 1 : 0);
+        put(bytes, placement.words);
     }
     return {record_descriptors_tag, std::move(bytes)};
 }
@@ -114,15 +127,12 @@ std::optional<RecordDescriptors> decode_record_descriptors(const Image& image) {
                 throw std::invalid_argument("RECD: unknown component kind");
             component.kind = static_cast<RecordComponentKind>(kind);
             switch (component.kind) {
-            case RecordComponentKind::Words: {
-                const auto words = in.count(4);
-                for (std::uint32_t w = 0; w < words; ++w) component.types.push_back(in.u32());
-                break;
-            }
+            case RecordComponentKind::Words: component.types = in.words(); break;
             case RecordComponentKind::Record: component.record = in.u32(); break;
             case RecordComponentKind::OptionalRecord:
                 component.types.push_back(in.u32());
                 component.record = in.u32();
+                component.words = in.words();
                 break;
             }
             record.components.push_back(std::move(component));
@@ -136,11 +146,11 @@ std::optional<RecordDescriptors> decode_record_descriptors(const Image& image) {
         if (place > static_cast<std::uint8_t>(RecordPlace::Global)) throw std::invalid_argument("RECD: unknown place");
         placement.place = static_cast<RecordPlace>(place);
         placement.owner = in.u32();
-        placement.first = in.u32();
         placement.record = in.u32();
         const auto optional = in.u8();
         if (optional > 1) throw std::invalid_argument("RECD: an optional flag is neither 0 nor 1");
         placement.optional = optional == 1;
+        placement.words = in.words();
         result.placements.push_back(placement);
     }
     if (!in.done()) throw std::invalid_argument("RECD: bytes after the last placement");
@@ -150,12 +160,18 @@ std::optional<RecordDescriptors> decode_record_descriptors(const Image& image) {
 std::vector<std::uint32_t> record_word_types(const RecordDescriptors& descriptors, std::uint32_t record) {
     std::vector<std::uint32_t> words;
     for (const auto& component : descriptors.records.at(record).components) {
-        if (component.kind == RecordComponentKind::OptionalRecord) words.push_back(component.types.front());
         if (component.kind == RecordComponentKind::Words) {
             words.insert(words.end(), component.types.begin(), component.types.end());
-        } else {
+        } else if (component.kind == RecordComponentKind::Record) {
             const auto nested = record_word_types(descriptors, component.record);
             words.insert(words.end(), nested.begin(), nested.end());
+        } else {
+            // The tag and the record's words, each at its listed position.
+            const auto nested = record_word_types(descriptors, component.record);
+            std::vector<std::uint32_t> own(nested.size() + 1);
+            own.at(component.words.at(0)) = component.types.front();
+            for (std::size_t k = 0; k < nested.size(); ++k) own.at(component.words.at(k + 1)) = nested[k];
+            words.insert(words.end(), own.begin(), own.end());
         }
         if (words.size() > max_record_words) throw std::length_error("RECD: a record is too large");
     }
@@ -164,6 +180,9 @@ std::vector<std::uint32_t> record_word_types(const RecordDescriptors& descriptor
 
 std::optional<std::string> record_descriptor_refusal(const Image& image, const RecordDescriptors& descriptors) {
     const std::string lacks = "RECD: a record descriptor names a type the image lacks";
+    const std::string count = "RECD: a record's word list differs in length from its record";
+    const std::string past = "RECD: a record word index is past its slot, field or element";
+    const std::string twice = "RECD: a record's word list names one word twice";
     // Each record's words, built from the records before it: a component
     // names only an earlier record, so no record holds itself.
     std::vector<std::vector<std::uint32_t>> words(descriptors.records.size());
@@ -176,19 +195,33 @@ std::optional<std::string> record_descriptor_refusal(const Image& image, const R
             if (component.kind != RecordComponentKind::Words && component.record >= r) return lacks;
             for (const auto type : component.types)
                 if (type >= image.types.size()) return lacks;
-            if (component.kind == RecordComponentKind::OptionalRecord) {
-                if (!tag_word(image, component.types.front()))
-                    return "RECD: an optional record has no tag word";
-                words[r].push_back(component.types.front());
+            std::vector<std::uint32_t> own;
+            if (component.kind == RecordComponentKind::Words) {
+                own = component.types;
+            } else if (component.kind == RecordComponentKind::Record) {
+                own = words[component.record];
+            } else {
+                if (!tag_word(image, component.types.front())) return "RECD: an optional record has no tag word";
+                const auto& nested = words[component.record];
+                if (component.words.size() != nested.size() + 1) return count;
+                // The positions are a permutation of the component's words.
+                own.assign(nested.size() + 1, 0);
+                std::vector<bool> used(own.size(), false);
+                for (std::size_t k = 0; k < component.words.size(); ++k) {
+                    const auto at = component.words[k];
+                    if (at >= own.size()) return past;
+                    if (used[at]) return twice;
+                    used[at] = true;
+                    own[at] = k == 0 ? component.types.front() : nested[k - 1];
+                }
             }
-            const auto& add = component.kind == RecordComponentKind::Words ? component.types : words[component.record];
-            if (words[r].size() + add.size() > max_record_words)
-                return "RECD: a record range runs past its slot, field or element";
-            words[r].insert(words[r].end(), add.begin(), add.end());
+            if (words[r].size() + own.size() > max_record_words) return "RECD: a record has too many words";
+            words[r].insert(words[r].end(), own.begin(), own.end());
         }
     }
     const RecordPlacement* previous = nullptr;
-    std::size_t previous_end = 0;
+    // The words of the current place and owner that a placement names.
+    std::set<std::uint32_t> taken;
     for (const auto& placement : descriptors.placements) {
         if (placement.record >= descriptors.records.size()) return lacks;
         const std::vector<std::uint32_t>* place = nullptr;
@@ -224,27 +257,27 @@ std::optional<std::string> record_descriptor_refusal(const Image& image, const R
             break;
         }
         const auto& expected = words[placement.record];
-        const std::size_t length = expected.size() + (placement.optional ? 1 : 0);
-        if (placement.first > place->size() || length > place->size() - placement.first)
-            return "RECD: a record range runs past its slot, field or element";
-        if (previous != nullptr) {
-            const auto key = std::tie(placement.place, placement.owner, placement.first);
-            const auto before = std::tie(previous->place, previous->owner, previous->first);
-            const bool same = placement.place == previous->place && placement.owner == previous->owner;
-            if (key <= before || (same && placement.first < previous_end))
-                return "RECD: record ranges overlap or are out of order";
+        const std::size_t offset = placement.optional ? 1 : 0;
+        if (placement.words.size() != expected.size() + offset) return count;
+        std::set<std::uint32_t> own;
+        for (const auto at : placement.words) {
+            if (at >= place->size()) return past;
+            if (!own.insert(at).second) return twice;
         }
+        const bool same = previous != nullptr && placement.place == previous->place && placement.owner == previous->owner;
+        if (previous != nullptr &&
+            std::tie(placement.place, placement.owner, placement.words) <=
+                std::tie(previous->place, previous->owner, previous->words))
+            return "RECD: record placements are out of order";
+        if (!same) taken.clear();
+        for (const auto at : own)
+            if (!taken.insert(at).second) return "RECD: two record placements name one word";
         previous = &placement;
-        previous_end = placement.first + length;
-        std::size_t at = placement.first;
-        if (placement.optional) {
-            if (!tag_word(image, (*place)[at])) return "RECD: an optional record has no tag word";
-            ++at;
-        }
-        for (const auto type : expected) {
-            if ((*place)[at] != type) return "RECD: a component's type differs from its word's type";
-            ++at;
-        }
+        if (placement.optional && !tag_word(image, (*place)[placement.words.front()]))
+            return "RECD: an optional record has no tag word";
+        for (std::size_t k = 0; k < expected.size(); ++k)
+            if ((*place)[placement.words[k + offset]] != expected[k])
+                return "RECD: a component's type differs from its word's type";
     }
     return std::nullopt;
 }

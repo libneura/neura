@@ -605,10 +605,17 @@ private:
     nvr::RecordDescriptors record_descriptors_;
     std::set<nvr::RecordPlacement> record_placements_;
     std::uint32_t record_descriptor(const IrType& record, const Span& where);
-    // The record of `type` and whether `type` is a `T?` of it whose tag
-    // word comes first and whose payload words follow in component order;
-    // nothing for any other type.
-    std::optional<std::pair<IrType, bool>> record_shape(const IrType& type, const Span& where);
+    // A record or a `T?` of one: the record, whether it is the `T?`, and the
+    // positions among the value's words of the tag word (for a `T?`) and
+    // then of each of the record's words in its order. The pooling of
+    // payload words can put a `T?`'s record words out of component order.
+    struct RecordShape {
+        IrType record;
+        bool optional = false;
+        std::vector<std::uint32_t> words;
+    };
+    // The shape of `type`, or nothing for any other type.
+    std::optional<RecordShape> record_shape(const IrType& type, const Span& where);
     void record_descriptor_section();
     std::map<std::string, std::uint32_t> graphs_;
     std::map<std::pair<std::string, std::uint32_t>, std::uint32_t> imports_;
@@ -932,23 +939,33 @@ std::vector<std::uint32_t> Converter::word_types(const IrType& type, const Span&
     return result;
 }
 
-std::optional<std::pair<IrType, bool>> Converter::record_shape(const IrType& type, const Span& where) {
-    if (type.kind == TypeKind::Record) return std::pair{type, false};
+std::optional<Converter::RecordShape> Converter::record_shape(const IrType& type, const Span& where) {
+    if (type.kind == TypeKind::Record) {
+        RecordShape shape{type, false, {}};
+        for (std::size_t i = 0; i < value_layout(type, where).size(); ++i)
+            shape.words.push_back(static_cast<std::uint32_t>(i));
+        return shape;
+    }
     if (type.kind != TypeKind::Enum || type.symbol >= program_.symbols.size()) return std::nullopt;
     const auto payload = library_optional_payload(program_, type.symbol);
     if (!payload || payload->kind != TypeKind::Record) return std::nullopt;
     const auto& layout = value_layout(type, where);
     const auto& record = value_layout(*payload, where);
     if (layout.form != ValueLayout::Form::Enum || layout.size() != record.size() + 1) return std::nullopt;
-    // Words of one type are pooled (value_layout.hpp), so a payload whose
-    // components repeat a word type apart may not be in component order.
+    // The tag is word 0; the one variant with a payload holds the record,
+    // whose words are pooled by type (value_layout.hpp), so a record whose
+    // components repeat a word type apart is not in component order.
+    RecordShape shape{*payload, true, {0}};
     for (std::size_t v = 0; v < layout.variants.size(); ++v) {
         if (layout.payloads[v].empty()) continue;
-        const auto& words = layout.payloads[v].front();
-        for (std::size_t i = 0; i < words.size(); ++i)
-            if (words[i] != i + 1) return std::nullopt;
+        if (shape.words.size() != 1 || layout.payloads[v].size() != 1) return std::nullopt;
+        for (const auto at : layout.payloads[v].front()) shape.words.push_back(static_cast<std::uint32_t>(at));
     }
-    return std::pair{*payload, true};
+    if (shape.words.size() != record.size() + 1) return std::nullopt;
+    // A boxed payload is one reference word, not the record's words.
+    for (std::size_t k = 0; k < record.size(); ++k)
+        if (type_of(layout.words[shape.words[k + 1]], where) != type_of(record.words[k], where)) return std::nullopt;
+    return shape;
 }
 
 std::uint32_t Converter::record_descriptor(const IrType& record, const Span& where) {
@@ -962,10 +979,11 @@ std::uint32_t Converter::record_descriptor(const IrType& record, const Span& whe
         nvr::RecordComponent component;
         component.name = symbol(fields[i]).name;
         if (const auto shape = record_shape(types[i], where)) {
-            component.record = record_descriptor(shape->first, where);
-            if (shape->second) {
+            component.record = record_descriptor(shape->record, where);
+            if (shape->optional) {
                 component.kind = nvr::RecordComponentKind::OptionalRecord;
                 component.types.push_back(scalar(nvr::TypeKind::Unsigned, 32));
+                component.words = shape->words;
             } else {
                 component.kind = nvr::RecordComponentKind::Record;
             }
@@ -986,8 +1004,10 @@ std::uint32_t Converter::record_descriptor(const IrType& record, const Span& whe
 void Converter::note_record_place(nvr::RecordPlace place, std::uint32_t owner, std::uint32_t first,
                                   const IrType& type, const Span& where) {
     const auto shape = record_shape(type, where);
-    if (!shape) return;
-    record_placements_.insert({place, owner, first, record_descriptor(shape->first, where), shape->second});
+    if (!shape || shape->words.empty()) return;
+    std::vector<std::uint32_t> words;
+    for (const auto at : shape->words) words.push_back(first + at);
+    record_placements_.insert({place, owner, std::move(words), record_descriptor(shape->record, where), shape->optional});
 }
 
 // The RECD section, when the image holds a record anywhere: the fields of
@@ -1005,16 +1025,14 @@ void Converter::record_descriptor_section() {
     for (const auto& [global, index] : globals_)
         note_record_place(nvr::RecordPlace::Global, 0, index, symbol(global).type, symbol(global).span);
     if (record_placements_.empty()) return;
-    // Two bindings of one slot run describe it once.
-    const nvr::RecordPlacement* last = nullptr;
-    std::size_t end = 0;
+    // Two bindings of one slot run describe it once: the first placement
+    // that names a word of a place keeps it.
+    std::map<std::pair<nvr::RecordPlace, std::uint32_t>, std::set<std::uint32_t>> taken;
     for (const auto& placement : record_placements_) {
-        const bool same = last && last->place == placement.place && last->owner == placement.owner;
-        if (same && placement.first < end) continue;
+        auto& words = taken[{placement.place, placement.owner}];
+        if (std::ranges::any_of(placement.words, [&](std::uint32_t at) { return words.contains(at); })) continue;
+        words.insert(placement.words.begin(), placement.words.end());
         record_descriptors_.placements.push_back(placement);
-        last = &placement;
-        end = placement.first + nvr::record_word_types(record_descriptors_, placement.record).size() +
-              (placement.optional ? 1 : 0);
     }
     image_.other_sections.push_back(nvr::encode_record_descriptors(record_descriptors_));
 }
@@ -1066,8 +1084,14 @@ std::uint32_t Converter::element_type(const IrType& element, const Span& where) 
     }
     if (const auto reserved = reserved_elements_.find(key); reserved != reserved_elements_.end()) {
         image_.layouts[reserved->second].fields = components;
-        aggregates_.emplace(components, reserved->second);
-        return element_types_.at(key);
+        const auto type = element_types_.at(key);
+        // A record's aggregate stays its own, as above.
+        if (record_shape(element, where)) {
+            note_record_place(nvr::RecordPlace::Element, type, 0, element, where);
+        } else {
+            aggregates_.emplace(components, reserved->second);
+        }
+        return type;
     }
     const auto type = aggregate_type(components, element.kind == TypeKind::Object);
     element_types_.emplace(std::move(key), type);

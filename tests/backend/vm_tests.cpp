@@ -7,6 +7,7 @@
 #include "nvm/tier1.hpp"
 #include "nvm/trace.hpp"
 #include "nvm/trace_file.hpp"
+#include "nvr/records.hpp"
 #include "platform/host_memory.hpp"
 
 #include <algorithm>
@@ -1136,9 +1137,9 @@ NEURA_TEST(vm, hand_built_images_are_refused_where_the_loader_or_the_runtime_che
     check(traps >= 15 && rejections >= 15, "the corpus has its run-time and load-time cases");
 }
 
-// Record descriptors (NVR 1.17): the described image loads and runs, a RECD
-// section of an image older than 1.17 (1.15, or 1.16, the minor without
-// class hooks) is opaque.
+// Record descriptors (NVR 1.17): the described image loads and runs, a 1.17
+// image without the section loads, and a RECD section of an image older than
+// 1.17 (1.15, or 1.16, the minor without class hooks) is opaque.
 NEURA_TEST(vm, record_descriptors_load_from_1_17_and_stay_opaque_before) {
     const auto path = backend_dir(environment) / "record-descriptors.nvra";
     std::ifstream file(path);
@@ -1147,6 +1148,13 @@ NEURA_TEST(vm, record_descriptors_load_from_1_17_and_stay_opaque_before) {
     check(bytes[6] == nvr::record_descriptors_minor_version && bytes[7] == 0, "an image with RECD is written as 1.17");
     const auto image = nvr::load(bytes);
     check(image.minor_version == nvr::record_descriptors_minor_version, "the described image loads as 1.17");
+    // The section is metadata: a 1.17 image without it loads.
+    auto stripped = image;
+    std::erase_if(stripped.other_sections,
+                  [](const nvr::RawSection& raw) { return raw.tag == nvr::record_descriptors_tag; });
+    const auto stripped_bytes = nvr::encode(stripped);
+    check(stripped_bytes[6] == nvr::record_descriptors_minor_version, "the image without RECD keeps 1.17");
+    check(!nvr::decode_record_descriptors(nvr::load(stripped_bytes)), "a 1.17 image without RECD loads");
     auto older = bytes;
     older[6] = 15;
     check(nvr::load(older).minor_version == 15, "a RECD section of a 1.15 image is opaque");

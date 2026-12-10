@@ -709,9 +709,8 @@ const probe = func(weak: WeakPointer<Config>) -> bool {
 let Node = class (
     export let value: int64 = 0;
 );
-.Final
-let Registered = class (
-    export let init = func {
+const Registered = class (
+    export const init = func {
         keep(instance);
     };
 );

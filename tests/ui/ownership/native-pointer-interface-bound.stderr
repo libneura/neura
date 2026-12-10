@@ -1,0 +1,10 @@
+error[E0403]: a managed pointer is not a native value in Std.DynamicForeign
+  --> $DIR/native-pointer-interface-bound.nra:18:21
+   |
+18 |     native().invoke(value);
+   |                     ^^^^^
+...
+22 |     invoke_generic<SharedPointer<Thing>>(ptr);
+   |     ----------------------------------------- instantiated here
+
+For more information about this error, try `neura explain E0403`.

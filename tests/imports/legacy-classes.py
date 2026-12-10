@@ -7,8 +7,10 @@ it reads each of its class types as the optional: it passes nil for a
 parameter of type Node, tests a result of type Node before reading a member
 (E0592 when it does not), overrides a method that takes a Node, and an
 absent value traps where the old code reads its member, as a nil reference
-did. Each program prints the same in tiers 0, 1 and 2 with the native JIT
-off, and in tier 2 with it on where it exists.
+did. old-b.nir, written the same way, embeds old-a.nra, and a program that
+imports both links the two before reading them as optionals. Each program
+prints what the compiler that wrote the files printed for it, in tiers 0,
+1 and 2 with the native JIT off, and in tier 2 with it on where it exists.
 
 Usage: legacy-classes.py <neura>
 """
@@ -30,12 +32,14 @@ TIERS = [['--tier=0', '--jit=off'], ['--tier=1', '--jit=off'], ['--tier=2', '--j
 if os.name != 'nt':
     TIERS.append(['--tier=2', '--jit=on'])
 
-# What the compiler that wrote old-node.nir printed for functions.nra built
-# with old-node.nra, where its arguments and results were plain Node.
+# What the compiler that wrote the .nir files printed for functions.nra and
+# pair.nra, which it builds from the same files; overrides.nra writes Node?,
+# which it does not parse.
 EXPECTED = {
     'functions': ('-1\n1\nafter 2\ntrue\nfound 2\ntrue\nfalse\ntrue\n'
                   'true false\ntrue false true false\n1\n'),
     'overrides': 'next 5\ntrue\n1 2\n-10 101\n11\n3 true true\n',
+    'pair': '8 -2\n3 -1\n',
 }
 
 
@@ -60,10 +64,11 @@ class LegacyClassTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         return image
 
-    def test_the_fixture_is_before_1_21(self):
-        data = (PROGRAMS / 'old-node.nir').read_bytes()
-        self.assertEqual(int.from_bytes(data[4:6], 'little'), 1)
-        self.assertLess(int.from_bytes(data[6:8], 'little'), 21)
+    def test_the_fixtures_are_before_1_21(self):
+        for name in ('old-node.nir', 'old-a.nir', 'old-b.nir'):
+            data = (PROGRAMS / name).read_bytes()
+            self.assertEqual(int.from_bytes(data[4:6], 'little'), 1)
+            self.assertLess(int.from_bytes(data[6:8], 'little'), 21)
 
     def test_programs_print_the_expected_output(self):
         for name, expected in EXPECTED.items():

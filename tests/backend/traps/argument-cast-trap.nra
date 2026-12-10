@@ -1,10 +1,11 @@
 // status: 134
 // stderr: explicit program failure .*: cast failed.*argument-cast-trap[.]nra:
+import { Convertible } from Std.Core.Convertible;
 import Std.Io.Console as console;
 import Std.Program as program;
 
-let Token = class (
-    export let.as int64 = func -> int64 {
+let Token = class implements Convertible<int64> (
+    export let convert = func -> int64 {
         console.print_line("cast began");
         trap_with_message("cast failed");
     };
@@ -19,7 +20,7 @@ const consume = func(first: int64, second: int) {};
 
 let CastTrap = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        consume(new Token(), later_argument());
+        consume(new Token() as int64, later_argument());
         return program.ExitCode.Ok;
     };
 );

@@ -1,6 +1,7 @@
 // The events of named calls, one line each, in the order they happen
 // (docs/design/Calls030.md, Order of evaluation): the receiver first, then
 // each written argument in written order, then the call.
+import { Convertible } from Std.Core.Convertible;
 import Std.Io.Console as console;
 import Std.Program as program;
 
@@ -14,12 +15,12 @@ const three = func(a: int, b: int, c: int) -> int {
     return a + b + c;
 };
 
-let Text = class (
+let Text = class implements Convertible<string> (
     let text: string;
     export let init = func(text: string) {
         instance.text = text;
     };
-    export let.as string = func -> string {
+    export let convert = func -> string {
         console.print_line("cast " + text);
         return text;
     };
@@ -68,7 +69,7 @@ export let Main = module : program.Entry (
         three(note("a", 1), c: note("c", 3), b: note("b", 2));
         three(c: note("c", 3), b: note("b", 2), a: note("a", 1));
         three(a: note("a", 1), b: note("b", 2), c: note("c", 3));
-        console.print_line(join(right: new Text("R"), left: new Text("L")));
+        console.print_line(join(right: new Text("R") as string, left: new Text("L") as string));
         let point = new Base(y: note("y", 2), x: note("x", 1));
         console.print_line("point " + point.x.to_string() + " " + point.y.to_string());
         let derived = new Derived(z: 7);

@@ -1,0 +1,27 @@
+// Named arguments out of order on an imported extension call: the receiver is
+// evaluated first, then the written arguments in the order written, each
+// admitted to its parameter before the next; an omitted parameter takes its
+// default, and the call is made.
+import Std.Io.Console as console;
+import Std.Program as program;
+import App.Joins as joins;
+import extensions from App.Joins;
+
+let note = func(text: string) -> string {
+    console.print_line("evaluate " + text);
+    return text;
+};
+
+let pair = func(label: string) -> joins.Pair {
+    console.print_line("evaluate receiver " + label);
+    return new joins.Pair(label);
+};
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        console.print_line(pair("-").join(right: note("r"), left: note("l")));
+        console.print_line(note("v").wrap(close: note("]"), open: note("[")));
+        console.print_line(note("w").wrap(open: note("(")));
+        return program.ExitCode.Ok;
+    };
+);

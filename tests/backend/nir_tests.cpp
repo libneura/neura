@@ -1122,6 +1122,31 @@ NEURA_TEST(nir, task_files_are_rejected_when_malformed_or_newer) {
     }
 }
 
+// Tags 64 and 65 were the class hook events, which no file holds: the
+// reader refuses them in a file of the current version, as it does in older
+// ones, while tag 66 (AnyPack) beside them reads.
+NEURA_TEST(nir, the_retired_hook_event_tags_are_refused) {
+    IrProgram program;
+    program.symbols.push_back(IrSymbol{SymbolKind::Function, "f", {}, no_symbol, no_symbol, no_symbol, {}, {}, {}, {},
+                                       false, false, false, true});
+    IrNode packed{};
+    packed.op = IrOp::AnyPack;
+    program.bodies.push_back({0, {packed}});
+    auto bytes = write_nir(program);
+    IrProgram other = program;
+    other.bodies.front().instructions.front().op = IrOp::AnyTag;
+    const auto tagged = write_nir(other);
+    const auto at = std::mismatch(bytes.begin(), bytes.end(), tagged.begin()).first - bytes.begin();
+    check(bytes[static_cast<std::size_t>(at)] == 66, "the raw tag of AnyPack");
+    bytes[6] = static_cast<std::uint8_t>(nir_minor_version);
+    read_nir(bytes, "current.nir");
+    for (const auto retired : {64, 65}) {
+        auto invalid = bytes;
+        invalid[static_cast<std::size_t>(at)] = static_cast<std::uint8_t>(retired);
+        expect_nir_error(invalid, "invalid operation tag " + std::to_string(retired));
+    }
+}
+
 NEURA_TEST(nir, operation_tags_keep_their_numbers_without_the_hook_events) {
     // The tags as the 0.3.1 pre-release compiler (commit 81ed2a2a3) numbered
     // them. 64 and 65 were the class hook events and stay unused; every

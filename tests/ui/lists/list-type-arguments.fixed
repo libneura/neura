@@ -1,2 +1,0 @@
-// `List` takes exactly one type argument, its element type.
-const pairs = func(items: List<int, string>) -> int => 0;

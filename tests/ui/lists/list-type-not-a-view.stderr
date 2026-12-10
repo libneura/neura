@@ -1,47 +1,10 @@
 error[E0403]: expected ListView<int32>, got List<int32>
-  --> $DIR/list-type-not-a-view.nra:11:53
+  --> $DIR/list-type-not-a-view.nra:11:55
    |
- 7 | let count = func(items: list_view.ListView<int>) -> int => items.size();
-   |                  ----- parameter 'items' is declared here
+ 7 | const count = func(items: list_view.ListView<int>) -> int => items.size();
+   |                    ----- parameter 'items' is declared here
 ...
-11 | let direct = func(items: List<int>) -> int => count(items);
-   |                                                     ^^^^^ expected ListView<int32>, found List<int32>
-
-error[E0582]: a function at file level must be declared 'const'
- --> $DIR/list-type-not-a-view.nra:7:1
-  |
-7 | let count = func(items: list_view.ListView<int>) -> int => items.size();
-  | ^^^ 'let' would leave it open
-  |
-  = note: a function at file level is never overridden
-help: declare it 'const'
-  |
-7 | const count = func(items: list_view.ListView<int>) -> int => items.size();
-  | ~~~~~
-
-error[E0582]: a function at file level must be declared 'const'
- --> $DIR/list-type-not-a-view.nra:9:1
-  |
-9 | let wrapped = func(items: List<int>) -> int => count(array_list.wrap<int>(items));
-  | ^^^ 'let' would leave it open
-  |
-  = note: a function at file level is never overridden
-help: declare it 'const'
-  |
-9 | const wrapped = func(items: List<int>) -> int => count(array_list.wrap<int>(items));
-  | ~~~~~
-
-error[E0582]: a function at file level must be declared 'const'
-  --> $DIR/list-type-not-a-view.nra:11:1
-   |
-11 | let direct = func(items: List<int>) -> int => count(items);
-   | ^^^ 'let' would leave it open
-   |
-   = note: a function at file level is never overridden
-help: declare it 'const'
-   |
 11 | const direct = func(items: List<int>) -> int => count(items);
-   | ~~~~~
+   |                                                       ^^^^^ expected ListView<int32>, found List<int32>
 
-Some errors have detailed explanations: E0403, E0582.
-For more information about an error, try `neura explain E0403`.
+For more information about this error, try `neura explain E0403`.

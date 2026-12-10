@@ -9,7 +9,7 @@ let Box = class (
     export let items: List<string> = new;
 );
 
-let sum = func<T>(items: List<T>, measure: func(T) -> int) -> int {
+const sum = func<T>(items: List<T>, measure: func(T) -> int) -> int {
     let total = 0;
     for (let item in items) {
         total += measure(item);
@@ -17,7 +17,7 @@ let sum = func<T>(items: List<T>, measure: func(T) -> int) -> int {
     return total;
 };
 
-let squares = func(count: int) -> int {
+const squares = func(count: int) -> int {
     let built: List<int> = new;
     for (let i in 0 .. count) {
         built.append(i * i);

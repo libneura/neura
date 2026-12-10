@@ -7,7 +7,7 @@ import Std.Collections.Map as map;
 import Std.Collections.Set as set;
 import Std.Program as program;
 
-let keys = func<K, V>(items: map.Map<K, V>) -> string {
+const keys = func<K, V>(items: map.Map<K, V>) -> string {
     let text = "";
     for (let entry in items) {
         text += entry[0].to_string() + "=" + entry[1].to_string() + " ";

@@ -1,20 +1,7 @@
 error[E0428]: a primitive reference cannot be a type argument
- --> $DIR/list-type-reference.nra:2:30
-  |
-2 | let count = func(items: List<&int>) -> int => 0;
-  |                              ^^^^
-
-error[E0582]: a function at file level must be declared 'const'
- --> $DIR/list-type-reference.nra:2:1
-  |
-2 | let count = func(items: List<&int>) -> int => 0;
-  | ^^^ 'let' would leave it open
-  |
-  = note: a function at file level is never overridden
-help: declare it 'const'
+ --> $DIR/list-type-reference.nra:2:32
   |
 2 | const count = func(items: List<&int>) -> int => 0;
-  | ~~~~~
+  |                                ^^^^
 
-Some errors have detailed explanations: E0428, E0582.
-For more information about an error, try `neura explain E0428`.
+For more information about this error, try `neura explain E0428`.

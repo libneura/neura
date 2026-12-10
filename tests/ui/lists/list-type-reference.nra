@@ -1,2 +1,2 @@
 // A list cannot hold primitive references, written as `List<T>` as with any other type argument.
-let count = func(items: List<&int>) -> int => 0;
+const count = func(items: List<&int>) -> int => 0;

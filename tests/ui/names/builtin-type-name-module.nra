@@ -8,13 +8,13 @@ let float = module (
     export let half = func(n: int) -> int => n / 2;
 );
 
-let List = func(n: int) -> int => float.half(n);
+const List = func(n: int) -> int => float.half(n);
 
 let Box = class (
     export let byte: int = 1;
 );
 
-let use = func -> int {
+const use = func -> int {
     let bool = string(new int32.Pair());
     return List(bool) + new Box().byte;
 };

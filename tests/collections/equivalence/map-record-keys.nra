@@ -6,7 +6,7 @@ import Std.Collections.Map as map;
 import Std.Collections.Set as set;
 import Std.Program as program;
 
-let Cell = record (row: int, column: int);
+const Cell = record (row: int, column: int);
 
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

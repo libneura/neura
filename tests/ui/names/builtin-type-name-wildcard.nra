@@ -2,5 +2,5 @@
 // are: its `List` class is rejected in its own file.
 import * from App.Shapes;
 
-let size = func(items: List<int>) -> int => items.length;
+const size = func(items: List<int>) -> int => items.length;
 let made = size(make());

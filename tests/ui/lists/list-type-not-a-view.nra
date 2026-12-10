@@ -4,8 +4,8 @@
 import Std.Collections.ArrayList as array_list;
 import Std.Collections.ListView as list_view;
 
-let count = func(items: list_view.ListView<int>) -> int => items.size();
+const count = func(items: list_view.ListView<int>) -> int => items.size();
 
-let wrapped = func(items: List<int>) -> int => count(array_list.wrap<int>(items));
+const wrapped = func(items: List<int>) -> int => count(array_list.wrap<int>(items));
 
-let direct = func(items: List<int>) -> int => count(items);
+const direct = func(items: List<int>) -> int => count(items);

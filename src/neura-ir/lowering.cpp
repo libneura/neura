@@ -702,7 +702,7 @@ private:
     void mark_last_member(SymbolId id, const Declaration& decl, SymbolKind kind);
     [[noreturn]] void assign_last(const IrNode& destination) const;
     void check_definite_assignment(const Declaration& function, SymbolId id, Context& body_context);
-    ArmPresence arm_presence(const PatternSyntax& pattern, Context& context);
+    ArmPresence arm_presence(const PatternSyntax& pattern, const IrType* subject, Context& context);
     PresenceResolver presence_resolver(Context& context);
     void check_arm_presence(const PatternSyntax& pattern, const IrType& subject, bool covers_absent,
                             bool only_present, Context& context);

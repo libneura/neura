@@ -78,7 +78,7 @@ public:
         Flow flow;
         for (const auto& parameter : parameters) {
             if (parameter.type.reference || borrowed_.contains(parameter.name)) hide(parameter.name);
-            else declare(parameter.name, flow);
+            else declare(parameter.name, flow, &parameter.type);
         }
         check_body(body, flow);
         return {std::move(present_reads_), std::move(present_paths_)};
@@ -89,7 +89,7 @@ public:
     PresentReads run(std::span<const Parameter> parameters, const Expr& expr) {
         scopes_.emplace_back();
         Flow flow;
-        for (const auto& parameter : parameters) declare(parameter.name, flow);
+        for (const auto& parameter : parameters) declare(parameter.name, flow, &parameter.type);
         read(expr, flow.present);
         return {std::move(present_reads_), std::move(present_paths_)};
     }
@@ -99,6 +99,8 @@ private:
     std::map<const PatternSyntax*, ArmPresence> arm_facts_;
     std::vector<std::map<std::string, std::optional<std::size_t>, std::less<>>> scopes_;
     std::vector<std::string> names_;
+    // The declared type of each binding of the body, by its number, or null.
+    std::vector<const TypeSyntax*> declared_types_;
     // Names passed anywhere in the body as a `&` argument.
     std::set<std::string, std::less<>> borrowed_;
     std::set<const Expr*> present_reads_;
@@ -131,13 +133,15 @@ private:
 
     void hide(std::string_view name) { scopes_.back().insert_or_assign(std::string(name), std::nullopt); }
 
-    void declare(const std::string& name, Flow& flow) {
+    void declare(const std::string& name, Flow& flow, const TypeSyntax* type = nullptr) {
         if (borrowed_.contains(name)) {
             hide(name);
             return;
         }
         const auto index = names_.size();
         names_.push_back(name);
+        declared_types_.resize(names_.size(), nullptr);
+        declared_types_[index] = type;
         scopes_.back().insert_or_assign(name, index);
         if (flow.present.size() <= index) flow.present.resize(index + 1, false);
         flow.present[index] = false;
@@ -193,6 +197,7 @@ private:
         if (steps_[*step].place || !allocate) return steps_[*step].place;
         const auto index = names_.size();
         names_.push_back(steps_[*step].text);
+        declared_types_.resize(names_.size(), nullptr);
         steps_[*step].place = index;
         auto at = *step;
         for (; steps_[at].parent != no_step; at = steps_[at].parent) by_member_[steps_[at].text].push_back(index);
@@ -418,7 +423,7 @@ private:
             bool absent_matched = false;
             for (const auto& arm : expr.match->arms) {
                 auto facts = arm_facts(expr.match->expressions.front(), arm, in, absent_matched);
-                absent_matched = absent_matched || absent_arm(arm);
+                absent_matched = absent_matched || absent_arm(arm, expr.match->expressions.front());
                 begin_arm(arm);
                 if (arm.guard) facts = test(*arm.guard, facts).when_true;
                 if (arm.value) read(*arm.value, facts);
@@ -434,18 +439,23 @@ private:
         for (const auto& binding : arm.bindings) hide(binding.text);
     }
 
-    // The facts of an arm's pattern, as lowering resolves it, asked once.
-    const ArmPresence& facts_of(const PatternSyntax& pattern) {
+    // The facts of an arm's pattern on `subject`, as lowering resolves it,
+    // asked once. A subject that is a binding of the body declared with a
+    // type gives lowering that type.
+    const ArmPresence& facts_of(const PatternSyntax& pattern, const Expr& subject) {
         const auto found = arm_facts_.find(&pattern);
         if (found != arm_facts_.end()) return found->second;
-        return arm_facts_.emplace(&pattern, resolver_.arm(pattern)).first->second;
+        const TypeSyntax* type = nullptr;
+        if (const auto index = tracked(subject); index && *index < declared_types_.size())
+            type = declared_types_[*index];
+        return arm_facts_.emplace(&pattern, resolver_.arm(pattern, type)).first->second;
     }
 
     // Whether an arm matches every absent value of the subject: its pattern
     // matches the absent value and it has no guard. The arms after it run
     // only for a present subject.
-    bool absent_arm(const MatchArm& arm) {
-        return arm.pattern && !arm.guard && facts_of(*arm.pattern).matches_absent;
+    bool absent_arm(const MatchArm& arm, const Expr& subject) {
+        return arm.pattern && !arm.guard && facts_of(*arm.pattern, subject).matches_absent;
     }
 
     // The facts in an arm whose pattern proves an optional subject present
@@ -454,7 +464,7 @@ private:
     // place as present.
     Present arm_facts(const Expr& subject, const MatchArm& arm, const Present& in, bool absent_matched) {
         if (!arm.pattern) return in;
-        if (!absent_matched && !facts_of(*arm.pattern).proves_present) return in;
+        if (!absent_matched && !facts_of(*arm.pattern, subject).proves_present) return in;
         return with(in, place(subject, true));
     }
 
@@ -567,7 +577,7 @@ private:
         bool absent_matched = false;
         for (const auto& arm : stmt.arms) {
             auto selected = fork(before, arm_facts(stmt.expressions.front(), arm, before.present, absent_matched));
-            absent_matched = absent_matched || absent_arm(arm);
+            absent_matched = absent_matched || absent_arm(arm, stmt.expressions.front());
             begin_arm(arm);
             if (arm.guard) selected.present = test(*arm.guard, selected.present).when_true;
             for (const auto& child : arm.body) check_statement(child, selected);
@@ -645,7 +655,7 @@ private:
         case StmtKind::Binding: {
             const auto& declaration = *stmt.declaration;
             if (declaration.initializer) read(*declaration.initializer, flow.present);
-            if (declaration.name != "_") declare(declaration.name, flow);
+            if (declaration.name != "_") declare(declaration.name, flow, declaration.type ? &*declaration.type : nullptr);
             break;
         }
         case StmtKind::Destructure:

@@ -1,0 +1,83 @@
+// `x: P?` on a `P??` matches the present layer, as `x: T` on a `T?` does
+// (docs/lang/Types.md, Match): it matches when the outer layer is present and
+// binds `x: P?`, which may itself be absent. A class `Box??`, an `int??` and
+// an `any??`, with the `nil` arm before and after, the type form `_: P?`, a
+// guard, and an exhaustive match of `nil` and `x: P?` without `_`, at every
+// tier, optimized or not, with the elision of nil checks or without it
+// (tests/matching/programs.py, OptionalElisionTests).
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Box = class (
+    export let size: int = 2;
+);
+
+const nil_first = func(d: Box??) -> string => match (d) {
+    nil => "absent",
+    i: Box? => if (i == nil) "inner nil" else "box " + (i as Box).size.to_string(),
+};
+
+const nil_last = func(d: Box??) -> string => match (d) {
+    i: Box? => if (i == nil) "inner nil" else "box",
+    nil => "absent",
+};
+
+const typed = func(d: Box??) -> string => match (d) {
+    _: Box? => "present",
+    nil => "absent",
+};
+
+const guarded = func(d: Box??) -> string => match (d) {
+    i: Box? if i != nil => "full",
+    i: Box? => "inner nil",
+    nil => "absent",
+};
+
+const numbers = func(n: int??) -> string => match (n) {
+    nil => "absent",
+    i: int? => if (i == nil) "inner nil" else "int " + (i ?? 0).to_string(),
+};
+
+const anything = func(a: any??) -> string => match (a) {
+    i: any? => if (i == nil) "inner nil" else "any",
+    nil => "absent",
+};
+
+const statement = func(d: Box??) -> int {
+    match (d) {
+        nil => {
+            return 0;
+        },
+        i: Box? => {
+            return if (i == nil) 1 else 2;
+        },
+    }
+};
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        const no_box: Box? = nil;
+        const a_box: Box? = new Box();
+        const outer: Box?? = nil;
+        const inner: Box?? = no_box;
+        const full: Box?? = a_box;
+        console.println("{} {} {}", nil_first(outer), nil_first(inner), nil_first(full));
+        console.println("{} {} {}", nil_last(outer), nil_last(inner), nil_last(full));
+        console.println("{} {} {}", typed(outer), typed(inner), typed(full));
+        console.println("{} {} {}", guarded(outer), guarded(inner), guarded(full));
+        console.println("{} {} {}", statement(outer), statement(inner), statement(full));
+        const no_int: int? = nil;
+        const five: int? = 5;
+        const n_outer: int?? = nil;
+        const n_inner: int?? = no_int;
+        const n_full: int?? = five;
+        console.println("{} {} {}", numbers(n_outer), numbers(n_inner), numbers(n_full));
+        const no_any: any? = nil;
+        const some_any: any? = 3 as any;
+        const a_outer: any?? = nil;
+        const a_inner: any?? = no_any;
+        const a_full: any?? = some_any;
+        console.println("{} {} {}", anything(a_outer), anything(a_inner), anything(a_full));
+        return program.ExitCode.Ok;
+    };
+);

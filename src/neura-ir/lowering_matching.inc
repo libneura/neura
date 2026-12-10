@@ -581,12 +581,18 @@ std::optional<IrType> Lowering::named_type(const std::string& name, const Span& 
 // it, whatever enum or alias names it, and a type can be absent when it
 // resolves to an optional, also through an alias. A pattern that does not
 // resolve says nothing; lowering reports it.
-ArmPresence Lowering::arm_presence(const PatternSyntax& pattern, Context& context) {
+ArmPresence Lowering::arm_presence(const PatternSyntax& pattern, const IrType* subject, Context& context) {
     using Kind = PatternSyntax::Kind;
     SpeculativeDiagnostics speculative;
     const auto typed = [&](const IrType& type) {
-        const bool absent = optional_payload(type) != nullptr;
-        return ArmPresence{absent, !absent};
+        if (!optional_payload(type)) return ArmPresence{false, true};
+        // `x: P?` on a `P??` matches the present layer (is_pattern); on any
+        // other optional subject it matches the absent value. Without the
+        // subject's type it is taken to do neither, which narrows nothing.
+        if (!subject) return ArmPresence{};
+        if (const auto* payload = optional_payload(*subject); payload && *payload == type && type != *subject)
+            return ArmPresence{false, true};
+        return ArmPresence{true, false};
     };
     try {
         switch (pattern.kind) {
@@ -629,7 +635,18 @@ ArmPresence Lowering::arm_presence(const PatternSyntax& pattern, Context& contex
 }
 
 PresenceResolver Lowering::presence_resolver(Context& context) {
-    return {[this, &context](const PatternSyntax& pattern) { return arm_presence(pattern, context); },
+    return {[this, &context](const PatternSyntax& pattern, const TypeSyntax* subject) {
+                std::optional<IrType> resolved;
+                if (subject) {
+                    SpeculativeDiagnostics speculative;
+                    try {
+                        resolved = type(*subject, context);
+                    } catch (const Diagnostic&) {
+                        // An unresolved type is reported where it is lowered.
+                    }
+                }
+                return arm_presence(pattern, resolved ? &*resolved : nullptr, context);
+            },
             [this, &context](const TypeSyntax& syntax) {
                 SpeculativeDiagnostics speculative;
                 try {
@@ -650,7 +667,7 @@ PresenceResolver Lowering::presence_resolver(Context& context) {
 void Lowering::check_arm_presence(const PatternSyntax& pattern, const IrType& subject, bool covers_absent,
                                   bool only_present, Context& context) {
     if (!optional_payload(subject)) return;
-    const auto facts = arm_presence(pattern, context);
+    const auto facts = arm_presence(pattern, &subject, context);
     if ((facts.matches_absent && !covers_absent) || (facts.proves_present && !only_present))
         throw std::logic_error("the narrowing facts of a match arm disagree with its pattern at " + pattern.span.file +
                                ":" + std::to_string(pattern.span.line));
@@ -1129,6 +1146,21 @@ Lowering::CoverPattern Lowering::is_pattern(const PatternSyntax& pattern, const 
         // Types.md, Casts and optionals); the later steps run only once it
         // is present.
         if (const auto tested = type(*pattern.type, context); optional_payload(tested)) {
+            // `x: P?` on a `P??`: the present layer, as `x: T` on a `T?` is
+            // (Types.md, Match); `x` is bound to it, which may be absent.
+            if (tested == *payload && tested != subject) {
+                steps.push_back({presence_test(value, pattern.span, false), std::nullopt});
+                const auto some = library_variant(subject.symbol, "Some", value.span);
+                if (pattern.kind == Kind::Binding) {
+                    auto present = node(IrOp::EnumProject, value.span, *payload);
+                    present.symbol = some;
+                    present.text = "0";
+                    present.operands.push_back(value);
+                    const auto local = pattern_binding(pattern, tested, declarations, context, owner);
+                    steps.push_back({std::nullopt, store_local(local, tested, std::move(present), pattern.span)});
+                }
+                return CoverPattern::of(some, {CoverPattern{}});
+            }
             if (payload->kind == TypeKind::Any && tested != subject)
                 throw Diagnostic(pattern.type->span, "an optional type pattern on a value of type any?")
                     .with_code("E0490").label("the subject has type any?")

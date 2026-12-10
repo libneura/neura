@@ -23,10 +23,12 @@ struct ArmPresence {
 };
 
 // How the analysis asks lowering about the names it cannot resolve: the
-// facts of a match arm's pattern, and whether a type in `x is T` can be the
-// absent value (an optional type, through any alias).
+// facts of a match arm's pattern, given the declared type of the subject
+// when it is a binding of the body declared with one (null otherwise: the
+// facts that hold whatever the subject's type), and whether a type in
+// `x is T` can be the absent value (an optional type, through any alias).
 struct PresenceResolver {
-    std::function<ArmPresence(const PatternSyntax&)> arm;
+    std::function<ArmPresence(const PatternSyntax&, const TypeSyntax*)> arm;
     std::function<bool(const TypeSyntax&)> can_be_absent;
 };
 

@@ -111,6 +111,14 @@ ROWS = [
     ('Shape?', 'v: Circle? => 1, s: Shape => 2,', OK),
     ('Shape?', 'v: Circle? => 1, c: Circle => 2, _ => 3,', ('E0491', 2)),
     ('Shape?', 'v: Circle? => 1, nil => 2, _ => 3,', ('E0491', 2)),
+    # Two layers: `x: P?` on a `P??` matches the present layer only.
+    ('Shape??', 'nil => 0, i: Shape? => 1,', OK),
+    ('Shape??', 'i: Shape? => 1, nil => 0,', OK),
+    ('Shape??', 'i: Shape? => 1,', ('E0410', "'nil' is not covered")),
+    ('Shape??', 'i: Shape? => 1, j: Shape? => 2, _ => 3,', ('E0491', 2)),
+    ('int??', 'nil => 0, i: int? => 1,', OK),
+    ('int??', 'i: int? => 1, _ => 2,', OK),
+    ('any??', 'nil => 0, _: any? => 1,', OK),
     # Type patterns: an open hierarchy needs its own type, a base or `_`.
     ('Shape', 'c: Circle => 1, s: Square => 2,', ('E0410', 'non-exhaustive match on a value of type Shape')),
     ('Shape', 'c: Circle => 1, s: Shape => 2,', OK),

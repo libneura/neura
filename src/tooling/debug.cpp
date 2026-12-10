@@ -700,9 +700,11 @@ InspectedValue Adapter::inspect_optional(DebugWords words, WordNames names, std:
     if (one_word) {
         inner = inspect(payload_words, payload_names, 0);
         // An optional of a class or interface reference is the reference
-        // itself, so an object word under `Some` is one `C?` layer of its
-        // own; the classes the compiler makes (`$closure`, ...) are not.
-        if (payload_words[0].initialized && payload_words[0].type < image_->types.size() &&
+        // itself, so a live object word under `Some` is one `C?` layer of its
+        // own; the classes the compiler makes (`$closure`, ...) are not. A
+        // nil word names no class, so it cannot tell `C??` from an optional
+        // of a function value: it adds no layer, and a layer is never doubled.
+        if (payload_words[0].initialized && payload_words[0].bits != 0 && payload_words[0].type < image_->types.size() &&
             image_->types[payload_words[0].type].kind == nvr::TypeKind::Object && inner.type.empty() &&
             !type_name(inner.raw).starts_with('$'))
             inner.type = type_name(inner.raw) + "?";

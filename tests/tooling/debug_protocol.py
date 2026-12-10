@@ -664,7 +664,7 @@ let App = module:program.Entry (
         self.assertEqual(shown(locals_, 'holder/opt_none'), ('int32?', 'nil'))
         self.assertEqual(shown(locals_, 'holder/opt_item'), ('object?', 'nil'))
         self.assertEqual(shown(locals_, 'holder/opt_any'), ('any?', 'nil'))
-        self.assertEqual(shown(locals_, 'holder/item_twice'), ('object??', 'nil'))
+        self.assertEqual(shown(locals_, 'holder/item_twice'), ('object?', 'nil'))
         self.assertEqual(shown(locals_, 'holder/int_twice'), ('int32??', '4'))
         self.assertEqual(locals_['holder/plain']['type'], 'Item')
         self.assertEqual([v['name'] for v in self.variables(locals_['holder']['variablesReference'])],
@@ -722,6 +722,60 @@ let App = module:program.Entry (
             with self.subTest(name=name):
                 self.assertEqual(locals_[name]['value'], '<uninitialized>')
         self.assertFalse(any(name.endswith(('.tag', '.Some.0')) for name in locals_))
+        self.client.request('continue')
+        self.assertEqual(self.client.event('exited')['exitCode'], 0)
+        self.client.event('terminated')
+
+    def test_a_nil_optional_function_shows_one_layer(self):
+        source = r'''import Std.Program as program;
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let callback: (func(int) -> int)? = nil;
+        let doubled: (func(int) -> int)? = func(x: int) -> int => x * 2;
+        let checkpoint = 1;
+        return program.ExitCode.Ok;
+    };
+);
+'''
+        _, scopes = self.stop_at('callback.nra', source, '        let checkpoint = 1;')
+        locals_ = {v['name']: v for v in self.variables(scopes[0]['variablesReference'])}
+        self.assertEqual((locals_['callback']['type'], locals_['callback']['value']), ('object?', 'nil'))
+        self.assertTrue(locals_['doubled']['type'].endswith('?'))
+        self.assertFalse(locals_['doubled']['type'].endswith('??'))
+        self.client.request('continue')
+        self.assertEqual(self.client.event('exited')['exitCode'], 0)
+        self.client.event('terminated')
+
+    def test_an_optional_in_a_list_or_array_is_an_unnamed_aggregate_today(self):
+        # A limit, pinned so that a later fix shows up as a change here: the
+        # image does not name the element's type, so the element is the raw
+        # aggregate of its tag word and payload word.
+        source = r'''import Std.Program as program;
+const Color = enum (
+    Red,
+    Mix(int, int),
+);
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let items: List<int?> = new([1, nil]);
+        let numbers: int?[] = [2, nil];
+        let pair: (int, int)? = (3, 4);
+        let color: Color? = Color.Mix(1, 2);
+        let checkpoint = 1;
+        return program.ExitCode.Ok;
+    };
+);
+'''
+        _, scopes = self.stop_at('elements.nra', source, '        let checkpoint = 1;')
+        found = self.walk(scopes[0]['variablesReference'])
+        self.assertEqual(found['items']['type'], 'List<tuple>')
+        self.assertEqual([(found['items/' + name]['type'], found['items/' + name]['value'])
+                          for name in ('[0]', '[1]')], [('tuple', '(1, 1)'), ('tuple', '(0, 0)')])
+        self.assertEqual(found['numbers']['type'], 'tuple[]')
+        self.assertEqual([found['numbers/' + name]['value'] for name in ('[0]', '[1]')], ['(1, 2)', '(0, 0)'])
+        # The non-optional forms are `enum` and `tuple`; the optional keeps its mark.
+        self.assertEqual((found['pair']['type'], found['pair']['value']), ('tuple?', '(3, 4)'))
+        self.assertEqual(found['color']['type'], 'enum?')
         self.client.request('continue')
         self.assertEqual(self.client.event('exited')['exitCode'], 0)
         self.client.event('terminated')

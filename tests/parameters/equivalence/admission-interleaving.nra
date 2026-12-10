@@ -3,6 +3,9 @@
 // implicit conversion runs) before the next is evaluated; the omitted
 // parameters then take their defaults, and the call is made. A spawned call's
 // arguments are evaluated and converted by the parent before the task starts.
+// This pins that interleaving and the default values, not an order of the
+// defaults: without class hooks that order is unobservable, because a default
+// is a literal only (E0485).
 import Std.Io.Console as console;
 import Std.Program as program;
 

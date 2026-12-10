@@ -1,0 +1,13 @@
+signed -128 127 -32768 32767 -2147483648 2147483647 -9223372036854775808 9223372036854775807
+unsigned 0 255 65535 4294967295 18446744073709551615 7
+float64 0.1 -0.0 NaN Infinity -Infinity 1.7976931348623157e308 5.0e-324
+float64 1.0e21 1.0e-7 100.0 123456789.125
+float32 0.1 -0.0 NaN Infinity -Infinity 3.4028235e38 1.0e-45
+float16 0.333 -0.0 NaN Infinity -Infinity 65500.0 6.0e-8
+bfloat16 0.1 -0.0 NaN Infinity 3.0e38
+bool true false
+string [] [{x} }{] [é]
+class nil named
+values Point(x: 1, y: -2) Green (1, a)
+nested inner -128 {literal} end
+true

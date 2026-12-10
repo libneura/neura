@@ -7,6 +7,7 @@
 #include "host_binding.hpp"
 #include "kernel_signature.hpp"
 #include "monitors.hpp"
+#include "purity.hpp"
 #include "tags.hpp"
 
 #include <algorithm>
@@ -822,6 +823,7 @@ void TaskAnalysis::check() const {
         auto error = Diagnostic(at, std::move(text)).with_code("E0601").label("this call must be task-safe");
         for (const auto& [callee, span] : hops) error.label(span, "calls '" + symbol(callee).name + "'");
         error.label(reason.span, reason.operation + " here");
+        if (const auto help = formatting_help(program_, reason.calls)) error.help(*help);
         error.note("`neura check --task-safety` reports for every function whether it is task-safe, and why not");
         return error;
     };
@@ -847,6 +849,101 @@ void TaskAnalysis::check() const {
             throw error;
         });
     }
+    // A parallel map's worker of known origin, a function named or a lambda
+    // written as the argument, is checked alone at the program's call of
+    // Parallel.map, and the error is reported there: the library's item
+    // calls its worker through a function value, which may run any closure
+    // of the worker's type that the program creates. A call whose worker is
+    // a function value of unknown origin, such as a parameter, keeps that
+    // check by type at the library's start of an item.
+    using Site = std::tuple<SymbolId, std::string, std::size_t>;
+    const auto site_of = [](SymbolId caller, const Span& span) { return Site{caller, span.file, span.offset}; };
+    std::set<Site> known_workers;
+    const auto parallel_map = [&](SymbolId callee) {
+        if (!valid(callee) || symbol(callee).kind != SymbolKind::Function) return false;
+        const auto& name = symbol(callee).name;
+        if (name != "map" && !name.starts_with("map<")) return false;
+        const auto file = source_file(program_, callee);
+        return file != no_symbol && symbol(file).library_path == "std/concurrent/parallel.nra";
+    };
+    for (const auto& body : program_.bodies) {
+        if (!valid(body.owner) || library_code(body.owner)) continue;
+        each_node(body.instructions, [&](const IrNode& node) {
+            if ((node.op != IrOp::Call && node.op != IrOp::VirtualCall) || !parallel_map(node.symbol)) return;
+            const auto parameters = symbol(node.symbol).parameters.size();
+            if (parameters < 2 || node.operands.size() < parameters) return;
+            const auto& worker = node.operands[node.operands.size() - parameters + 1];
+            if (worker.op != IrOp::Allocate || !valid(worker.symbol) || !capture_layout(symbol(worker.symbol).owner))
+                return;
+            const auto layout = symbol(worker.symbol).owner;
+            const auto invoke = invokes_.find(layout);
+            if (invoke == invokes_.end()) return;
+            known_workers.insert(site_of(body.owner, node.span));
+            for (const auto field : all_fields(layout)) {
+                const auto& type = symbol(field).type;
+                if (transferable_in(type, true)) continue;
+                auto error = Diagnostic(node.span, "a value of type " + display(type) +
+                                                       " is not transferable, so it cannot be given to a parallel item")
+                    .with_code("E0602").label("not transferable").label(worker.span, "the worker captures it");
+                capture_note(error, type);
+                explain_class(error, type);
+                if (transferable(type)) item_cause(error, type);
+                throw error;
+            }
+            for (const auto& [reasons, rule] :
+                 {std::pair{&unsafe_, "the worker of a parallel map is not task-safe"},
+                  std::pair{&impure_, "the worker of a parallel map must compute in isolation"}}) {
+                if (const auto reason = chain(*reasons, invoke->second)) {
+                    auto error = unsafe_error(node.span, rule, *reason);
+                    // A named worker already has its call labelled.
+                    if (std::ranges::none_of(reason->calls, [&](const auto& call) {
+                            return call.second.file == worker.span.file && call.second.offset == worker.span.offset;
+                        }))
+                        error.label(worker.span, "the worker is checked alone, as it is given here");
+                    throw error;
+                }
+            }
+        });
+    }
+    // Every call in the program's own code that reaches `owner` through the
+    // library, and whether each gives Parallel.map a worker of known origin.
+    const auto program_sites = [&](SymbolId owner) {
+        std::vector<std::pair<SymbolId, Span>> sites;
+        std::vector<SymbolId> pending{owner};
+        std::set<SymbolId> seen{owner};
+        for (std::size_t i = 0; i < pending.size(); ++i) {
+            const auto found = callers_.find(pending[i]);
+            if (found == callers_.end()) continue;
+            for (const auto& [caller, span] : found->second) {
+                if (!library_code(caller)) sites.emplace_back(caller, span);
+                else if (seen.insert(caller).second) pending.push_back(caller);
+            }
+        }
+        return sites;
+    };
+    // Labels the closures of a worker's type that fail the check, at the
+    // function value each one is: the function it names, or a lambda.
+    const auto failing_workers = [&](Diagnostic& error, SymbolId item, const std::map<SymbolId, Reason>& reasons) {
+        for (const auto field : all_fields(item)) {
+            const auto& type = symbol(field).type;
+            if (type.kind != TypeKind::Object || !signature_layout(type.symbol)) continue;
+            const auto found = derived_.find(type.symbol);
+            if (found == derived_.end()) continue;
+            for (const auto layout : found->second) {
+                const auto invoke = invokes_.find(layout);
+                if (!created_.contains(layout) || invoke == invokes_.end() || !chain(reasons, invoke->second)) continue;
+                std::string name = "a lambda";
+                if (const auto body = bodies_.find(invoke->second); body != bodies_.end() &&
+                    body->second->instructions.size() == 1 && body->second->instructions.front().op == IrOp::Return &&
+                    body->second->instructions.front().operands.size() == 1) {
+                    const auto& value = body->second->instructions.front().operands.front();
+                    if ((value.op == IrOp::Call || value.op == IrOp::VirtualCall) && valid(value.symbol))
+                        name = "'" + symbol(value.symbol).name + "'";
+                }
+                error.label(symbol(layout).span, name + " is a worker of this type, and it fails the check");
+            }
+        }
+    };
     for (const auto& body : program_.bodies) {
         each_node(body.instructions, [&](const IrNode& node) {
             if ((node.op == IrOp::TaskScope || (node.op == IrOp::SchedulerCall && node.text != "transfer.check")) &&
@@ -908,7 +1005,23 @@ void TaskAnalysis::check() const {
                     // An isolated item: its captures enter another heap, its
                     // result returns from one, and it may touch nothing else.
                     const auto layout = symbol(node.operands.front().symbol).owner;
-                    for (const auto field : all_fields(layout)) require(symbol(field).type, "given to a parallel item", true);
+                    // Checked by type only when some call gives a worker of
+                    // unknown origin, and reported at the first such call.
+                    std::optional<Span> unknown;
+                    for (const auto& [caller, span] : program_sites(body.owner)) {
+                        if (!known_workers.contains(site_of(caller, span))) {
+                            unknown = span;
+                            break;
+                        }
+                    }
+                    if (program_sites(body.owner).empty()) unknown = user_site(body.owner, node.span);
+                    for (const auto field : all_fields(layout)) {
+                        // A worker of known origin had its captures checked
+                        // at the call that gives it.
+                        const auto& type = symbol(field).type;
+                        if (!unknown && type.kind == TypeKind::Object && signature_layout(type.symbol)) continue;
+                        require(type, "given to a parallel item", true);
+                    }
                     SymbolId invoke = no_symbol;
                     for (SymbolId id = 0; id < program_.symbols.size(); ++id) {
                         const auto& item = symbol(id);
@@ -917,13 +1030,16 @@ void TaskAnalysis::check() const {
                     if (invoke == no_symbol) throw Diagnostic(node.span, "an isolated function value has no body")
                         .with_code("E0899");
                     require(symbol(invoke).type, "the result of a parallel item", true);
-                    if (const auto reason = chain(unsafe_, invoke)) {
-                        throw unsafe_error(user_site(body.owner, node.span),
-                                           "the worker of a parallel map is not task-safe", *reason);
-                    }
-                    if (const auto reason = chain(impure_, invoke)) {
-                        throw unsafe_error(user_site(body.owner, node.span),
-                                           "the worker of a parallel map must compute in isolation", *reason);
+                    if (unknown) {
+                        for (const auto& [reasons, rule] :
+                             {std::pair{&unsafe_, "the worker of a parallel map is not task-safe"},
+                              std::pair{&impure_, "the worker of a parallel map must compute in isolation"}}) {
+                            if (const auto reason = chain(*reasons, invoke)) {
+                                auto error = unsafe_error(*unknown, rule, *reason);
+                                failing_workers(error, layout, *reasons);
+                                throw error;
+                            }
+                        }
                     }
                 } else if (node.text == "channel.open" && !node.type_arguments.empty()) {
                     require(node.type_arguments.front(), "a channel's element type");

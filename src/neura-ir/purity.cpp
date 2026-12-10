@@ -1777,9 +1777,40 @@ void check_pure_tags(const IrProgram& program, const std::function<bool(SymbolId
         }
         error.note("a .Pure function may allocate and trap, but it writes only objects it allocates, reads no "
                    "reassignable state, and calls only pure functions");
+        if (const auto help = formatting_help(program, reason->calls)) error.help(*help);
         error.help("remove .Pure, or move the effect to the caller");
         throw error;
     }
+}
+
+std::optional<std::string> formatting_help(const IrProgram& program,
+                                           const std::vector<std::pair<SymbolId, Span>>& calls) {
+    const auto valid = [&](SymbolId id) { return id < program.symbols.size(); };
+    const auto library_file = [&](SymbolId id) -> std::string {
+        std::set<SymbolId> seen;
+        for (auto scope = id; valid(scope) && seen.insert(scope).second; scope = program.symbols[scope].owner) {
+            if (program.symbols[scope].kind == SymbolKind::File) return program.symbols[scope].library_path;
+        }
+        return {};
+    };
+    for (const auto& [callee, span] : calls) {
+        if (valid(callee) && program.symbols[callee].name == "vformat" &&
+            library_file(callee) == "std/io/console.nra") {
+            return "an interpolation hole with a format specification is formatted by Std.Io.Console.vformat, "
+                   "which can call any class's to_string: turn the value into text before the interpolation and "
+                   "interpolate the text, or write the hole without a specification";
+        }
+    }
+    if (!calls.empty()) {
+        const auto last = calls.back().first;
+        if (valid(last) && program.symbols[last].name == "to_string" && valid(program.symbols[last].owner) &&
+            program.symbols[program.symbols[last].owner].kind == SymbolKind::Class &&
+            program.symbols[program.symbols[last].owner].name == "$class") {
+            return "a class that does not override to_string writes the object's identity: override to_string "
+                   "in the class, or use a value read from the object";
+        }
+    }
+    return std::nullopt;
 }
 
 void check_render_factories(const IrProgram& program, const std::function<bool(SymbolId)>& opaque,

@@ -50,6 +50,11 @@ EXPECTED = {
                 'Exported helper: 3\nExported run: 1\n'),
     'uses-old': 'old base run 1\n',
     'other-module': 'other module run 1\n',
+    'fields': ('before: base 1 derived 2\n'
+               'after derived set: base 1 derived 100\n'
+               'after base bump: base 11 derived 100\n'),
+    'constants': 'base sees base 1, derived sees derived 2\n',
+    'statics': 'base sees 11, derived sees 22\n',
 }
 
 

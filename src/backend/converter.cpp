@@ -1527,6 +1527,11 @@ Conversion Converter::run() {
         names();
     }
     image_.entry = 0;
+    // An image that needs 1.15 is declared 1.16, the version without class
+    // hooks, so a 0.3.0 loader refuses it by its version.
+    if (nvr::required_minor_version(image_) == nvr::optional_minor_version &&
+        image_.minor_version < nvr::no_hooks_minor_version)
+        image_.minor_version = nvr::no_hooks_minor_version;
     return {std::move(image_), std::move(origins_)};
 }
 

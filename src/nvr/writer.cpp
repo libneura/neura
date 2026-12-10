@@ -529,12 +529,11 @@ std::vector<std::uint8_t> encode(const Image& image) {
     if (image.minor_version > minor_version) {
         throw std::invalid_argument("the image records an unsupported minor version");
     }
-    auto minor = std::max(image.minor_version, required_minor_version(image));
-    // A 1.15 image without hooks is written as 1.16; a loaded 1.15 image
-    // with them keeps its version.
-    const bool hooks = uses_class_hooks(image);
-    if (minor == optional_minor_version && !hooks) minor = no_hooks_minor_version;
-    if (minor >= no_hooks_minor_version && hooks)
+    // The declared version, raised to the lowest one whose features the
+    // image uses: an assembled or loaded image keeps the version it declares.
+    // The compiler declares 1.16 for an image that needs 1.15.
+    const auto minor = std::max(image.minor_version, required_minor_version(image));
+    if (minor >= no_hooks_minor_version && uses_class_hooks(image))
         throw std::invalid_argument("class hook operations exist only in images before NVR 1." +
                                     std::to_string(no_hooks_minor_version));
     // A scheduler exit or a poll needs the table; the loader accepts it only

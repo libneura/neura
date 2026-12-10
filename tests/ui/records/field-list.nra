@@ -1,2 +1,3 @@
-// A list is mutable (edge case 19).
+// A list has no value equality, so `==` does not compare it.
 const P = record (items: List<int>);
+let same = P(new) == P(new);

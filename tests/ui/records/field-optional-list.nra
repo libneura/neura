@@ -1,3 +1,4 @@
-// The list inside the payload is named (edge case 23).
+// The list inside the optional is what `==` cannot compare.
 import * from Std.Core.Optional;
 const P = record (cell: Optional<List<int>>);
+let same = P(nil) == P(nil);

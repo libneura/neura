@@ -1,9 +1,9 @@
-error[E0570]: invalid record declaration
+error[E0202]: a header component takes no 'static'
  --> $DIR/modifier-static.nra:2:19
   |
 2 | const P = record (static x: int);
-  |                   ^^^^^^ a record component takes no 'static'
+  |                   ^^^^^^ not a component's word
   |
-  = help: remove it, or declare a class instead of a record
+  = help: a component is 'name: Type', 'let name: Type' for one that can be assigned, and 'export' before either to export its field
 
-For more information about this error, try `neura explain E0570`.
+For more information about this error, try `neura explain E0202`.

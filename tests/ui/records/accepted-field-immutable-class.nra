@@ -1,4 +1,5 @@
-// Only records are class-typed record fields (edge case 20).
+// A component may hold a class that is not a record.
 .Immutable
 let Money = class (export cents: int64);
 const P = record (m: Money);
+let p = P(new Money(5));

@@ -3,7 +3,7 @@
 // so a comment after it stays, and before a line break the blanks before it
 // go instead.
 const User = record (id: int64, name: string, active: bool);
-let user = new User(7, "Ada", true);
+let user = User(7, "Ada", true);
 let renamed = with(user) { name: "Grace" };
 let nested = with(with(user) { id: 1 }) { name: "x" };
 let spaced = // copy

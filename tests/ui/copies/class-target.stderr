@@ -1,8 +1,10 @@
-error[E0403]: expected Shape, got User
+error[E0596]: a record is not converted to Shape
  --> $DIR/class-target.nra:5:16
   |
 5 | let s: Shape = with(user) { };
-  |                ^^^^^^^^^^^^^^ expected Shape, found User
+  |                ^^^^^^^^^^^^^^ User is a value, and Shape is a reference
   |        ----- expected because of this type
+  |
+  = help: hold the record in a class field, or take a type parameter bound by the interface
 
-For more information about this error, try `neura explain E0403`.
+For more information about this error, try `neura explain E0596`.

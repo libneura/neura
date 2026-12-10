@@ -1,0 +1,4 @@
+// A component may take a default value, and a call may leave it out.
+const P = record (x: int = 0);
+let p = P();
+let q = P(1);

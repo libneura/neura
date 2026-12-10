@@ -402,8 +402,11 @@ Lowering::CoverPattern Lowering::element_pattern(const PatternSyntax& pattern, I
 // interface reference, `class`, `any`, or a scalar or string.
 void Lowering::is_subject(const IrNode& subject) const {
     const auto& type = subject.type;
-    // An optional class or interface reference: `nil` matches its absence.
-    if (const auto* payload = optional_payload(type); payload && class_reference(*payload)) return;
+    // An optional class or interface reference, or `any?`: `nil` matches
+    // its absence.
+    if (const auto* payload = optional_payload(type);
+        payload && (class_reference(*payload) || payload->kind == TypeKind::Any))
+        return;
     if (class_reference(type) || type.kind == TypeKind::Any || type.kind == TypeKind::Bool || type.kind == TypeKind::Integer ||
         type.kind == TypeKind::Float || type.kind == TypeKind::String)
         return;
@@ -445,14 +448,31 @@ Lowering::IsCover Lowering::is_pattern(const PatternSyntax& pattern, const IrNod
             return {IsCover::Kind::Nil, {}};
         }
         if (pattern.type) {
-            if (const auto tested = type(*pattern.type, context); optional_payload(tested))
+            if (const auto tested = type(*pattern.type, context); optional_payload(tested)) {
+                if (payload->kind == TypeKind::Any)
+                    throw Diagnostic(pattern.type->span, "an optional type pattern on a value of type any?")
+                        .with_code("E0490").label("the subject has type any?")
+                        .help("match absence with a 'nil' arm and the type with a pattern of " +
+                              describe(*optional_payload(tested)));
                 return optional_pattern(pattern, value, tested, steps, declarations, context, owner);
+            }
         }
         steps.push_back({presence_test(value, pattern.span, false), std::nullopt});
         auto present = node(IrOp::EnumProject, value.span, *payload);
         present.symbol = library_variant(subject.symbol, "Some", value.span);
         present.text = "0";
         present.operands.push_back(value);
+        // The patterns of an `any` read its snapshot from a constant local.
+        if (payload->kind == TypeKind::Any) {
+            const auto saved = add(SymbolKind::Local, "$present", pattern.span, owner);
+            symbol(saved).type = *payload;
+            symbol(saved).constant = true;
+            auto save = node(IrOp::Initialize, pattern.span);
+            save.symbol = saved;
+            save.operands.push_back(std::move(present));
+            steps.push_back({std::nullopt, std::move(save)});
+            return any_pattern(pattern, load_local(saved, *payload, pattern.span), steps, declarations, context, owner);
+        }
         return is_pattern(pattern, present, steps, declarations, context, owner);
     }
     if (pattern.kind == Kind::Nil) {

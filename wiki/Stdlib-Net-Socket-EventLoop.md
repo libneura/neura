@@ -18,9 +18,9 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **EventLoop** · [`export let EventLoopBackend = enum (IoUring, Epoll, Kqueue, Poll)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/event-loop.nra#L22)
+- **EventLoop** · [`export const EventLoopBackend = enum (IoUring, Epoll, Kqueue, Poll)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/event-loop.nra#L22)
   A kernel interface the driver can wait with.
-- **EventLoop** · [`export let Platform = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/event-loop.nra#L26)
+- **EventLoop** · [`export const Platform = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/event-loop.nra#L26)
   An operating system and kernel version, as a deployment describes its target. Tagged `.Immutable`.
 - **EventLoop.Platform** · [`export last system: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/event-loop.nra#L29)
   The lowercase system name: "linux", "macos", "freebsd", "openbsd", "netbsd", "dragonfly", "windows", or another.
@@ -28,15 +28,15 @@ The following public declarations are taken from the module source; each links t
   The kernel's major version.
 - **EventLoop.Platform** · [`export last minor: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/event-loop.nra#L33)
   The kernel's minor version.
-- **EventLoop.Platform** · [`export let init = func(name: string, major_version: int, minor_version: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/event-loop.nra#L36)
+- **EventLoop.Platform** · [`export const init = func(name: string, major_version: int, minor_version: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/event-loop.nra#L36)
   A platform. The name is lowercased; a negative version traps with "invalid argument: version".
-- **EventLoop.Platform** · [`export let at_least = func(major_version: int, minor_version: int) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/event-loop.nra#L47)
+- **EventLoop.Platform** · [`export const at_least = func(major_version: int, minor_version: int) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/event-loop.nra#L47)
   True when the kernel is at least `major_version`.`minor_version`. Tagged `.Pure`.
-- **EventLoop.Platform** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/event-loop.nra#L51)
+- **EventLoop.Platform** · [`export override const equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/event-loop.nra#L51)
   Equal when the system and version are.
-- **EventLoop.Platform** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/event-loop.nra#L59)
+- **EventLoop.Platform** · [`export override const hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/event-loop.nra#L59)
   A hash consistent with equals.
-- **EventLoop.Platform** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/event-loop.nra#L63)
+- **EventLoop.Platform** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/event-loop.nra#L63)
   Text such as "linux 6.1".
 - **EventLoop** · [`export let default_order = func -> EventLoopBackend[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/event-loop.nra#L68)
   The default preference: `IoUring`, `Epoll`, `Kqueue`, `Poll`. Tagged `.NoDiscard`.

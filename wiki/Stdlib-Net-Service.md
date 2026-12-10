@@ -20,15 +20,15 @@ The following public declarations are taken from the module source; each links t
 
 - **Service** · [`export let Service = interface<Req, Resp>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/service.nra#L11)
   Answers a request of type `Req` with a response of type `Resp` or an error.
-- **Service** · [`export let FunctionService = class<Req, Resp> implements Service<Req, Resp>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/service.nra#L18)
+- **Service** · [`export const FunctionService = class<Req, Resp> implements Service<Req, Resp>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/service.nra#L17)
   A service that calls a function value.
-- **Service.FunctionService** · [`export let init = func(body: func(Req) -> Result<Resp>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/service.nra#L23)
+- **Service.FunctionService** · [`export const init = func(body: func(Req) -> Result<Resp>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/service.nra#L22)
   Wraps `body`.
-- **Service.FunctionService** · [`export let call = func(request: Req) -> Result<Resp>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/service.nra#L28)
+- **Service.FunctionService** · [`export const call = func(request: Req) -> Result<Resp>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/service.nra#L27)
   Runs the function with the request.
-- **Service.FunctionService** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/service.nra#L31)
+- **Service.FunctionService** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/service.nra#L30)
   The fixed text "FunctionService".
-- **Service** · [`export let of = func<Req, Resp>(body: func(Req) -> Result<Resp>) -> Service<Req, Resp>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/service.nra#L36)
+- **Service** · [`export let of = func<Req, Resp>(body: func(Req) -> Result<Resp>) -> Service<Req, Resp>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/service.nra#L35)
   A service whose calls run `body`. Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 

@@ -18,19 +18,19 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **TcpServer** · [`export let TcpServer = class implements Listener<SocketAddr, TcpSocket>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/tcp-server.nra#L31)
+- **TcpServer** · [`export const TcpServer = class implements Listener<SocketAddr, TcpSocket>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/tcp-server.nra#L31)
   A listening TCP socket that yields `TcpSocket`s. Made by `bind` and `bind_with` of this module; its constructor is internal. Tagged `.NoDiscard(reason: "a server must be closed")`, `.NotThreadSafe`.
 - **TcpServer.TcpServer** · [`export last multipath: bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/tcp-server.nra#L39)
   True when the listener uses Multipath TCP.
-- **TcpServer.TcpServer** · [`export let address = func -> SocketAddr`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/tcp-server.nra#L54)
+- **TcpServer.TcpServer** · [`export const address = func -> SocketAddr`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/tcp-server.nra#L54)
   The bound address; its port is the one the host chose for a bind to port 0. Still available after close.
-- **TcpServer.TcpServer** · [`export let local_port = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/tcp-server.nra#L57)
+- **TcpServer.TcpServer** · [`export const local_port = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/tcp-server.nra#L57)
   The bound port.
-- **TcpServer.TcpServer** · [`export let accept = func -> Result<TcpSocket>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/tcp-server.nra#L62)
+- **TcpServer.TcpServer** · [`export const accept = func -> Result<TcpSocket>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/tcp-server.nra#L62)
   Waits for the next connection. Fails with Closed after close, and with Cancelled when the task's scope is cancelled first. Tagged `.NoDiscard`.
-- **TcpServer.TcpServer** · [`export let close = func -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/tcp-server.nra#L82)
+- **TcpServer.TcpServer** · [`export const close = func -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/tcp-server.nra#L82)
   Releases the listener, as `TcpListener.close`. Closing again returns Ok.
-- **TcpServer.TcpServer** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/tcp-server.nra#L88)
+- **TcpServer.TcpServer** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/tcp-server.nra#L88)
   Text such as "TcpServer(127.0.0.1:8080)".
 - **TcpServer** · [`export let bind = func(address: SocketAddr) -> Result<TcpServer>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/tcp-server.nra#L103)
   Listens on `address` with no options. Port 0 asks the host for a free port. Tagged `.NoDiscard`.

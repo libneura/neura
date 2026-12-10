@@ -9,35 +9,35 @@ Import `Std.Crypto.Enclave.Dcap` to use this module. The [package specification]
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Dcap** · [`export let Platform = enum (Sgx, Tdx)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/dcap.nra#L44)
+- **Dcap** · [`export const Platform = enum (Sgx, Tdx)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/dcap.nra#L44)
   The two supported DCAP quote formats. Since 0.3.0.
-- **Dcap** · [`export let Quote = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/dcap.nra#L57)
+- **Dcap** · [`export const Quote = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/dcap.nra#L57)
   The decoded quote and its embedded evidence. Use the verification entry points to establish trust. Since 0.3.0.
 - **Dcap.Quote** · [`export last platform: Platform`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/dcap.nra#L61)
   The trusted execution environment named by the header. Since 0.3.0.
 - **Dcap.Quote** · [`export last certification_type: int`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/dcap.nra#L65)
   The Intel PCK certification data type. Since 0.3.0.
-- **Dcap.Quote** · [`export let init = func(tee: Platform, kind: int, original, report, qe_bytes, cert_bytes: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/dcap.nra#L74)
+- **Dcap.Quote** · [`export const init = func(tee: Platform, kind: int, original, report, qe_bytes, cert_bytes: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/dcap.nra#L74)
   Stores the parsed quote fields. Wrong report body or QE report width traps. Since 0.3.0.
-- **Dcap.Quote** · [`export let to_bytes = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/dcap.nra#L89)
+- **Dcap.Quote** · [`export const to_bytes = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/dcap.nra#L89)
   A copy of the original quote. Tagged `.NoDiscard`. Since 0.3.0.
-- **Dcap.Quote** · [`export let report_body = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/dcap.nra#L94)
+- **Dcap.Quote** · [`export const report_body = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/dcap.nra#L94)
   A copy of the raw application-enclave or trust-domain report body. Tagged `.NoDiscard`. Since 0.3.0.
-- **Dcap.Quote** · [`export let qe_report = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/dcap.nra#L99)
+- **Dcap.Quote** · [`export const qe_report = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/dcap.nra#L99)
   A copy of the raw SGX quoting-enclave report used for collateral validation. Tagged `.NoDiscard`. Since 0.3.0.
-- **Dcap.Quote** · [`export let certification_data = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/dcap.nra#L104)
+- **Dcap.Quote** · [`export const certification_data = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/dcap.nra#L104)
   A copy of the PCK certification data. Tagged `.NoDiscard`. Since 0.3.0.
-- **Dcap.Quote** · [`export let report_data = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/dcap.nra#L109)
+- **Dcap.Quote** · [`export const report_data = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/dcap.nra#L109)
   A copy of the 64-byte application REPORTDATA field. Tagged `.NoDiscard`. Since 0.3.0.
-- **Dcap.Quote** · [`export let measurement = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/dcap.nra#L114)
+- **Dcap.Quote** · [`export const measurement = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/dcap.nra#L114)
   The initial measurement, MRENCLAVE for SGX or MRTD for TDX. Tagged `.NoDiscard`. Since 0.3.0.
-- **Dcap.Quote** · [`export let debug = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/dcap.nra#L122)
+- **Dcap.Quote** · [`export const debug = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/dcap.nra#L122)
   Whether the application's report indicates debug mode. Tagged `.NoDiscard`. Since 0.3.0.
-- **Dcap.Quote** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/dcap.nra#L127)
+- **Dcap.Quote** · [`export override const equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/dcap.nra#L127)
   Whether the original encodings are equal. Since 0.3.0.
-- **Dcap.Quote** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/dcap.nra#L134)
+- **Dcap.Quote** · [`export override const hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/dcap.nra#L134)
   A hash of the quote bytes. Since 0.3.0.
-- **Dcap.Quote** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/dcap.nra#L145)
+- **Dcap.Quote** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/dcap.nra#L145)
   The platform name. Since 0.3.0.
 - **Dcap** · [`export let parse = func(quote: uint8[list]) -> Result<Quote>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/dcap.nra#L240)
   Parses an SGX v3 or TDX v4 quote, checking declared lengths and refusing trailing bytes. Tagged `.NoDiscard`. Since 0.3.0.

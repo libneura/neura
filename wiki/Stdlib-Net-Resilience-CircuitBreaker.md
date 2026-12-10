@@ -18,29 +18,29 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **CircuitBreaker** · [`export let CircuitState = enum (Closed, Open, HalfOpen)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/circuit-breaker.nra#L22)
+- **CircuitBreaker** · [`export const CircuitState = enum (Closed, Open, HalfOpen)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/circuit-breaker.nra#L22)
   The three breaker states.
-- **CircuitBreaker** · [`export let SlidingWindow = enum (Count(int), Time { buckets: int, span: durations.Duration })`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/circuit-breaker.nra#L26)
+- **CircuitBreaker** · [`export const SlidingWindow = enum (Count(int), Time { buckets: int, span: durations.Duration })`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/circuit-breaker.nra#L26)
   The window of recent outcomes the failure rate is computed over: the last `Count` calls, or the calls of the last `buckets` time buckets of length `span`.
-- **CircuitBreaker** · [`export let CircuitBreaker = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/circuit-breaker.nra#L30)
+- **CircuitBreaker** · [`export const CircuitBreaker = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/circuit-breaker.nra#L30)
   A failure-rate circuit breaker over an injected clock. Tagged `.NotThreadSafe`.
-- **CircuitBreaker.CircuitBreaker** · [`export let init = func(shape: SlidingWindow, failure_rate_threshold: int, minimum_calls: int, open_duration: durations.Duration, half_open_calls: int, source: Clock)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/circuit-breaker.nra#L75)
+- **CircuitBreaker.CircuitBreaker** · [`export const init = func(shape: SlidingWindow, failure_rate_threshold: int, minimum_calls: int, open_duration: durations.Duration, half_open_calls: int, source: Clock)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/circuit-breaker.nra#L75)
   A closed breaker. `threshold` is a percentage from 1 through 100; `minimum_calls`, `half_open_calls`, and the window size or bucket count must be positive; `open_duration` and a bucket span must be positive. A violation traps with "invalid argument: <name>".
-- **CircuitBreaker.CircuitBreaker** · [`export let state = func -> CircuitState`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/circuit-breaker.nra#L121)
+- **CircuitBreaker.CircuitBreaker** · [`export const state = func -> CircuitState`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/circuit-breaker.nra#L121)
   The state as last changed; reading it does not move Open to HalfOpen (`try_acquire` does).
-- **CircuitBreaker.CircuitBreaker** · [`export let try_acquire = func -> Result<bool>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/circuit-breaker.nra#L127)
+- **CircuitBreaker.CircuitBreaker** · [`export const try_acquire = func -> Result<bool>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/circuit-breaker.nra#L127)
   Asks to make a call. Closed admits it; Open rejects it until the open duration has passed and then moves to HalfOpen; HalfOpen admits up to `half_open_calls` trials. An admitted call must report with `record_success` or `record_failure`. Err only when the clock fails. Tagged `.NoDiscard`.
-- **CircuitBreaker.CircuitBreaker** · [`export let record_success = func -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/circuit-breaker.nra#L148)
+- **CircuitBreaker.CircuitBreaker** · [`export const record_success = func -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/circuit-breaker.nra#L148)
   Records a call that succeeded.
-- **CircuitBreaker.CircuitBreaker** · [`export let record_failure = func -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/circuit-breaker.nra#L151)
+- **CircuitBreaker.CircuitBreaker** · [`export const record_failure = func -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/circuit-breaker.nra#L151)
   Records a call that failed.
-- **CircuitBreaker.CircuitBreaker** · [`export let window_calls = func -> Result<int>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/circuit-breaker.nra#L155)
+- **CircuitBreaker.CircuitBreaker** · [`export const window_calls = func -> Result<int>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/circuit-breaker.nra#L155)
   The calls in the closed window, after dropping expired time buckets. Tagged `.NoDiscard`.
-- **CircuitBreaker.CircuitBreaker** · [`export let window_failures = func -> Result<int>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/circuit-breaker.nra#L162)
+- **CircuitBreaker.CircuitBreaker** · [`export const window_failures = func -> Result<int>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/circuit-breaker.nra#L162)
   The failures in the closed window, after dropping expired time buckets. Tagged `.NoDiscard`.
-- **CircuitBreaker.CircuitBreaker** · [`export let reset = func`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/circuit-breaker.nra#L168)
+- **CircuitBreaker.CircuitBreaker** · [`export const reset = func`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/circuit-breaker.nra#L168)
   Closes the breaker and empties the window.
-- **CircuitBreaker.CircuitBreaker** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/circuit-breaker.nra#L174)
+- **CircuitBreaker.CircuitBreaker** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/circuit-breaker.nra#L174)
   Text such as "CircuitBreaker(Closed)".
 - **CircuitBreaker** · [`export let count_based = func(size: int, failure_rate_threshold: int, minimum_calls: int, open_duration: durations.Duration, half_open_calls: int, clock: Clock) -> CircuitBreaker`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/circuit-breaker.nra#L324)
   A breaker over the last `size` calls. Tagged `.NoDiscard`.

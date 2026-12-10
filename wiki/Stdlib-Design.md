@@ -496,7 +496,7 @@ A primitive conforms only through its companion module, which declares `module i
 ```neura
 import * from Std.Core.Arithmetic;
 
-let sum = func<T: Additive<T>>(items: T[]) -> T {
+const sum = func<T: Additive<T>>(items: T[]) -> T {
     let total = T.zero();
     for (let item in items) {
         total = T.add(total, item);
@@ -1890,9 +1890,9 @@ import Std.Reflect.Codec.JsonBridge as bridge;
 import Std.Reflect.Type.TypeDescriptor as types;
 import Std.Reflect.Dynamic.Variant as variants;
 
-let Point = record (x: int32, y: int32);
+const Point = record (x: int32, y: int32);
 
-let round_trip = func(p: Point) -> Point {
+const round_trip = func(p: Point) -> Point {
     for (let field in types.of_value(p).fields) {
         console.print_line(field.name + ": " + field.type_name());
     }

@@ -17,19 +17,19 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **ZoneOffset** · [`export let ZoneOffset = class implements Comparable<ZoneOffset>`](https://github.com/libneura/neura/blob/main/stdlib/std/time/zone-offset.nra#L14)
+- **ZoneOffset** · [`export const ZoneOffset = class implements Comparable<ZoneOffset>`](https://github.com/libneura/neura/blob/main/stdlib/std/time/zone-offset.nra#L14)
   An immutable fixed offset from UTC with whole-minute resolution. Tagged `.NoDiscard`, `.Immutable`, `.ThreadSafe`.
 - **ZoneOffset.ZoneOffset** · [`export last total_seconds: int`](https://github.com/libneura/neura/blob/main/stdlib/std/time/zone-offset.nra#L16)
   The signed offset in seconds east of UTC: -64,800 through 64,800, a multiple of 60.
-- **ZoneOffset.ZoneOffset** · [`export let init = func(total: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/time/zone-offset.nra#L19)
+- **ZoneOffset.ZoneOffset** · [`export const init = func(total: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/time/zone-offset.nra#L19)
   Stores the supplied offset in seconds.
-- **ZoneOffset.ZoneOffset** · [`export let compare_to = func(other: ZoneOffset) -> Ordering`](https://github.com/libneura/neura/blob/main/stdlib/std/time/zone-offset.nra#L25)
+- **ZoneOffset.ZoneOffset** · [`export const compare_to = func(other: ZoneOffset) -> Ordering`](https://github.com/libneura/neura/blob/main/stdlib/std/time/zone-offset.nra#L25)
   By total seconds, west before east. Tagged `.Pure`.
-- **ZoneOffset.ZoneOffset** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/time/zone-offset.nra#L34)
+- **ZoneOffset.ZoneOffset** · [`export override const equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/time/zone-offset.nra#L34)
   Tests equality of offsets in seconds. Reading the argument can run its class hook.
-- **ZoneOffset.ZoneOffset** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/time/zone-offset.nra#L43)
+- **ZoneOffset.ZoneOffset** · [`export override const hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/time/zone-offset.nra#L43)
   Hashes the offset in seconds. Tagged `.Pure`.
-- **ZoneOffset.ZoneOffset** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/time/zone-offset.nra#L47)
+- **ZoneOffset.ZoneOffset** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/time/zone-offset.nra#L47)
   Z for zero; otherwise +HH:MM or -HH:MM. Tagged `.Pure`.
 - **ZoneOffset** · [`export const Utc: ZoneOffset = new ZoneOffset(0)`](https://github.com/libneura/neura/blob/main/stdlib/std/time/zone-offset.nra#L51)
   The zero offset from UTC.

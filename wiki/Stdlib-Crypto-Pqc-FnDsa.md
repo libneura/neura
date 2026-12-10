@@ -9,7 +9,7 @@ Import `Std.Crypto.Pqc.FnDsa` to use this module. The [package specification](St
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **FnDsa** · [`export let ParameterSet = enum (FnDsa512, FnDsa1024)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/fn-dsa.nra#L18)
+- **FnDsa** · [`export const ParameterSet = enum (FnDsa512, FnDsa1024)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/fn-dsa.nra#L18)
   Placeholder names for two FN-DSA parameter sets, after the Falcon-512 and Falcon-1024 parameter sets of the Falcon submission; FIPS 206 may define them differently. Since 0.3.0.
 - **FnDsa** · [`export let generate_key_pair = func(set: ParameterSet) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/fn-dsa.nra#L28)
   An FN-DSA key pair: the private key's encoding. Tagged `.NoDiscard`. Since 0.3.0.

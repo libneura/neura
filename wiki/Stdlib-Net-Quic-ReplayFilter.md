@@ -20,23 +20,23 @@ The following public declarations are taken from the module source; each links t
 
 - **ReplayFilter** · [`export const MinSeedLength: int = 16`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/replay-filter.nra#L55)
   The shortest seed `create` and `restore` take, in bytes. Since 0.3.1.
-- **ReplayFilter** · [`export let ReplayFilter = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/replay-filter.nra#L70)
+- **ReplayFilter** · [`export const ReplayFilter = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/replay-filter.nra#L70)
   The double-hashing Bloom filter with two generations. Tagged `.NotThreadSafe`.
 - **ReplayFilter.ReplayFilter** · [`export last bits: int64`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/replay-filter.nra#L72)
   The number of bits per generation.
 - **ReplayFilter.ReplayFilter** · [`export last hashes: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/replay-filter.nra#L74)
   The number of probes per token.
-- **ReplayFilter.ReplayFilter** · [`export let init = func(seal: Seal, bit_count: int64, probe_count: int, secret: uint8[list], source: Clock, window: int64, now: int64, age: int64, refusal: int64, newer: uint64[list], older: uint64[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/replay-filter.nra#L97)
+- **ReplayFilter.ReplayFilter** · [`export const init = func(seal: Seal, bit_count: int64, probe_count: int, secret: uint8[list], source: Clock, window: int64, now: int64, age: int64, refusal: int64, newer: uint64[list], older: uint64[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/replay-filter.nra#L97)
   A filter whose newer generation is `age` old and which refuses for `refusal` nanoseconds from `now`, a monotonic reading.
-- **ReplayFilter.ReplayFilter** · [`export let positions = func(token: uint8[list]) -> int64[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/replay-filter.nra#L117)
+- **ReplayFilter.ReplayFilter** · [`export const positions = func(token: uint8[list]) -> int64[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/replay-filter.nra#L117)
   The probe positions of `token`, in probe order (see the module documentation). Tagged `.NoDiscard`.
-- **ReplayFilter.ReplayFilter** · [`export let check_and_insert = func(token: uint8[list]) -> Result<bool>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/replay-filter.nra#L142)
+- **ReplayFilter.ReplayFilter** · [`export const check_and_insert = func(token: uint8[list]) -> Result<bool>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/replay-filter.nra#L142)
   Records `token` and returns Ok(true) when it was not seen within the window (accept the early data), Ok(false) when it may have been, during the startup refusal, and after `snapshot` (refuse it). Err only when the clock fails. Tagged `.NoDiscard`.
-- **ReplayFilter.ReplayFilter** · [`export let may_contain = func(token: uint8[list]) -> Result<bool>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/replay-filter.nra#L156)
+- **ReplayFilter.ReplayFilter** · [`export const may_contain = func(token: uint8[list]) -> Result<bool>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/replay-filter.nra#L156)
   True when `token` may have been recorded within the window, during the startup refusal, and after `snapshot`, without recording it. Err only when the clock fails. Tagged `.NoDiscard`.
-- **ReplayFilter.ReplayFilter** · [`export let snapshot = func -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/replay-filter.nra#L165)
+- **ReplayFilter.ReplayFilter** · [`export const snapshot = func -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/replay-filter.nra#L165)
   The filter's state as bytes for `restore` after a restart (see the module documentation); from then on the filter refuses every token. Err only when the clock fails. Tagged `.NoDiscard`. Since 0.3.1.
-- **ReplayFilter.ReplayFilter** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/replay-filter.nra#L193)
+- **ReplayFilter.ReplayFilter** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/replay-filter.nra#L193)
   Text such as "ReplayFilter(4096 bits, 4 hashes)". The seed is not shown.
 - **ReplayFilter** · [`export let create = func(bits: int64, hashes: int, seed: uint8[list], clock: Clock, window: Duration) -> Result<ReplayFilter>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/replay-filter.nra#L224)
   A filter of `bits` bits and `hashes` probes with the server's secret `seed` and a replay window, which refuses every token for one window from now (see the module documentation). A seed shorter than `MinSeedLength` bytes fails with `quic.replay_seed`, and a clock that fails with its error. A bit count that is not a multiple of 64 from 64 through 2^32 traps with "invalid argument: bits", a probe count outside 1 through 32 with "invalid argument: hashes", and a window that is not positive with "invalid argument: window". Tagged `.NoDiscard`.

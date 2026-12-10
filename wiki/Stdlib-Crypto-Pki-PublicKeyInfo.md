@@ -9,9 +9,9 @@ Import `Std.Crypto.Pki.PublicKeyInfo` to use this module. The [package specifica
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **PublicKeyInfo** · [`export let KeyAlgorithm = enum ( Rsa, RsaPss, Ec, Ed25519, Ed448, X25519, X448, MlDsa44, MlDsa65, MlDsa87, MlKem512, MlKem768, MlKem1024, SlhDsa, Unknown, MlDsa65Ed25519 )`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/public-key-info.nra#L26)
+- **PublicKeyInfo** · [`export const KeyAlgorithm = enum ( Rsa, RsaPss, Ec, Ed25519, Ed448, X25519, X448, MlDsa44, MlDsa65, MlDsa87, MlKem512, MlKem768, MlKem1024, SlhDsa, Unknown, MlDsa65Ed25519 )`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/public-key-info.nra#L26)
   The public-key algorithms this module identifies. Since 0.3.0.
-- **PublicKeyInfo** · [`export let SubjectPublicKeyInfo = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/public-key-info.nra#L33)
+- **PublicKeyInfo** · [`export const SubjectPublicKeyInfo = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/public-key-info.nra#L33)
   A subject public key with its algorithm. Compared by its DER encoding. Since 0.3.0.
 - **PublicKeyInfo.SubjectPublicKeyInfo** · [`export last algorithm: AlgorithmIdentifier`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/public-key-info.nra#L35)
   The AlgorithmIdentifier.
@@ -27,15 +27,15 @@ The following public declarations are taken from the module source; each links t
   The RSA public exponent as an unsigned big-endian magnitude, else empty.
 - **PublicKeyInfo.SubjectPublicKeyInfo** · [`export last der_bytes: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/public-key-info.nra#L48)
   The DER encoding of the whole SubjectPublicKeyInfo.
-- **PublicKeyInfo.SubjectPublicKeyInfo** · [`export let init = func(id: AlgorithmIdentifier, key_bytes: uint8[list], which: KeyAlgorithm, set_name: string, modulus: uint8[list], exponent: uint8[list], encoded: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/public-key-info.nra#L51)
+- **PublicKeyInfo.SubjectPublicKeyInfo** · [`export const init = func(id: AlgorithmIdentifier, key_bytes: uint8[list], which: KeyAlgorithm, set_name: string, modulus: uint8[list], exponent: uint8[list], encoded: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/public-key-info.nra#L51)
   Records a checked key; use `parse` or `parse_der`.
-- **PublicKeyInfo.SubjectPublicKeyInfo** · [`export let key_bits = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/public-key-info.nra#L65)
+- **PublicKeyInfo.SubjectPublicKeyInfo** · [`export const key_bits = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/public-key-info.nra#L65)
   The key size in bits: the RSA modulus length, the curve's field size, or the security category's size for the fixed-size schemes (256 for Ed25519 and X25519, 448 for Ed448 and X448); 0 for Unknown and the post-quantum schemes.
-- **PublicKeyInfo.SubjectPublicKeyInfo** · [`export let policy_algorithm = func -> Algorithm?`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/public-key-info.nra#L99)
+- **PublicKeyInfo.SubjectPublicKeyInfo** · [`export const policy_algorithm = func -> Algorithm?`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/public-key-info.nra#L99)
   The `Std.Crypto.Algorithm` of a key whose scheme the library names, for policy checks.
-- **PublicKeyInfo.SubjectPublicKeyInfo** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/public-key-info.nra#L162)
-- **PublicKeyInfo.SubjectPublicKeyInfo** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/public-key-info.nra#L177)
-- **PublicKeyInfo.SubjectPublicKeyInfo** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/public-key-info.nra#L180)
+- **PublicKeyInfo.SubjectPublicKeyInfo** · [`export override const equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/public-key-info.nra#L162)
+- **PublicKeyInfo.SubjectPublicKeyInfo** · [`export override const hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/public-key-info.nra#L177)
+- **PublicKeyInfo.SubjectPublicKeyInfo** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/public-key-info.nra#L180)
   "SubjectPublicKeyInfo(<algorithm>[ <parameter set>], <n> key bytes)".
 - **PublicKeyInfo** · [`export let parse = func(e: der.Element) -> Result<SubjectPublicKeyInfo>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/public-key-info.nra#L205)
   Reads a SubjectPublicKeyInfo element. Tagged `.NoDiscard`. Since 0.3.0.

@@ -17,7 +17,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Regex** · [`export let RegexFlags = class`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L33)
+- **Regex** · [`export const RegexFlags = class`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L33)
   Stores three matching options whose values participate in equality and hashing. Since 0.1.0.
 - **Regex.RegexFlags** · [`export let ignore_ascii_case: bool = false`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L35)
   Enables ASCII-only case-insensitive matching.
@@ -25,63 +25,63 @@ The following public declarations are taken from the module source; each links t
   Makes caret and dollar match LF-delimited line boundaries.
 - **Regex.RegexFlags** · [`export let dot_all: bool = false`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L39)
   Allows dot to match LF.
-- **Regex.RegexFlags** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L43)
+- **Regex.RegexFlags** · [`export override const equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L43)
   Compares flags by their three Boolean values. Reading the argument can run its class hook.
-- **Regex.RegexFlags** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L53)
+- **Regex.RegexFlags** · [`export override const hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L53)
   Encodes the enabled flags as a bit mask. Tagged `.Pure`.
-- **Regex.RegexFlags** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L58)
+- **Regex.RegexFlags** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L58)
   Formats the flags as a RegexFlags description. Tagged `.Pure`.
-- **Regex** · [`export let RegexMatch = class`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L65)
+- **Regex** · [`export const RegexMatch = class`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L65)
   One match: group 0 is the whole match. Immutable. Since 0.1.0.
 - **Regex.RegexMatch** · [`export last start: int { get }`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L75)
   The inclusive byte offset of the whole match. Since 0.2.0.
 - **Regex.RegexMatch** · [`export last end: int { get }`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L80)
   The exclusive byte offset of the whole match. Since 0.2.0.
-- **Regex.RegexMatch** · [`export let init = func(text: string, captured: int[list], group_names: string[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L84)
+- **Regex.RegexMatch** · [`export const init = func(text: string, captured: int[list], group_names: string[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L84)
   Stores the original input, capture offsets, and capture names.
-- **Regex.RegexMatch** · [`export let text = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L94)
+- **Regex.RegexMatch** · [`export const text = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L94)
   Returns the whole matched substring. Tagged `.NoDiscard`, `.Pure`.
-- **Regex.RegexMatch** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L98)
+- **Regex.RegexMatch** · [`export override const equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L98)
   Tests equality of input, capture offsets, and group names. Reading the argument can run its class hook.
-- **Regex.RegexMatch** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L107)
+- **Regex.RegexMatch** · [`export override const hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L107)
   Combines the hashes of the input, capture offsets, and group names. Tagged `.Pure`.
-- **Regex.RegexMatch** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L112)
+- **Regex.RegexMatch** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L112)
   Returns the whole matched substring. Tagged `.Pure`.
-- **Regex.RegexMatch** · [`export let group = func(index: int) -> string?`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L117)
+- **Regex.RegexMatch** · [`export const group = func(index: int) -> string?`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L117)
   The group's text, or None when the group did not participate. An index outside 0 through the Regex's group_count traps with "invalid argument: no such group". Tagged `.NoDiscard`, `.Pure`.
-- **Regex.RegexMatch** · [`export let group_start = func(index: int) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L128)
+- **Regex.RegexMatch** · [`export const group_start = func(index: int) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L128)
   The group's start offset, or -1 when it did not participate. Tagged `.Pure`.
-- **Regex.RegexMatch** · [`export let named_group = func(name: string) -> string?`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L136)
+- **Regex.RegexMatch** · [`export const named_group = func(name: string) -> string?`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L136)
   The named group's text, or None when it did not participate. A name the pattern does not define traps with "invalid argument: no such group". Tagged `.NoDiscard`, `.Pure`.
-- **Regex** · [`export let Regex = class`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L149)
+- **Regex** · [`export const Regex = class`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L149)
   Stores a compiled pattern and provides matching, replacement, and splitting. Tagged `.NotThreadSafe`. Since 0.1.0.
 - **Regex.Regex** · [`export last pattern: string { get }`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L157)
   The original pattern text. Since 0.2.0.
 - **Regex.Regex** · [`export last group_count: int { get }`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L162)
   The number of capturing groups, not counting group 0. Since 0.2.0.
-- **Regex.Regex** · [`export let init = func(text: string, compiled: machine.Program, group_names: string[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L166)
+- **Regex.Regex** · [`export const init = func(text: string, compiled: machine.Program, group_names: string[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L166)
   Called by compile_with; the program type is internal to the library.
-- **Regex.Regex** · [`export let is_match = func(input: string) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L174)
+- **Regex.Regex** · [`export const is_match = func(input: string) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L174)
   Tests whether the pattern matches anywhere in the input.
-- **Regex.Regex** · [`export let matches_fully = func(input: string) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L178)
+- **Regex.Regex** · [`export const matches_fully = func(input: string) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L178)
   Whether the pattern matches the whole input.
-- **Regex.Regex** · [`export let find = func(input: string) -> RegexMatch?`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L182)
+- **Regex.Regex** · [`export const find = func(input: string) -> RegexMatch?`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L182)
   Returns the first match or nil when none exists.
-- **Regex.Regex** · [`export let find_from = func(input: string, offset: int) -> RegexMatch?`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L189)
+- **Regex.Regex** · [`export const find_from = func(input: string, offset: int) -> RegexMatch?`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L189)
   The first match starting at or after the offset, or nil. The offset must be a character boundary from 0 through the byte length; otherwise the call traps with "invalid argument: offset out of range" or "invalid argument: offset is not a character boundary". ^ and \b still see the text before the offset.
-- **Regex.Regex** · [`export let find_all = func(input: string) -> RegexMatch[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L196)
+- **Regex.Regex** · [`export const find_all = func(input: string) -> RegexMatch[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L196)
   Successive non-overlapping matches. After an empty match the search resumes one scalar value later.
-- **Regex.Regex** · [`export let replace_all = func(input: string, replacement: string) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L223)
+- **Regex.Regex** · [`export const replace_all = func(input: string, replacement: string) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L223)
   Replaces every match of find_all. In the replacement, $0 through $99 (two digits taken when present) and ${name} or ${number} insert a group, and $$ is a dollar sign; a group that did not participate inserts nothing. A reference to a group the pattern does not have traps with "invalid argument: no such group"; any other $ traps with "invalid argument: malformed replacement". The replacement is checked before matching.
-- **Regex.Regex** · [`export let replace_first = func(input: string, replacement: string) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L227)
+- **Regex.Regex** · [`export const replace_first = func(input: string, replacement: string) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L227)
   Replaces the first match, with the rules of replace_all.
-- **Regex.Regex** · [`export let split = func(input: string) -> string[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L238)
+- **Regex.Regex** · [`export const split = func(input: string) -> string[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L238)
   The pieces between the matches of find_all, with the rules of Strings.split: empty pieces are kept, and an input without a match gives one piece.
-- **Regex.Regex** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L251)
+- **Regex.Regex** · [`export override const equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L251)
   Tests equality of the original pattern and recorded compilation options. Reading the argument can run its class hook.
-- **Regex.Regex** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L260)
+- **Regex.Regex** · [`export override const hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L260)
   Hashes the original pattern and recorded compilation options. Tagged `.Pure`.
-- **Regex.Regex** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L265)
+- **Regex.Regex** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L265)
   Returns the original pattern text. Tagged `.Pure`.
 - **Regex** · [`export let compile = func(pattern: string) -> result.Result<Regex>`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L308)
   Compiles the pattern with every flag off. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`. Since 0.1.0.

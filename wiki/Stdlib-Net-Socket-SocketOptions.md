@@ -18,67 +18,67 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **SocketOptions** · [`export let SocketKind = enum (TcpStream, TcpListener, Udp, UnixStream, UnixDatagram)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L33)
+- **SocketOptions** · [`export const SocketKind = enum (TcpStream, TcpListener, Udp, UnixStream, UnixDatagram)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L33)
   The kind of socket an option set is built for.
-- **SocketOptions** · [`export let SocketOptions = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L55)
+- **SocketOptions** · [`export const SocketOptions = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L54)
   A validated option set: the host option numbers and values in option-number order, and whether the socket uses Multipath TCP.
-- **SocketOptions.SocketOptions** · [`export last kind: SocketKind`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L57)
+- **SocketOptions.SocketOptions** · [`export last kind: SocketKind`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L56)
   The kind the set was validated for.
-- **SocketOptions.SocketOptions** · [`export last multipath: bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L59)
+- **SocketOptions.SocketOptions** · [`export last multipath: bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L58)
   True when the socket is created with Multipath TCP (`IPPROTO_MPTCP`).
-- **SocketOptions.SocketOptions** · [`export let init = func(for_kind: SocketKind, settings: (int, int64)[list], uses_multipath: bool)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L64)
+- **SocketOptions.SocketOptions** · [`export const init = func(for_kind: SocketKind, settings: (int, int64)[list], uses_multipath: bool)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L63)
   Use `SocketOptionsBuilder.build` or `none`.
-- **SocketOptions.SocketOptions** · [`export let settings = func -> (int, int64)[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L74)
+- **SocketOptions.SocketOptions** · [`export const settings = func -> (int, int64)[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L73)
   The option numbers and values in option-number order (the numbers of `neura.net.option.set`: 1 `SO_REUSEADDR` through 12 `SO_BROADCAST`; booleans are 0 or 1, the user timeout is in milliseconds and the keepalive timers in seconds). A copy. Tagged `.NoDiscard`.
-- **SocketOptions.SocketOptions** · [`export let is_empty = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L84)
+- **SocketOptions.SocketOptions** · [`export const is_empty = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L83)
   True when no option is set and multipath is off, so applying needs no host call. Tagged `.Pure`.
-- **SocketOptions.SocketOptions** · [`export let value_of = func(option: int) -> int64`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L88)
+- **SocketOptions.SocketOptions** · [`export const value_of = func(option: int) -> int64`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L87)
   The value set for option number `option`, or -1 when it is not set. Tagged `.Pure`.
-- **SocketOptions.SocketOptions** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L99)
+- **SocketOptions.SocketOptions** · [`export override const equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L98)
   Equal when the kind, the settings and the multipath flag are.
-- **SocketOptions.SocketOptions** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L119)
+- **SocketOptions.SocketOptions** · [`export override const hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L118)
   A hash consistent with equals.
-- **SocketOptions.SocketOptions** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L130)
+- **SocketOptions.SocketOptions** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L129)
   Text such as "SocketOptions(TcpStream: no_delay=1, keep_alive=1)".
-- **SocketOptions** · [`export let SocketOptionsBuilder = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L148)
+- **SocketOptions** · [`export const SocketOptionsBuilder = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L147)
   Collects option values; `build` validates them for one socket kind. Setting an option again replaces its value. Tagged `.NotThreadSafe`.
-- **SocketOptions.SocketOptionsBuilder** · [`export let init = func`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L155)
+- **SocketOptions.SocketOptionsBuilder** · [`export const init = func`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L154)
   An empty builder.
-- **SocketOptions.SocketOptionsBuilder** · [`export let set_reuse_address = func(enabled: bool)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L165)
+- **SocketOptions.SocketOptionsBuilder** · [`export const set_reuse_address = func(enabled: bool)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L164)
   `SO_REUSEADDR` (on Windows, the semantics of `SO_EXCLUSIVEADDRUSE`).
-- **SocketOptions.SocketOptionsBuilder** · [`export let set_reuse_port = func(enabled: bool)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L171)
+- **SocketOptions.SocketOptionsBuilder** · [`export const set_reuse_port = func(enabled: bool)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L170)
   `SO_REUSEPORT`: several sockets bind the same port and the kernel spreads the load. Unsupported on Windows.
-- **SocketOptions.SocketOptionsBuilder** · [`export let set_no_delay = func(enabled: bool)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L176)
+- **SocketOptions.SocketOptionsBuilder** · [`export const set_no_delay = func(enabled: bool)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L175)
   `TCP_NODELAY`: disables Nagle's algorithm.
-- **SocketOptions.SocketOptionsBuilder** · [`export let set_fast_open = func(queue_length: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L181)
+- **SocketOptions.SocketOptionsBuilder** · [`export const set_fast_open = func(queue_length: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L180)
   `TCP_FASTOPEN` on a listener: the queue length of pending fast-open requests.
-- **SocketOptions.SocketOptionsBuilder** · [`export let set_user_timeout = func(timeout: Duration)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L187)
+- **SocketOptions.SocketOptionsBuilder** · [`export const set_user_timeout = func(timeout: Duration)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L186)
   `TCP_USER_TIMEOUT`: how long sent data may stay unacknowledged before the connection is dropped; zero keeps the system default. Unsupported on Windows.
-- **SocketOptions.SocketOptionsBuilder** · [`export let set_keep_alive = func(enabled: bool)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L192)
+- **SocketOptions.SocketOptionsBuilder** · [`export const set_keep_alive = func(enabled: bool)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L191)
   `SO_KEEPALIVE`.
-- **SocketOptions.SocketOptionsBuilder** · [`export let set_keep_alive_idle = func(idle: Duration)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L197)
+- **SocketOptions.SocketOptionsBuilder** · [`export const set_keep_alive_idle = func(idle: Duration)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L196)
   `TCP_KEEPIDLE`: idle time before the first probe. Needs keepalive.
-- **SocketOptions.SocketOptionsBuilder** · [`export let set_keep_alive_interval = func(interval: Duration)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L202)
+- **SocketOptions.SocketOptionsBuilder** · [`export const set_keep_alive_interval = func(interval: Duration)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L201)
   `TCP_KEEPINTVL`: time between probes. Needs keepalive.
-- **SocketOptions.SocketOptionsBuilder** · [`export let set_keep_alive_count = func(probes: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L207)
+- **SocketOptions.SocketOptionsBuilder** · [`export const set_keep_alive_count = func(probes: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L206)
   `TCP_KEEPCNT`: unanswered probes before the connection is dropped. Needs keepalive.
-- **SocketOptions.SocketOptionsBuilder** · [`export let set_receive_buffer = func(bytes: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L212)
+- **SocketOptions.SocketOptionsBuilder** · [`export const set_receive_buffer = func(bytes: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L211)
   `SO_RCVBUF` in bytes.
-- **SocketOptions.SocketOptionsBuilder** · [`export let set_send_buffer = func(bytes: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L217)
+- **SocketOptions.SocketOptionsBuilder** · [`export const set_send_buffer = func(bytes: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L216)
   `SO_SNDBUF` in bytes.
-- **SocketOptions.SocketOptionsBuilder** · [`export let set_broadcast = func(enabled: bool)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L222)
+- **SocketOptions.SocketOptionsBuilder** · [`export const set_broadcast = func(enabled: bool)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L221)
   `SO_BROADCAST`.
-- **SocketOptions.SocketOptionsBuilder** · [`export let set_multipath = func(enabled: bool)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L228)
+- **SocketOptions.SocketOptionsBuilder** · [`export const set_multipath = func(enabled: bool)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L227)
   Creates the socket with Multipath TCP (`IPPROTO_MPTCP`, Linux 5.6 and later; Unsupported on Windows).
-- **SocketOptions.SocketOptionsBuilder** · [`export let build = func(kind: SocketKind) -> Result<SocketOptions>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L235)
+- **SocketOptions.SocketOptionsBuilder** · [`export const build = func(kind: SocketKind) -> Result<SocketOptions>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L234)
   The validated option set for `kind`, or the first problem as a Custom error with the code `socket.options` (see the module documentation). Tagged `.NoDiscard`.
-- **SocketOptions.SocketOptionsBuilder** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L293)
+- **SocketOptions.SocketOptionsBuilder** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L292)
   Text such as "SocketOptionsBuilder".
-- **SocketOptions** · [`export let builder = func -> SocketOptionsBuilder`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L311)
+- **SocketOptions** · [`export let builder = func -> SocketOptionsBuilder`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L310)
   An empty builder. Tagged `.NoDiscard`.
-- **SocketOptions** · [`export let none = func(kind: SocketKind) -> SocketOptions`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L315)
+- **SocketOptions** · [`export let none = func(kind: SocketKind) -> SocketOptions`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L314)
   The empty option set for `kind`: nothing to apply. Tagged `.NoDiscard`.
-- **SocketOptions** · [`export let applies = func(option: int, kind: SocketKind) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L320)
+- **SocketOptions** · [`export let applies = func(option: int, kind: SocketKind) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/socket-options.nra#L319)
   Whether option number `option` (13 for multipath) applies to sockets of `kind`. Tagged `.Pure`.
 <!-- END SOURCE API -->
 

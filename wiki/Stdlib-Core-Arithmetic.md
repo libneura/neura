@@ -50,7 +50,7 @@ A primitive conforms only through its companion module, which declares `module i
 ```neura
 import * from Std.Core.Arithmetic;
 
-let sum = func<T: Additive<T>>(items: T[]) -> T {
+const sum = func<T: Additive<T>>(items: T[]) -> T {
     let total = T.zero();
     for (let item in items) {
         total = T.add(total, item);

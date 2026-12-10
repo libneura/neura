@@ -17,19 +17,19 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **TcpListener** · [`export let TcpListener = class implements Closeable`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tcp-listener.nra#L51)
+- **TcpListener** · [`export const TcpListener = class implements Closeable`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tcp-listener.nra#L51)
   Owns a listening socket and retains its port after close. Made by `bind` of this module; its constructor is internal. Tagged `.NoDiscard(reason: "a listener must be closed")`, `.NotThreadSafe`.
 - **TcpListener.TcpListener** · [`export last local_port: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tcp-listener.nra#L60)
   The port the listener is bound to; for a bind to port 0, the one the host chose. Still available after close. Read-only. Since 0.2.0.
 - **TcpListener.TcpListener** · [`export let max_unadopted: int = DefaultMaxUnadopted { get; set }`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tcp-listener.nra#L66)
   The most connections `accept_handle` keeps accepted and not yet adopted; at the limit it fails with `AcceptedConnection.LimitCode` and takes no connection. 64 by default; a value outside 1 through 65,536 traps with "invalid argument: max_unadopted". Since 0.3.1.
-- **TcpListener.TcpListener** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tcp-listener.nra#L83)
+- **TcpListener.TcpListener** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tcp-listener.nra#L83)
   `TcpListener(port N, open)` or `TcpListener(port N, closed)`.
-- **TcpListener.TcpListener** · [`export let accept = func -> Result<TcpStream>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tcp-listener.nra#L88)
+- **TcpListener.TcpListener** · [`export const accept = func -> Result<TcpStream>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tcp-listener.nra#L88)
   Waits for the next connection. Fails with Cancelled when the task's scope is cancelled first. Tagged `.NoDiscard`.
-- **TcpListener.TcpListener** · [`export let accept_handle = func -> Result<AcceptedConnection>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tcp-listener.nra#L100)
+- **TcpListener.TcpListener** · [`export const accept_handle = func -> Result<AcceptedConnection>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tcp-listener.nra#L100)
   Waits for the next connection, as `accept` does, and returns it as a handle for another task to adopt with `TcpStream.adopt`. Fails with `AcceptedConnection.LimitCode` at once, taking no connection, while `max_unadopted` connections it accepted are still unadopted and open. Tagged `.NoDiscard`. Since 0.3.1.
-- **TcpListener.TcpListener** · [`export let close = func -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tcp-listener.nra#L120)
+- **TcpListener.TcpListener** · [`export const close = func -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tcp-listener.nra#L120)
   Releases the listener. Repeated calls succeed, and an initial close error still leaves it closed.
 - **TcpListener** · [`export let bind = func(host: string, port: int) -> Result<TcpListener>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tcp-listener.nra#L155)
   Listens on `host` (a name or an address; empty for every interface) and `port`; port 0 asks the host for a free port. A port outside 0 through 65,535 traps with "invalid argument: port". Tagged `.NoDiscard`.

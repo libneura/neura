@@ -26,7 +26,7 @@ The following public declarations are taken from the module source; each links t
   The wildcard value of the CONNECT-IP template variables (RFC 9484 section 4.6).
 - **Masque** · [`export const UdpPayloadContext: uint64 = 0`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/masque.nra#L38)
   The Context ID of UDP payloads (RFC 9298 section 4).
-- **Masque** · [`export let ConnectRequest = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/masque.nra#L42)
+- **Masque** · [`export const ConnectRequest = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/masque.nra#L42)
   An extended CONNECT request: the pseudo-header fields and the regular fields. Tagged `.NotThreadSafe`.
 - **Masque.ConnectRequest** · [`export last method: string = "CONNECT"`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/masque.nra#L44)
   `:method`, always CONNECT.
@@ -40,31 +40,31 @@ The following public declarations are taken from the module source; each links t
   `:path`, the expanded template path.
 - **Masque.ConnectRequest** · [`export last fields: header_map.Headers`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/masque.nra#L54)
   The regular header fields (`capsule-protocol: ?1`).
-- **Masque.ConnectRequest** · [`export let init = func(token: string, request_scheme: string, proxy_authority: string, request_path: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/masque.nra#L57)
+- **Masque.ConnectRequest** · [`export const init = func(token: string, request_scheme: string, proxy_authority: string, request_path: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/masque.nra#L57)
   Stores the pseudo-header values and adds `capsule-protocol: ?1`.
-- **Masque.ConnectRequest** · [`export let pseudo_names = func -> string[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/masque.nra#L69)
+- **Masque.ConnectRequest** · [`export const pseudo_names = func -> string[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/masque.nra#L69)
   The pseudo-header names in the order of the RFC examples: :method, :protocol, :scheme, :path, :authority. Tagged `.NoDiscard`.
-- **Masque.ConnectRequest** · [`export let pseudo_values = func -> string[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/masque.nra#L81)
+- **Masque.ConnectRequest** · [`export const pseudo_values = func -> string[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/masque.nra#L81)
   The pseudo-header values, parallel to `pseudo_names`. Tagged `.NoDiscard`.
-- **Masque.ConnectRequest** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/masque.nra#L92)
+- **Masque.ConnectRequest** · [`export override const equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/masque.nra#L92)
   Equal pseudo-header values and fields.
-- **Masque.ConnectRequest** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/masque.nra#L100)
+- **Masque.ConnectRequest** · [`export override const hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/masque.nra#L100)
   Combines the pseudo-header values and the fields.
-- **Masque.ConnectRequest** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/masque.nra#L104)
+- **Masque.ConnectRequest** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/masque.nra#L104)
   The HEADERS lines as in the RFC figures, "name = value" joined by "; ".
-- **Masque** · [`export let Tunnel = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/masque.nra#L120)
+- **Masque** · [`export const Tunnel = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/masque.nra#L120)
   A proxied UDP or IP flow descriptor whose transport operations return `Io(Unsupported)`. Tagged `.NotThreadSafe`.
 - **Masque.Tunnel** · [`export last request: ConnectRequest`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/masque.nra#L122)
   The request associated with the descriptor.
-- **Masque.Tunnel** · [`export let init = func(opening: ConnectRequest)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/masque.nra#L125)
+- **Masque.Tunnel** · [`export const init = func(opening: ConnectRequest)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/masque.nra#L125)
   Records a request only; this value owns no native tunnel.
-- **Masque.Tunnel** · [`export let send_datagram = func(datagram: uint8[list]) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/masque.nra#L132)
+- **Masque.Tunnel** · [`export const send_datagram = func(datagram: uint8[list]) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/masque.nra#L132)
   Returns `Io(Unsupported)` because MASQUE QUIC DATAGRAM transport is unavailable. Tagged `.NoDiscard`. Since 0.3.1.
-- **Masque.Tunnel** · [`export let receive_datagram = func -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/masque.nra#L138)
+- **Masque.Tunnel** · [`export const receive_datagram = func -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/masque.nra#L138)
   Returns `Io(Unsupported)` because MASQUE QUIC DATAGRAM transport is unavailable. Tagged `.NoDiscard`. Since 0.3.1.
-- **Masque.Tunnel** · [`export let close = func -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/masque.nra#L144)
+- **Masque.Tunnel** · [`export const close = func -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/masque.nra#L144)
   Returns `Io(Unsupported)` because this value owns no native MASQUE tunnel to close. Tagged `.NoDiscard`. Since 0.3.1.
-- **Masque.Tunnel** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/masque.nra#L148)
+- **Masque.Tunnel** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/masque.nra#L148)
   The protocol and path.
 - **Masque** · [`export let udp_path = func(target_host: string, target_port: int) -> Result<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/masque.nra#L154)
   The default CONNECT-UDP path for a target (RFC 9298 section 2), for example `/.well-known/masque/udp/192.0.2.6/443/`. Tagged `.NoDiscard`.

@@ -15,24 +15,24 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **FunctionDescriptor** · [`export let FunctionDescriptor = class`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/function-descriptor.nra#L11)
+- **FunctionDescriptor** · [`export const FunctionDescriptor = class`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/function-descriptor.nra#L10)
   A result layout, or none for void, and the argument layouts in order.
-- **FunctionDescriptor.FunctionDescriptor** · [`export let init = func(result_layout: MemoryLayout?, argument_layouts: MemoryLayout[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/function-descriptor.nra#L18)
+- **FunctionDescriptor.FunctionDescriptor** · [`export const init = func(result_layout: MemoryLayout?, argument_layouts: MemoryLayout[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/function-descriptor.nra#L17)
   Use of or of_void.
-- **FunctionDescriptor.FunctionDescriptor** · [`export let return_layout = func -> MemoryLayout?`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/function-descriptor.nra#L28)
+- **FunctionDescriptor.FunctionDescriptor** · [`export const return_layout = func -> MemoryLayout?`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/function-descriptor.nra#L27)
   The result layout, or None for void. Tagged `.Pure`.
-- **FunctionDescriptor.FunctionDescriptor** · [`export let argument_layouts = func -> MemoryLayout[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/function-descriptor.nra#L32)
+- **FunctionDescriptor.FunctionDescriptor** · [`export const argument_layouts = func -> MemoryLayout[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/function-descriptor.nra#L31)
   A copy of the argument layouts. Tagged `.Pure`.
-- **FunctionDescriptor.FunctionDescriptor** · [`export let append_argument_layouts = func(more: ...MemoryLayout) -> FunctionDescriptor`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/function-descriptor.nra#L41)
+- **FunctionDescriptor.FunctionDescriptor** · [`export const append_argument_layouts = func(more: ...MemoryLayout) -> FunctionDescriptor`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/function-descriptor.nra#L40)
   A descriptor with `more` appended to the arguments.
-- **FunctionDescriptor.FunctionDescriptor** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/function-descriptor.nra#L51)
+- **FunctionDescriptor.FunctionDescriptor** · [`export override const equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/function-descriptor.nra#L50)
   Descriptors with the same layouts are equal. Reading the argument can run its class hook.
-- **FunctionDescriptor.FunctionDescriptor** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/function-descriptor.nra#L60)
+- **FunctionDescriptor.FunctionDescriptor** · [`export override const hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/function-descriptor.nra#L59)
   Hashes the text form. Tagged `.Pure`.
-- **FunctionDescriptor.FunctionDescriptor** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/function-descriptor.nra#L64)
+- **FunctionDescriptor.FunctionDescriptor** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/function-descriptor.nra#L63)
   A form such as `(i32i32)i32` or `(a)v`. Tagged `.Pure`.
-- **FunctionDescriptor** · [`export let of = func(result: MemoryLayout, arguments: ...MemoryLayout) -> FunctionDescriptor`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/function-descriptor.nra#L84)
+- **FunctionDescriptor** · [`export let of = func(result: MemoryLayout, arguments: ...MemoryLayout) -> FunctionDescriptor`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/function-descriptor.nra#L83)
   A function returning `result` and taking `arguments` (Java's FunctionDescriptor.of).
-- **FunctionDescriptor** · [`export let of_void = func(arguments: ...MemoryLayout) -> FunctionDescriptor`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/function-descriptor.nra#L90)
+- **FunctionDescriptor** · [`export let of_void = func(arguments: ...MemoryLayout) -> FunctionDescriptor`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/function-descriptor.nra#L89)
   A void function taking `arguments` (Java's FunctionDescriptor.ofVoid).
 <!-- END SOURCE API -->

@@ -17,19 +17,19 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Uuid** · [`export let Uuid = class implements Comparable<Uuid>`](https://github.com/libneura/neura/blob/main/stdlib/std/random/uuid.nra#L15)
+- **Uuid** · [`export const Uuid = class implements Comparable<Uuid>`](https://github.com/libneura/neura/blob/main/stdlib/std/random/uuid.nra#L15)
   An immutable 128-bit identifier ordered by its unsigned big-endian bytes. Tagged `.NoDiscard`, `.Immutable`, `.ThreadSafe`.
-- **Uuid.Uuid** · [`export let init = func(high_bits: uint64, low_bits: uint64)`](https://github.com/libneura/neura/blob/main/stdlib/std/random/uuid.nra#L22)
+- **Uuid.Uuid** · [`export const init = func(high_bits: uint64, low_bits: uint64)`](https://github.com/libneura/neura/blob/main/stdlib/std/random/uuid.nra#L22)
   Constructs an identifier from its big-endian halves.
-- **Uuid.Uuid** · [`export let to_bytes = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/random/uuid.nra#L29)
+- **Uuid.Uuid** · [`export const to_bytes = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/random/uuid.nra#L29)
   The 16 bytes in order, as a new list. Tagged `.Pure`.
-- **Uuid.Uuid** · [`export let compare_to = func(other: Uuid) -> Ordering`](https://github.com/libneura/neura/blob/main/stdlib/std/random/uuid.nra#L38)
+- **Uuid.Uuid** · [`export const compare_to = func(other: Uuid) -> Ordering`](https://github.com/libneura/neura/blob/main/stdlib/std/random/uuid.nra#L38)
   Lexicographic over the bytes, each unsigned. Tagged `.Pure`.
-- **Uuid.Uuid** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/random/uuid.nra#L47)
+- **Uuid.Uuid** · [`export override const equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/random/uuid.nra#L47)
   Tests whether another UUID has the same two halves. Reading the argument can run its class hook.
-- **Uuid.Uuid** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/random/uuid.nra#L56)
+- **Uuid.Uuid** · [`export override const hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/random/uuid.nra#L56)
   Starts from 17 and combines each byte in order. Tagged `.Pure`.
-- **Uuid.Uuid** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/random/uuid.nra#L66)
+- **Uuid.Uuid** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/random/uuid.nra#L66)
   The 36-character hyphenated form in lowercase. Tagged `.Pure`.
 - **Uuid** · [`export let random = func(source: RandomSource) -> Uuid`](https://github.com/libneura/neura/blob/main/stdlib/std/random/uuid.nra#L90)
   A version 4 identifier from 16 bytes of random.fill_bytes, with the version bits set to 0100 and the variant bits to 10. Pass `SecureRandom.create()` for an identifier others must not guess or predict (RFC 9562 section 6.9); a seeded `Random`, or one from `Random.from_entropy`, makes it predictable from the seed or from other output of the same generator. Tagged `.ThreadSafe`.

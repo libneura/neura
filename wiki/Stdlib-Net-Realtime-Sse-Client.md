@@ -26,9 +26,9 @@ The following public declarations are taken from the module source; each links t
   The longest reconnection time a `retry` field sets unless `max_retry_millis` is changed: 5 minutes. Since 0.3.1.
 - **Client** · [`export const EventStreamType: string = "text/event-stream"`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L42)
   The media type an event-stream response must have.
-- **Client** · [`export let ReadyState = enum (Connecting, Open, Closed)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L45)
+- **Client** · [`export const ReadyState = enum (Connecting, Open, Closed)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L45)
   The EventSource ready states.
-- **Client** · [`export let SseRequest = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L49)
+- **Client** · [`export const SseRequest = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L49)
   One connection attempt: the URL and the cursor to resume from. Tagged `.Immutable`.
 - **Client.SseRequest** · [`export last url: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L51)
   The event-stream URL.
@@ -36,73 +36,73 @@ The following public declarations are taken from the module source; each links t
   The last event ID; empty when the request carries no `Last-Event-ID`.
 - **Client.SseRequest** · [`export last attempt: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L55)
   The 1-based number of this attempt since the client was made.
-- **Client.SseRequest** · [`export let init = func(target: string, cursor: string, number: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L58)
+- **Client.SseRequest** · [`export const init = func(target: string, cursor: string, number: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L58)
   Stores the fields.
-- **Client.SseRequest** · [`export let header_lines = func -> string[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L67)
+- **Client.SseRequest** · [`export const header_lines = func -> string[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L67)
   The request header lines: `Accept: text/event-stream`, `Cache-Control: no-store`, and `Last-Event-ID` when the cursor is not empty. Tagged `.NoDiscard`.
-- **Client.SseRequest** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L78)
+- **Client.SseRequest** · [`export override const equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L78)
   Equal when the URL, cursor and attempt number are equal.
-- **Client.SseRequest** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L86)
+- **Client.SseRequest** · [`export override const hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L86)
   Combines the three fields.
-- **Client.SseRequest** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L91)
+- **Client.SseRequest** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L91)
   `SseRequest(url, Last-Event-ID "...", attempt n)`.
-- **Client** · [`export let SseResponse = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L98)
+- **Client** · [`export const SseResponse = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L97)
   The response to an attempt: status, media type, and the body as a chunk source that returns `None` at the end of the body.
-- **Client.SseResponse** · [`export last status: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L100)
+- **Client.SseResponse** · [`export last status: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L99)
   The HTTP status code.
-- **Client.SseResponse** · [`export last content_type: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L102)
+- **Client.SseResponse** · [`export last content_type: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L101)
   The Content-Type header value.
-- **Client.SseResponse** · [`export last body: func() -> Result<uint8[list]?>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L104)
+- **Client.SseResponse** · [`export last body: func() -> Result<uint8[list]?>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L103)
   Reads the next chunk of the body.
-- **Client.SseResponse** · [`export let init = func(code: int, media_type: string, reader: func() -> Result<uint8[list]?>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L107)
+- **Client.SseResponse** · [`export const init = func(code: int, media_type: string, reader: func() -> Result<uint8[list]?>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L106)
   Stores the fields.
-- **Client.SseResponse** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L114)
+- **Client.SseResponse** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L113)
   `SseResponse(status, content type)`.
-- **Client** · [`export let EventSourceClient = class implements Closeable`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L120)
+- **Client** · [`export const EventSourceClient = class implements Closeable`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L119)
   A reconnecting event-stream client. Not for use by several tasks at once. Tagged `.NotThreadSafe`.
-- **Client.EventSourceClient** · [`export last url: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L122)
+- **Client.EventSourceClient** · [`export last url: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L121)
   The event-stream URL.
-- **Client.EventSourceClient** · [`export let state: ReadyState = ReadyState.Connecting { get }`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L124)
+- **Client.EventSourceClient** · [`export let state: ReadyState = ReadyState.Connecting { get }`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L123)
   The ready state.
-- **Client.EventSourceClient** · [`export let last_event_id: string { get }`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L128)
+- **Client.EventSourceClient** · [`export let last_event_id: string { get }`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L127)
   The last event ID string, sent as `Last-Event-ID` on reconnection.
-- **Client.EventSourceClient** · [`export let reconnection_millis: int64 = DefaultReconnectionMillis { get }`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L132)
+- **Client.EventSourceClient** · [`export let reconnection_millis: int64 = DefaultReconnectionMillis { get }`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L131)
   The current reconnection time in milliseconds.
-- **Client.EventSourceClient** · [`export let failures: int = 0 { get }`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L137)
+- **Client.EventSourceClient** · [`export let failures: int = 0 { get }`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L136)
   The number of consecutive failed attempts: fetches that failed, and streams that ended or failed before their first event. It stops at the largest int.
-- **Client.EventSourceClient** · [`export let attempts: int = 0 { get }`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L141)
+- **Client.EventSourceClient** · [`export let attempts: int = 0 { get }`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L140)
   The number of fetches made so far; it stops at the largest int.
-- **Client.EventSourceClient** · [`export let max_attempts: int = 0`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L145)
+- **Client.EventSourceClient** · [`export let max_attempts: int = 0`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L144)
   The consecutive failed fetches after which `next` gives up; 0, the default, never gives up.
-- **Client.EventSourceClient** · [`export let max_retry_millis: int64 = DefaultMaxRetryMillis`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L149)
+- **Client.EventSourceClient** · [`export let max_retry_millis: int64 = DefaultMaxRetryMillis`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L148)
   The longest reconnection time a `retry` field sets, in milliseconds; a larger value sets this (a negative one is taken as 0). Since 0.3.1.
-- **Client.EventSourceClient** · [`export let max_backoff_millis: int64 = 0`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L152)
+- **Client.EventSourceClient** · [`export let max_backoff_millis: int64 = 0`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L151)
   The cap of exponential backoff in milliseconds; 0, the default, waits the reconnection time after every failure.
-- **Client.EventSourceClient** · [`export let init = func(target: string, cursor: string, fetcher: func(SseRequest) -> Result<SseResponse>, timer: Clock)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L175)
+- **Client.EventSourceClient** · [`export const init = func(target: string, cursor: string, fetcher: func(SseRequest) -> Result<SseResponse>, timer: Clock)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L174)
   A client for `target` that resumes after `cursor` (empty for a new stream), fetching with `fetcher` and waiting on `timer`.
-- **Client.EventSourceClient** · [`export let next = func -> Result<SseEvent?>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L186)
+- **Client.EventSourceClient** · [`export const next = func -> Result<SseEvent?>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L185)
   The next event, `None` once the stream has ended (status 204 or `close`), or an error that failed the connection. Tagged `.NoDiscard`.
-- **Client.EventSourceClient** · [`export let close = func -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L216)
+- **Client.EventSourceClient** · [`export const close = func -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L215)
   Closes the client: no further fetch is made and `next` returns `None`.
-- **Client.EventSourceClient** · [`export let next_delay_millis = func -> int64`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L228)
+- **Client.EventSourceClient** · [`export const next_delay_millis = func -> int64`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L227)
   The wait before the next attempt: the reconnection time, doubled per consecutive failure up to `max_backoff_millis` when backoff is on, starting from at least `MinBackoffBaseMillis` then. Tagged `.NoDiscard`.
-- **Client.EventSourceClient** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L359)
+- **Client.EventSourceClient** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L358)
   `EventSourceClient(url, state)`.
-- **Client** · [`export let TypedEventSource = class<T> implements Closeable`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L366)
+- **Client** · [`export const TypedEventSource = class<T> implements Closeable`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L365)
   Decodes each event of a client into a `T` with a decoding hook, such as a JSON decoder for streamed model tokens. Tagged `.NotThreadSafe`.
-- **Client.TypedEventSource** · [`export last source: EventSourceClient`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L368)
+- **Client.TypedEventSource** · [`export last source: EventSourceClient`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L367)
   The client that supplies the events.
-- **Client.TypedEventSource** · [`export let init = func(client: EventSourceClient, decoder: func(SseEvent) -> Result<T>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L373)
+- **Client.TypedEventSource** · [`export const init = func(client: EventSourceClient, decoder: func(SseEvent) -> Result<T>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L372)
   Reads `client`, decoding with `decoder`.
-- **Client.TypedEventSource** · [`export let next = func -> Result<T?>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L381)
+- **Client.TypedEventSource** · [`export const next = func -> Result<T?>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L380)
   The next decoded value, `None` at the end, or the client's or decoder's error. After a decoder error the client stays open and the next call reads the following event. Tagged `.NoDiscard`.
-- **Client.TypedEventSource** · [`export let close = func -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L395)
+- **Client.TypedEventSource** · [`export const close = func -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L394)
   Closes the client.
-- **Client.TypedEventSource** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L398)
+- **Client.TypedEventSource** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L397)
   `TypedEventSource(url)`.
-- **Client** · [`export let connect = func(url: string, fetch: func(SseRequest) -> Result<SseResponse>, clock: Clock) -> EventSourceClient`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L403)
+- **Client** · [`export let connect = func(url: string, fetch: func(SseRequest) -> Result<SseResponse>, clock: Clock) -> EventSourceClient`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L402)
   A client for a new stream at `url`. Tagged `.NoDiscard`.
-- **Client** · [`export let is_event_stream = func(content_type: string) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L409)
+- **Client** · [`export let is_event_stream = func(content_type: string) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L408)
   Whether a Content-Type value names `text/event-stream`, ignoring parameters, surrounding whitespace and ASCII case. Tagged `.NoDiscard`, `.Pure`.
 <!-- END SOURCE API -->
 

@@ -9,17 +9,17 @@ Import `Std.Crypto.Pki.Pem` to use this module. The [package specification](Stdl
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Pem** · [`export let PemBlock = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/pem.nra#L17)
+- **Pem** · [`export const PemBlock = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/pem.nra#L17)
   One PEM block: a label and the DER bytes. Since 0.3.0.
 - **Pem.PemBlock** · [`export last label: string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/pem.nra#L19)
   The label, such as "CERTIFICATE" or "PRIVATE KEY".
 - **Pem.PemBlock** · [`export last der: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/pem.nra#L21)
   The decoded bytes.
-- **Pem.PemBlock** · [`export let init = func(block_label: string, bytes: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/pem.nra#L24)
+- **Pem.PemBlock** · [`export const init = func(block_label: string, bytes: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/pem.nra#L24)
   A block; a label outside RFC 7468's grammar traps with "invalid argument: PEM label".
-- **Pem.PemBlock** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/pem.nra#L32)
-- **Pem.PemBlock** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/pem.nra#L47)
-- **Pem.PemBlock** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/pem.nra#L56)
+- **Pem.PemBlock** · [`export override const equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/pem.nra#L32)
+- **Pem.PemBlock** · [`export override const hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/pem.nra#L47)
+- **Pem.PemBlock** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/pem.nra#L56)
   A fixed placeholder for a PEM block that may contain a private key.
 - **Pem** · [`export let decode_all = func(text: string) -> Result<PemBlock[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/pem.nra#L85)
   Every block in the text, in order. A BEGIN line without its END line, a mismatched label, or a line inside a block that breaks the strict grammar is a `Parse` error at the offset of the line. Tagged `.NoDiscard`. Since 0.3.0.

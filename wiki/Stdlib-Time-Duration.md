@@ -17,55 +17,55 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Duration** · [`export let Duration = class implements Comparable<Duration>`](https://github.com/libneura/neura/blob/main/stdlib/std/time/duration.nra#L19)
+- **Duration** · [`export const Duration = class implements Comparable<Duration>`](https://github.com/libneura/neura/blob/main/stdlib/std/time/duration.nra#L19)
   An immutable signed duration represented as an exact count of nanoseconds. Tagged `.NoDiscard`, `.Immutable`, `.ThreadSafe`.
-- **Duration.Duration** · [`export let init = func(nanos: int64)`](https://github.com/libneura/neura/blob/main/stdlib/std/time/duration.nra#L24)
+- **Duration.Duration** · [`export const init = func(nanos: int64)`](https://github.com/libneura/neura/blob/main/stdlib/std/time/duration.nra#L24)
   Stores the signed nanosecond count.
-- **Duration.Duration** · [`export let plus = func(other: Duration) -> Duration`](https://github.com/libneura/neura/blob/main/stdlib/std/time/duration.nra#L30)
+- **Duration.Duration** · [`export const plus = func(other: Duration) -> Duration`](https://github.com/libneura/neura/blob/main/stdlib/std/time/duration.nra#L30)
   Adds two durations with checked nanosecond arithmetic. Tagged `.Pure`.
-- **Duration.Duration** · [`export let minus = func(other: Duration) -> Duration`](https://github.com/libneura/neura/blob/main/stdlib/std/time/duration.nra#L34)
+- **Duration.Duration** · [`export const minus = func(other: Duration) -> Duration`](https://github.com/libneura/neura/blob/main/stdlib/std/time/duration.nra#L34)
   Subtracts another duration with checked nanosecond arithmetic. Tagged `.Pure`.
-- **Duration.Duration** · [`export let checked_plus = func(other: Duration) -> Duration?`](https://github.com/libneura/neura/blob/main/stdlib/std/time/duration.nra#L38)
+- **Duration.Duration** · [`export const checked_plus = func(other: Duration) -> Duration?`](https://github.com/libneura/neura/blob/main/stdlib/std/time/duration.nra#L38)
   The sum, or `None` when it falls outside int64 nanoseconds. Tagged `.Pure`, `.NoDiscard`. Since 0.3.1.
-- **Duration.Duration** · [`export let checked_minus = func(other: Duration) -> Duration?`](https://github.com/libneura/neura/blob/main/stdlib/std/time/duration.nra#L42)
+- **Duration.Duration** · [`export const checked_minus = func(other: Duration) -> Duration?`](https://github.com/libneura/neura/blob/main/stdlib/std/time/duration.nra#L42)
   The difference, or `None` when it falls outside int64 nanoseconds. Tagged `.Pure`, `.NoDiscard`. Since 0.3.1.
-- **Duration.Duration** · [`export let checked_multiplied_by = func(factor: int64) -> Duration?`](https://github.com/libneura/neura/blob/main/stdlib/std/time/duration.nra#L47)
+- **Duration.Duration** · [`export const checked_multiplied_by = func(factor: int64) -> Duration?`](https://github.com/libneura/neura/blob/main/stdlib/std/time/duration.nra#L47)
   The product, or `None` when it falls outside int64 nanoseconds. Tagged `.Pure`, `.NoDiscard`. Since 0.3.1.
-- **Duration.Duration** · [`export let saturating_plus = func(other: Duration) -> Duration`](https://github.com/libneura/neura/blob/main/stdlib/std/time/duration.nra#L52)
+- **Duration.Duration** · [`export const saturating_plus = func(other: Duration) -> Duration`](https://github.com/libneura/neura/blob/main/stdlib/std/time/duration.nra#L52)
   The sum, clamped to `Min` or `Max`. Tagged `.Pure`. Since 0.3.1.
-- **Duration.Duration** · [`export let saturating_minus = func(other: Duration) -> Duration`](https://github.com/libneura/neura/blob/main/stdlib/std/time/duration.nra#L56)
+- **Duration.Duration** · [`export const saturating_minus = func(other: Duration) -> Duration`](https://github.com/libneura/neura/blob/main/stdlib/std/time/duration.nra#L56)
   The difference, clamped to `Min` or `Max`. Tagged `.Pure`. Since 0.3.1.
-- **Duration.Duration** · [`export let saturating_multiplied_by = func(factor: int64) -> Duration`](https://github.com/libneura/neura/blob/main/stdlib/std/time/duration.nra#L60)
+- **Duration.Duration** · [`export const saturating_multiplied_by = func(factor: int64) -> Duration`](https://github.com/libneura/neura/blob/main/stdlib/std/time/duration.nra#L60)
   The product, clamped to `Min` or `Max`. Tagged `.Pure`. Since 0.3.1.
-- **Duration.Duration** · [`export let multiplied_by = func(factor: int64) -> Duration`](https://github.com/libneura/neura/blob/main/stdlib/std/time/duration.nra#L65)
+- **Duration.Duration** · [`export const multiplied_by = func(factor: int64) -> Duration`](https://github.com/libneura/neura/blob/main/stdlib/std/time/duration.nra#L65)
   Scales the duration by an integer. Overflow traps. Tagged `.Pure`.
-- **Duration.Duration** · [`export let divided_by = func(divisor: int64) -> Duration`](https://github.com/libneura/neura/blob/main/stdlib/std/time/duration.nra#L70)
+- **Duration.Duration** · [`export const divided_by = func(divisor: int64) -> Duration`](https://github.com/libneura/neura/blob/main/stdlib/std/time/duration.nra#L70)
   Truncates toward zero. A zero divisor traps (reason 1), as does the most negative duration divided by -1. Tagged `.Pure`.
-- **Duration.Duration** · [`export let negated = func -> Duration`](https://github.com/libneura/neura/blob/main/stdlib/std/time/duration.nra#L74)
+- **Duration.Duration** · [`export const negated = func -> Duration`](https://github.com/libneura/neura/blob/main/stdlib/std/time/duration.nra#L74)
   Reverses the sign. The most negative duration cannot be negated. Tagged `.Pure`.
-- **Duration.Duration** · [`export let abs = func -> Duration`](https://github.com/libneura/neura/blob/main/stdlib/std/time/duration.nra#L78)
+- **Duration.Duration** · [`export const abs = func -> Duration`](https://github.com/libneura/neura/blob/main/stdlib/std/time/duration.nra#L78)
   Returns the nonnegative magnitude. The most negative duration traps. Tagged `.Pure`.
-- **Duration.Duration** · [`export let is_zero = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/time/duration.nra#L84)
+- **Duration.Duration** · [`export const is_zero = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/time/duration.nra#L84)
   Reports whether the nanosecond count is zero. Tagged `.Pure`.
-- **Duration.Duration** · [`export let is_negative = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/time/duration.nra#L88)
+- **Duration.Duration** · [`export const is_negative = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/time/duration.nra#L88)
   Reports whether the nanosecond count is below zero. Tagged `.Pure`.
-- **Duration.Duration** · [`export let to_nanos = func -> int64`](https://github.com/libneura/neura/blob/main/stdlib/std/time/duration.nra#L92)
+- **Duration.Duration** · [`export const to_nanos = func -> int64`](https://github.com/libneura/neura/blob/main/stdlib/std/time/duration.nra#L92)
   Returns the exact signed nanosecond count. Tagged `.Pure`.
-- **Duration.Duration** · [`export let to_micros = func -> int64`](https://github.com/libneura/neura/blob/main/stdlib/std/time/duration.nra#L96)
+- **Duration.Duration** · [`export const to_micros = func -> int64`](https://github.com/libneura/neura/blob/main/stdlib/std/time/duration.nra#L96)
   The to_ conversions truncate toward zero. Tagged `.Pure`.
-- **Duration.Duration** · [`export let to_millis = func -> int64`](https://github.com/libneura/neura/blob/main/stdlib/std/time/duration.nra#L100)
+- **Duration.Duration** · [`export const to_millis = func -> int64`](https://github.com/libneura/neura/blob/main/stdlib/std/time/duration.nra#L100)
   Returns whole milliseconds, truncating toward zero. Tagged `.Pure`.
-- **Duration.Duration** · [`export let to_seconds = func -> int64`](https://github.com/libneura/neura/blob/main/stdlib/std/time/duration.nra#L104)
+- **Duration.Duration** · [`export const to_seconds = func -> int64`](https://github.com/libneura/neura/blob/main/stdlib/std/time/duration.nra#L104)
   Returns whole seconds, truncating toward zero. Tagged `.Pure`.
-- **Duration.Duration** · [`export let to_seconds_float64 = func -> float64`](https://github.com/libneura/neura/blob/main/stdlib/std/time/duration.nra#L109)
+- **Duration.Duration** · [`export const to_seconds_float64 = func -> float64`](https://github.com/libneura/neura/blob/main/stdlib/std/time/duration.nra#L109)
   The nanoseconds converted to float64, divided by 10^9. Exact conversion, so correctly rounded, while the count is at most 2^53. Tagged `.Pure`.
-- **Duration.Duration** · [`export let compare_to = func(other: Duration) -> Ordering`](https://github.com/libneura/neura/blob/main/stdlib/std/time/duration.nra#L113)
+- **Duration.Duration** · [`export const compare_to = func(other: Duration) -> Ordering`](https://github.com/libneura/neura/blob/main/stdlib/std/time/duration.nra#L113)
   Orders durations by their signed nanosecond counts. Tagged `.Pure`.
-- **Duration.Duration** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/time/duration.nra#L122)
+- **Duration.Duration** · [`export override const equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/time/duration.nra#L122)
   Tests equality of signed nanosecond counts. Reading the argument can run its class hook.
-- **Duration.Duration** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/time/duration.nra#L131)
+- **Duration.Duration** · [`export override const hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/time/duration.nra#L131)
   Hashes the signed nanosecond count. Tagged `.Pure`.
-- **Duration.Duration** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/time/duration.nra#L138)
+- **Duration.Duration** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/time/duration.nra#L138)
   ISO 8601: PT, then hours, minutes, and seconds with their unit letters, zero units omitted, the fraction trimmed of trailing zeros. Zero is PT0S; a negative duration is - and the text of its magnitude. Tagged `.Pure`.
 - **Duration** · [`export const Zero: Duration = new Duration(0)`](https://github.com/libneura/neura/blob/main/stdlib/std/time/duration.nra#L164)
   The duration of zero nanoseconds.

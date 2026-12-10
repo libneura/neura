@@ -18,7 +18,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Charsets** · [`export let Charset = enum (Ascii, Latin1, Utf8, Utf16, Utf16Be, Utf16Le, Utf32, Utf32Be, Utf32Le)`](https://github.com/libneura/neura/blob/main/stdlib/std/text/charsets.nra#L13)
+- **Charsets** · [`export const Charset = enum (Ascii, Latin1, Utf8, Utf16, Utf16Be, Utf16Le, Utf32, Utf32Be, Utf32Le)`](https://github.com/libneura/neura/blob/main/stdlib/std/text/charsets.nra#L13)
   Selects ASCII, Latin-1, UTF-8, or a UTF-16 or UTF-32 byte-order policy. Since 0.1.0.
 - **Charsets** · [`export let for_name = func(name: string) -> result.Result<Charset>`](https://github.com/libneura/neura/blob/main/stdlib/std/text/charsets.nra#L20)
   Resolves a supported charset name or alias without regard to ASCII case. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.

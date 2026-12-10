@@ -19,19 +19,19 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **AtomicInt64** · [`export let AtomicInt64 = class`](https://github.com/libneura/neura/blob/main/stdlib/std/concurrent/atomic-int64.nra#L8)
+- **AtomicInt64** · [`export const AtomicInt64 = class`](https://github.com/libneura/neura/blob/main/stdlib/std/concurrent/atomic-int64.nra#L8)
   A shared signed 64-bit integer. Tagged `.ThreadSafe`.
-- **AtomicInt64.AtomicInt64** · [`export let init = func(initial: int64)`](https://github.com/libneura/neura/blob/main/stdlib/std/concurrent/atomic-int64.nra#L12)
+- **AtomicInt64.AtomicInt64** · [`export const init = func(initial: int64)`](https://github.com/libneura/neura/blob/main/stdlib/std/concurrent/atomic-int64.nra#L12)
   An atomic holding the initial value.
-- **AtomicInt64.AtomicInt64** · [`export let load = func -> int64`](https://github.com/libneura/neura/blob/main/stdlib/std/concurrent/atomic-int64.nra#L17)
+- **AtomicInt64.AtomicInt64** · [`export const load = func -> int64`](https://github.com/libneura/neura/blob/main/stdlib/std/concurrent/atomic-int64.nra#L17)
   The current value.
-- **AtomicInt64.AtomicInt64** · [`export let store = func(value: int64)`](https://github.com/libneura/neura/blob/main/stdlib/std/concurrent/atomic-int64.nra#L20)
+- **AtomicInt64.AtomicInt64** · [`export const store = func(value: int64)`](https://github.com/libneura/neura/blob/main/stdlib/std/concurrent/atomic-int64.nra#L20)
   Replaces the value.
-- **AtomicInt64.AtomicInt64** · [`export let add = func(delta: int64) -> int64`](https://github.com/libneura/neura/blob/main/stdlib/std/concurrent/atomic-int64.nra#L26)
+- **AtomicInt64.AtomicInt64** · [`export const add = func(delta: int64) -> int64`](https://github.com/libneura/neura/blob/main/stdlib/std/concurrent/atomic-int64.nra#L26)
   Adds to the value and returns the sum. The addition is checked like any int64 addition: it traps on overflow and leaves the value unchanged.
-- **AtomicInt64.AtomicInt64** · [`export let compare_exchange = func(expected: int64, desired: int64) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/concurrent/atomic-int64.nra#L33)
+- **AtomicInt64.AtomicInt64** · [`export const compare_exchange = func(expected: int64, desired: int64) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/concurrent/atomic-int64.nra#L33)
   Stores `desired` if the value equals `expected`, and reports whether it did. Tagged `.NoDiscard`.
-- **AtomicInt64.AtomicInt64** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/concurrent/atomic-int64.nra#L42)
+- **AtomicInt64.AtomicInt64** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/concurrent/atomic-int64.nra#L42)
   Shows the current value.
 - **AtomicInt64** · [`export let create = func(initial: int64) -> AtomicInt64`](https://github.com/libneura/neura/blob/main/stdlib/std/concurrent/atomic-int64.nra#L47)
   An atomic holding the initial value. Tagged `.Pure`, `.ThreadSafe`.

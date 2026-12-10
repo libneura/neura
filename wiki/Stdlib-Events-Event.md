@@ -17,35 +17,35 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Event** · [`export let Subscription = class`](https://github.com/libneura/neura/blob/main/stdlib/std/events/event.nra#L10)
+- **Event** · [`export const Subscription = class`](https://github.com/libneura/neura/blob/main/stdlib/std/events/event.nra#L10)
   The token of one registration. Unsubscribing removes that registration; doing it again does nothing. Two subscriptions are equal only when they are the same object. Tagged `.NotThreadSafe`.
-- **Event.Subscription** · [`export let init = func(remove: func(Subscription) -> void)`](https://github.com/libneura/neura/blob/main/stdlib/std/events/event.nra#L15)
+- **Event.Subscription** · [`export const init = func(remove: func(Subscription) -> void)`](https://github.com/libneura/neura/blob/main/stdlib/std/events/event.nra#L15)
   Use Event.subscribe; the event makes its tokens.
-- **Event.Subscription** · [`export let unsubscribe = func`](https://github.com/libneura/neura/blob/main/stdlib/std/events/event.nra#L21)
+- **Event.Subscription** · [`export const unsubscribe = func`](https://github.com/libneura/neura/blob/main/stdlib/std/events/event.nra#L21)
   Removes the registration. It takes effect from the next emission: a handler removed during an emission is still called by it. A second call does nothing.
-- **Event.Subscription** · [`export let active = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/events/event.nra#L30)
+- **Event.Subscription** · [`export const active = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/events/event.nra#L30)
   Whether the registration is still in place.
-- **Event.Subscription** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/events/event.nra#L33)
+- **Event.Subscription** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/events/event.nra#L33)
   Names the subscription and whether it is attached.
-- **Event** · [`export let Event = class<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/events/event.nra#L60)
+- **Event** · [`export const Event = class<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/events/event.nra#L60)
   The owner's side of an event with payloads of type T. The registrations are an immutable list that subscribe and unsubscribe replace, so an emission delivers to the registrations that existed when it started and copies nothing. Tagged `.NotThreadSafe`.
-- **Event.Event** · [`export let subscribe = func(handler: func(T) -> void) -> Subscription`](https://github.com/libneura/neura/blob/main/stdlib/std/events/event.nra#L66)
+- **Event.Event** · [`export const subscribe = func(handler: func(T) -> void) -> Subscription`](https://github.com/libneura/neura/blob/main/stdlib/std/events/event.nra#L66)
   Registers `handler` until its subscription is removed, and returns the subscription. The event keeps the handler alive; collection is not unsubscription. The same handler subscribed twice is two registrations.
-- **Event.Event** · [`export let emit = func(payload: T)`](https://github.com/libneura/neura/blob/main/stdlib/std/events/event.nra#L82)
+- **Event.Event** · [`export const emit = func(payload: T)`](https://github.com/libneura/neura/blob/main/stdlib/std/events/event.nra#L82)
   Delivers `payload` to every registration that exists when the emission starts, in registration order. A registration added or removed by a handler takes effect from the next emission; a nested emit uses the registrations at its own start. A trap in a handler ends the run.
-- **Event.Event** · [`export let view = func -> EventView<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/events/event.nra#L90)
+- **Event.Event** · [`export const view = func -> EventView<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/events/event.nra#L90)
   A view that can subscribe and nothing else, for the owner to export.
-- **Event.Event** · [`export let subscriber_count = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/events/event.nra#L93)
+- **Event.Event** · [`export const subscriber_count = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/events/event.nra#L93)
   The number of registrations in place.
-- **Event.Event** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/events/event.nra#L106)
+- **Event.Event** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/events/event.nra#L106)
   Names the event and its registration count.
-- **Event** · [`export let EventView = class<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/events/event.nra#L112)
+- **Event** · [`export const EventView = class<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/events/event.nra#L112)
   What an owner exports: subscribe only. It cannot emit and gives no access to the Event. Tagged `.NotThreadSafe`.
-- **Event.EventView** · [`export let init = func(event: Event<T>)`](https://github.com/libneura/neura/blob/main/stdlib/std/events/event.nra#L116)
+- **Event.EventView** · [`export const init = func(event: Event<T>)`](https://github.com/libneura/neura/blob/main/stdlib/std/events/event.nra#L116)
   Use Event.view.
-- **Event.EventView** · [`export let subscribe = func(handler: func(T) -> void) -> Subscription`](https://github.com/libneura/neura/blob/main/stdlib/std/events/event.nra#L121)
+- **Event.EventView** · [`export const subscribe = func(handler: func(T) -> void) -> Subscription`](https://github.com/libneura/neura/blob/main/stdlib/std/events/event.nra#L121)
   Registers `handler` on the event; see Event.subscribe.
-- **Event.EventView** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/events/event.nra#L124)
+- **Event.EventView** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/events/event.nra#L124)
   Names the view.
 <!-- END SOURCE API -->
 

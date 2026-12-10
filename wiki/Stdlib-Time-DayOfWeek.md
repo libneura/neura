@@ -17,7 +17,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **DayOfWeek** · [`export let DayOfWeek = enum (Monday, Tuesday, Wednesday, Thursday, Friday, Saturday, Sunday)`](https://github.com/libneura/neura/blob/main/stdlib/std/time/day-of-week.nra#L7)
+- **DayOfWeek** · [`export const DayOfWeek = enum (Monday, Tuesday, Wednesday, Thursday, Friday, Saturday, Sunday)`](https://github.com/libneura/neura/blob/main/stdlib/std/time/day-of-week.nra#L7)
   The seven weekdays in ISO order, with Monday at ordinal zero.
 - **DayOfWeek** · [`export let plus = func(day: DayOfWeek, days: int64) -> DayOfWeek`](https://github.com/libneura/neura/blob/main/stdlib/std/time/day-of-week.nra#L11)
   The day `days` after `day`; negative counts go back. Tagged `.Pure`, `.ThreadSafe`.

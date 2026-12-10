@@ -15,19 +15,19 @@ The following public declarations are taken from the module source; each links t
   The most content bytes of one subidentifier. Since 0.3.1.
 - **Oid** · [`export const MaxArcs: int = 128`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/oid.nra#L24)
   The most arcs of one OID (the first subidentifier counts as two). Since 0.3.1.
-- **Oid** · [`export let Oid = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/oid.nra#L28)
+- **Oid** · [`export const Oid = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/oid.nra#L28)
   An object identifier: an immutable value compared by its DER content octets. Since 0.3.0.
 - **Oid.Oid** · [`export last content: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/oid.nra#L30)
   The DER content octets (no tag or length). Do not change the list.
 - **Oid.Oid** · [`export last dotted: string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/oid.nra#L32)
   The dotted-decimal form, such as "1.2.840.10045.2.1".
-- **Oid.Oid** · [`export let init = func(content_bytes: uint8[list], text: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/oid.nra#L35)
+- **Oid.Oid** · [`export const init = func(content_bytes: uint8[list], text: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/oid.nra#L35)
   Stores already-validated content and its dotted text; use `of`, `parse` or `from_content`.
-- **Oid.Oid** · [`export let matches = func(text: string) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/oid.nra#L41)
+- **Oid.Oid** · [`export const matches = func(text: string) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/oid.nra#L41)
   Whether the dotted form equals the text.
-- **Oid.Oid** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/oid.nra#L43)
-- **Oid.Oid** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/oid.nra#L50)
-- **Oid.Oid** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/oid.nra#L53)
+- **Oid.Oid** · [`export override const equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/oid.nra#L43)
+- **Oid.Oid** · [`export override const hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/oid.nra#L50)
+- **Oid.Oid** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/oid.nra#L53)
   The dotted-decimal form.
 - **Oid** · [`export let from_content = func(bytes: uint8[list], offset: int) -> Result<Oid>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/oid.nra#L64)
   Validates DER content octets and builds the OID. `offset` is the position of the content in the enclosing input, used in error offsets. Empty content, a subidentifier with a leading 0x80 byte (not minimal), a truncated last subidentifier, a subidentifier over `MaxArcLength` bytes, more than `MaxArcs` arcs, or content over `MaxContentLength` bytes is a `Parse` error. Tagged `.NoDiscard`. Since 0.3.0.

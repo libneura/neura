@@ -9,7 +9,7 @@ Import `Std.Crypto.Pki.AlgorithmIdentifier` to use this module. The [package spe
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **AlgorithmIdentifier** · [`export let AlgorithmIdentifier = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/algorithm-identifier.nra#L16)
+- **AlgorithmIdentifier** · [`export const AlgorithmIdentifier = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/algorithm-identifier.nra#L16)
   An algorithm OID with its optional parameters, kept as DER. Since 0.3.0.
 - **AlgorithmIdentifier.AlgorithmIdentifier** · [`export last oid: Oid`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/algorithm-identifier.nra#L18)
   The algorithm.
@@ -17,19 +17,19 @@ The following public declarations are taken from the module source; each links t
   The DER encoding of the parameters; empty when they are absent.
 - **AlgorithmIdentifier.AlgorithmIdentifier** · [`export last der_bytes: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/algorithm-identifier.nra#L22)
   The DER encoding of the whole AlgorithmIdentifier.
-- **AlgorithmIdentifier.AlgorithmIdentifier** · [`export let init = func(algorithm: Oid, parameter_der: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/algorithm-identifier.nra#L25)
+- **AlgorithmIdentifier.AlgorithmIdentifier** · [`export const init = func(algorithm: Oid, parameter_der: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/algorithm-identifier.nra#L25)
   An identifier with the OID and the DER of its parameters (empty for none).
-- **AlgorithmIdentifier.AlgorithmIdentifier** · [`export let has_parameters = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/algorithm-identifier.nra#L36)
+- **AlgorithmIdentifier.AlgorithmIdentifier** · [`export const has_parameters = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/algorithm-identifier.nra#L36)
   Whether parameters are present.
-- **AlgorithmIdentifier.AlgorithmIdentifier** · [`export let has_null_parameters = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/algorithm-identifier.nra#L39)
+- **AlgorithmIdentifier.AlgorithmIdentifier** · [`export const has_null_parameters = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/algorithm-identifier.nra#L39)
   Whether the parameters are exactly NULL.
-- **AlgorithmIdentifier.AlgorithmIdentifier** · [`export let pss_parameters = func -> Result<RsaPssParameters>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/algorithm-identifier.nra#L44)
+- **AlgorithmIdentifier.AlgorithmIdentifier** · [`export const pss_parameters = func -> Result<RsaPssParameters>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/algorithm-identifier.nra#L44)
   The RSASSA-PSS parameters, when this is id-RSASSA-PSS. Tagged `.NoDiscard`.
-- **AlgorithmIdentifier.AlgorithmIdentifier** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/algorithm-identifier.nra#L54)
-- **AlgorithmIdentifier.AlgorithmIdentifier** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/algorithm-identifier.nra#L61)
-- **AlgorithmIdentifier.AlgorithmIdentifier** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/algorithm-identifier.nra#L64)
+- **AlgorithmIdentifier.AlgorithmIdentifier** · [`export override const equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/algorithm-identifier.nra#L54)
+- **AlgorithmIdentifier.AlgorithmIdentifier** · [`export override const hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/algorithm-identifier.nra#L61)
+- **AlgorithmIdentifier.AlgorithmIdentifier** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/algorithm-identifier.nra#L64)
   "AlgorithmIdentifier(<name>)".
-- **AlgorithmIdentifier** · [`export let RsaPssParameters = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/algorithm-identifier.nra#L69)
+- **AlgorithmIdentifier** · [`export const RsaPssParameters = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/algorithm-identifier.nra#L69)
   RSASSA-PSS-params (RFC 4055, section 3.1), with the defaults filled in. Since 0.3.0.
 - **AlgorithmIdentifier.RsaPssParameters** · [`export last hash: Oid`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/algorithm-identifier.nra#L71)
   The message digest (default SHA-1).
@@ -41,10 +41,10 @@ The following public declarations are taken from the module source; each links t
   The salt length in bytes (default 20).
 - **AlgorithmIdentifier.RsaPssParameters** · [`export last trailer_field: int`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/algorithm-identifier.nra#L79)
   The trailer field (must be 1).
-- **AlgorithmIdentifier.RsaPssParameters** · [`export let init = func(digest: Oid, mgf: Oid, mgf_digest: Oid, salt: int, trailer: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/algorithm-identifier.nra#L81)
-- **AlgorithmIdentifier.RsaPssParameters** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/algorithm-identifier.nra#L89)
-- **AlgorithmIdentifier.RsaPssParameters** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/algorithm-identifier.nra#L98)
-- **AlgorithmIdentifier.RsaPssParameters** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/algorithm-identifier.nra#L103)
+- **AlgorithmIdentifier.RsaPssParameters** · [`export const init = func(digest: Oid, mgf: Oid, mgf_digest: Oid, salt: int, trailer: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/algorithm-identifier.nra#L81)
+- **AlgorithmIdentifier.RsaPssParameters** · [`export override const equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/algorithm-identifier.nra#L89)
+- **AlgorithmIdentifier.RsaPssParameters** · [`export override const hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/algorithm-identifier.nra#L98)
+- **AlgorithmIdentifier.RsaPssParameters** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/algorithm-identifier.nra#L103)
   "RsaPssParameters(<hash>, MGF1 <hash>, salt <n>)".
 - **AlgorithmIdentifier** · [`export let parse = func(e: der.Element) -> Result<AlgorithmIdentifier>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/algorithm-identifier.nra#L124)
   Reads an AlgorithmIdentifier: SEQUENCE { OBJECT IDENTIFIER, parameters ANY OPTIONAL }. Tagged `.NoDiscard`. Since 0.3.0.

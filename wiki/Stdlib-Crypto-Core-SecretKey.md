@@ -17,19 +17,19 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **SecretKey** · [`export let SecretKey = class<Alg> implements SymmetricKey<Alg>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/core/secret-key.nra#L11)
+- **SecretKey** · [`export const SecretKey = class<Alg> implements SymmetricKey<Alg>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/core/secret-key.nra#L11)
   Key bytes in a `SecretBytes`, for the primitive class `Alg`: a `SecretKey<AesGcm>` is accepted by `AesGcm` and by nothing else. Printing, equality and wiping are those of `SecretBytes`. Since 0.3.0.
-- **SecretKey.SecretKey** · [`export let init = func(key: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/core/secret-key.nra#L16)
+- **SecretKey.SecretKey** · [`export const init = func(key: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/core/secret-key.nra#L16)
   Copies the key bytes.
-- **SecretKey.SecretKey** · [`export let expose = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/core/secret-key.nra#L22)
+- **SecretKey.SecretKey** · [`export const expose = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/core/secret-key.nra#L22)
   The key bytes as `SecretBytes.expose` gives them: before locking the held list itself, which the caller must not change or wipe.
-- **SecretKey.SecretKey** · [`export let wipe = func`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/core/secret-key.nra#L23)
-- **SecretKey.SecretKey** · [`export let is_wiped = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/core/secret-key.nra#L24)
-- **SecretKey.SecretKey** · [`export let lock = func`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/core/secret-key.nra#L25)
-- **SecretKey.SecretKey** · [`export let key_length = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/core/secret-key.nra#L26)
-- **SecretKey.SecretKey** · [`export let ct_equals = func(other: SecretKey<Alg>) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/core/secret-key.nra#L30)
+- **SecretKey.SecretKey** · [`export const wipe = func`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/core/secret-key.nra#L23)
+- **SecretKey.SecretKey** · [`export const is_wiped = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/core/secret-key.nra#L24)
+- **SecretKey.SecretKey** · [`export const lock = func`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/core/secret-key.nra#L25)
+- **SecretKey.SecretKey** · [`export const key_length = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/core/secret-key.nra#L26)
+- **SecretKey.SecretKey** · [`export const ct_equals = func(other: SecretKey<Alg>) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/core/secret-key.nra#L30)
   Whether `other` holds the same key bytes, compared without a data-dependent branch. Tagged `.NoDiscard`.
-- **SecretKey.SecretKey** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/core/secret-key.nra#L33)
+- **SecretKey.SecretKey** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/core/secret-key.nra#L33)
   A fixed redacted placeholder.
 <!-- END SOURCE API -->
 

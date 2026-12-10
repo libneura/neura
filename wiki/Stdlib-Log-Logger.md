@@ -17,31 +17,31 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Logger** · [`export let LogLevel = enum (Trace, Debug, Info, Warn, Error, Off)`](https://github.com/libneura/neura/blob/main/stdlib/std/log/logger.nra#L12)
+- **Logger** · [`export const LogLevel = enum (Trace, Debug, Info, Warn, Error, Off)`](https://github.com/libneura/neura/blob/main/stdlib/std/log/logger.nra#L12)
   In order; levels compare by ordinal. Off disables a logger and is never a record's level.
-- **Logger** · [`export let Logger = class`](https://github.com/libneura/neura/blob/main/stdlib/std/log/logger.nra#L16)
+- **Logger** · [`export const Logger = class`](https://github.com/libneura/neura/blob/main/stdlib/std/log/logger.nra#L16)
   A named logger with its own threshold, sink, and optional clock. Tagged `.NotThreadSafe`.
 - **Logger.Logger** · [`export let level: LogLevel`](https://github.com/libneura/neura/blob/main/stdlib/std/log/logger.nra#L27)
   The minimum level enabled for this logger. Assigning it changes the level of future records; Off disables the logger. Since 0.2.0.
-- **Logger.Logger** · [`export let init = func(name: string, target: func(string) -> void, level: LogLevel, time_source: Clock? = nil)`](https://github.com/libneura/neura/blob/main/stdlib/std/log/logger.nra#L30)
+- **Logger.Logger** · [`export const init = func(name: string, target: func(string) -> void, level: LogLevel, time_source: Clock? = nil)`](https://github.com/libneura/neura/blob/main/stdlib/std/log/logger.nra#L30)
   Configures the logger's name, destination, threshold, and optional time source.
-- **Logger.Logger** · [`export let is_enabled = func(level: LogLevel) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/log/logger.nra#L40)
+- **Logger.Logger** · [`export const is_enabled = func(level: LogLevel) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/log/logger.nra#L40)
   True when a record at `level` would reach the sink: the level is not Off and is at least the logger's level. Tagged `.Pure`.
-- **Logger.Logger** · [`export let log = func(level: LogLevel, message: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/log/logger.nra#L48)
+- **Logger.Logger** · [`export const log = func(level: LogLevel, message: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/log/logger.nra#L48)
   Sends one record when the level is enabled: with a clock, the instant's text (or - when the clock fails) and a space; then the level in uppercase, a space, the name, ": ", and the message. In the name and the message each control character (U+0000 to U+001F and U+007F) and each line or paragraph separator (U+2028, U+2029) is written as `\u` and four uppercase hexadecimal digits, such as `\u000A`, so the record is one line.
-- **Logger.Logger** · [`export let log_lazy = func(level: LogLevel, make: func() -> string)`](https://github.com/libneura/neura/blob/main/stdlib/std/log/logger.nra#L55)
+- **Logger.Logger** · [`export const log_lazy = func(level: LogLevel, make: func() -> string)`](https://github.com/libneura/neura/blob/main/stdlib/std/log/logger.nra#L55)
   Calls `make` only when the level is enabled.
-- **Logger.Logger** · [`export let trace = func(message: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/log/logger.nra#L62)
+- **Logger.Logger** · [`export const trace = func(message: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/log/logger.nra#L62)
   Logs a Trace record if that level is enabled.
-- **Logger.Logger** · [`export let debug = func(message: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/log/logger.nra#L65)
+- **Logger.Logger** · [`export const debug = func(message: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/log/logger.nra#L65)
   Logs a Debug record if that level is enabled.
-- **Logger.Logger** · [`export let info = func(message: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/log/logger.nra#L68)
+- **Logger.Logger** · [`export const info = func(message: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/log/logger.nra#L68)
   Logs an Info record if that level is enabled.
-- **Logger.Logger** · [`export let warn = func(message: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/log/logger.nra#L71)
+- **Logger.Logger** · [`export const warn = func(message: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/log/logger.nra#L71)
   Logs a Warn record if that level is enabled.
-- **Logger.Logger** · [`export let error = func(message: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/log/logger.nra#L74)
+- **Logger.Logger** · [`export const error = func(message: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/log/logger.nra#L74)
   Logs an Error record if that level is enabled.
-- **Logger.Logger** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/log/logger.nra#L88)
+- **Logger.Logger** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/log/logger.nra#L88)
   Names the logger.
 - **Logger** · [`export let create = func(name: string, sink: func(string) -> void, level: LogLevel) -> Logger`](https://github.com/libneura/neura/blob/main/stdlib/std/log/logger.nra#L93)
   A logger without timestamps. Tagged `.Pure`, `.ThreadSafe`.

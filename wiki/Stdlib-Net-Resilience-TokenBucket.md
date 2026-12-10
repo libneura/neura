@@ -18,17 +18,17 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **TokenBucket** · [`export let TokenBucket = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/token-bucket.nra#L19)
+- **TokenBucket** · [`export const TokenBucket = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/token-bucket.nra#L19)
   One token bucket over an injected clock. Tagged `.NotThreadSafe`.
-- **TokenBucket.TokenBucket** · [`export let init = func(size: int, tokens: int, refill_period: durations.Duration, source: Clock)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/token-bucket.nra#L35)
+- **TokenBucket.TokenBucket** · [`export const init = func(size: int, tokens: int, refill_period: durations.Duration, source: Clock)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/token-bucket.nra#L35)
   A full bucket. `capacity` and `tokens` must be positive and `period` positive, else the constructor traps with "invalid argument: <name>".
-- **TokenBucket.TokenBucket** · [`export let try_acquire = func(permits: int) -> Result<limiters.RateDecision>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/token-bucket.nra#L55)
+- **TokenBucket.TokenBucket** · [`export const try_acquire = func(permits: int) -> Result<limiters.RateDecision>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/token-bucket.nra#L55)
   Takes `permits` tokens when the bucket holds them. `permits` must be from 1 through the capacity, else the call traps with "invalid argument: permits". Err only when the clock fails. Tagged `.NoDiscard`.
-- **TokenBucket.TokenBucket** · [`export let available = func -> Result<int>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/token-bucket.nra#L70)
+- **TokenBucket.TokenBucket** · [`export const available = func -> Result<int>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/token-bucket.nra#L70)
   The whole tokens available now. Err only when the clock fails. Tagged `.NoDiscard`.
-- **TokenBucket.TokenBucket** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/token-bucket.nra#L76)
+- **TokenBucket.TokenBucket** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/token-bucket.nra#L76)
   Text such as "TokenBucket(capacity 10)".
-- **TokenBucket.TokenBucket** · [`export let full_at = func -> int64`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/token-bucket.nra#L99)
+- **TokenBucket.TokenBucket** · [`export const full_at = func -> int64`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/token-bucket.nra#L99)
   The monotonic reading, in nanoseconds, at which the bucket is full again if nothing more is taken: its last refill plus the time to earn what is missing. -1 before its first request, when it is full. A denied request leaves it unchanged. Tagged `.NoDiscard`. Since 0.3.1.
 - **TokenBucket** · [`export let create = func(capacity: int, tokens: int, period: durations.Duration, clock: Clock) -> TokenBucket`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/token-bucket.nra#L115)
   A full bucket of `capacity` tokens refilled at `tokens` per `period`. Tagged `.NoDiscard`.

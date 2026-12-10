@@ -17,7 +17,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Unit** · [`export let Unit = enum (Value)`](https://github.com/libneura/neura/blob/main/stdlib/std/core/unit.nra#L7)
+- **Unit** · [`export const Unit = enum (Value)`](https://github.com/libneura/neura/blob/main/stdlib/std/core/unit.nra#L7)
   The single value used when success has no payload. Since 0.1.0.
 <!-- END SOURCE API -->
 

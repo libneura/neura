@@ -17,7 +17,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Result** · [`export let Result = enum<T> (Ok(T), Err(Error))`](https://github.com/libneura/neura/blob/main/stdlib/std/core/result.nra#L13)
+- **Result** · [`export const Result = enum<T> (Ok(T), Err(Error))`](https://github.com/libneura/neura/blob/main/stdlib/std/core/result.nra#L13)
   Represents a successful payload (Ok) or an expected failure (Err). Since 0.1.0.
 - **Result** · [`export let is_ok = func<T>(r: Result<T>) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/result.nra#L16)
   Reports whether the result holds a success payload.

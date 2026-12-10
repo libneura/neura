@@ -16,21 +16,21 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **SecureRandom** · [`export let SecureRandom = class implements RandomSource`](https://github.com/libneura/neura/blob/main/stdlib/std/random/secure-random.nra#L25)
+- **SecureRandom** · [`export const SecureRandom = class implements RandomSource`](https://github.com/libneura/neura/blob/main/stdlib/std/random/secure-random.nra#L25)
   A generator over a fork-safe ChaCha20 DRBG. Tagged `.NotThreadSafe`. Since 0.3.1.
-- **SecureRandom.SecureRandom** · [`export let init = func(seal: Seal, source: drbgs.ChaCha20Drbg)`](https://github.com/libneura/neura/blob/main/stdlib/std/random/secure-random.nra#L30)
+- **SecureRandom.SecureRandom** · [`export const init = func(seal: Seal, source: drbgs.ChaCha20Drbg)`](https://github.com/libneura/neura/blob/main/stdlib/std/random/secure-random.nra#L30)
   Wraps the DRBG `create` made.
-- **SecureRandom.SecureRandom** · [`export let next_uint64 = func -> uint64`](https://github.com/libneura/neura/blob/main/stdlib/std/random/secure-random.nra#L35)
+- **SecureRandom.SecureRandom** · [`export const next_uint64 = func -> uint64`](https://github.com/libneura/neura/blob/main/stdlib/std/random/secure-random.nra#L35)
   Eight DRBG bytes, least significant first.
-- **SecureRandom.SecureRandom** · [`export let next_uint32 = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/random/secure-random.nra#L38)
+- **SecureRandom.SecureRandom** · [`export const next_uint32 = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/random/secure-random.nra#L38)
   Four DRBG bytes, least significant first.
-- **SecureRandom.SecureRandom** · [`export let next_int_below = func(bound: int) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/random/secure-random.nra#L43)
+- **SecureRandom.SecureRandom** · [`export const next_int_below = func(bound: int) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/random/secure-random.nra#L43)
   Uniform in 0 up to but excluding `bound` (`ChaCha20Drbg.next_below`: 32-bit draws above the largest multiple of `bound` are rejected). A bound below 1 traps with "invalid argument: bound must be positive".
-- **SecureRandom.SecureRandom** · [`export let next_float64 = func -> float64`](https://github.com/libneura/neura/blob/main/stdlib/std/random/secure-random.nra#L46)
+- **SecureRandom.SecureRandom** · [`export const next_float64 = func -> float64`](https://github.com/libneura/neura/blob/main/stdlib/std/random/secure-random.nra#L46)
   The top 53 bits of one step times 2^-53: uniform in 0 up to but excluding 1.
-- **SecureRandom.SecureRandom** · [`export let fill_bytes = func(count: int) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/random/secure-random.nra#L50)
+- **SecureRandom.SecureRandom** · [`export const fill_bytes = func(count: int) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/random/secure-random.nra#L50)
   A new list of `count` DRBG bytes. A negative count traps with "invalid argument: negative count".
-- **SecureRandom.SecureRandom** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/random/secure-random.nra#L58)
+- **SecureRandom.SecureRandom** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/random/secure-random.nra#L58)
   Names the generator; the state is never shown.
 - **SecureRandom** · [`export let create = func -> Result<SecureRandom>`](https://github.com/libneura/neura/blob/main/stdlib/std/random/secure-random.nra#L65)
   A new generator. Needs the entropy capability; a denied or failed request is the Io error of `ChaCha20Drbg.fork_safe` (CapabilityDenied when denied), and nothing falls back to a non-cryptographic generator. A crypto policy that forbids `ChaCha20Drbg` traps, as the DRBG does. Tagged `.NoDiscard`. Since 0.3.1.

@@ -215,6 +215,109 @@ private:
         return std::nullopt;
     }
 
+    // The enum tag tests that select the code being checked: a stable
+    // constant local and the ordinal its tag equals there (EnumProject).
+    std::vector<std::pair<SymbolId, std::uint64_t>> enum_tags_;
+    // Constant locals that hold the tag of a stable constant local, and
+    // those initialized with a copy of one, by the local they copy.
+    std::map<SymbolId, SymbolId> tag_locals_;
+    std::map<SymbolId, SymbolId> copies_;
+
+    SymbolId copied(SymbolId local) const {
+        for (auto found = copies_.find(local); found != copies_.end(); found = copies_.find(local))
+            local = found->second;
+        return local;
+    }
+    std::map<SymbolId, std::vector<std::uint64_t>> enum_ordinals_;
+    std::map<SymbolId, bool> guarded_enums_;
+
+    bool stable_local(const IrNode& load) const {
+        return load.op == IrOp::Load && load.operands.empty() && valid(load.symbol) &&
+               symbol(load.symbol).kind == SymbolKind::Local && symbol(load.symbol).constant &&
+               !deferred_binding(symbol(load.symbol));
+    }
+
+    const std::vector<std::uint64_t>& ordinals_of(SymbolId enumeration) {
+        auto found = enum_ordinals_.find(enumeration);
+        if (found != enum_ordinals_.end()) return found->second;
+        std::vector<std::uint64_t> result;
+        for (SymbolId id = 0; id < program_.symbols.size(); ++id)
+            if (program_.symbols[id].kind == SymbolKind::Variant && program_.symbols[id].owner == enumeration)
+                result.push_back(static_cast<std::uint64_t>(enum_ordinal(program_, id)));
+        return enum_ordinals_.emplace(enumeration, std::move(result)).first->second;
+    }
+
+    // Whether a projection of the enum must be selected by a test of its
+    // tag: two or more of its variants have a payload, whose words may
+    // share positions. With one, a projection reads only that variant's own
+    // words.
+    bool guarded_enum(SymbolId enumeration) {
+        auto found = guarded_enums_.find(enumeration);
+        if (found != guarded_enums_.end()) return found->second;
+        std::size_t carrying = 0;
+        for (SymbolId id = 0; id < program_.symbols.size(); ++id)
+            if (program_.symbols[id].kind == SymbolKind::Variant && program_.symbols[id].owner == enumeration &&
+                !program_.symbols[id].payload_types.empty())
+                ++carrying;
+        return guarded_enums_.emplace(enumeration, carrying >= 2).first->second;
+    }
+
+    // What `condition` being `when_true` says of a tag: `EnumTag(load L) == k`
+    // or `!= k`, either way round, or the same of a constant local that
+    // holds that tag. A tag that differs from k names a variant only in an
+    // enum of two variants.
+    std::optional<std::pair<SymbolId, std::uint64_t>> enum_fact(const IrNode& condition, bool when_true) {
+        if (condition.op != IrOp::Binary || (condition.text != "==" && condition.text != "!=") ||
+            condition.operands.size() != 2)
+            return std::nullopt;
+        for (std::size_t i = 0; i < 2; ++i) {
+            const auto& tag = condition.operands[i];
+            const auto& constant = condition.operands[1 - i];
+            if (constant.op != IrOp::Integer) continue;
+            SymbolId subject = no_symbol;
+            if (tag.op == IrOp::EnumTag && tag.operands.size() == 1 && stable_local(tag.operands.front()))
+                subject = copied(tag.operands.front().symbol);
+            else if (stable_local(tag) && tag_locals_.contains(tag.symbol))
+                subject = tag_locals_.at(tag.symbol);
+            if (subject == no_symbol || symbol(subject).type.kind != TypeKind::Enum) continue;
+            std::uint64_t value = 0;
+            const auto [end, error] = std::from_chars(constant.text.data(), constant.text.data() + constant.text.size(), value);
+            if (error != std::errc{} || end != constant.text.data() + constant.text.size()) continue;
+            if ((condition.text == "==") == when_true) return std::pair{subject, value};
+            const auto& ordinals = ordinals_of(symbol(subject).type.symbol);
+            if (ordinals.size() == 2 && std::ranges::find(ordinals, value) != ordinals.end())
+                return std::pair{subject, ordinals[0] == value ? ordinals[1] : ordinals[0]};
+            return std::nullopt;
+        }
+        return std::nullopt;
+    }
+
+    static bool ends_abruptly(const std::vector<IrNode>& region) {
+        if (region.empty()) return false;
+        const auto op = region.back().op;
+        return op == IrOp::Return || op == IrOp::Break || op == IrOp::Continue || op == IrOp::TrapMessage ||
+               op == IrOp::Fail;
+    }
+
+    // What a statement of a region proves for the statements after it: a
+    // branch that leaves the region when its condition holds, and a
+    // constant local that holds a tag.
+    void after_statement(const IrNode& node) {
+        if (node.op == IrOp::Initialize && valid(node.symbol) && node.operands.size() == 1 &&
+            stable_local(node.operands.front()) && symbol(node.symbol).kind == SymbolKind::Local &&
+            symbol(node.symbol).constant && !deferred_binding(symbol(node.symbol)) &&
+            symbol(node.symbol).type == node.operands.front().type)
+            copies_[node.symbol] = copied(node.operands.front().symbol);
+        if (node.op == IrOp::Initialize && valid(node.symbol) && node.operands.size() == 1 &&
+            node.operands.front().op == IrOp::EnumTag && node.operands.front().operands.size() == 1 &&
+            stable_local(node.operands.front().operands.front()) && symbol(node.symbol).kind == SymbolKind::Local &&
+            symbol(node.symbol).constant && !deferred_binding(symbol(node.symbol)))
+            tag_locals_[node.symbol] = copied(node.operands.front().operands.front().symbol);
+        if (node.op == IrOp::Branch && node.operands.size() == 1 && node.alternative.empty() &&
+            ends_abruptly(node.body))
+            if (const auto fact = enum_fact(node.operands.front(), false)) enum_tags_.push_back(*fact);
+    }
+
     // The BaseInitialize the body being checked starts with, if it is a
     // constructor of a derived class.
     const IrNode* base_start_ = nullptr;
@@ -940,13 +1043,16 @@ private:
     void check_region(const std::vector<IrNode>& region, Context& context) {
         scopes_.emplace_back();
         const auto cleanups = context.cleanups;
+        const auto facts = enum_tags_.size();
         for (const auto& node : region) {
             check_statement(node, context);
+            after_statement(node);
             // A Cleanup is registered from where it stands to the end of
             // its block.
             if (node.op == IrOp::Cleanup) ++context.cleanups;
         }
         context.cleanups = cleanups;
+        enum_tags_.resize(facts);
         scopes_.pop_back();
     }
 
@@ -1085,9 +1191,16 @@ private:
             }
             const auto selected = node.operands.empty() ? std::nullopt : tag_fact(node.operands.front());
             if (selected) any_tags_.push_back(*selected);
+            const auto facts = enum_tags_.size();
+            if (!node.operands.empty())
+                if (const auto fact = enum_fact(node.operands.front(), true)) enum_tags_.push_back(*fact);
             check_region(node.body, context);
+            enum_tags_.resize(facts);
             if (selected) any_tags_.pop_back();
+            if (!node.operands.empty())
+                if (const auto fact = enum_fact(node.operands.front(), false)) enum_tags_.push_back(*fact);
             check_region(node.alternative, context);
+            enum_tags_.resize(facts);
             break;
         }
         case IrOp::Loop:
@@ -2225,9 +2338,13 @@ private:
         auto nested = context;
         nested.loops = 0;
         nested.scoped_value = true;
-        for (std::size_t i = 0; i + 1 < node.body.size(); ++i)
+        const auto facts = enum_tags_.size();
+        for (std::size_t i = 0; i + 1 < node.body.size(); ++i) {
             check_statement(node.body[i], nested);
+            after_statement(node.body[i]);
+        }
         check_expression(node.body.back(), nested, allow_void);
+        enum_tags_.resize(facts);
         require_assignable(node.body.back().type, node.type, node.span, "scoped value result");
         scopes_.pop_back();
     }
@@ -2243,7 +2360,11 @@ private:
             }
             const bool fact = selected && region == &node.body;
             if (fact) any_tags_.push_back(*selected);
+            const auto facts = enum_tags_.size();
+            if (!node.operands.empty())
+                if (const auto tag = enum_fact(node.operands.front(), region == &node.body)) enum_tags_.push_back(*tag);
             check_value(region->front(), context);
+            enum_tags_.resize(facts);
             if (fact) any_tags_.pop_back();
             require_assignable(region->front().type, node.type, node.span, "selection arm");
         }
@@ -2324,6 +2445,18 @@ private:
                 return;
             }
             fields = &variant.payload_types;
+            // A projection of a variant reads the words of that variant: it
+            // is selected by a test that the value's tag is the variant's,
+            // as an AnyUnpack is by a test of its any's tag.
+            if (guarded_enum(variant.owner)) {
+                const auto& base = node.operands.front();
+                const auto ordinal = static_cast<std::uint64_t>(enum_ordinal(program_, node.symbol));
+                if (!stable_local(base) ||
+                    std::ranges::find(enum_tags_, std::pair{copied(base.symbol), ordinal}) == enum_tags_.end())
+                    report(node.span, "enum projection of " + name(node.symbol) +
+                                      " is not inside a region selected by a test that its tag is " +
+                                      std::to_string(ordinal));
+            }
         }
         const auto index = aggregate_index(node.text);
         if (!index || *index >= fields->size() ||

@@ -11,10 +11,33 @@ running an arm. A forged module that the linker refuses (a library body) or
 that still prints 100 (another literal) is skipped, and at least one forged
 module must trap.
 
+A match on an enum without `_` tests the tag of each arm's variant, the last
+arm's included. The second program matches a payload enum `E` whose variant
+`A` holds a `uint32` and whose variant `S` holds another payload enum
+`Shape`: their payload words share one slot. The test rewrites the tag `2`
+that the arm `E.A` compares with to `9`. A forged module in which an `E.A`
+value then reaches no arm must trap with the same reason, instead of running
+the last arm, which would read the `uint32` as the tag of a `Shape`.
+
+The verifier also requires each payload projection to sit in a region that
+a test of its variant's tag selects, so a forged module in which an arm
+projects a payload under a test of another tag is refused (E0706) before it
+runs. Each of the enum programs must have at least one such refusal, and no
+forged module may print anything but the clean output or the trap.
+
+The last program matches classes: a Square reaches a match whose first arm
+is `c: Circle` and whose last, `t: Shape`, matches every Shape and needs no
+test. Its image is forged instead of its module: each class test is made a
+test of another class. A Square that reaches the Circle arm must then trap
+on the arm's class cast (`invalid class cast`) at every tier, as the cast is
+checked at run time; a cast forged to another class is refused by the
+assembler, whose image check types each cast's result.
+
 Usage: forged.py <neura>
 """
 from __future__ import annotations
 
+import concurrent.futures
 import platform
 import re
 import subprocess
@@ -37,6 +60,110 @@ export let Main = module : program.Entry (
     }};
 );
 '''
+ENUM_PROGRAM = '''import Std.Io.Console as console;
+import Std.Program as program;
+const Color = enum (Red, Green, Blue);
+const Shape = enum (Circle(int), Square(string));
+const E = enum (B(Color), S(Shape), A(uint32));
+const name = func(c: Color) -> string => match (c) {
+    Color.Red => "red",
+    Color.Green => "green",
+    Color.Blue => "blue",
+};
+const shape = func(s: Shape) -> string => match (s) {
+    Shape.Circle(r) => "circle",
+    Shape.Square(side) => "square [" + side + "]",
+};
+const show = func(e: E) -> string => match (e) {
+    E.A(n) => "a " + n.to_string(),
+    E.B(c) => name(c),
+    E.S(s) => shape(s),
+};
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        console.print_line(show(E.A((args.length + 7) as uint32)));
+        return program.ExitCode.Ok;
+    };
+);
+'''
+
+# Two more: a match whose arms test every variant of a payload enum, and the
+# same with a guarded arm, which lowers to the general match. Rewriting the
+# tag 1 makes the arm E.B project a payload under a test of another tag.
+FAST_PROGRAM = '''import Std.Io.Console as console;
+import Std.Program as program;
+
+const E = enum (A(int), B(string), C(int));
+
+const pick = func(e: E) -> string => match (e) {
+    E.A(n) => "a" + n.to_string(),
+    E.B(s) => "b" + s,
+    E.C(b) => "c" + b.to_string(),
+};
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        const e = if (args.length == 0) E.B("hello") else E.A(3);
+        console.println("{}", pick(e));
+        return program.ExitCode.Ok;
+    };
+);
+'''
+GENERAL_PROGRAM = '''import Std.Io.Console as console;
+import Std.Program as program;
+
+const E = enum (A(int), B(string), C(int));
+
+const pick = func(e: E) -> string => match (e) {
+    E.A(n) if n > 100 => "big",
+    E.A(n) => "a" + n.to_string(),
+    E.B(s) => "b" + s,
+    E.C(b) => "c" + b.to_string(),
+};
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        const e = if (args.length == 0) E.C(5) else E.A(3);
+        console.println("{}", pick(e));
+        return program.ExitCode.Ok;
+    };
+);
+'''
+
+# Each program, the literal text rewritten, its replacement, and what the
+# program prints when the rewrite leaves every value an arm.
+CASES = [
+    ("literals", PROGRAM, b"100", b"101", "100\n"),
+    ("enum", ENUM_PROGRAM, b"2", b"9", "a 7\n"),
+    ("fast", FAST_PROGRAM, b"1", b"9", "bhello\n"),
+    ("general", GENERAL_PROGRAM, b"1", b"2", "c5\n"),
+]
+# The verifier's refusal of a payload projected outside a test of its tag,
+# and the variant of each program that the forged test leaves projected.
+PROJECTION = "enum projection of"
+VARIANTS = {"enum": "A", "fast": "B", "general": "B"}
+
+# A class pattern: a Square reaches `show`, whose first arm is Circle and
+# whose second, `t: Shape`, matches every Shape without a test.
+CLASS_PROGRAM = '''import Std.Io.Console as console;
+import Std.Program as program;
+let Shape = class ( export let sides: int = 0; );
+let Circle = class : Shape ( export let radius: int = 5; );
+let Square = class : Shape ( export let label: string = "sq"; );
+const show = func(s: Shape) -> string => match (s) {
+    c: Circle => "circle " + c.radius.to_string(),
+    t: Shape => "shape " + t.sides.to_string(),
+};
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        const s: Shape = if (args.length == 0) new Square() else new Circle();
+        console.println("{}", show(s));
+        return program.ExitCode.Ok;
+    };
+);
+'''
+CAST_TRAP = "invalid class cast"
+
 REASON = "no match arm matches the value"
 MODES = [[], ["--tier=0"], ["--tier=1"], ["--tier=2"], ["--jit=off"]]
 # Native code where the JIT is built.
@@ -48,47 +175,114 @@ def run(neura: str, *arguments: str) -> subprocess.CompletedProcess:
     return subprocess.run([neura, *arguments], capture_output=True, text=True, timeout=300)
 
 
+def forge_offset(neura: str, directory: Path, name: str, data: bytes, offset: int, before: bytes, after: bytes,
+                 clean: str) -> tuple[int, int, list[str]]:
+    """Builds and runs the module forged at `offset`: (images trapped,
+    modules refused by the projection rule, problems)."""
+    forged = directory / f"{name}-{offset}.nir"
+    forged.write_bytes(data[:offset] + len(after).to_bytes(4, "little") + after + data[offset + 4 + len(before):])
+    trapped = refused = 0
+    problems: list[str] = []
+    for flags in ([], ["--no-optimize"]):
+        image = directory / f"{name}-{offset}{''.join(flags)}.nvr"
+        result = run(neura, "build", *flags, str(forged), "-o", str(image))
+        if result.returncode != 0:
+            refused += f"{PROJECTION} %" in result.stderr and f" '{VARIANTS.get(name)}' " in result.stderr
+            break
+        first = run(neura, "run", str(image))
+        if first.returncode == 0 and first.stdout == clean:
+            break
+        trapped += 1
+        for mode in MODES:
+            result = run(neura, "run", *mode, str(image))
+            if result.returncode == 0 or REASON not in result.stderr or result.stdout:
+                problems.append(f"{name} offset {offset} {flags} {mode}: exited {result.returncode}, "
+                                f"printed {result.stdout!r}: {result.stderr[-300:]}")
+    return trapped, refused, problems
+
+
+def forge_classes(neura: str, directory: Path) -> tuple[int, list[str]]:
+    """Forges the image of CLASS_PROGRAM: each class test made a test of
+    another class that the image casts to. The Square then reaches the
+    Circle arm, and its cast must trap at every tier; a forged cast is
+    refused by the assembler or traps too. Returns (traps, problems)."""
+    source = directory / "classes.nra"
+    source.write_text(CLASS_PROGRAM, encoding="utf-8")
+    image = directory / "classes.nvr"
+    listing = directory / "classes.nvra"
+    for arguments in (["build", str(source), "-o", str(image)], ["disassemble", str(image), "-o", str(listing)]):
+        if (result := run(neura, *arguments)).returncode != 0:
+            return 0, [f"classes: {' '.join(arguments[:1])}: {result.stderr}"]
+    text = listing.read_text(encoding="utf-8")
+    tests = list(re.finditer(r"class-is immediate (\d+) ", text))
+    casts = list(re.finditer(r"class-cast immediate (\d+) ", text))
+    classes = sorted({int(item.group(1)) for item in tests + casts})
+    traps = 0
+    problems: list[str] = []
+    for item in tests + casts:
+        for other in classes:
+            if other == int(item.group(1)):
+                continue
+            kind = item.group(0).split()[0]
+            forged = directory / f"classes-{item.start()}-{other}.nvra"
+            forged.write_text(text[:item.start()] + f"{kind} immediate {other} " + text[item.end():], encoding="utf-8")
+            forged_image = forged.with_suffix(".nvr")
+            if run(neura, "assemble", str(forged), "-o", str(forged_image)).returncode != 0:
+                continue
+            for mode in [[]] + MODES:
+                result = run(neura, "run", *mode, str(forged_image))
+                if result.returncode == 0 and result.stdout == "shape 0\n":
+                    break
+                if result.returncode == 0 or CAST_TRAP not in result.stderr or result.stdout:
+                    problems.append(f"classes {kind} {other} {mode}: exited {result.returncode}, "
+                                    f"printed {result.stdout!r}: {result.stderr[-300:]}")
+                elif mode == []:
+                    traps += 1
+    if not traps:
+        problems.append("classes: no forged image took a Square to the Circle arm")
+    return traps, problems
+
+
 def main() -> int:
     if len(sys.argv) != 2:
         print(__doc__, file=sys.stderr)
         return 2
     neura = sys.argv[1]
     problems: list[str] = []
-    trapped = 0
+    trapped = refused = 0
     with tempfile.TemporaryDirectory() as scratch:
         directory = Path(scratch)
-        source = directory / "forged.nra"
-        source.write_text(PROGRAM, encoding="utf-8")
-        module = directory / "forged.nir"
-        result = run(neura, "emit-ir", str(source), "-o", str(module))
-        if result.returncode != 0:
-            print(f"FAIL: emit-ir: {result.stderr}")
-            return 1
-        data = module.read_bytes()
-        # A text field is a u32 length and its bytes.
-        literal = b"\x03\x00\x00\x00100"
-        for offset in (match.start() for match in re.finditer(re.escape(literal), data)):
-            forged = directory / f"forged-{offset}.nir"
-            forged.write_bytes(data[:offset + 4] + b"101" + data[offset + 7:])
-            for flags in ([], ["--no-optimize"]):
-                image = directory / f"forged-{offset}{''.join(flags)}.nvr"
-                result = run(neura, "build", *flags, str(forged), "-o", str(image))
-                if result.returncode != 0:
-                    break
-                first = run(neura, "run", str(image))
-                if first.returncode == 0 and first.stdout == "100\n":
-                    break
-                trapped += 1
-                for mode in MODES:
-                    result = run(neura, "run", *mode, str(image))
-                    if result.returncode == 0 or REASON not in result.stderr or result.stdout:
-                        problems.append(f"offset {offset} {flags} {mode}: exited {result.returncode}, "
-                                        f"printed {result.stdout!r}: {result.stderr[-300:]}")
-    if not trapped:
-        problems.append("no forged module left 100 without an arm")
+        for name, program, before, after, clean in CASES:
+            source = directory / f"{name}.nra"
+            source.write_text(program, encoding="utf-8")
+            module = directory / f"{name}.nir"
+            result = run(neura, "emit-ir", str(source), "-o", str(module))
+            if result.returncode != 0:
+                print(f"FAIL: {name}: emit-ir: {result.stderr}")
+                return 1
+            data = module.read_bytes()
+            # A text field is a u32 length and its bytes.
+            literal = len(before).to_bytes(4, "little") + before
+            offsets = [match.start() for match in re.finditer(re.escape(literal), data)]
+            with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+                results = list(pool.map(lambda offset: forge_offset(neura, directory, name, data, offset, before,
+                                                                    after, clean), offsets))
+            found = sum(item[0] for item in results)
+            stopped = sum(item[1] for item in results)
+            for item in results:
+                problems.extend(item[2])
+            if not found and not stopped:
+                problems.append(f"{name}: no forged module was refused or brought a value that no arm matches")
+            if name != "literals" and not stopped:
+                problems.append(f"{name}: the verifier refused no projection outside a test of its tag")
+            trapped += found
+            refused += stopped
+        traps, found_problems = forge_classes(neura, directory)
+        problems.extend(found_problems)
     for problem in problems:
         print(f"FAIL: {problem}")
-    print(f"{trapped} forged images trapped")
+    print(f"{trapped} forged images trapped, {refused} forged modules refused, "
+          f"{traps} forged class tests trapped")
     return 1 if problems else 0
 
 

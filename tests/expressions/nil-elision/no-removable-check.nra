@@ -1,6 +1,7 @@
 // Reads through plain class values only: a parameter, a field of a class and
-// a call result. No check is removable here because elision does not yet use
-// the non-null type; when it does (performance phase), this case inverts.
+// a call result. Only the read of `holder`, a local that holds an allocation,
+// loses its check; the others are removable only once elision uses the
+// non-null type (performance phase), when this case inverts.
 // The test forges an absent receiver into `read` in the built artifact, so
 // the read below is reached with nil only there.
 import Std.Program as program;

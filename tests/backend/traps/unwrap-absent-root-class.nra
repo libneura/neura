@@ -1,5 +1,5 @@
 // status: 139
-// stderr: nil class reference .*unwrap-absent-root-class[.]nra:14:
+// stderr: nil class reference .*unwrap-absent-root-class[.]nra:15:
 import Std.Io.Console as console;
 import Std.Program as program;
 

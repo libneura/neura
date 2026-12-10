@@ -6,7 +6,7 @@ import Std.Program as program;
 // A type parameter bounded by `class` is a reference at every instantiation,
 // `class` itself included, so `o as T` on an absent `T?` traps as a nil
 // reference does (NVR trap reason 7).
-let take = func<T: class>(o: T?) -> T => o as T;
+const take = func<T: class>(o: T?) -> T => o as T;
 let Box = class ( export let size: int = 1; );
 
 let UnwrapAbsentBoundClass = module:program.Entry (

@@ -10,8 +10,8 @@ let Shape = interface ( let area = func() -> int; );
 let Square = class implements Shape ( export let side: int = 2; export let area = func() -> int => side * side; );
 let Box = class ( export let size: int = 1; );
 
-let keep = func<T: class>(o: T?) -> T => o as T;
-let say = func(test: bool, text: string) { console.print_line(if (test) text else "WRONG " + text); };
+const keep = func<T: class>(o: T?) -> T => o as T;
+const say = func(test: bool, text: string) { console.print_line(if (test) text else "WRONG " + text); };
 
 let OptionalRootClass = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

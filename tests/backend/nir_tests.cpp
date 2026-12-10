@@ -2525,18 +2525,18 @@ let Holder = class (
     export let b: Box = new Box();
 );
 
-let Slot = enum (Empty, Has(Box));
+const Slot = enum (Empty, Has(Box));
 
-let keep = func(b: Box) -> int32 => 1;
+const keep = func(b: Box) -> int32 => 1;
 
-let sink_result = func(present: Box?, absent: Box?) -> Box {
+const sink_result = func(present: Box?, absent: Box?) -> Box {
     if (present == nil) {
         return new Box();
     }
     return present;
 };
 
-let sink_field = func(present: Box?, absent: Box?) -> int32 {
+const sink_field = func(present: Box?, absent: Box?) -> int32 {
     let holder = new Holder();
     if (present != nil) {
         holder.b = present;
@@ -2544,14 +2544,14 @@ let sink_field = func(present: Box?, absent: Box?) -> int32 {
     return 1;
 };
 
-let sink_argument = func(present: Box?, absent: Box?) -> int32 {
+const sink_argument = func(present: Box?, absent: Box?) -> int32 {
     if (present == nil) {
         return 0;
     }
     return keep(present);
 };
 
-let sink_select = func(present: Box?, absent: Box?, other: Box) -> Box {
+const sink_select = func(present: Box?, absent: Box?, other: Box) -> Box {
     if (present == nil) {
         return other;
     }
@@ -2559,7 +2559,7 @@ let sink_select = func(present: Box?, absent: Box?, other: Box) -> Box {
     return chosen;
 };
 
-let sink_element = func(present: Box?, absent: Box?) -> int32 {
+const sink_element = func(present: Box?, absent: Box?) -> int32 {
     if (present == nil) {
         return 0;
     }
@@ -2567,14 +2567,14 @@ let sink_element = func(present: Box?, absent: Box?) -> int32 {
     return items.length;
 };
 
-let sink_payload = func(present: Box?, absent: Box?) -> Slot {
+const sink_payload = func(present: Box?, absent: Box?) -> Slot {
     if (present == nil) {
         return Slot.Empty;
     }
     return Slot.Has(present);
 };
 
-let sink_any = func(present: Box?, absent: Box?) -> any {
+const sink_any = func(present: Box?, absent: Box?) -> any {
     if (present == nil) {
         return 0;
     }
@@ -2582,7 +2582,7 @@ let sink_any = func(present: Box?, absent: Box?) -> any {
     return value;
 };
 
-let sink_capture = func(present: Box?, absent: Box?) -> int32 {
+const sink_capture = func(present: Box?, absent: Box?) -> int32 {
     if (present == nil) {
         return 0;
     }
@@ -2591,21 +2591,21 @@ let sink_capture = func(present: Box?, absent: Box?) -> int32 {
     return f();
 };
 
-let take = func(owner: UniquePointer<Box>) -> int32 => 1;
+const take = func(owner: UniquePointer<Box>) -> int32 => 1;
 
-let sink_owner = func(present: UniquePointer<Box>?, absent: UniquePointer<Box>?) -> int32 {
+const sink_owner = func(present: UniquePointer<Box>?, absent: UniquePointer<Box>?) -> int32 {
     if (present == nil) {
         return 0;
     }
     return take(present);
 };
 
-let sink_unwrap = func(present: Box?, absent: Box?) -> int32 {
+const sink_unwrap = func(present: Box?, absent: Box?) -> int32 {
     let b = present as Box;
     return keep(b);
 };
 
-let proof_store = func(present: Box?, absent: Box?) -> int32 {
+const proof_store = func(present: Box?, absent: Box?) -> int32 {
     let o: Box? = present;
     if (o != nil) {
         return keep(o);
@@ -2613,7 +2613,7 @@ let proof_store = func(present: Box?, absent: Box?) -> int32 {
     return 0;
 };
 
-let proof_loop = func(present: Box?, absent: Box?) -> int32 {
+const proof_loop = func(present: Box?, absent: Box?) -> int32 {
     let o: Box? = present;
     if (o == nil) {
         return 0;
@@ -2627,7 +2627,7 @@ let proof_loop = func(present: Box?, absent: Box?) -> int32 {
     return total;
 };
 
-let proof_tag = func(present: Box?, absent: Box?) -> int32 {
+const proof_tag = func(present: Box?, absent: Box?) -> int32 {
     match (present) {
         Optional.Some(x) => {
             return keep(x);
@@ -2681,7 +2681,7 @@ let Holder = class (
     export let b: Box = new Box();
 );
 
-let show = func(b: Box) -> int32 => b.n;
+const show = func(b: Box) -> int32 => b.n;
 
 export let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

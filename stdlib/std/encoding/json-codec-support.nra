@@ -69,6 +69,25 @@ export let JsonCodecSupport = module (
         _ => wrong_kind<string>(path, "a string"),
     };
 
+    /// @brief Encodes a `char` as a JSON string of that one character.
+    .[NoDiscard, Pure, ThreadSafe, Since("0.3.1")]
+    export let encode_char = func(value: char, path: string) -> Result<json.JsonValue> => Result<json.JsonValue>.Ok(json.JsonValue.Text(value.to_string()));
+
+    /// @brief Decodes a JSON string that holds exactly one Unicode scalar value; any other value is a
+    /// `json.codec.type` error.
+    .[NoDiscard, Pure, ThreadSafe, Since("0.3.1")]
+    export let decode_char = func(value: json.JsonValue, path: string) -> Result<char> {
+        match (value) {
+            json.JsonValue.Text(decoded) => {
+                last scalars = decoded.characters();
+                return if (scalars.length == 1) Result<char>.Ok(scalars[0]) else wrong_kind<char>(path, "a string of one character");
+            },
+            _ => {
+                return wrong_kind<char>(path, "a string of one character");
+            },
+        }
+    };
+
     .[NoDiscard, Pure, ThreadSafe]
     export let encode_int8 = func(value: int8, path: string) -> Result<json.JsonValue> => Result<json.JsonValue>.Ok(json.JsonValue.Number(value.to_string()));
 

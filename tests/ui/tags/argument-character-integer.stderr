@@ -1,0 +1,9 @@
+error[E0905]: .MaxSteps expects an integer for 'steps', found a character
+ --> $DIR/argument-character-integer.nra:2:11
+  |
+2 | .MaxSteps('\u{1F600}')
+  |           ^^^^^^^^^^^ expected an integer
+  |
+  = help: the signature is .MaxSteps(steps: integer)
+
+For more information about this error, try `neura explain E0905`.

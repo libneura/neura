@@ -729,13 +729,13 @@ int options_suite(const fs::path& directory, const fs::path& executable) {
     const auto file_too = run({"check", "--fix", "--syntax-only", "--stdin-filepath", "doc.nra", "broken.nra"},
                               neura::cli::check, "let a = 1;\n");
     CHECK(file_too.status == 1 && count(file_too.err, "reads its fragment from standard input") == 1);
-    // A retired character literal in a fragment (E0290): the parser reports
-    // it, and its fix needs lowering's type, so the literal stays.
+    // A character literal in a fragment is a `char` (docs/lang/Types.md,
+    // Characters): the fragment's other fix applies and the literal stays.
     const auto character = run({"check", "--fix", "--syntax-only", "--stdin-filepath", "doc.nra"}, neura::cli::check,
-                               "let a = 1\nlet b: int32 = 'A';\n");
-    CHECK(character.status == 1);
-    CHECK(character.out == "let a = 1;\nlet b: int32 = 'A';\n");
-    CHECK(character.err == "neura: doc.nra:2:16: E0290: needs a typed fix, which --syntax-only cannot make\n");
+                               "let a = 1\nlet b: char = '\xC3\xA9';\n");
+    CHECK(character.status == 0);
+    CHECK(character.out == "let a = 1;\nlet b: char = '\xC3\xA9';\n");
+    CHECK(character.err.empty());
 
     // A fragment whose fix loops (an unterminated html block takes a ';'
     // at its end in every round) is printed as it was read, with status 1.

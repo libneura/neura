@@ -526,7 +526,7 @@ std::uint16_t required_minor_version(const Image& image) {
 }
 
 std::vector<std::uint8_t> encode(const Image& image) {
-    if (image.minor_version > minor_version) {
+    if (image.minor_version > minor_version || image.minor_version == reserved_minor_version) {
         throw std::invalid_argument("the image records an unsupported minor version");
     }
     // The declared version, raised to the lowest one whose features the

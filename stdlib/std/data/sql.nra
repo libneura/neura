@@ -17,9 +17,9 @@ import * from Std.Io.Closeable;
 /// the providers.
 ///
 /// SQL is a string and values are parameters, written `$1`, `$2`, ... for both databases. The statement
-/// methods take the parameters as trailing arguments: strings, integers (as Int), floats (as Float),
-/// Booleans, and `Value` objects for NULL and bytes. An unsigned integer above the int64 range is
-/// InvalidInput, never narrowed.
+/// methods take the parameters as trailing arguments: strings and chars (as Text), integers (as Int),
+/// floats (as Float), Booleans, and `Value` objects for NULL and bytes. An unsigned integer above the
+/// int64 range is InvalidInput, never narrowed.
 ///
 /// ```neura
 /// import Std.Data.Sql as sql;

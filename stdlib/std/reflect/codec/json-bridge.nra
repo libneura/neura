@@ -24,7 +24,8 @@ import Std.Reflect.Type.TypeKind as kinds;
 /// @brief A structural JSON serializer driven by reflection (docs/design/Reflect030.md, The packages): any value
 /// of the program's reflection universe to a `Std.Encoding.Json.JsonValue` and back, with no generated code.
 ///
-/// Shapes: `bool`, numbers (integers exactly, floats as their shortest round-trip text), `string`, a class or
+/// Shapes: `bool`, numbers (integers exactly, floats as their shortest round-trip text), `string`, a `char` as a
+/// string of that one character (decoding refuses any other string with `reflect.json.type`), a class or
 /// record as an object with one member per field in declaration order, a list or tuple as an array, `Optional` as
 /// `null` or the value, any other enum as `{"variant": name, "payload": [...]}` (no `payload` for a fieldless
 /// variant), and nil as `null`. Field tags: `#SerialName("wire")` renames a member, `#Skip` leaves it out, and
@@ -104,6 +105,9 @@ export let JsonBridge = module (
         }
         if (type.kind == kinds.TypeKind.String) {
             return JsonValue.Text(value.get<string>());
+        }
+        if (type.kind == kinds.TypeKind.Char) {
+            return JsonValue.Text(value.get<char>().to_string());
         }
         if (type.kind == kinds.TypeKind.List || type.kind == kinds.TypeKind.Array ||
             type.kind == kinds.TypeKind.Tuple) {
@@ -199,6 +203,7 @@ export let JsonBridge = module (
             JsonValue.Number(text) => decode_number(text, type, path),
             JsonValue.Text(text) => if (type.kind == kinds.TypeKind.String)
                 Result<model.Variant>.Ok(model.variant_of(text))
+                else if (type.kind == kinds.TypeKind.Char) decode_char(text, path)
                 else failure("reflect.json.type", path, "expected " + type.name),
             JsonValue.Array(items) => decode_array(items, type, path),
             JsonValue.Object(members) => if (type.kind == kinds.TypeKind.Enum)
@@ -206,6 +211,12 @@ export let JsonBridge = module (
                 else decode_object(members, type, path),
             JsonValue.Null => failure("reflect.json.type", path, "null is not a " + type.name),
         };
+    };
+
+    let decode_char = func(text: string, path: string) -> Result<model.Variant> {
+        last scalars = text.characters();
+        return if (scalars.length == 1) Result<model.Variant>.Ok(model.variant_of(scalars[0]))
+            else failure("reflect.json.type", path, "expected a string of one character");
     };
 
     let decode_number = func(text: string, type: model.TypeDescriptor, path: string) -> Result<model.Variant> {

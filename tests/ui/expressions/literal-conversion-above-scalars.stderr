@@ -1,0 +1,10 @@
+error[E0424]: 1114112 is not a Unicode scalar value
+ --> $DIR/literal-conversion-above-scalars.nra:3:13
+  |
+3 | let above = 1114112 as char;
+  |             ^^^^^^^
+  |
+  = note: 1114112 is above U+10FFFF, the largest Unicode scalar value
+  = help: a uint32 holds 1114112
+
+For more information about this error, try `neura explain E0424`.

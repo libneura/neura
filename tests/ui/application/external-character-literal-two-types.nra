@@ -1,5 +1,0 @@
-// One template file read by two declarations whose parameter has another
-// type: lowering types its character literal int64 for one and int32 for
-// the other, so no one text replaces it and it has no fix (E0290).
-let view = html(n: int64) from "./view.html";
-let other = html(n: int32) from "./view.html";

@@ -43,7 +43,7 @@ IrNode boolean(const Span& span, bool value) {
 }
 
 bool constant_type(TypeKind kind) {
-    return kind == TypeKind::Bool || kind == TypeKind::Integer ||
+    return kind == TypeKind::Bool || kind == TypeKind::Integer || kind == TypeKind::Char ||
            kind == TypeKind::Float || kind == TypeKind::String;
 }
 

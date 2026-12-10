@@ -1,0 +1,56 @@
+// A `char` is a JSON string of one character: encoding writes it, decoding
+// takes a string that holds exactly one Unicode scalar value and refuses any
+// other value with json.codec.type (docs/design/Records030.md, Derivation).
+import Std.Encoding.Json as json;
+import Std.Core.Error as errors;
+import Std.Io.Console as console;
+import Std.Program as program;
+import * from Std.Core.Result;
+
+let Glyph = record (letter: char, pair: (char, int32));
+let GlyphJson = derive json.Codec<Glyph>;
+
+let result_line = func<T>(value: Result<T>) {
+    match (value) {
+        Result.Ok(_) => {
+            console.print_line("ok");
+        },
+        Result.Err(e) => {
+            match (e) {
+                errors.Error.Custom(detail) => {
+                    console.print_line(detail.code() + " " + detail.message());
+                },
+                _ => {
+                    console.print_line("unexpected error");
+                },
+            }
+        },
+    }
+};
+
+let text_of = func(value: Result<string>) -> string => match (value) {
+    Result.Ok(text) => text,
+    Result.Err(_) => "error",
+};
+
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        last glyph = new Glyph('\u{E9}', ('\u{1F600}', 7));
+        last encoded = text_of(GlyphJson.encode(glyph));
+        console.print_line(encoded);
+        match (GlyphJson.decode(encoded)) {
+            Result.Ok(decoded) => {
+                console.print_line(if (decoded === glyph && decoded.pair[0] as uint32 == 128512) "round trip" else "changed");
+            },
+            Result.Err(_) => {
+                console.print_line("decode failed");
+            },
+        }
+        result_line<Glyph>(GlyphJson.decode("{\"letter\":\"ab\",\"pair\":[\"x\",1]}"));
+        result_line<Glyph>(GlyphJson.decode("{\"letter\":\"\",\"pair\":[\"x\",1]}"));
+        result_line<Glyph>(GlyphJson.decode("{\"letter\":65,\"pair\":[\"x\",1]}"));
+        result_line<Glyph>(GlyphJson.decode("{\"letter\":\"a\",\"pair\":[\"e\\u0301\",1]}"));
+        result_line<Glyph>(GlyphJson.decode("{\"letter\":\"\\ud83d\\ude00\",\"pair\":[\"x\",1]}"));
+        return program.ExitCode.Ok;
+    };
+);

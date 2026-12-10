@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <tuple>
+#include <cstdio>
 
 namespace neura::nvr {
 namespace {
@@ -40,6 +41,78 @@ private:
 };
 
 } // namespace
+
+namespace {
+
+// The characters a literal for tools writes as escapes: the controls, the
+// code points that reorder or join the text around them (bidi controls,
+// zero-width and format characters, variation selectors, tags), the
+// combining marks of the common blocks, which would join the quote, the
+// separators, private use and noncharacters.
+bool escaped_character(std::uint32_t code) {
+    struct Range {
+        std::uint32_t first, last;
+    };
+    static constexpr Range ranges[] = {
+        {0x0000, 0x001F}, {0x007F, 0x00A0}, {0x00AD, 0x00AD}, {0x0300, 0x036F}, {0x061C, 0x061C},
+        {0x1AB0, 0x1AFF}, {0x180B, 0x180F}, {0x1DC0, 0x1DFF}, {0x200B, 0x200F}, {0x2028, 0x202E},
+        {0x2060, 0x206F}, {0x20D0, 0x20FF}, {0xE000, 0xF8FF}, {0xFDD0, 0xFDEF}, {0xFE00, 0xFE0F},
+        {0xFE20, 0xFE2F}, {0xFEFF, 0xFEFF}, {0xFFF9, 0xFFFB}, {0xE0000, 0xE007F}, {0xE0100, 0xE01EF},
+        {0xF0000, 0x10FFFF},
+    };
+    if ((code & 0xFFFE) == 0xFFFE) return true;
+    return std::ranges::any_of(ranges, [&](const Range& r) { return code >= r.first && code <= r.last; });
+}
+
+} // namespace
+
+std::optional<std::string> character_literal(std::uint32_t code) {
+    if (code > 0x10FFFF || (code >= 0xD800 && code <= 0xDFFF)) return std::nullopt;
+    std::string text = "'";
+    if (code == '\'' || code == '\\') {
+        text += '\\';
+        text += static_cast<char>(code);
+    } else if (code == '\n') {
+        text += "\\n";
+    } else if (code == '\t') {
+        text += "\\t";
+    } else if (code == '\r') {
+        text += "\\r";
+    } else if (code == 0) {
+        text += "\\0";
+    } else if (escaped_character(code)) {
+        char escape[16];
+        std::snprintf(escape, sizeof escape, "\\u{%X}", static_cast<unsigned>(code));
+        text += escape;
+    } else if (code < 0x80) {
+        text += static_cast<char>(code);
+    } else if (code < 0x800) {
+        text += static_cast<char>(0xC0 | (code >> 6));
+        text += static_cast<char>(0x80 | (code & 0x3F));
+    } else if (code < 0x10000) {
+        text += static_cast<char>(0xE0 | (code >> 12));
+        text += static_cast<char>(0x80 | ((code >> 6) & 0x3F));
+        text += static_cast<char>(0x80 | (code & 0x3F));
+    } else {
+        text += static_cast<char>(0xF0 | (code >> 18));
+        text += static_cast<char>(0x80 | ((code >> 12) & 0x3F));
+        text += static_cast<char>(0x80 | ((code >> 6) & 0x3F));
+        text += static_cast<char>(0x80 | (code & 0x3F));
+    }
+    return text + "'";
+}
+
+bool marks_character(const Image& image, std::string_view name) {
+    return image.minor_version >= char_names_minor_version && name.size() > char_name_marker.size() &&
+           name.ends_with(char_name_marker);
+}
+
+std::string_view unmarked_name(std::string_view name) {
+    if (name.ends_with(char_name_marker)) return name.substr(0, name.size() - char_name_marker.size());
+    if (const auto at = name.find(char_elements_marker); at != std::string_view::npos && at != 0)
+        return name.substr(0, at);
+    return name;
+}
 
 std::optional<Names> decode_names(const Image& image) {
     const auto section = std::find_if(image.other_sections.begin(), image.other_sections.end(),

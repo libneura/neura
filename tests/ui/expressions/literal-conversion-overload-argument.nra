@@ -1,0 +1,5 @@
+// A literal conversion that is an argument of an overload group is checked
+// as the argument is lowered; the error is not a missing overload (E0424).
+let show = func(v: uint8) -> string => "byte"
+    or func(v: string) -> string => v;
+let text = show(300 as uint8);

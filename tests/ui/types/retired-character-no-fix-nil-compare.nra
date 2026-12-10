@@ -1,0 +1,6 @@
+// The fix of E0587 is withheld, with the reason, for a binding compared with nil.
+import Std.Core.Character as character;
+let tested = func() -> bool {
+    let a: character.Character = character.of(65);
+    return a == nil;
+};

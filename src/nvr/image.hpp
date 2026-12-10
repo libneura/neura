@@ -19,7 +19,7 @@ inline constexpr std::uint16_t major_version = 1;
 // The highest minor version of major version 1 that this code reads and
 // writes. The writer emits the lowest minor version whose features the image
 // uses, so images that need nothing newer stay byte-identical to 1.0.
-inline constexpr std::uint16_t minor_version = 16;
+inline constexpr std::uint16_t minor_version = 18;
 // The minor version that adds the class hook operations HookEnter and
 // HookLeave and the extended reference state forms (docs/design/Hooks030.md).
 // Images of 1.8 to 1.15 keep them: 0.3.0 released up to 1.9; 1.10 to 1.15
@@ -48,6 +48,15 @@ inline constexpr std::uint16_t optional_minor_version = 15;
 // compiler declares it for an image that needs 1.15, so a 0.3.0 loader
 // refuses that image.
 inline constexpr std::uint16_t no_hooks_minor_version = 16;
+// A minor version that another step of the 0.3.1 language revision takes
+// (value records) and this code does not implement: the loader and the
+// writer refuse an image that declares it.
+inline constexpr std::uint16_t reserved_minor_version = 17;
+// The minor version from which the NAME section marks a word that holds a
+// `char` (names.hpp, char_name_marker). A tool shows such a word as a
+// character only in an image of this version or later; the loader does not
+// read NAME, so the version is all that changes for execution.
+inline constexpr std::uint16_t char_names_minor_version = 18;
 inline constexpr std::uint32_t graph_profile = 1;
 
 enum class TypeKind : std::uint8_t {

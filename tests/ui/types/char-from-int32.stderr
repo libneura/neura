@@ -1,0 +1,10 @@
+error[E0415]: cannot convert int32 to char
+ --> $DIR/char-from-int32.nra:3:14
+  |
+3 | let letter = code as char;
+  |              ^^^^^^^^^^^^
+  |
+  = note: a char converts to and from uint32 only: 'c as uint32' gives its code point, and 'u as char' checks that a uint32 is a Unicode scalar value
+  = help: convert to uint32 first: '(value as uint32) as char'
+
+For more information about this error, try `neura explain E0415`.

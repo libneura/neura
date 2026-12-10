@@ -3,6 +3,7 @@
 #include "util/work_counts.hpp"
 
 #include <algorithm>
+#include <cstdio>
 #include <array>
 #include <cstdint>
 #include <iterator>
@@ -90,8 +91,24 @@ struct Cell {
     std::size_t width;
 };
 
-// Tabs become four spaces, and control characters and invalid UTF-8 become
-// U+FFFD, so that a snippet cannot move the cursor.
+// A code point that reorders or breaks the text around it: the bidi
+// controls, the C1 controls and the line and paragraph separators. A
+// snippet shows each escaped, `\u{202E}`, so that the line it echoes reads
+// in the order the compiler reads it.
+bool reorders(char32_t c) {
+    return c == 0x061C || c == 0x200E || c == 0x200F || (c >= 0x202A && c <= 0x202E) ||
+           (c >= 0x2066 && c <= 0x2069) || (c >= 0x80 && c < 0xA0) || c == 0x2028 || c == 0x2029;
+}
+
+std::string escaped(char32_t c) {
+    char text[16];
+    std::snprintf(text, sizeof text, "\\u{%X}", static_cast<unsigned>(c));
+    return text;
+}
+
+// Tabs become four spaces, control characters and invalid UTF-8 become
+// U+FFFD, and the code points that `reorders` names are escaped, so that a
+// snippet cannot move the cursor or reorder the line.
 std::vector<Cell> cells(std::string_view line) {
     std::vector<Cell> result;
     for (std::size_t at = 0; at < line.size();) {
@@ -103,6 +120,9 @@ std::vector<Cell> cells(std::string_view line) {
             cell.width = 4;
         } else if (c < 0x20 || c == 0x7F || (c == 0xFFFD && length == 1 && line[at] != '\xEF')) {
             cell.text = "\xEF\xBF\xBD";
+        } else if (reorders(c)) {
+            cell.text = escaped(c);
+            cell.width = cell.text.size();
         } else {
             cell.width = display_width(c);
         }

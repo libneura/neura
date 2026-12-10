@@ -26,7 +26,12 @@ enum class TypeKind {
     Tuple,
     // NeuraIR 1.12 (docs/design/Matching030.md): one value of a fixed set
     // of types together with which type it is (any.hpp).
-    Any
+    Any,
+    // NeuraIR minor nir_char_minor (docs/lang/Types.md, Characters): one Unicode scalar
+    // value, a code point in 0..0x10FFFF that is not a surrogate. It is not
+    // an integer: no arithmetic, and `as` converts it only to and from
+    // uint32. The converter gives it one uint32 word.
+    Char
 };
 
 struct IrType {

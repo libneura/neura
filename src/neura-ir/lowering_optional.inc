@@ -528,6 +528,7 @@ IrNode Lowering::optional_receiver(const Expr& access, Context& context) {
     }
     const auto& type = receiver.type;
     if (optional_payload(type)) return receiver;
+    if (type.kind == TypeKind::Char) decline_retired_binding(receiver, "a char is never absent; read the member with '.'");
     auto error = Diagnostic(written.span, "optional access on a receiver that is never absent").with_code("E0494")
         .label(describe(type) + " is not an optional type");
     if (library_enum_type(type, "std/core/result.nra", "Result"))

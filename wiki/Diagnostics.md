@@ -86,7 +86,7 @@ Errors about declarations, scopes, and name resolution.
 | [E0232](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0232.md) | postfix ? that needs parentheses |
 | [E0233](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0233.md) | malformed optional access |
 | [E0234](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0234.md) | retired tag .Final |
-| [E0260](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0260.md) | character literal that is not one byte |
+| [E0260](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0260.md) | byte literal that is not one byte |
 | [E0261](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0261.md) | malformed character literal |
 | [E0262](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0262.md) | ..= statement whose destination is not a string |
 | [E0263](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0263.md) | range or chain of the wrong shape |
@@ -302,6 +302,7 @@ Errors about inheritance, interfaces, construction, destruction, field accessors
 | [E0594](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0594.md) | overridable code run on a constructor's instance |
 | [E0595](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0595.md) | static field without an initializer |
 | [E0598](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0598.md) | a place assigned twice in one multiple assignment |
+| [E0587](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0587.md) | retired class Character |
 | [E0580](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0580.md) | type is not deeply immutable |
 | [E0581](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0581.md) | frozen storage is exposed or changed |
 | [E0582](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0582.md) | let on a declaration that is closed |

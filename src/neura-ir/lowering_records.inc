@@ -347,6 +347,7 @@ std::optional<std::string> Lowering::record_ineligible(const IrType& type, IrTyp
     switch (type.kind) {
     case TypeKind::Bool:
     case TypeKind::Integer:
+    case TypeKind::Char:
     case TypeKind::Float:
     case TypeKind::String:
         return std::nullopt;

@@ -1,0 +1,7 @@
+error[E0413]: unary minus requires a numeric operand
+ --> $DIR/char-negation.nra:2:15
+  |
+2 | let negated = -'a';
+  |               ^^^^
+
+For more information about this error, try `neura explain E0413`.

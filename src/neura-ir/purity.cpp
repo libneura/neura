@@ -79,6 +79,7 @@ bool immutable_type(const IrProgram& program, const IrType& type) {
         switch (item.kind) {
         case TypeKind::Bool:
         case TypeKind::Integer:
+        case TypeKind::Char:
         case TypeKind::Float:
         case TypeKind::String:
         case TypeKind::TypeParameter:
@@ -622,7 +623,7 @@ private:
             break;
         case IrOp::Binary: {
             const auto operand = node.operands.empty() ? TypeKind::Void : node.operands.front().type.kind;
-            const bool scalar = operand == TypeKind::Bool || operand == TypeKind::Integer;
+            const bool scalar = operand == TypeKind::Bool || operand == TypeKind::Integer || operand == TypeKind::Char;
             const bool safe = scalar && (comparison(node.text) || (is_bitwise_binary(node.text) && !is_shift(node.text)));
             if (!safe) trap(node, "applies '" + node.text + "'");
             if (operand == TypeKind::String) allocate(node, "builds a string");
@@ -1282,7 +1283,7 @@ void PurityAnalysis::finish(SymbolId function, Summary& summary) const {
     const std::size_t slots = function_kind ? item.parameters.size() + 1 : 0;
     const auto scalar = [](const IrType& type) {
         return type.kind == TypeKind::Bool || type.kind == TypeKind::Integer || type.kind == TypeKind::Float ||
-               type.kind == TypeKind::Void;
+               type.kind == TypeKind::Char || type.kind == TypeKind::Void;
     };
     Roots held = summary.fresh_graph;
     held.join(summary.shared_graph);
@@ -1389,6 +1390,7 @@ bool PurityAnalysis::immutable(const IrType& type) const {
     switch (type.kind) {
     case TypeKind::Bool:
     case TypeKind::Integer:
+    case TypeKind::Char:
     case TypeKind::Float:
     case TypeKind::String:
     case TypeKind::TypeParameter:
@@ -1613,7 +1615,7 @@ bool PurityAnalysis::cannot_trap(const IrNode& node) const {
         return node.text == "!" || node.text == "~";
     case IrOp::Binary: {
         const auto operand = node.operands.empty() ? TypeKind::Void : node.operands.front().type.kind;
-        const bool scalar = operand == TypeKind::Bool || operand == TypeKind::Integer;
+        const bool scalar = operand == TypeKind::Bool || operand == TypeKind::Integer || operand == TypeKind::Char;
         return scalar && (comparison(node.text) || (is_bitwise_binary(node.text) && !is_shift(node.text)));
     }
     default:

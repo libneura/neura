@@ -58,9 +58,9 @@ type, so these do work quadratic in the depth: the growth from 1,000 to
 allowance. Eight times is cubic, as checking each level's type by copying or
 keying the whole of it at each of its own levels was.
 
-It also checks that `neura check --fix` writes the fix of a character
-literal in a statement that completed, beside one in a statement that
-lowering left at an error, whose literal it leaves as written.
+It also checks that `neura check --fix` writes the fix of a use of the
+retired class in a statement that completed, beside one in a statement that
+lowering left at an error, whose use it leaves as written.
 
 Usage: fix_scale.py <neura>
 """
@@ -142,7 +142,7 @@ def characters(n: int) -> str:
 
 
 def character_list(n: int) -> str:
-    return "let a: int64[] = [" + ", ".join(["'A'"] * n) + "];\n"
+    return "let a: char[] = [" + ", ".join(["'A'"] * n) + "];\n"
 
 
 def character_holes(n: int) -> str:

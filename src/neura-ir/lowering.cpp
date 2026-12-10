@@ -13,6 +13,7 @@
 #include "kernel_signature.hpp"
 #include "scheduler_ops.hpp"
 #include "integer.hpp"
+#include "ir-optimization/integer_folding.hpp"
 #include "ir.hpp"
 #include "library_modules.hpp"
 #include "lifetime.hpp"
@@ -86,7 +87,7 @@ thread_local bool lowering_reached_end = false;
 
 // The statement or declaration that lowering is in, by a number that no
 // other one of the thread has, and the ones that an error left: a typed
-// note (E0290, E0292, E0287, E0288, E0286) carries the number of the one
+// note (E0292, E0287, E0288, E0286) carries the number of the one
 // it was made in, and lower() reports the construct of a note made in one
 // that an error left without a fix, since the types that its fix depends
 // on may not be final there.
@@ -159,6 +160,7 @@ const IrType uint8_type{TypeKind::Integer, "uint8", no_symbol, {}};
 const IrType uint64_type{TypeKind::Integer, "uint64", no_symbol, {}};
 const IrType uint32_type{TypeKind::Integer, "uint32", no_symbol, {}};
 const IrType float64_type{TypeKind::Float, "float64", no_symbol, {}};
+const IrType char_type{TypeKind::Char, "char", no_symbol, {}};
 
 // The built-in type that a built-in type name other than `List` names. The
 // names come from lexer/builtin_types.hpp, the one list of them, so that a
@@ -170,6 +172,7 @@ std::optional<IrType> primitive(std::string_view name) {
     if (name == "string") return string_type;
     // docs/design/Matching030.md: `any` is a type name wherever a type is read.
     if (name == "any") return any_type;
+    if (name == "char") return char_type;
     // `int` and `byte` are aliases of int32 and uint8 (Types.md). Lowering
     // spells every integer type by its sized name, so the aliases are
     // interchangeable with it everywhere.
@@ -798,6 +801,9 @@ private:
     // parameter of type `expected`, found as exact_conversion finds it, with
     // the type it converts to.
     std::pair<SymbolId, IrType> argument_conversion(const IrType& source, const IrType& expected);
+    // The retired `Character` that the type of the cast being lowered names,
+    // if any: a test of a class reference against it declines the fix.
+    std::optional<Span> cast_retired_site_;
     IrNode optional_cast(const Expr& expr, IrNode source, const IrType& target, Context& context);
     IrNode nil_cast(const Expr& expr, const IrType& target);
     IrNode unwrap_optional(IrNode optional, const Span& span, Context& context);
@@ -824,6 +830,41 @@ private:
     Diagnostic any_boundary(const Span& span, const std::string& what) const;
     std::string shown(const IrType& type) const;
     bool lowers_to_any(const Expr& expr, Context& context);
+    // Characters (lowering_char.inc).
+    IrNode character_cast(IrNode source, const IrType& target, const Expr& expr, Context& context);
+    // The retired class Std.Core.Character.Character (E0587): an alias of
+    // `char` that stands for it, made on first use, the aliases declared
+    // as it, and whether a lookup reports it.
+    SymbolId retired_character_ = no_symbol;
+    std::unordered_set<SymbolId> retired_character_aliases_;
+    bool quiet_retired_character_ = false;
+    SymbolId retired_character(SymbolId companion, const Span& span, const std::string& written);
+    // A site whose fix would not compile is reported without it (decline):
+    // the reason by the site's file and offset; the name sites reported, in
+    // order; the bindings declared with the retired name, to the site of
+    // that name; a reason for the name sites reported while it is set; and
+    // whether the field read being lowered is the destination of an
+    // assignment.
+    std::unordered_map<std::string, std::string> retired_character_declined_;
+    std::vector<Span> retired_character_sites_;
+    std::unordered_map<SymbolId, Span> retired_character_bindings_;
+    std::string retired_character_reason_;
+    bool assigning_code_point_ = false;
+    static constexpr const char* character_value_note =
+        "a char is a value, never nil and no class reference; Std.Core.Character's class is retired, and its "
+        "functions return a char";
+    static constexpr const char* class_test_reason =
+        "a class reference never holds a char: test an any, or the value before it became a class";
+    static constexpr const char* nil_character_reason =
+        "a char is a value, never nil: hold a char?, or a chosen character for none";
+    void decline_retired_character(const Span& site, const std::string& reason);
+    void decline_retired_binding(const IrNode& value, const std::string& reason);
+    std::optional<Span> retired_character_since(std::size_t sites) const;
+    void decline_deep_conversions(std::size_t first_body);
+    void retired_character_import(const Declaration& decl, const Declaration::ImportItem& item);
+    bool names_retired_character(const TypeSyntax& syntax, const Context& context);
+    IrNode retired_character_new(const Expr& expr, Context& context);
+    IrNode retired_code_point(const Expr& expr, IrNode receiver);
     // defer, using and generators (lowering_lifetime.inc).
     void lower_defer(std::vector<IrNode>& instructions, const Statement& stmt, Context& context);
     void require_function_block(const Span& keyword, std::string_view word, const Context& context);
@@ -1700,6 +1741,13 @@ void Lowering::check_import_items(const Declaration& decl, SymbolId owner) {
                 reserve_type_name(item.alias, item.alias_span, "import of a type");
         }
         if (exported) continue;
+        // The retired class (E0587): the item goes, and a use of its name
+        // is reported where lowering meets it (find).
+        if (item.name == "Character" &&
+            std::ranges::any_of(modules, [&](SymbolId module) { return is_companion_of(program_, module, char_type); })) {
+            retired_character_import(decl, item);
+            continue;
+        }
         // The exports a suggestion may name, read only for the error.
         std::vector<std::string> names;
         for (const auto module : modules)
@@ -1798,7 +1846,10 @@ SymbolId Lowering::find_unrecorded(std::string_view name, const Context& context
         for (const auto& [module, exported] : sources) {
             if (entries_[module].resolution == Resolution::Pending && entries_[module].declaration->base)
                 resolve(module);
-            const auto candidate = member(module, exported, true);
+            auto candidate = member(module, exported, true);
+            // The retired class reaches E0587 through an import too.
+            if (candidate == no_symbol && exported == "Character" && is_companion_of(program_, module, char_type))
+                candidate = retired_character(module, span, std::string(name));
             // A module seen again gives the same member; a listed name that
             // reaches another member of it is a second meaning.
             if (candidate == no_symbol || (module == source && candidate == result)) continue;
@@ -1846,6 +1897,9 @@ SymbolId Lowering::qualified(const std::string& name, const Span& span, const Co
         const auto owner = id;
         const bool outside = !inside(lexical_owner(context), owner);
         id = member(owner, parts[i], outside);
+        if (id == no_symbol && i + 1 == parts.size() && parts[i] == "Character" &&
+            is_companion_of(program_, owner, char_type))
+            return retired_character(owner, span, name);
         if (id == no_symbol) {
             auto error = Diagnostic(span, "unknown or inaccessible name '" + name + "'").with_code("E0304")
                 .arg("kind", "name").arg("name", parts[i]).arg("owner", symbol(owner).name);
@@ -1906,9 +1960,13 @@ Substitution Lowering::type_arguments(const std::vector<SymbolId>& params,
             const auto bound = substitute(declared, result);
             const auto& actual = result.at(params[i]);
             if (!assignable(actual, bound) && !satisfies_by_conformance(actual, bound, args[i].span, context)) {
-                throw Diagnostic(args[i].span, "type argument " + describe(actual) + " does not satisfy the bound " +
-                                               describe(bound) + " of type parameter '" + name + "'")
+                auto error = Diagnostic(args[i].span, "type argument " + describe(actual) +
+                                                      " does not satisfy the bound " + describe(bound) +
+                                                      " of type parameter '" + name + "'")
                     .with_code("E0418");
+                if (actual.kind == TypeKind::Char)
+                    error.note("a char is Ordered<char>, not Comparable<char>: bound the parameter with Ordered");
+                throw error;
             }
         };
         if (declared_bound) check(*declared_bound);
@@ -1927,6 +1985,13 @@ IrType Lowering::type(const TypeSyntax& syntax, const Context& context) {
 
 IrType Lowering::written_type(const TypeSyntax& syntax, const Context& context) {
     const Nest nest(*this, syntax.span);
+    // `Comparable<Character>`: a char is Ordered, not Comparable<char>.
+    if (!syntax.arguments.empty() && (syntax.name == "Comparable" || syntax.name.ends_with(".Comparable"))) {
+        for (const auto& argument : syntax.arguments)
+            if (names_retired_character(argument, context))
+                decline_retired_character(argument.span, "a char does not satisfy Comparable<T>; it is Ordered, so "
+                                                         "bound or convert to Ordered<char> instead");
+    }
     if (syntax.name == "[html View]") return html_view_type(syntax.span, context);
     IrType result;
     if (syntax.name == "[tuple]") {
@@ -1994,9 +2059,10 @@ IrType Lowering::written_type(const TypeSyntax& syntax, const Context& context) 
 }
 
 IrType Lowering::primitive_reference(const IrType& referent, const Span& span) {
+    // A `char` is one word, as a uint32 is (docs/lang/Types.md, Characters).
     if (referent.kind != TypeKind::Integer && referent.kind != TypeKind::Float &&
-        referent.kind != TypeKind::Bool && referent.kind != TypeKind::String)
-        throw Diagnostic(span, "a primitive reference needs a Boolean, numeric, or string type").with_code("E0428");
+        referent.kind != TypeKind::Bool && referent.kind != TypeKind::String && referent.kind != TypeKind::Char)
+        throw Diagnostic(span, "a primitive reference needs a Boolean, numeric, character, or string type").with_code("E0428");
     if (const auto found = reference_layouts_.find(referent.name); found != reference_layouts_.end())
         return symbol(found->second).type;
 
@@ -2137,6 +2203,8 @@ void Lowering::require_type(const IrType& actual, const IrType& expected, const 
             .label("no conversion between a managed pointer and a native value");
     auto error = Diagnostic(span, "expected " + describe(expected) + ", got " + describe(actual)).with_code("E0403")
         .label("expected " + describe(expected) + ", found " + describe(actual));
+    if (actual.kind == TypeKind::Char && class_reference(expected))
+        error.note(character_value_note);
     if (origin && !origin->span.file.empty()) error.label(origin->span, origin->text);
     if (const auto* payload = optional_payload(expected); payload && optional_payload(*payload) &&
                                                           *optional_payload(*payload) == actual)
@@ -2539,6 +2607,8 @@ void Lowering::resolve_binding(SymbolId id, const Declaration& decl) {
                 reserve_type_name(decl.name, decl.name_span.value_or(decl.span), "type alias");
                 symbol(id).kind = SymbolKind::Alias;
                 symbol(id).type = initializer.type;
+                if (initializer.symbol == retired_character_ || retired_character_aliases_.contains(initializer.symbol))
+                    retired_character_aliases_.insert(id);
                 return;
             }
             if (kind == SymbolKind::Variant) {
@@ -2569,7 +2639,13 @@ void Lowering::resolve_binding(SymbolId id, const Declaration& decl) {
     }
     if (!decl.type) throw Diagnostic(decl.span, "declaration needs a type or initializer").with_code("E0205");
     if (decl.initializer) mark_binding_annotation(*decl.type);
+    const auto retired_sites = retired_character_sites_.size();
     auto declared = type(*decl.type, ctx);
+    if (const auto site = retired_character_since(retired_sites)) {
+        retired_character_bindings_.insert_or_assign(id, *site);
+        if (decl.initializer && decl.initializer->kind == ExprKind::Nil)
+            decline_retired_character(*site, nil_character_reason);
+    }
     if (declared.kind == TypeKind::Void) throw Diagnostic(decl.span, "a binding cannot have type void")
         .with_code("E0416");
     if (scope_bound(declared))
@@ -2657,7 +2733,16 @@ void Lowering::resolve(SymbolId id) {
         for (auto generic : symbol(id).generics)
             symbol(id).type.arguments.push_back(symbol(generic).type);
         if (decl.base && decl.base->name != "class") {
-            auto base = qualified(decl.base->name, decl.base->span, context(symbol(id).owner));
+            const auto reason = std::exchange(retired_character_reason_,
+                                              "a char is a value, and no class extends it");
+            SymbolId base = no_symbol;
+            try {
+                base = qualified(decl.base->name, decl.base->span, context(symbol(id).owner));
+            } catch (...) {
+                retired_character_reason_ = reason;
+                throw;
+            }
+            retired_character_reason_ = reason;
             if (symbol(base).kind == SymbolKind::Import) base = symbol(base).type.symbol;
             if (symbol(base).kind == SymbolKind::Alias && symbol(base).type.kind == TypeKind::Object)
                 base = symbol(base).type.symbol;
@@ -3540,6 +3625,8 @@ IrNode Lowering::select(const Expr& expr, Context& context, bool for_call) {
         throw Diagnostic(expr.span, "type " + describe(nominal) + " has no member '" + expr.text + "'")
             .with_code("E0305");
     }
+    if (nominal.kind == TypeKind::Char && expr.text == "code_point" && receiver.op != IrOp::Reference)
+        return retired_code_point(expr, std::move(receiver));
     if (nominal.kind != TypeKind::Object && nominal.kind != TypeKind::Module &&
         nominal.kind != TypeKind::Enum) {
         if (for_call && primitive_wrapper(nominal) && receiver.op != IrOp::Reference)
@@ -3570,6 +3657,12 @@ IrNode Lowering::select(const Expr& expr, Context& context, bool for_call) {
         for (const auto& view : nominal_views(program_, receiver.type))
             if (symbol(view.symbol).kind == SymbolKind::Interface && static_requirement(own_member(view.symbol, expr.text)))
                 requirement_misuse(expr.span, expr.text, false);
+    }
+    if (target == no_symbol && nominal.kind == TypeKind::Module && expr.text == "Character" &&
+        is_companion_of(program_, nominal.symbol, char_type)) {
+        auto result = node(IrOp::Reference, expr.span, char_type);
+        result.symbol = retired_character(nominal.symbol, expr.span, {});
+        return result;
     }
     if (target == no_symbol) {
         auto error = Diagnostic(expr.span, "unknown or inaccessible member '" + expr.text + "' of " +
@@ -4346,51 +4439,6 @@ IrNode Lowering::allocate(const Expr& expr, Context& context, const IrType* targ
     return finish_call(std::move(result));
 }
 
-// The token of a character literal, which a group around it does not
-// widen (E0290).
-const Span& character_token(const Expr& expr) {
-    return expr.chain_span.length ? expr.chain_span : expr.span;
-}
-
-void decline_character_fix(const Expr& expr, const std::string& reason);
-
-// A retired character literal that lowering typed (E0290): the text that
-// replaces it, `b'A'` for a `byte` and `b'A' as T` for another integer type,
-// in parentheses where an operator or a postfix binds the literal and no
-// group of its own holds it. It is a note in the sink, so a path that
-// lowering abandons drops it; lower() gathers the notes into one fix per
-// literal.
-void note_character_typing(const Expr& expr, const IrType& type) {
-    auto* sink = DiagnosticSink::current();
-    const auto& token = character_token(expr);
-    const auto text = source_text(token);
-    if (!sink || !text) return;
-    auto fix = byte_literal_spelling(*text);
-    if (type.name != uint8_type.name) {
-        if (!expr.character_fits) {
-            decline_character_fix(expr, "written with 'as " + type.name + "', it would nest deeper than the syntax "
-                                        "allows (E0809); give part of the expression a name with 'let' first");
-            return;
-        }
-        fix += " as " + type.name;
-        if (expr.character_wrapped && !expr.grouped) fix = "(" + fix + ")";
-    }
-    auto typing = Diagnostic(token, "the character literal is written " + fix).with_code("E0290");
-    typing.arg("fix", fix);
-    report_typing(*sink, std::move(typing));
-}
-
-// A retired character literal whose typed fix would not compile where it
-// stands (E0290): lower() reports it without a fix, with `reason`.
-void decline_character_fix(const Expr& expr, const std::string& reason) {
-    auto* sink = DiagnosticSink::current();
-    if (!sink) return;
-    auto declined = Diagnostic(character_token(expr), "the character literal has no fix here").with_code("E0290");
-    declined.arg("declined", reason);
-    declined.edit().severity = Severity::Note;
-    sink->report(std::move(declined));
-}
-
 // A literal in square brackets that lowering makes a tuple (E0288): a note
 // in the sink, so a path that lowering abandons drops it; lower() gathers
 // the notes into one report per literal. A literal in parentheses is always
@@ -4416,10 +4464,6 @@ void note_bracket_literal(const Expr& expr, bool array = false) {
     report_typing(*sink, std::move(typing));
 }
 
-// The levels that a character literal's fix may lower deeper than the
-// literal, kept free below lowering's nesting limit (E0290, E0810).
-constexpr std::size_t character_fix_margin = 8;
-
 IrNode Lowering::number(const Expr& expr, const IrType* expected, const Span* signed_span) {
     const bool floating = expr.kind == ExprKind::Float;
     auto kind = floating ? TypeKind::Float : TypeKind::Integer;
@@ -4427,12 +4471,18 @@ IrNode Lowering::number(const Expr& expr, const IrType* expected, const Span* si
     const bool suffixed = !expr.literal_type.empty();
     const auto& span = signed_span ? *signed_span : expr.span;
     const auto& diagnostic_span = suffixed ? span : expr.span;
-    // A character literal defaults to `byte` (docs/design/Expressions030.md).
+    // A character literal is a `char` whatever the context, its text the
+    // code point in decimal (docs/lang/Types.md, Characters). The lexer
+    // admits only a Unicode scalar value.
+    if (expr.character) {
+        auto result = node(IrOp::Integer, expr.span, char_type);
+        result.text = expr.text;
+        return result;
+    }
     auto result = node(floating ? IrOp::Float : IrOp::Integer, span,
                        suffixed                           ? *primitive(expr.literal_type)
                        : expected && expected->kind == kind ? *expected
                        : floating                         ? float64_type
-                       : expr.character                   ? uint8_type
                                                           : int32_type);
     result.text = negative ? "-" + expr.text : expr.text;
     if (floating) {
@@ -4468,39 +4518,138 @@ IrNode Lowering::number(const Expr& expr, const IrType* expected, const Span* si
     if (error != std::errc{} || end != expr.text.data() + expr.text.size() ||
         magnitude > limit || (negative && !signed_integer && (!suffixed || magnitude != 0))) {
         auto error = Diagnostic(diagnostic_span, "integer literal is outside the range of " + name).with_code("E0424");
-        if (expr.character) error.note("a character literal is the integer " + expr.text);
         if (expr.byte_literal) error.note("a byte literal is the byte " + expr.text);
         throw error;
     }
     if (negative && !signed_integer) result.text = expr.text;
-    if (expr.character && negative && signed_integer && magnitude == limit) {
-        // With its '-' the literal is the type's least value, whose
-        // magnitude `b'A' as T` cannot hold before the '-' applies: that
-        // conversion would fail at run time (E0290).
-        const auto text = source_text(character_token(expr));
-        decline_character_fix(expr, "with the '-' before it this literal is -" + expr.text + ", the least " + name +
-                                        ", and " + byte_literal_spelling(text.value_or("'?'")) + " as " + name +
-                                        " cannot hold " + expr.text + "; write the integer -" + expr.text);
-    } else if (expr.character && result.type.name != uint8_type.name &&
-               nesting_ + character_fix_margin > limits::lowering_nesting) {
-        // `b'A' as T` lowers a level deeper than the literal; the margin
-        // keeps the fixed file under lowering's limit (E0810).
-        decline_character_fix(expr, "written with 'as " + name + "', it would lower deeper than the compiler allows "
-                                    "(E0810); give part of the code a name with 'let' or move it into a function first");
-    } else if (expr.character) {
-        note_character_typing(expr, result.type);
-    }
     return result;
 }
 
+// A numeric literal, possibly negated, whose type the context may give. A
+// character literal is a `char` and no number.
 const Expr* numeric_literal(const Expr& expr) {
     const auto& literal = expr.kind == ExprKind::Unary && expr.text == "-" ? expr.operands.front() : expr;
-    return literal.kind == ExprKind::Integer || literal.kind == ExprKind::Float ? &literal : nullptr;
+    return (literal.kind == ExprKind::Integer && !literal.character) || literal.kind == ExprKind::Float ? &literal
+                                                                                                         : nullptr;
 }
 
 bool contextual_number(const Expr& expr) {
     const auto* literal = numeric_literal(expr);
     return literal && literal->literal_type.empty();
+}
+
+// An integer literal, or arithmetic, a negation or a conditional's arms of
+// them: an expression whose integer type its context decides.
+bool integer_literal_expression(const Expr& expr) {
+    switch (expr.kind) {
+    case ExprKind::Integer:
+        return !expr.character && expr.literal_type.empty();
+    case ExprKind::Unary:
+        return (expr.text == "-" || expr.text == "~") && integer_literal_expression(expr.operands.front());
+    case ExprKind::Binary:
+        return (expr.text == "+" || expr.text == "-" || expr.text == "*" || expr.text == "/" || expr.text == "%" ||
+                expr.text == "&" || expr.text == "|" || expr.text == "^" || expr.text == "<<" || expr.text == ">>") &&
+               integer_literal_expression(expr.operands[0]) && integer_literal_expression(expr.operands[1]);
+    case ExprKind::Conditional:
+        return integer_literal_expression(expr.operands[1]) && integer_literal_expression(expr.operands[2]);
+    default:
+        return false;
+    }
+}
+
+// The integer a literal operand of `as` holds when the conversion runs: the
+// lowered operand folded by the integer folding that static initialization
+// uses, or a float literal's value in its format truncated toward zero.
+// Nothing when the operand is no constant, or when its own arithmetic traps
+// at run time (that trap stays in the program).
+struct LiteralOperand {
+    IntegerLiteral value;
+    bool beyond_64_bits = false;
+    bool from_float = false;
+};
+
+std::optional<LiteralOperand> literal_operand(const IrNode& operand) {
+    if (operand.op == IrOp::Float) {
+        const auto format = float_format(operand.type);
+        if (!format) return std::nullopt;
+        const auto parsed = parse_float_literal(operand.text, *format);
+        if (parsed.error) return std::nullopt;
+        LiteralOperand result;
+        result.from_float = true;
+        const auto exponent_mask = (std::uint64_t{1} << format->exponent_bits) - 1;
+        const auto biased = (parsed.bits >> format->fraction_bits) & exponent_mask;
+        const auto exponent = static_cast<std::int64_t>(biased) - static_cast<std::int64_t>(format->bias());
+        // A literal is finite. Zero, a subnormal and any |value| < 1 truncate to 0.
+        if (biased == 0 || exponent < 0) return result;
+        if (exponent >= 64) {
+            result.beyond_64_bits = true;
+        } else {
+            const auto significand = (parsed.bits & ((std::uint64_t{1} << format->fraction_bits) - 1)) |
+                                     (std::uint64_t{1} << format->fraction_bits);
+            const auto shift = exponent - static_cast<std::int64_t>(format->fraction_bits);
+            result.value.magnitude = shift < 0 ? significand >> -shift : significand << shift;
+        }
+        result.value.negative = ((parsed.bits >> (format->width() - 1)) & 1U) != 0;
+        return result;
+    }
+    auto folded = operand;
+    const auto fold = [](const auto& self, IrNode& node) -> bool {
+        if (node.op == IrOp::Integer) return true;
+        if (node.op != IrOp::Unary && node.op != IrOp::Binary) return false;
+        for (auto& child : node.operands)
+            if (!self(self, child)) return false;
+        return optimization::fold_scalar_literals(node) && node.op == IrOp::Integer;
+    };
+    if (!fold(fold, folded)) return std::nullopt;
+    const auto value = parse_integer_literal(folded.text);
+    if (!value) return std::nullopt;
+    return LiteralOperand{*value, false, false};
+}
+
+std::string literal_spelling(const IntegerLiteral& value) {
+    return (value.negative && value.magnitude != 0 ? "-" : "") + std::to_string(value.magnitude);
+}
+
+// E0424 for `operand as T` (T an integer type or char) whose operand is a
+// literal expression and whose conversion would trap (Numbers.md,
+// Conversions; Types.md, Characters). The check is at compile time only for
+// these forms: a named value converts, and traps, at run time.
+std::optional<Diagnostic> literal_conversion_error(const Expr& operand, const IrNode& source, const IrType& target) {
+    if (!integer_literal_expression(operand) && !numeric_literal(operand)) return std::nullopt;
+    const auto literal = literal_operand(source);
+    if (!literal) return std::nullopt;
+    const auto shown = literal->beyond_64_bits ? std::string(source.text) : literal_spelling(literal->value);
+    if (target.kind == TypeKind::Char) {
+        if (source.type != uint32_type || literal->beyond_64_bits) return std::nullopt;
+        const auto code = literal->value.magnitude;
+        const bool surrogate = code >= 0xD800 && code <= 0xDFFF;
+        if (!surrogate && code <= 0x10FFFF) return std::nullopt;
+        char hex[24];
+        std::snprintf(hex, sizeof hex, "U+%04llX", static_cast<unsigned long long>(code));
+        return Diagnostic(operand.span, shown + " is not a Unicode scalar value").with_code("E0424")
+            .note(surrogate ? shown + " is " + hex + ", a surrogate: U+D800 through U+DFFF are not characters"
+                            : shown + " is above U+10FFFF, the largest Unicode scalar value")
+            .help("a uint32 holds " + shown);
+    }
+    const auto format = specified_integer_format(target);
+    if (!format || (!literal->beyond_64_bits && representable(literal->value, *format))) return std::nullopt;
+    auto error = Diagnostic(operand.span, (literal->from_float ? std::string(source.text) : shown) +
+                                              " is outside the range of " + target.name)
+                     .with_code("E0424");
+    if (literal->from_float && !literal->beyond_64_bits)
+        error.note("the conversion truncates toward zero, to " + shown);
+    if (literal->beyond_64_bits) return error;
+    // A wider type of the same signedness, then one of the other.
+    for (const bool same : {true, false}) {
+        for (const unsigned bits : {8U, 16U, 32U, 64U}) {
+            const IntegerFormat candidate{bits, same == format->is_signed};
+            if (bits < format->bits || (same && bits == format->bits)) continue;
+            if (!representable(literal->value, candidate)) continue;
+            return error.help(std::string(candidate.is_signed ? "int" : "uint") + std::to_string(bits) +
+                              " holds " + shown);
+        }
+    }
+    return error;
 }
 
 bool literal_tree(const Expr& expr) {
@@ -4824,7 +4973,8 @@ SymbolId Lowering::select_overload(SymbolId group, const Expr& expr, std::size_t
 
 bool comparable(const IrProgram& program, const IrType& type, std::string_view op) {
     const bool equality = op == "==" || op == "!=";
-    return type.kind == TypeKind::Integer || type.kind == TypeKind::Float ||
+    // A character is ordered by its code point (docs/lang/Types.md, Characters).
+    return type.kind == TypeKind::Integer || type.kind == TypeKind::Float || type.kind == TypeKind::Char ||
            (equality && (type.kind == TypeKind::Bool || type.kind == TypeKind::Object ||
                          type.kind == TypeKind::String ||
                          (type.kind == TypeKind::Enum && !has_enum_payload(program, type.symbol))));
@@ -4958,9 +5108,15 @@ IrNode Lowering::binary(const Expr& expr, Context& context, const IrType* expect
             throw Diagnostic(written_nil.span, "nil requires an optional type").with_code("E0425")
                 .label("no optional type is expected here");
         auto tested = value(other, context);
-        if (!optional_payload(tested.type))
-            throw Diagnostic(written_nil.span, "nil requires an optional type").with_code("E0425")
+        // A former `Character` compared with nil: the fix that makes it a
+        // `char`, which is never absent, would not check.
+        if (tested.type.kind == TypeKind::Char) decline_retired_binding(tested, nil_character_reason);
+        if (!optional_payload(tested.type)) {
+            auto error = Diagnostic(written_nil.span, "nil requires an optional type").with_code("E0425")
                 .label("compared with " + describe(tested.type) + ", which is never absent");
+            if (tested.type.kind == TypeKind::Char) error.note(character_value_note);
+            throw error;
+        }
         return presence_test(std::move(tested), expr.span, op == "==");
     } else {
         left = value(lhs, context, comparison ? nullptr : expected);
@@ -5287,7 +5443,14 @@ IrNode Lowering::range(const Expr& expr, Context& context, const IrType* expecte
     // docs/design/Expressions030.md, String chains: a string first operand
     // makes the node a chain.
     if (start.type.kind == TypeKind::String) return string_chain(expr, context, std::move(start));
-    const auto element = start.type;
+    // A range of `char` (docs/lang/Types.md, Characters) is the range of the
+    // scalars' indices, an int32 range with an int32 step: the index of a
+    // scalar is its code point less the 2,048 surrogates below it, so the
+    // surrogate block is skipped and a step counts scalars. Each element is
+    // mapped back to its scalar.
+    const bool characters = start.type.kind == TypeKind::Char;
+    const auto bound_type = start.type;
+    const auto element = characters ? int32_type : start.type;
     const auto format = specified_integer_format(element);
     if (!format) throw Diagnostic(start.span, "a range requires integer bounds and step").with_code("E0429");
     // docs/design/Expressions030.md, Ranges with `..=`: exactly two bounds.
@@ -5302,7 +5465,7 @@ IrNode Lowering::range(const Expr& expr, Context& context, const IrType* expecte
     }
     const bool inclusive = !expr.range_inclusive.empty() && expr.range_inclusive.front();
     auto result = node(IrOp::ScopedValue, span,
-                       expected_element ? *expected : collection_type(TypeKind::Array, element));
+                       expected_element ? *expected : collection_type(TypeKind::Array, bound_type));
     const auto integer = [&](const IrType& type, std::string digits) {
         auto literal = node(IrOp::Integer, span, type);
         literal.text = std::move(digits);
@@ -5335,11 +5498,23 @@ IrNode Lowering::range(const Expr& expr, Context& context, const IrType* expecte
         operation.operands = {std::move(place), std::move(value)};
         return operation;
     };
-
-    const auto current = save(std::move(start), "$range_current", false);
+    // A scalar's index, and the scalar of an index, for a `char` range.
+    const auto index_of = [&](IrNode scalar) {
+        if (!characters) return scalar;
+        const auto code = save(convert(uint32_type, std::move(scalar)), "$range_scalar");
+        return convert(int32_type, select(binary(">", bool_type, code, integer(uint32_type, "57343")),
+                                          binary("-", uint32_type, code, integer(uint32_type, "2048")), code));
+    };
+    const auto scalar_of = [&](IrNode index) {
+        if (!characters) return index;
+        const auto code = convert(uint32_type, std::move(index));
+        return convert(char_type, select(binary(">=", bool_type, code, integer(uint32_type, "55296")),
+                                         binary("+", uint32_type, code, integer(uint32_type, "2048")), code));
+    };
+    const auto current = save(index_of(std::move(start)), "$range_current", false);
     const auto stop = save([&] {
         try {
-            return value(expr.operands[1], context, &element);
+            return index_of(value(expr.operands[1], context, &bound_type));
         } catch (const Diagnostic&) {
             // `3 .. "turn"` is a chain whose integer operand is the error.
             if (lowers_to_text(expr.operands[1], context)) throw not_text(expr.operands[0], element);
@@ -5366,7 +5541,8 @@ IrNode Lowering::range(const Expr& expr, Context& context, const IrType* expecte
             // ranges), and storing first avoids that pattern.
             advance.push_back(store(current, binary("+", element, current, integer(element, "1"))));
             return for_each_range(*each, context, std::move(result.body), binary("<", bool_type, current, stop),
-                                  std::move(advance), binary("-", element, current, integer(element, "1")), {});
+                                  std::move(advance), scalar_of(binary("-", element, current, integer(element, "1"))),
+                                  {});
         }
         // `..=` may end at the type's maximum: step only while `current < stop`.
         const auto more = save(nonempty, "$range_more", false);
@@ -5375,7 +5551,7 @@ IrNode Lowering::range(const Expr& expr, Context& context, const IrType* expecte
         next.operands.push_back(more);
         next.body.push_back(store(current, binary("+", element, current, integer(element, "1"))));
         advance.push_back(std::move(next));
-        return for_each_range(*each, context, std::move(result.body), more, {}, current, std::move(advance));
+        return for_each_range(*each, context, std::move(result.body), more, {}, scalar_of(current), std::move(advance));
     }
     const auto step = save(expr.step_colon ? value(expr.operands[2], context, &element)
                                            : integer(element, "1"), "$range_step");
@@ -5446,19 +5622,19 @@ IrNode Lowering::range(const Expr& expr, Context& context, const IrType* expecte
         next.body.push_back(store(current, binary("+", element, current, step)));
         advance.push_back(std::move(next));
         return for_each_range(*each, context, std::move(result.body), binary("<", bool_type, index, length), {},
-                              current, std::move(advance));
+                              scalar_of(current), std::move(advance));
     }
     auto allocation = node(IrOp::RepeatCollection, span, result.type);
-    allocation.operands = {convert(uint64_type, length), current};
+    allocation.operands = {convert(uint64_type, length), scalar_of(current)};
     const auto items = save(std::move(allocation), "$range_items");
     const auto index = save(integer(int32_type, "0"), "$range_index", false);
 
     auto loop = node(IrOp::Loop, span);
     const auto in_range = binary("<", bool_type, index, length);
     loop.operands.push_back(in_range);
-    auto target = node(IrOp::Index, span, element);
+    auto target = node(IrOp::Index, span, bound_type);
     target.operands = {items, index};
-    loop.body.push_back(store(std::move(target), current));
+    loop.body.push_back(store(std::move(target), scalar_of(current)));
     loop.body.push_back(store(index, binary("+", int32_type, index, integer(int32_type, "1"))));
     auto advance = node(IrOp::Branch, span);
     advance.operands.push_back(in_range);
@@ -5825,6 +6001,7 @@ IrNode Lowering::expression_node(const Expr& expr, Context& context, const IrTyp
             auto error = Diagnostic(expr.span, "nil requires an optional type").with_code("E0425");
             if (expected) error.label("expected " + describe(*expected) + ", which is never absent");
             else error.label("no optional type is expected here");
+            if (expected && expected->kind == TypeKind::Char) error.note(character_value_note);
             throw error;
         }
         return absent_value(*expected, expr.span);
@@ -5836,7 +6013,7 @@ IrNode Lowering::expression_node(const Expr& expr, Context& context, const IrTyp
     }
     case ExprKind::Unary: {
         const auto& child = expr.operands.front();
-        if (expr.text == "-" && (child.kind == ExprKind::Integer || child.kind == ExprKind::Float))
+        if (expr.text == "-" && ((child.kind == ExprKind::Integer && !child.character) || child.kind == ExprKind::Float))
             return number(child, expected, &expr.span);
         const bool logical = expr.text == "!";
         // The synthetic negation in a guarded return takes a bool guard.
@@ -5881,7 +6058,8 @@ IrNode Lowering::expression_node(const Expr& expr, Context& context, const IrTyp
         auto receiver = value(expr.operands[0], context);
         if (receiver.type.kind == TypeKind::Tuple) {
             const auto& index = expr.operands[1];
-            const auto field = index.kind == ExprKind::Integer ? aggregate_index(index.text) : std::nullopt;
+            const auto field = index.kind == ExprKind::Integer && !index.character ? aggregate_index(index.text)
+                                                                                    : std::nullopt;
             if (!field || *field >= receiver.type.arguments.size())
                 throw Diagnostic(index.span, "tuple indexing requires a nonnegative literal in range")
                     .with_code("E0414");
@@ -5961,11 +6139,25 @@ IrNode Lowering::expression_node(const Expr& expr, Context& context, const IrTyp
         if (expr.narrowing)
             throw Diagnostic(*expr.narrowing, "a narrowing binding is allowed only in the condition of an 'if'")
                 .with_code("E0265");
+        const auto retired_sites = retired_character_sites_.size();
         auto target = type(*expr.type, context);
+        const auto retired_site = retired_character_since(retired_sites);
         if (is_primitive_reference(target))
             throw Diagnostic(expr.type->span, "a primitive reference must be bound to storage").with_code("E0428");
         if (expr.operands.front().kind == ExprKind::Nil) return nil_cast(expr, target);
-        auto source = value(expr.operands.front(), context);
+        // The operand of `as char` is read as an argument for a uint32
+        // parameter: a literal expression adapts (lowering_char.inc).
+        const bool code_point = expr.kind == ExprKind::Cast && target.kind == TypeKind::Char &&
+                                integer_literal_expression(expr.operands.front());
+        auto source = value(expr.operands.front(), context, code_point ? &uint32_type : nullptr);
+        // The retired `Character` named by this cast's type, for the cast's
+        // own rows (plain_cast), not for casts in its operand, which are
+        // lowered above.
+        struct RestoreSite {
+            std::optional<Span>& site;
+            std::optional<Span> saved;
+            ~RestoreSite() { site = std::move(saved); }
+        } restore_site{cast_retired_site_, std::exchange(cast_retired_site_, retired_site)};
         if (optional_payload(source.type) || optional_payload(target))
             return optional_cast(expr, std::move(source), target, context);
         return plain_cast(expr, std::move(source), std::move(target), context);
@@ -6021,8 +6213,15 @@ IrNode Lowering::plain_cast(const Expr& expr, IrNode source, IrType target, Cont
             result.operands.push_back(std::move(source));
             return result;
         }
+        if (expr.kind == ExprKind::TypeTest && cast_retired_site_ && target.kind == TypeKind::Char &&
+            class_reference(source.type))
+            decline_retired_character(*cast_retired_site_, class_test_reason);
         if (expr.kind == ExprKind::TypeTest)
             throw Diagnostic(expr.span, "is requires class reference types").with_code("E0415");
+        if (target.kind == TypeKind::Integer || target.kind == TypeKind::Char)
+            if (auto error = literal_conversion_error(expr.operands.front(), source, target)) throw std::move(*error);
+        if (source.type.kind == TypeKind::Char || target.kind == TypeKind::Char)
+            return character_cast(std::move(source), target, expr, context);
         const auto numeric = [](const IrType& t) {
             return t.kind == TypeKind::Integer || t.kind == TypeKind::Float;
         };
@@ -7055,9 +7254,14 @@ IrNode Lowering::statement(const Statement& stmt, Context& context) {
         }
 
         std::optional<IrType> declared;
+        std::optional<Span> retired_site;
         if (declaration.type) {
             mark_binding_annotation(*declaration.type);
+            const auto sites = retired_character_sites_.size();
             declared = type(*declaration.type, context);
+            retired_site = retired_character_since(sites);
+            if (retired_site && declaration.initializer->kind == ExprKind::Nil)
+                decline_retired_character(*retired_site, nil_character_reason);
             if (declared->kind == TypeKind::Void) {
                 throw Diagnostic(declaration.type->span, "a binding cannot have type void").with_code("E0416");
             }
@@ -7067,6 +7271,7 @@ IrNode Lowering::statement(const Statement& stmt, Context& context) {
                                               &*declaration.type, true};
         auto initializer = value(*declaration.initializer, context, declared ? &*declared : nullptr);
         auto id = add(SymbolKind::Local, declaration.name, declaration.span, context.owner);
+        if (retired_site) retired_character_bindings_.insert_or_assign(id, *retired_site);
         record_names(id, declaration);
         symbol(id).constant = declaration.constant;
         if (declaration.last) set_attribute(symbol(id), AttributeId::BindingLast, attribute_bool(false));
@@ -7139,7 +7344,13 @@ IrNode Lowering::statement(const Statement& stmt, Context& context) {
             result.body.push_back(store_place(std::move(destination), std::move(source), stmt.span));
             return result;
         }
-        auto destination = place_expression(stmt.expressions[0], context);
+        const auto& written = stmt.expressions[0];
+        const auto assigning = std::exchange(assigning_code_point_,
+                                             written.kind == ExprKind::Member && written.text == "code_point");
+        auto destination = place_expression(written, context);
+        assigning_code_point_ = assigning;
+        if (destination.type.kind == TypeKind::Char && stmt.expressions[1].kind == ExprKind::Nil)
+            decline_retired_binding(destination, nil_character_reason);
         if (!deferred_assignments_.contains(&stmt.expressions[0])) place(destination);
         if ((destination.op == IrOp::Load || destination.op == IrOp::Field) && destination.symbol != no_symbol)
             expected_origin_ = ExpectedOrigin{name_span(destination.symbol),
@@ -8317,37 +8528,11 @@ IrProgram Lowering::run(const std::vector<ParsedFile>& files, LinkedImports link
             lowered_code_too_deep(*deep, program_.bodies[i].owner);
         }
     }
-    // A character literal's fix `b'A' as T` lowers a level deeper than the
-    // literal (E0290): within the margin of the limit, which a match's arms
-    // or a chain's comparisons reach without deep source, it is declined,
-    // so that the fixed file is not E0810.
-    if (auto* sink = DiagnosticSink::current()) {
-        std::map<std::pair<std::string, std::size_t>, std::size_t> deep;
-        for (std::size_t i = linked_bodies; i < program_.bodies.size(); ++i) {
-            const auto& code = program_.bodies[i].instructions;
-            if (!deeper_than(code, limits::lowering_nesting - character_fix_margin)) continue;
-            for (const auto* node : all_deeper_than(code, limits::lowering_nesting - character_fix_margin))
-                if (node->op == IrOp::Integer)
-                    deep.emplace(std::pair{node->span.file, node->span.offset}, node->span.offset + node->span.length);
-        }
-        std::vector<Span> declined;
-        if (!deep.empty())
-            for (const auto& note : sink->entries()) {
-                if (note.severity() != Severity::Note || note.code() != "E0290" || !note.argument("fix")) continue;
-                auto holder = deep.upper_bound({note.span.file, note.span.offset});
-                if (holder == deep.begin()) continue;
-                --holder;
-                if (holder->first.first == note.span.file && note.span.offset < holder->second)
-                    declined.push_back(note.span);
-            }
-        for (const auto& span : declined) {
-            auto note = Diagnostic(span, "the character literal has no fix here").with_code("E0290");
-            note.arg("declined", "written with 'as', it would lower deeper than the compiler allows (E0810); split "
-                                 "the match or the chain, for example into functions that each handle part of it");
-            note.edit().severity = Severity::Note;
-            sink->report(std::move(note));
-        }
-    }
+    // A retired Character's fix, written with `as`, lowers a level deeper
+    // than the code it replaces (E0587): within the margin of the limit,
+    // which a match's arms or a chain's comparisons reach without deep
+    // source, it is declined, so that the fixed file is not E0810.
+    decline_deep_conversions(linked_bodies);
     finish_tags(program_, linked_symbols, warning_mark, [&](SymbolId id) -> std::optional<TagDeclarationSpans> {
         if (id >= entries_.size() || !entries_[id].declaration) return std::nullopt;
         const auto& decl = *entries_[id].declaration;
@@ -8436,6 +8621,7 @@ IrProgram Lowering::run(const std::vector<ParsedFile>& files, LinkedImports link
 #include "lowering_matching.inc"
 #include "lowering_optional.inc"
 #include "lowering_any.inc"
+#include "lowering_char.inc"
 #include "lowering_startup.inc"
 #include "lowering_lifetime.inc"
 #include "lowering_laws.inc"
@@ -8694,7 +8880,10 @@ IrNode Lowering::construct(const Expr& expr, Context& context, const IrType* exp
     std::optional<ExpectedOrigin> origin;
     if (new_origin_ && new_origin_->first == &expr) origin = std::move(new_origin_->second);
     new_origin_.reset();
+    // `new(v)` whose target is a char was a new Character.
+    if (!expr.type && expected && expected->kind == TypeKind::Char) return retired_character_new(expr, context);
     if (expr.type) {
+        if (names_retired_character(*expr.type, context)) return retired_character_new(expr, context);
         // `new class ( ... )()`: the body written here is constructed.
         mark_binding_annotation(*expr.type);
         auto object = type(*expr.type, context);
@@ -9002,57 +9191,6 @@ void Lowering::lowered_code_too_deep(const IrNode& node, SymbolId owner) {
 
 IrProgram lower(const std::vector<ParsedFile>& files) {
     return lower(files, {});
-}
-
-// Every retired character literal of `files` (E0290), with the fix that the
-// typings lowering noted at or after `mark` give it: one text per literal.
-// A literal that lowering did not type has no fix: code after an error that
-// stopped lowering, and a tag argument or a version literal, which lowering
-// does not type. (A generic body is lowered once whether or not anything
-// instantiates it, so its literals are typed.) A literal in a statement
-// that has another error has none either (LoweringScope).
-// Typings that give one literal different texts leave it without a fix: a
-// template file that two declarations read, whose parameter types differ,
-// is lowered once for each.
-std::vector<Diagnostic> retired_character_literals(const std::vector<ParsedFile>& files, DiagnosticSink* sink,
-                                                   std::size_t mark) {
-    std::map<std::pair<std::string, std::size_t>, std::set<std::string>> typed;
-    std::map<std::pair<std::string, std::size_t>, std::string> declined;
-    if (sink)
-        for (const auto& note : sink->take_notes(mark, "E0290")) {
-            if (abandoned(note))
-                declined[{note.span.file, note.span.offset}] = abandoned_reason;
-            else if (const auto* fix = note.argument("fix"))
-                typed[{note.span.file, note.span.offset}].insert(*fix);
-            else if (const auto* reason = note.argument("declined"))
-                declined[{note.span.file, note.span.offset}] = *reason;
-        }
-    std::vector<Diagnostic> result;
-    // A template file that two files read is in the literals of both.
-    std::set<std::pair<std::string, std::size_t>> seen;
-    for (const auto& file : files) {
-        for (const auto& site : file.character_literals) {
-            if (!seen.emplace(site.file, site.offset).second) continue;
-            const auto text = source_text(site).value_or("'?'");
-            const auto found = typed.find({site.file, site.offset});
-            if (const auto reason = declined.find({site.file, site.offset}); reason != declined.end()) {
-                result.push_back(retired_character_literal(site, text, nullptr, reason->second));
-            } else if (found == typed.end()) {
-                result.push_back(retired_character_literal(
-                    site, text, nullptr, "lowering did not reach this literal, so the type that its fix depends on is "
-                                         "not known"));
-            } else if (found->second.size() == 1) {
-                result.push_back(retired_character_literal(site, text, &*found->second.begin()));
-            } else {
-                std::string texts;
-                for (const auto& fix : found->second) texts += (texts.empty() ? "" : " and ") + fix;
-                result.push_back(retired_character_literal(
-                    site, text, nullptr, "lowering gives this literal more than one type, so no one text replaces "
-                                         "it: " + texts));
-            }
-        }
-    }
-    return result;
 }
 
 // Every place that lowering bound as a reference without '&' at or after
@@ -9426,12 +9564,12 @@ IrProgram lower(const std::vector<ParsedFile>& files, LinkedImports linked, std:
         AbandonedScopes() { outer.swap(abandoned_scopes); }
         ~AbandonedScopes() { outer.swap(abandoned_scopes); }
     } abandoned_here;
-    // The retired character literals are gathered once, at the end of
-    // lowering or at the error that stops it.
+    // The retired forms are gathered once, at the end of lowering or at
+    // the error that stops it.
     bool characters_taken = false;
     const auto characters = [&] {
         characters_taken = true;
-        auto retired = retired_character_literals(files, sink, mark);
+        std::vector<Diagnostic> retired;
         auto tuples = retired_bracket_tuples(sink, mark);
         auto marks = unbound_reference_marks(sink, mark, lowering_reached_end);
         auto missing = missing_reference_marks(sink, mark);

@@ -105,7 +105,7 @@ class Codecs(unittest.TestCase):
         return {data[24 + 24 * i: 28 + 24 * i].decode() for i in range(count)}
 
     def test_wire_and_artifacts(self):
-        for name in ("record", "wire", "bounds", "optional"):
+        for name in ("record", "wire", "bounds", "optional", "characters"):
             with self.subTest(name=name):
                 source = FIXTURES / (name + ".nra")
                 expected = (FIXTURES / (name + ".expected")).read_text().splitlines()

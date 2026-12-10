@@ -25,6 +25,7 @@ The built-in types are listed below. [Numbers](Numbers.md) specifies the numeric
 | `float16`, `float32`, `float64` | IEEE 754 binary16, binary32, and binary64 floating point. |
 | `float` | Another name for `float32`. |
 | `bfloat16` | Brain floating point (BF16): binary32's 8-bit exponent with a 7-bit fraction. |
+| `char` | One Unicode scalar value: a code point from U+0000 through U+10FFFF that is not a surrogate. See [Characters](#characters). |
 | `string` | Immutable UTF-8 text with bytewise equality and byte-indexed primitives. |
 | `class` | An umbrella reference type for every class instance. |
 | `void` | No return value. |
@@ -41,9 +42,34 @@ The names of the built-in types in the table above other than `class`, together 
 
 String equality compares UTF-8 bytes. `text.byte_length` returns the byte count as `int` and `text.byte_at(index)` returns a checked `uint8`. `text.slice(start, end)` accepts a half-open range with endpoints on UTF-8 character boundaries. `string.from_utf8(bytes)` copies a `uint8[]` or `List<uint8>` and returns `(bool, string)`. Invalid input returns `(false, "")`. Valid empty input returns `(true, "")`.
 
+### Characters
+
+A `char` holds one Unicode scalar value, a code point from U+0000 through U+10FFFF outside the surrogates U+D800 through U+DFFF. It is a value: two characters are equal when their code points are, `<`, `<=`, `>` and `>=` compare code points, `hash_code()` is the code point, and `to_string()` is the one-character string in UTF-8. A `char` is neither an integer nor a string: it has no arithmetic, and it is not an operand of string `+`. Besides a literal and a conversion, text gives characters: `s.characters()` is the `char[list]` of a string's scalars and `s.character_at(offset)` the one at a UTF-8 byte offset ([String](StandardLibrary.md#string)).
+
+A character literal is one character between single quotes, `'A'` or `'é'`, or one escape: `\n`, `\r`, `\t`, `\0`, `\\`, `\'`, `\"`, `\xHH` up to `\x7F`, and `\u{H}` with one to six hexadecimal digits naming a scalar value. A literal is a `char` wherever it stands. A byte is written as a [byte literal](CoreLanguage.md#byte-literals), `b'A'`.
+
+`as` converts a `char` to and from `uint32` only. `c as uint32` is the code point. `u as char` checks the value and traps with `invalid argument: not a Unicode scalar value` for a surrogate or a value above U+10FFFF, so no expression produces a `char` that is not a scalar value; `Character.try_of(u)` gives `None` instead. When `u` is a literal expression ([Conversions](Numbers.md#conversions)) the check is made when the program compiles: `55296 as char`, a surrogate, and `1114112 as char`, above U+10FFFF, are [E0424](../diagnostics/E0424.md).
+
+<!-- example: check -->
+```neura
+let letter = 'A';
+let accent: char = 'é';
+let smile = '\u{1F600}';
+let code = smile as uint32;
+let back = code as char;
+let ordered = letter < accent && back == smile;
+let text = accent.to_string() + smile.to_string();
+```
+
+A range with `char` bounds, `'a' .. 'z'` or `'a' ..= 'z'`, is a range of characters. It skips the surrogate block: `'\u{D7FF}' ..= '\u{E000}'` has two elements. Its step, after `:`, is an `int32` that counts scalar values, so `: 2` across the block takes every second scalar of the sequence without the block, and a negative step goes down. The range is built as an array of `char`, so `.length` is its count, without the surrogates it skips.
+
+Code written for the retired class `Character` ([E0587](../diagnostics/E0587.md)) changes meaning in three places without a diagnostic: `==` on two characters compared the objects and compares the code points, so `character.of(65) == character.of(65)` was `false` and is `true`; a character in an `any` matches a `char` arm and no longer a class arm; and `typeof` gives `char`. A 0.3.0 character literal was an integer, and is a `char` now: where its use fixes a type, as in `let n: int32 = 'A'` or `'A' + 1`, that is an error, and where nothing does, as in `let x = 'A'`, the binding is a `char` without one. No automatic step rewrites these literals; convert a code point with `'A' as uint32`.
+
+`Std.Core.Character` is the companion of `char` (below): `c.is_letter()`, `c.to_upper()` and `c.get_type()` call its functions on the character, and `Character.of(u)`, `try_of(u)` and `from_text(text)` give a `char`, an `Optional<char>` and an `Optional<char>`. A `char` takes part in generics, collections and map keys like any value type, and in a `match.is` arm `c: char`. It is `Ordered<char>`, which the companion declares, and not `Comparable<char>`: a generic function that compares characters bounds its parameter with `Ordered`. A `&char` parameter, binding or field is accepted as a `&uint32` one is, and refers to the storage of a `char`. The image holds a `char` as its code point, one `uint32` word; an `any` holding one carries the tag of `char`, so `a is char` and `a is uint32` stay distinct.
+
 ### Primitive companions
 
-Booleans, sized integers and floats, and strings have [standard library companions](Stdlib.md#7-primitive-companion-modules). A primitive-qualified call such as `int32.parse("42")` looks up an exported function in that companion. A call on a value passes it as the first argument to a function whose first parameter has the same primitive type.
+Booleans, sized integers and floats, strings and characters have [standard library companions](Stdlib.md#7-primitive-companion-modules). A primitive-qualified call such as `int32.parse("42")` looks up an exported function in that companion. A call on a value passes it as the first argument to a function whose first parameter has the same primitive type.
 
 <!-- example: check -->
 ```neura
@@ -56,7 +82,7 @@ Aliases use the companion of their resolved type. Built-in members take preceden
 
 ### Primitive references
 
-Prefix a Boolean, integer, float, or string type with `&` to declare a non-null alias to mutable storage of that exact type. An ordinary read through the alias yields the stored primitive value. Assigning through the alias changes the stored value and leaves the alias pointing at the same storage.
+Prefix a Boolean, integer, float, character, or string type with `&` to declare a non-null alias to mutable storage of that exact type. An ordinary read through the alias yields the stored primitive value. Assigning through the alias changes the stored value and leaves the alias pointing at the same storage.
 
 <!-- example: check -->
 ```neura
@@ -869,7 +895,7 @@ Each component becomes an `export last` field, in order, and the record has exac
 
 A record behaves as a class declared [`const`](CoreLanguage.md#closed-and-open-declarations) and tagged [`#Immutable`](#immutable-classes): extending it is [E0912](../diagnostics/E0912.md), its instances are shared between tasks, and writing the tag changes nothing. It is a reference type: `nil` is a value of every record type, `==` compares identity, `is` and `as` work as for classes, and `destroy` of a record is [E0514](../diagnostics/E0514.md), since copies share their children. A record may implement interfaces whose requirements its fields, its generated members or interface defaults satisfy.
 
-A field's type must be one a record can hold ([E0571](../diagnostics/E0571.md)): `bool`, the integer and floating-point types, `string`, a record (including the record being declared), a tuple of eligible values, or an enum whose payloads are all eligible. This includes `Optional<Node>` when `Node` is a record.
+A field's type must be one a record can hold ([E0571](../diagnostics/E0571.md)): `bool`, the integer and floating-point types, `char`, `string`, a record (including the record being declared), a tuple of eligible values, or an enum whose payloads are all eligible. This includes `Optional<Node>` when `Node` is a record.
 
 Lowering generates three members, ordinary exported methods with bodies:
 
@@ -1116,7 +1142,7 @@ let AccountJson = derive json.Codec<Account> {
 
 Encoding `new Account(7, "Ada")` with this codec produces `{"id":7,"display_name":"Ada"}`. Fields are read once in declaration order. A record is never absent, so it is never JSON null. A field of type `T?` omits the member when it is absent, and a missing member and `null` both decode to `nil`. A field of type `T??` omits the member when the outer layer is absent and writes `null` for `Some(nil)`, and a missing member decodes to `nil` and `null` to `Some(nil)`. A field whose type is not optional fails to decode when its member is missing or `null`, with the `json.codec.missing` error. An optional anywhere else in a schema, or a field with more than two optional layers, is rejected ([E0590](../diagnostics/E0590.md)). Tuples use arrays of the declared length. An enum uses an object with a `variant` string and, for a variant with fields, a `payload` array or named object.
 
-The decoder scans for repeated known names before decoding fields in declaration order. Unknown members are ignored. Integers retain their full width and require an integer-form JSON number. Float encoding and decoding return an error for nonfinite values. Syntax errors retain the JSON parser's category and byte offset. A codec error carries a `json.codec.*` code and a message beginning with the affected path. Input text is limited to 16 MiB. [All wire and failure rules](../design/Records030.md#the-json-codec)
+The decoder scans for repeated known names before decoding fields in declaration order. Unknown members are ignored. Integers retain their full width and require an integer-form JSON number. A `char` is a JSON string of that one character; decoding refuses a string of any other length in scalar values, and any other JSON value, with `json.codec.type`. Float encoding and decoding return an error for nonfinite values. Syntax errors retain the JSON parser's category and byte offset. A codec error carries a `json.codec.*` code and a message beginning with the affected path. Input text is limited to 16 MiB. [All wire and failure rules](../design/Records030.md#the-json-codec)
 
 ### Scope-bound types
 

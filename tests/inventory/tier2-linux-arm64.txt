@@ -95,6 +95,7 @@ diagnostics-unit-sink
 diagnostics-unit-source-map
 diagnostics-unit-width
 doc-examples
+expressions-characters
 expressions-equivalence
 collections-equivalence
 collections-scale

@@ -1065,18 +1065,6 @@ def migration_images() -> None:
         "-let.promote words = import:App.Words;\n+import App.Words as words;\n+import * from App.Words;\n"
         "@@ -4 +5,2 @@\n-let text = import:Std.Text;\n+import Std.Text as text;\n+import * from App.Words;\n"
         "@@ -9,0 +11 @@\n+import extensions from App.Words;\n"))), "[('tests/a.nra', 2)]")
-    # A typed fix of the char-literal category converts the byte literal; a
-    # conversion that replaced no character literal, a byte literal without
-    # one, and a conversion of a parenthesised difference are not expected.
-    same("migration listings: the lines that convert a byte literal that was a character literal", str(sorted(
-        module.byte_casts(
-            "diff --git a/tests/a.nra b/tests/a.nra\n--- a/tests/a.nra\n+++ b/tests/a.nra\n"
-            "@@ -3,2 +3,2 @@\n-let c: int32 = 'A';\n-let w: int64 = '\\u{E9}';\n"
-            "+let c: int32 = b'A' as int32;\n+let w: int64 = b'\\xE9' as int64;\n"
-            "@@ -7 +7 @@\n-let b = 'B';\n+let b = b'B';\n"
-            "@@ -9 +9 @@\n-let n = (x - '0') as int;\n+let n = (x - b'0') as int;\n"
-            "@@ -12,0 +12 @@\n+let added = b'C' as int32;\n"))),
-        "[('tests/a.nra', 3), ('tests/a.nra', 4)]")
     # Two classes of one shape in one owner are told apart by their place, so
     # a type that names the other one is a difference.
     twins = lambda number: [
@@ -1341,6 +1329,89 @@ def migrate_reading() -> None:
         same("list-suffix-text: only the lines given, and a suffix left alone is reported",
              str((result.returncode, sample.read_text(encoding="utf-8"), result.stdout.count("left 1"))),
              str((1, "a = 'List<(func() -> int)>'\nb = 'int[list]'\nc = 'f(x)[list]'\n", 1)))
+    # The character-class category's spelling: the class after a module
+    # alias, a `new` of it, and the field read; not the module's own path, a
+    # parameter named code_point, or a `new` of another class.
+    category = module.CATEGORIES["character-class"]
+    spelled = re.compile(category.spelling)
+    same("migrate: the retired Character spelling", str([bool(spelled.search(text)) for text in (
+        "let c: character.Character = x;", "new character.Character(65)", "new Character(65)", "c.code_point",
+        "import Std.Core.Character as character;", "func(code_point: uint32)", "new User(7)",
+        "character.is_letter(c)")]), str([True] * 4 + [False] * 4))
+    same("migrate: the retired Character skips its own tests", str([module.skipped(category, path) for path in (
+        "tests/ui/types/retired-character-class.nra", "docs/diagnostics/E0587.md",
+        "tests/stdlib/character/character-tests.nra")]), "[True, True, False]")
+    # Where lowering stops in a file that holds the class, the sites after
+    # it are not seen: a value `char` where the class was a reference
+    # (nil, a class bound, an `any` identity, a class-typed slot) needs a
+    # hand, with the reason. A stop in a file without the class does not.
+    with tempfile.TemporaryDirectory() as directory:
+        tree = Path(directory)
+        (tree / "tests").mkdir()
+        (tree / "tests/held.nra").write_text("let c: ch.Character = nil;\n", encoding="utf-8")
+        (tree / "tests/plain.nra").write_text("let x: int32 = \"t\";\n", encoding="utf-8")
+        (tree / "tests/fixed.nra").write_text("let c: char = nil;\n", encoding="utf-8")
+        report = module.Report(category=category)
+        report.read("tests/held.nra", "error E0425 held.nra:1:24 nil requires a class reference type\n",
+                    tree / "tests")
+        report.read("tests/held.nra", "error E0403 held.nra:2:16 expected int32, got string\n", tree / "tests")
+        report.read("tests/plain.nra", "error E0403 plain.nra:1:16 expected int32, got string\n", tree / "tests")
+        # A real run reads the report after the fix is written: the edit in
+        # the same report marks the file.
+        report.read("tests/fixed.nra", 'edit E0587 fixed.nra:1:8 7+12 "char"\n'
+                    "error E0418 fixed.nra:1:8 type argument char does not satisfy the bound class\n"
+                    "error E0493 fixed.nra:1:8 operation is not defined for any\n"
+                    "error E0403 fixed.nra:1:8 expected Base, got char\n"
+                    "error E0999 fixed.nra:1:8 something else\n", tree / "tests")
+        same("migrate: where lowering stops on a former Character", "\n".join(report.hands + ["--"] + report.stopped),
+             "tests/held.nra: E0425 held.nra:1:24 nil requires a class reference type: a char is a value, never "
+             "nil; write char? or a sentinel character\n"
+             "tests/held.nra: E0403 held.nra:2:16 expected int32, got string: lowering stops here, so the sites "
+             "after it are not seen\n"
+             "tests/fixed.nra: E0418 fixed.nra:1:8 type argument char does not satisfy the bound class: a char is "
+             "a value, not a class reference\n"
+             "tests/fixed.nra: E0493 fixed.nra:1:8 operation is not defined for any: a char in an any has no "
+             "identity; compare the values\n"
+             "tests/fixed.nra: E0403 fixed.nra:1:8 expected Base, got char: a char is a value, not a class "
+             "reference\n"
+             "tests/fixed.nra: E0999 fixed.nra:1:8 something else: lowering stops here, so the sites after it "
+             "are not seen\n"
+             "--\n"
+             "tests/plain.nra: E0403 plain.nra:1:16 expected int32, got string")
+
+    # A file reaches the class's module without spelling the class: a star
+    # or listed import, an alias, a qualified path. A stop there needs a hand
+    # as well, so the counts never say no hand while such a file fails.
+    with tempfile.TemporaryDirectory() as directory:
+        tree = Path(directory) / "tests"
+        tree.mkdir()
+        files = {
+            "star.nra": ("import * from Std.Core.Character;\nlet c = of(65);\nlet n = c == nil;\n",
+                         "error E0425 star.nra:3:14 nil requires a class reference type\n"),
+            "listed.nra": ("import { of } from Std.Core.Character;\nlet m = biggest(of(65), of(90));\n",
+                           "error E0418 listed.nra:2:17 type argument char does not satisfy the bound "
+                           "Comparable<char> of type parameter 'T'\n"),
+            "alias.nra": ("import Std.Core.Character as ch;\nlet k: class = ch.from_text(\"a\");\n",
+                          "error E0403 alias.nra:2:16 expected class, got char\n"),
+            "qualified.nra": ("let c = Std.Core.Character.try_of(65);\n",
+                              "error E0304 qualified.nra:1:9 unknown name 'Std'\n"),
+            "other.nra": ("let x: int32 = \"t\";\n", "error E0403 other.nra:1:16 expected int32, got string\n"),
+            "clean.nra": ("import Std.Core.Character as ch;\nlet c = ch.of(65);\n", "summary: 0 edits\n"),
+        }
+        report = module.Report(category=category)
+        for name, (text, output) in files.items():
+            (tree / name).write_text(text, encoding="utf-8")
+            report.read(f"tests/{name}", output, tree)
+        same("migrate: a stop in a file that reaches Std.Core.Character", "\n".join(report.hands + ["--"] + report.stopped),
+             "tests/star.nra: E0425 star.nra:3:14 nil requires a class reference type: a char is a value, never nil; "
+             "write char? or a sentinel character\n"
+             "tests/listed.nra: E0418 listed.nra:2:17 type argument char does not satisfy the bound Comparable<char> "
+             "of type parameter 'T': a char is a value, not a class reference\n"
+             "tests/alias.nra: E0403 alias.nra:2:16 expected class, got char: a char is a value, not a class reference\n"
+             "tests/qualified.nra: E0304 qualified.nra:1:9 unknown name 'Std': lowering stops here, so the sites after "
+             "it are not seen\n"
+             "--\n"
+             "tests/other.nra: E0403 other.nra:1:16 expected int32, got string")
 
     # A re-blessed expectation that no source edit reached is kept only where
     # each changed line is the old one with the printed tag form replaced.

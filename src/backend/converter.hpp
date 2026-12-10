@@ -53,6 +53,8 @@ struct FunctionOrigin {
         Concatenate,
         // Bytewise polynomial hash of a text value.
         HashText,
+        // The UTF-8 text of one character, a Unicode scalar value.
+        CharText,
         ValueEquals, ValueHash, ValueText,
         // Program start: runs top-level statements and module initializers
         // that are not literals, then calls the entry function `symbol`.

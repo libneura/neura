@@ -198,7 +198,7 @@ std::optional<IrType> Lowering::companion_primitive(SymbolId module) const {
     const auto file = source_file(program_, module);
     if (file == no_symbol || symbol(file).library_path.empty()) return std::nullopt;
     for (const auto* name : {"bool", "string", "int8", "int16", "int32", "int64", "uint8", "uint16", "uint32",
-                             "uint64", "float16", "bfloat16", "float32", "float64"}) {
+                             "uint64", "float16", "bfloat16", "float32", "float64", "char"}) {
         const auto type = primitive(name);
         if (!type) continue;
         const auto wrapper = primitive_wrapper(*type);

@@ -1,0 +1,6 @@
+// Invalid UTF-8 in a character literal is one E0102 at its first bad byte,
+// with no error for the literal's length: a lone continuation byte, a
+// truncated sequence, and a byte that begins none.
+let lone = '€';
+let truncated = 'â‚';
+let above = 'øˆ€€';

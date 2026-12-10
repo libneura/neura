@@ -1827,6 +1827,8 @@ Json AnalysisSession::semantic_tokens(const EditorDocument &doc) const {
         }
         int type = -1;
         if (t.kind == TokenKind::Keyword) type = 14;
+        // A character literal is a `char`, its own token type (30).
+        else if (is_character_literal(t)) type = 30;
         else if (t.kind == TokenKind::Integer || t.kind == TokenKind::Float) type = 18;
         else if (t.kind == TokenKind::String) type = 17;
         if (type >= 0)
@@ -1844,7 +1846,7 @@ Json AnalysisSession::semantic_tokens(const EditorDocument &doc) const {
             break;
         case TokenKind::Integer:
         case TokenKind::Float:
-            type = 18;
+            type = is_character_literal(t) ? 30 : 18;
             break;
         case TokenKind::String:
             type = 17;
@@ -3290,7 +3292,8 @@ Json AnalysisSession::completion(const EditorDocument &doc, std::size_t offset, 
             {"bool", "Bool"}, {"string", "String"}, {"int8", "Int8"}, {"int16", "Int16"},
             {"int32", "Int32"}, {"int64", "Int64"}, {"uint8", "UInt8"}, {"uint16", "UInt16"},
             {"uint32", "UInt32"}, {"uint64", "UInt64"}, {"float16", "Float16"},
-            {"bfloat16", "BFloat16"}, {"float32", "Float32"}, {"float64", "Float64"}};
+            {"bfloat16", "BFloat16"}, {"float32", "Float32"}, {"float64", "Float64"},
+            {"char", "Character"}};
         struct ValueType { TypeSyntax syntax; bool value{true}; };
         std::function<std::optional<ValueType>(const Expr &, const EditorDocument &, unsigned)> expression_type;
         std::function<std::optional<ValueType>(Target, unsigned)> declared_type;
@@ -3321,7 +3324,7 @@ Json AnalysisSession::completion(const EditorDocument &doc, std::size_t offset, 
             TypeSyntax type;
             switch (value.kind) {
             case Expr::Kind::Integer:
-                type.name = value.literal_type.empty() ? (value.character ? "byte" : "int32") : value.literal_type;
+                type.name = value.literal_type.empty() ? (value.character ? "char" : "int32") : value.literal_type;
                 break;
             case Expr::Kind::Float:
                 type.name = value.literal_type.empty() ? "float64" : value.literal_type;
@@ -3498,21 +3501,33 @@ Json AnalysisSession::completion(const EditorDocument &doc, std::size_t offset, 
                         add("to_bits", 3, "to_bits() -> uint" + std::string(name == "bfloat16" ? "16" : name.substr(5)));
                     const auto companion = imported("Std.Core." + wrapper->second, doc);
                     for (const auto &candidate : members(companion, 0)) {
-                        const auto &method = *candidate.declaration;
-                        if (!exported(candidate) || method.kind != Declaration::Kind::Function) continue;
+                        if (!exported(candidate) || candidate.declaration->kind != Declaration::Kind::Function) continue;
+                        // A member is the signature of an `or func` group whose first
+                        // parameter is the receiver's type, which need not be the first.
+                        const Declaration *chosen = candidate.declaration;
+                        if (type->value)
+                            for (const auto &overload : candidate.declaration->overloads)
+                                if (!overload.parameters.empty() && overload.parameters.front().type.suffixes.empty() &&
+                                    canonical(overload.parameters.front().type.name) == name &&
+                                    (chosen->parameters.empty() ||
+                                     canonical(chosen->parameters.front().type.name) != name)) chosen = &overload;
+                        const auto &method = *chosen;
+                        const auto &member = candidate.declaration->name;
+                        const auto &documentation = method.documentation ? method.documentation
+                            : candidate.declaration->documentation;
                         if (type->value && (method.parameters.empty() || !method.parameters.front().type.suffixes.empty() ||
                             canonical(method.parameters.front().type.name) != name || method.parameters.front().variadic ||
-                            method.name == "equals" || method.name == "hash_code" || method.name == "to_string" ||
-                            method.name == "to_bits" || method.name == "byte_at" || method.name == "slice")) continue;
+                            member == "equals" || member == "hash_code" || member == "to_string" ||
+                            member == "to_bits" || member == "byte_at" || member == "slice")) continue;
                         Declaration signature_source{};
                         signature_source.kind = Declaration::Kind::Function;
-                        signature_source.name = method.name;
-                        signature_source.exported = method.exported;
+                        signature_source.name = member;
+                        signature_source.exported = candidate.declaration->exported;
                         signature_source.type = method.type;
                         signature_source.parameters = method.parameters;
                         if (type->value) signature_source.parameters.erase(signature_source.parameters.begin());
-                        add(method.name, 3, signature(signature_source), method.documentation
-                            ? documentation_markdown(method.documentation->text) : "");
+                        add(member, 3, signature(signature_source), documentation
+                            ? documentation_markdown(documentation->text) : "");
                     }
                 }
                 add_extensions();

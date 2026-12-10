@@ -5,7 +5,7 @@ error[E0260]: byte literal is not one byte
   |              ^^^^ this character is not ASCII
   |
   = note: a byte literal names one byte; \xHH writes any byte
-  = help: use a string literal for text
+  = help: use a character literal, without the b, for a Unicode character, or a string literal for text
 
 error[E0260]: byte literal is not one byte
  --> $DIR/character-not-a-byte.nra:4:12
@@ -14,7 +14,7 @@ error[E0260]: byte literal is not one byte
   |            ^^^^ this character is not ASCII
   |
   = note: a byte literal names one byte; \xHH writes any byte
-  = help: use a string literal for text
+  = help: use a character literal, without the b, for a Unicode character, or a string literal for text
 
 error[E0261]: unknown escape in byte literal
  --> $DIR/character-not-a-byte.nra:5:16

@@ -1,0 +1,7 @@
+{"letter":"é","pair":["😀",7]}
+round trip
+json.codec.type $.letter: expected a string of one character
+json.codec.type $.letter: expected a string of one character
+json.codec.type $.letter: expected a string of one character
+json.codec.type $.pair[0]: expected a string of one character
+ok

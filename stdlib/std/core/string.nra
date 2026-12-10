@@ -171,6 +171,24 @@ export let String = module:strings (
     .[Pure, ThreadSafe]
     export let code_points = func(s: string) -> List<uint32> => strings.scalars(s);
 
+    /// @brief Copies the characters, one `char` per Unicode scalar, into a list in order (`chars` gives UTF-16
+    /// units, as Java's does).
+    .[Pure, ThreadSafe, Since("0.3.1")]
+    export let characters = func(s: string) -> char[list] {
+        last values: char[list] = new;
+        for (let code in strings.scalars(s)) {
+            values.append(code as char);
+        }
+        return values;
+    };
+
+    /// @brief Returns the character beginning at a UTF-8 byte offset, as `code_point_at(s, offset) as char`.
+    /// Traps with `invalid argument: offset is not a character boundary` for an offset inside a
+    /// multi-byte sequence, and with the byte read's bounds trap for a negative offset or one at or
+    /// past the end, as every offset of the empty string is.
+    .[Pure, ThreadSafe, Since("0.3.1")]
+    export let character_at = func(s: string, offset: int) -> char => strings.scalar_at(s, offset) as char;
+
     /// @brief Copies the UTF-8 bytes into a new list.
     export let get_bytes = func(s: string) -> List<uint8> => strings.to_bytes(s)
         /// @brief Encodes using the specified charset, substituting `?` for unrepresentable narrow-charset

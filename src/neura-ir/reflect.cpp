@@ -63,7 +63,7 @@ bool concrete(const IrType& type) {
 // The ordinals of Std.Reflect.Type.TypeKind, in declaration order.
 enum class Kind : int {
     Nil, Bool, Integer, Float, String, Class, Interface, Record, Enum, Tuple, Array, List, Function, Any,
-    TypeParameter, Other
+    TypeParameter, Other, Char
 };
 
 enum class Policy { Strip, Layout, Full };
@@ -354,8 +354,8 @@ private:
     bool reflectable(const IrType& type) const {
         if (!concrete(type) || scope_bound(type) || hidden(type)) return false;
         switch (type.kind) {
-        case TypeKind::Bool: case TypeKind::Integer: case TypeKind::Float: case TypeKind::String:
-        case TypeKind::Array: case TypeKind::List: case TypeKind::Tuple:
+        case TypeKind::Bool: case TypeKind::Integer: case TypeKind::Char: case TypeKind::Float:
+        case TypeKind::String: case TypeKind::Array: case TypeKind::List: case TypeKind::Tuple:
             return std::ranges::all_of(type.arguments, [&](const IrType& part) { return reflectable(part); });
         case TypeKind::Enum: return valid(type.symbol) && symbol(type.symbol).generics.empty();
         case TypeKind::Object:
@@ -368,7 +368,10 @@ private:
     int ordinal(const IrType& type) {
         if (type.kind == TypeKind::Any) return -1;
         if (!reflectable(type)) return -1;
-        if (const auto tag = any_tag(type); tag && type.kind != TypeKind::Object) return static_cast<int>(*tag);
+        // A character's ordinal is not its tag: the table holds it, after
+        // the fixed scalar ordinals, only when the program describes it.
+        if (const auto tag = any_tag(type); tag && type.kind != TypeKind::Object && type.kind != TypeKind::Char)
+            return static_cast<int>(*tag);
         if (type.kind == TypeKind::Object && valid(root_) && type.symbol == root_) return add(symbol(root_).type);
         return add(type);
     }
@@ -814,6 +817,7 @@ private:
         switch (type.kind) {
         case TypeKind::Bool: return {Kind::Bool, "bool", "bool"};
         case TypeKind::Integer: return {Kind::Integer, type.name, type.name};
+        case TypeKind::Char: return {Kind::Char, "char", "char"};
         case TypeKind::Float: return {Kind::Float, type.name, type.name};
         case TypeKind::String: return {Kind::String, "string", "string"};
         case TypeKind::Any: return {Kind::Any, "any", "any"};
@@ -921,7 +925,8 @@ private:
     int ord_or_any(const IrType& type) const {
         if (type.kind == TypeKind::Any) return -2;
         if (type.kind == TypeKind::Void) return 0;
-        if (const auto tag = any_tag(type); tag && type.kind != TypeKind::Object) return static_cast<int>(*tag);
+        if (const auto tag = any_tag(type); tag && type.kind != TypeKind::Object && type.kind != TypeKind::Char)
+            return static_cast<int>(*tag);
         const auto found = index_.find(type_identity(type));
         return found == index_.end() ? -1 : found->second;
     }
@@ -962,6 +967,7 @@ private:
                 plain = false;
             }
             if (type.kind == TypeKind::Bool) bits = "1";
+            if (type.kind == TypeKind::Char) bits = "32";
             if (type.kind == TypeKind::Integer || type.kind == TypeKind::Float) {
                 std::string digits;
                 for (const char c : type.name)
@@ -1291,8 +1297,11 @@ private:
                                        take(field(class_cast(load(object), symbol(box).type), box_field_.at(k))),
                                        std::move(unboxed)));
             IrNode cases = branch(any_tag_is(source, 0), std::move(reference));
-            if (p >= 1 && p <= 14)
-                cases = branch(any_tag_is(source, static_cast<std::uint32_t>(p)),
+            // A `char?` takes a char from tag 15 (any.hpp), not from its
+            // descriptor's ordinal.
+            if ((p >= 1 && p <= 14) || payload.kind == TypeKind::Char)
+                cases = branch(any_tag_is(source, payload.kind == TypeKind::Char ? any_char_tag
+                                                                                  : static_cast<std::uint32_t>(p)),
                                take(enum_value(type, present_variant(type),
                                                {with(make(IrOp::AnyUnpack, span_, payload), {load(source)})})),
                                {std::move(cases)});
@@ -1300,12 +1309,13 @@ private:
             result.push_back(branch(load(admitted), next(load(value)), otherwise));
             return result;
         }
-        if (k >= 1 && k <= 14) {
+        if ((k >= 1 && k <= 14) || type.kind == TypeKind::Char) {
             const auto value = local(owner, "$value", type);
             std::vector<IrNode> body;
             body.push_back(initialize(value, with(make(IrOp::AnyUnpack, span_, type), {load(source)})));
             for (auto& item : next(load(value))) body.push_back(std::move(item));
-            result.push_back(branch(any_tag_is(source, static_cast<std::uint32_t>(k)), std::move(body), otherwise));
+            const auto tag = type.kind == TypeKind::Char ? any_char_tag : static_cast<std::uint32_t>(k);
+            result.push_back(branch(any_tag_is(source, tag), std::move(body), otherwise));
             return result;
         }
         const auto object = local(owner, "$object", symbol(root_).type);
@@ -1426,6 +1436,9 @@ private:
             builder.body.push_back(initialize(source, load(builder.parameters[0])));
             for (std::uint32_t tag = 1; tag <= 14; ++tag)
                 builder.body.push_back(branch(any_tag_is(source, tag), {ret(integer(tag))}));
+            if (const auto found = index_.find(type_identity(IrType{TypeKind::Char, "char", no_symbol, {}}));
+                found != index_.end())
+                builder.body.push_back(branch(any_tag_is(source, any_char_tag), {ret(integer(found->second))}));
             const auto object = local(builder.id, "$object", symbol(root_).type);
             std::vector<IrNode> classes;
             classes.push_back(initialize(object, with(make(IrOp::AnyUnpack, span_, symbol(root_).type), {load(source)})));

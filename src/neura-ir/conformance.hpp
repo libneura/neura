@@ -44,10 +44,11 @@ inline constexpr std::pair<std::string_view, PrimitiveWrapper> primitive_wrapper
     {"bfloat16", {"BFloat16", "std/core/b-float16.nra"}},
     {"float32", {"Float32", "std/core/float32.nra"}},
     {"float64", {"Float64", "std/core/float64.nra"}},
+    {"char", {"Character", "std/core/character.nra"}},
 };
 
 inline std::optional<PrimitiveWrapper> primitive_wrapper(const IrType& type) {
-    if (type.kind != TypeKind::Bool && type.kind != TypeKind::String &&
+    if (type.kind != TypeKind::Bool && type.kind != TypeKind::String && type.kind != TypeKind::Char &&
         type.kind != TypeKind::Integer && type.kind != TypeKind::Float) return std::nullopt;
     const auto found =
         std::ranges::find_if(primitive_wrappers, [&](const auto& entry) { return entry.first == type.name; });
@@ -64,6 +65,7 @@ inline std::vector<std::string_view> companion_contract_names(const IrType& prim
     if (primitive.kind == TypeKind::Integer) return {"Additive", "Multiplicative", "Ordered", "Parseable"};
     if (primitive.kind == TypeKind::Float) return {"Additive", "Multiplicative", "Parseable"};
     if (primitive.kind == TypeKind::Bool) return {"Ordered", "Parseable"};
+    if (primitive.kind == TypeKind::Char) return {"Ordered"};
     return {};
 }
 
@@ -105,7 +107,7 @@ inline bool companion_declares(const IrProgram& program, const IrType& primitive
 
 inline bool primitive_type(const IrType& type) {
     return type.kind == TypeKind::Bool || type.kind == TypeKind::Integer || type.kind == TypeKind::Float ||
-           type.kind == TypeKind::String;
+           type.kind == TypeKind::String || type.kind == TypeKind::Char;
 }
 
 inline bool primitive_conforms(const IrProgram& program, const IrType& primitive, const IrType& bound) {

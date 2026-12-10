@@ -119,6 +119,149 @@ class DebugProtocol(unittest.TestCase):
         self.assertTrue(stack)
         return stack[0]
 
+    def test_char_values_show_as_characters(self):
+        # The image holds a `char` as a uint32 word; the NAME section marks
+        # it, and an array or list of characters (docs/runtime/NVR.md,
+        # Names), so a local, a field, a global and the elements of an array,
+        # a list, a nested array and a tuple show as the character in the
+        # variables, a watch and a hover. A watch compares a char with a char
+        # only. A control, bidi or combining character shows escaped.
+        source = '''import Std.Program as program;
+let Box = class (
+    export let letter: char = '\\u{E9}';
+    export let init = func {};
+);
+let initial: char = 'Y';
+let Mark = record (symbol: char, count: int32);
+let check = func(param: char, xs: char[], items: char[list], grid: char[][]) -> int32 {
+    let mark = '\\u{202E}';
+    let line = '\\n';
+    let accent = '\\u{301}';
+    let quote = '\\'';
+    return if (param == xs[0] && items[0] == grid[0][0] && mark != line && accent != quote) 0 else 1;
+};
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let letter: char = '\\u{E9}';
+        let smile = '\\u{1F600}';
+        let pair: (char, int32) = ('q', 7);
+        let box = new Box();
+        let xs: char[] = ['a', '\\u{1F600}'];
+        let items: char[list] = new(['a', 'b']);
+        let grid: char[][] = [['a'], ['c', 'd']];
+        let marks: Mark[] = [new Mark('m', 1)];
+        let pairs: (char, int32)[] = [('p', 2)];
+        initial = 'Z';
+        let code = letter as uint32;
+        let checked = check('a', xs, items, grid);
+        return if (code == 233 && checked == 0) program.ExitCode.Ok else program.ExitCode.Failure;
+    };
+);
+'''
+        path = self.source('chars.nra', source)
+        self.launch(path)
+        lines = source.splitlines()
+        first = lines.index('        let code = letter as uint32;') + 1
+        second = lines.index('    return if (param == xs[0] && items[0] == grid[0][0] && mark != line && accent != quote) 0 else 1;') + 1
+        points = self.client.request('setBreakpoints', {'source': {'path': str(path)},
+                                     'breakpoints': [{'line': first}, {'line': second}]})
+        self.assertTrue(all(point['verified'] for point in points['breakpoints']))
+        self.client.request('configurationDone')
+        self.assertEqual(self.client.event('stopped')['reason'], 'breakpoint')
+        frame = self.frame()
+        scopes = self.client.request('scopes', {'frameId': frame['id']})['scopes']
+
+        def variables(reference):
+            return {value['name']: value for value in self.client.request(
+                'variables', {'variablesReference': reference})['variables']}
+
+        def shown(value):
+            return (value['type'], value['value'])
+
+        locals_ = variables(scopes[0]['variablesReference'])
+        self.assertEqual(shown(locals_['letter']), ('char', "'\u00e9' U+00E9"))
+        self.assertEqual(shown(locals_['smile']), ('char', "'\U0001F600' U+1F600"))
+        self.assertEqual(shown(locals_['pair.0']), ('char', "'q' U+0071"))
+        self.assertEqual(locals_['pair.1']['value'], '7')
+        elements = variables(locals_['xs']['variablesReference'])
+        self.assertEqual([shown(elements[name]) for name in ('[0]', '[1]')],
+                         [('char', "'a' U+0061"), ('char', "'\U0001F600' U+1F600")])
+        elements = variables(locals_['items']['variablesReference'])
+        self.assertEqual(shown(elements['[1]']), ('char', "'b' U+0062"))
+        rows = variables(locals_['grid']['variablesReference'])
+        self.assertEqual(shown(variables(rows['[1]']['variablesReference'])['[0]']), ('char', "'c' U+0063"))
+        record = variables(variables(locals_['marks']['variablesReference'])['[0]']['variablesReference'])
+        self.assertEqual(shown(record['symbol']), ('char', "'m' U+006D"))
+        self.assertEqual(shown(variables(locals_['pairs']['variablesReference'])['[0]']), ('tuple', "('p' U+0070, 2)"))
+        initial = next(value for value in self.client.request(
+            'variables', {'variablesReference': scopes[1]['variablesReference']})['variables']
+            if value['name'].endswith('initial'))
+        self.assertEqual(shown(initial), ('char', "'Z' U+005A"))
+
+        def evaluate(expression, context='watch', success=True):
+            return self.client.request('evaluate', {'frameId': frame['id'], 'expression': expression,
+                                                    'context': context}, success=success)
+
+        for context in ('watch', 'hover'):
+            with self.subTest(context=context):
+                watched = evaluate('letter', context)
+                self.assertEqual((watched['result'], watched['type']), ("'\u00e9' U+00E9", 'char'))
+                self.assertEqual(evaluate('box.letter', context)['result'], "'\u00e9' U+00E9")
+                self.assertEqual((evaluate('xs[1]', context)['result'], evaluate('xs[1]', context)['type']),
+                                 ("'\U0001F600' U+1F600", 'char'))
+                self.assertEqual(evaluate('grid[1][1]', context)['result'], "'d' U+0064")
+                self.assertEqual(evaluate('marks[0].symbol', context)['result'], "'m' U+006D")
+        self.assertEqual(evaluate("letter == '\\u{E9}'")['result'], 'true')
+        self.assertEqual(evaluate("smile > letter")['result'], 'true')
+        self.assertEqual(evaluate("items[0] == xs[0]")['result'], 'true')
+
+        self.client.request('continue', {'threadId': self.client.request('threads')['threads'][0]['id']})
+        self.assertEqual(self.client.event('stopped')['reason'], 'breakpoint')
+        frame = self.frame()
+        locals_ = variables(self.client.request('scopes', {'frameId': frame['id']})['scopes'][0]['variablesReference'])
+        self.assertEqual(shown(locals_['param']), ('char', "'a' U+0061"))
+        self.assertEqual(shown(variables(locals_['xs']['variablesReference'])['[0]']), ('char', "'a' U+0061"))
+        self.assertEqual(shown(locals_['mark']), ('char', "'\\u{202E}' U+202E"))
+        self.assertEqual(shown(locals_['line']), ('char', "'\\n' U+000A"))
+        self.assertEqual(shown(locals_['accent']), ('char', "'\\u{301}' U+0301"))
+        self.assertEqual(shown(locals_['quote']), ('char', "'\\'' U+0027"))
+        self.assertEqual(evaluate("param == 'a'")['result'], 'true')
+        refused = evaluate('param == 97', success=False)
+        self.assertIn("compares a char only with a char, not char with uint64", refused['message'])
+
+    def test_char_names_of_an_older_image_are_plain_words(self):
+        # Before NVR 1.15 a name ending in `.$char` marks nothing: the word
+        # of an image that declares 1.14 shows as the uint32 it holds.
+        source = '''import Std.Program as program;
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let letter: char = '\\u{E9}';
+        let code = letter as uint32;
+        return if (code == 233) program.ExitCode.Ok else program.ExitCode.Failure;
+    };
+);
+'''
+        path = self.source('older.nra', source)
+        image = self.root / 'older.nvr'
+        subprocess.run([str(NEURA), 'build', '--no-optimize', str(path), '-o', str(image)], check=True,
+                       capture_output=True)
+        data = image.read_bytes()
+        self.assertEqual(int.from_bytes(data[6:8], 'little'), 15)
+        image.write_bytes(data[:6] + (14).to_bytes(2, 'little') + data[8:])
+        self.launch(image)
+        line = source.splitlines().index('        let code = letter as uint32;') + 1
+        points = self.client.request('setBreakpoints', {'source': {'path': str(path)},
+                                     'breakpoints': [{'line': line}]})
+        self.assertTrue(points['breakpoints'][0]['verified'])
+        self.client.request('configurationDone')
+        self.assertEqual(self.client.event('stopped')['reason'], 'breakpoint')
+        frame = self.frame()
+        scopes = self.client.request('scopes', {'frameId': frame['id']})['scopes']
+        letter = next(value for value in self.client.request(
+            'variables', {'variablesReference': scopes[0]['variablesReference']})['variables']
+            if value['name'] == 'letter')
+        self.assertEqual((letter['type'], letter['value']), ('uint32', '233'))
+
     def test_breakpoint_step_locals_condition_and_source(self):
         source = '''import Std.Program as program;
 import Std.Io.Console as console;
@@ -150,12 +293,13 @@ let App = module:program.Entry (
         self.assertEqual(self.client.request('evaluate', {'frameId': frame['id'], 'expression': 'true || missing == 0'})['result'], 'true')
         self.assertEqual(self.client.request('evaluate', {'frameId': frame['id'], 'expression': 'false && missing.field[999] == 0 || true'})['result'], 'true')
         self.assertEqual(self.client.request('evaluate', {'frameId': frame['id'], 'expression': 'true || (false && missing.field[999] == 0)'})['result'], 'true')
-        # A character literal is retired (E0290): the evaluator names the
-        # byte literal and evaluates nothing.
-        retired = self.client.request('evaluate', {'frameId': frame['id'], 'expression': "'A'"}, success=False)
-        self.assertIn("write the byte literal b'A'", json.dumps(retired))
-        retired = self.client.request('evaluate', {'frameId': frame['id'], 'expression': "counter < '\\u{2}'"}, success=False)
-        self.assertIn("write the byte literal b'\\\\x02'", json.dumps(retired))
+        # A character literal is a `char` (docs/lang/Types.md, Characters),
+        # shown as its character and code point; it compares by code point.
+        character = self.client.request('evaluate', {'frameId': frame['id'], 'expression': "'A'"})
+        self.assertEqual((character['result'], character['type']), ("'A' U+0041", 'char'))
+        character = self.client.request('evaluate', {'frameId': frame['id'], 'expression': "'\\u{1F600}'"})
+        self.assertEqual(character['result'], "'\U0001F600' U+1F600")
+        self.assertEqual(self.client.request('evaluate', {'frameId': frame['id'], 'expression': "counter < '\\u{2}'"})['result'], 'true')
         self.client.request('evaluate', {'frameId': frame['id'], 'expression': "'ab'"}, success=False)
         # So is a byte literal (docs/lang/CoreLanguage.md, Byte literals).
         byte = self.client.request('evaluate', {'frameId': frame['id'], 'expression': "b'A'"})
@@ -459,6 +603,9 @@ let App = module:program.Entry (
         let brain: any = bfloat16.from_bits(32657);
         let negative_zero: any = float32.from_bits(2147483648);
         let nan: any = float64.from_bits(9221120237041090731);
+        let letter: any = '\u{E9}';
+        let smile: any = '\u{1F600}';
+        let newline: any = '\n';
         let empty: any? = nil;
         let object: any = new Session();
         let materials: (uint32, uint64, string, class?) = (Group.tag, Group.bits, Group.text, Group.reference);
@@ -503,6 +650,9 @@ let App = module:program.Entry (
             'brain': 'any<bfloat16> 0x7f91',
             'negative_zero': 'any<float32> 0x80000000',
             'nan': 'any<float64> 0x7ff80000000000ab',
+            'letter': "any<char> '\u00e9' U+00E9",
+            'smile': "any<char> '\U0001F600' U+1F600",
+            'newline': 'any<char> U+000A',
             'empty': 'any<nil> nil',
         }
         for name, value in expected.items():

@@ -1,0 +1,21 @@
+// A '_' arm that does more than give a plain value is unreachable after an
+// arm that covers every value (E0491), and no fix removes it: a reader
+// decides what its body was for.
+import Std.Io.Console as console;
+let Shape = class (
+    export let sides: int = 0;
+);
+const classify = func(shape: Shape?) -> int {
+    match (shape) {
+        nil => {
+            return 0;
+        },
+        s: Shape => {
+            return s.sides;
+        },
+        _ => {
+            console.print_line("unexpected");
+            return -1;
+        },
+    }
+};

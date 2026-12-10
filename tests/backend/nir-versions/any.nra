@@ -1,5 +1,5 @@
 // NeuraIR 1.12 fixture (docs/design/Matching030.md): `any` in a field, a
-// parameter and a local, packing, `is`, and `match.is` over an `any`. The
+// parameter and a local, packing, `is`, and `match` over an `any`. The
 // tests check the round trip and the verifier's rules for the operations.
 import Std.Program as program;
 import * from Std.Core.Optional;
@@ -11,7 +11,7 @@ let Values = module:program.Entry (
     let Holder = class (
         export let value: any? = nil;
     );
-    let describe = func(value: any) -> int32 => match.is (value) {
+    let describe = func(value: any) -> int32 => match (value) {
         count: int64 if count > 0 => 1,
         int64 => 2,
         text: string => 3,

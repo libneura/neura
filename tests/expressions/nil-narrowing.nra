@@ -186,7 +186,7 @@ const captured = func(entry: Entry?) -> bool {
 };
 
 const selected = func(entry: Entry?, skip_nil: bool) -> bool {
-    match.is (entry) {
+    match (entry) {
         nil if skip_nil => {
             return false;
         },
@@ -199,12 +199,12 @@ const selected = func(entry: Entry?, skip_nil: bool) -> bool {
     }
 };
 
-const exhaustive = func(entry: Entry?) -> bool => match.is (entry) {
+const exhaustive = func(entry: Entry?) -> bool => match (entry) {
     nil => false,
     _ => (entry as Entry).ready,  // maybe-nil entry
 };
 
-const rejects_nil_pattern = func(entry: Entry) -> bool => match.is (entry) {
+const rejects_nil_pattern = func(entry: Entry) -> bool => match (entry) {
     Entry => entry.ready,  // non-nil entry
     _ => false,
 };

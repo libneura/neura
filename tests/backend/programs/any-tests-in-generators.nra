@@ -15,11 +15,11 @@ let Shape = class (
 );
 
 let Main = module : program.Entry (
-    // Every scalar type and string, by `match.is` with a binding in each arm.
+    // Every scalar type and string, by `match` with a binding in each arm.
     let described = iterator(items: List<any?>) -> string {
         for (let item: any? in items) {
             yield "next";
-            match.is (item) {
+            match (item) {
                 value: bool => {
                     yield "bool " + value.to_string();
                     yield "again " + value.to_string();
@@ -104,7 +104,7 @@ let Main = module : program.Entry (
 
     let effects = iterator(items: List<any>) -> string {
         for (let item: any in items) {
-            match.is (noted(item)) {
+            match (noted(item)) {
                 number: int => { yield "effect int " + number.to_string(); },
                 text: string => { yield "effect string " + text; },
                 _ => { yield "effect other"; },
@@ -116,7 +116,7 @@ let Main = module : program.Entry (
     };
 
     let effects_in_function = func(item: any) {
-        match.is (noted(item)) {
+        match (noted(item)) {
             number: int => { console.print_line("function int " + number.to_string()); },
             _ => { console.print_line("function other"); },
         }

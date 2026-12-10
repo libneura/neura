@@ -12,7 +12,7 @@ let Other = class (
     export let value: int = 0;
 );
 const classify = func(value: Shape) {
-    let result = match.is (value) {
+    let result = match (value) {
         Circle => 1,
         _ => "other",
     };

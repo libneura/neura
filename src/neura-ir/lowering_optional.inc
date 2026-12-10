@@ -967,8 +967,8 @@ IrNode Lowering::optional_cast(const Expr& expr, IrNode source, const IrType& ta
             });
         if (from->kind == TypeKind::Any && target.kind != TypeKind::Any)
             throw Diagnostic(expr.span, "operation is not defined for any").with_code("E0493")
-                .label("'as' is not defined for any?")
-                .help("match the value instead: a 'match.is' arm 'name: " + describe(target) + "'");
+                .label(std::string("'") + (test ? "is" : "as") + "' is not defined for any?")
+                .help("match the value instead: a 'match' arm 'name: " + describe(target) + "'");
         if (optional_payload(*from)) {
             auto error = refuse("a cast removes one optional layer");
             if (!test) error.help("remove them one at a time: '(" + shown(operand) + " as " + describe(*from) + ") as " +
@@ -1029,7 +1029,7 @@ IrNode Lowering::optional_cast(const Expr& expr, IrNode source, const IrType& ta
         if (source_type.kind == TypeKind::Any)
             throw Diagnostic(expr.span, "operation is not defined for any").with_code("E0493")
                 .label("'as' is not defined for any")
-                .help("match the value instead: a 'match.is' arm 'name: " + describe(*to) + "'");
+                .help("match the value instead: a 'match' arm 'name: " + describe(*to) + "'");
         auto converted = source_type == *to ? std::move(source) : plain_cast(expr, std::move(source), *to, context);
         return lift(std::move(converted), target, expr.span);
     }

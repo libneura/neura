@@ -200,6 +200,9 @@ lift-floats
 lift-overflow
 lift-portable
 lift-proof
+matching-coverage
+matching-forged
+matching-hostile
 matching-nir
 matching-programs
 native-build

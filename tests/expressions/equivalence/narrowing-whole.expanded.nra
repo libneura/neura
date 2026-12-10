@@ -1,4 +1,4 @@
-// The program of narrowing-whole.if.nra written with match.is.
+// The program of narrowing-whole.if.nra written with match.
 import Std.Io.Console as console;
 import Std.Program as program;
 
@@ -10,7 +10,7 @@ let Circle = class : Shape (
 );
 
 const describe = func(shape: Shape, limit: int) -> string {
-    match.is (shape) {
+    match (shape) {
         circle: Circle => {
             return "circle " + circle.radius.to_string();
         },

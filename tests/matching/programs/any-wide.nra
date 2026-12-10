@@ -3,7 +3,7 @@ import Std.Program as program;
 
 let App = module:program.Entry (
     .NoInline
-    let unpack = func(value: any) -> int => match.is (value) {
+    let unpack = func(value: any) -> int => match (value) {
         number: int32 => number,
         _ => -100000,
     };

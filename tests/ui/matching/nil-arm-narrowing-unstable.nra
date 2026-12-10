@@ -1,0 +1,13 @@
+// An arm after an unguarded 'nil' arm narrows only a subject that is a
+// stable name: a 'let' field read through another object is not one, so its
+// later read is still optional (E0592).
+let Entry = class (
+    export last ready = true;
+);
+let Holder = class (
+    export let entry: Entry? = nil;
+);
+const field = func(holder: Holder) -> bool => match (holder.entry) {
+    nil => false,
+    _ => holder.entry.ready,
+};

@@ -414,8 +414,10 @@ private:
         for (const auto& operand : expr.operands) read(operand, in);
         if (expr.match) {
             read(expr.match->expressions.front(), in);
+            bool absent_matched = false;
             for (const auto& arm : expr.match->arms) {
-                auto facts = arm_facts(expr.match->expressions.front(), arm, in);
+                auto facts = arm_facts(expr.match->expressions.front(), arm, in, absent_matched);
+                absent_matched = absent_matched || absent_arm(arm);
                 begin_arm(arm);
                 if (arm.guard) facts = test(*arm.guard, facts).when_true;
                 if (arm.value) read(*arm.value, facts);
@@ -431,19 +433,35 @@ private:
         for (const auto& binding : arm.bindings) hide(binding.text);
     }
 
+    // Whether an arm matches every absent value of the subject: `nil` or
+    // `None` as the whole pattern, without a guard. The arms after it run
+    // only for a present subject.
+    static bool absent_arm(const MatchArm& arm) {
+        if (!arm.pattern || arm.guard) return false;
+        using Kind = PatternSyntax::Kind;
+        const auto& pattern = *arm.pattern;
+        return pattern.kind == Kind::Nil ||
+               (pattern.kind == Kind::Variant && !pattern.payload &&
+                (pattern.name == "None" || pattern.name.ends_with(".None")));
+    }
+
     // The facts in an arm whose pattern proves an optional subject present
-    // (Types.md, Narrowing): a type pattern of `match.is` whose type is not
-    // optional, and `Optional.Some(...)` of `match`. Its guard and result
-    // read the subject's place as present.
-    Present arm_facts(const Expr& subject, const MatchArm& arm, const Present& in) {
+    // (Types.md, Narrowing): a type pattern whose type is not optional, a
+    // literal, tuple or record pattern, and a name other than `None` (a
+    // type, a variant of the payload's enum, or `Optional.Some(...)`), and
+    // any arm after an unguarded `nil` arm. Its guard and result read the
+    // subject's place as present.
+    Present arm_facts(const Expr& subject, const MatchArm& arm, const Present& in, bool absent_matched) {
         if (!arm.pattern) return in;
         using Kind = PatternSyntax::Kind;
         const auto& pattern = *arm.pattern;
-        bool proves = false;
+        bool proves = absent_matched;
         if ((pattern.kind == Kind::Type || pattern.kind == Kind::Binding) && pattern.type)
-            proves = !optional_type(*pattern.type);
+            proves = proves || !optional_type(*pattern.type);
+        else if (pattern.kind == Kind::Literal || pattern.kind == Kind::Tuple)
+            proves = true;
         else if (pattern.kind == Kind::Variant)
-            proves = pattern.name == "Some" || pattern.name.ends_with("Optional.Some");
+            proves = proves || (pattern.name != "None" && !pattern.name.ends_with(".None"));
         if (!proves) return in;
         return with(in, place(subject, true));
     }
@@ -554,8 +572,10 @@ private:
     void match(const Statement& stmt, Flow& flow) {
         read(stmt.expressions.front(), flow.present);
         const auto before = flow;
+        bool absent_matched = false;
         for (const auto& arm : stmt.arms) {
-            auto selected = fork(before, arm_facts(stmt.expressions.front(), arm, before.present));
+            auto selected = fork(before, arm_facts(stmt.expressions.front(), arm, before.present, absent_matched));
+            absent_matched = absent_matched || absent_arm(arm);
             begin_arm(arm);
             if (arm.guard) selected.present = test(*arm.guard, selected.present).when_true;
             for (const auto& child : arm.body) check_statement(child, selected);

@@ -1,4 +1,4 @@
-// The program of narrowing-no-else.if.nra written with match.is.
+// The program of narrowing-no-else.if.nra written with match.
 import Std.Io.Console as console;
 import Std.Program as program;
 
@@ -11,7 +11,7 @@ let Circle = class : Shape (
 
 const describe = func(shape: Shape, limit: int) -> string {
     let text = "none";
-    match.is (shape) {
+    match (shape) {
         circle: Circle => {
             text = "circle " + circle.radius.to_string();
         },

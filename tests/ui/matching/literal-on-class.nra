@@ -1,0 +1,11 @@
+// A literal pattern compares with the built-in equality of an integer, a
+// string or a Boolean, never with a class's 'equals': a literal on a class
+// value is E0490, however that class's 'equals' would answer.
+let Wrapper = class (
+    export let text: string = "";
+    export override let equals = func(other: class) -> bool => true;
+);
+const classify = func(value: Wrapper) -> int => match (value) {
+    "a" => 1,
+    _ => 0,
+};

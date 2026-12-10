@@ -1,0 +1,9 @@
+error[E0499]: 'Circle' names a type, not a new binding
+  --> $DIR/pattern-names-type.nra:10:6
+   |
+10 |     (Circle, n) => n,
+   |      ^^^^^^ a name in a pattern binds the value; this one names the type Circle
+   |
+   = help: write '_: Circle' to test the type or 'n: Circle' to bind it
+
+For more information about this error, try `neura explain E0499`.

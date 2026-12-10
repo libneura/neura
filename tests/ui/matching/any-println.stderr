@@ -5,6 +5,6 @@ error[E0493]: operation is not defined for any
   |                           ^ formatting is not defined for any
   |
   = note: an untyped variadic parameter formats its arguments; an any is not formatted
-  = help: match the value first, with 'match.is'
+  = help: match the value first, with 'match'
 
 For more information about this error, try `neura explain E0493`.

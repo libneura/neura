@@ -5,6 +5,6 @@ error[E0493]: operation is not defined for any
   |                                           ^ formatting is not defined for any
   |
   = note: an any is not formatted; match it first
-  = help: match the value first, with 'match.is'
+  = help: match the value first, with 'match'
 
 For more information about this error, try `neura explain E0493`.

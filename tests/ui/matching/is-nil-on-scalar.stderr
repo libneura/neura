@@ -1,7 +1,7 @@
-error[E0490]: a value of type int32 is never nil
+error[E0425]: nil requires an optional type
   --> $DIR/is-nil-on-scalar.nra:15:5
    |
 15 |     nil => 0,
-   |     ^^^ the subject has type int32
+   |     ^^^ the matched value has type int32, which is never absent
 
-For more information about this error, try `neura explain E0490`.
+For more information about this error, try `neura explain E0425`.

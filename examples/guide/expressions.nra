@@ -1,7 +1,7 @@
 // The 0.3.0 expression forms (docs/design/Expressions030.md): `not` and
 // `is not`, `typeof`, character literals and escapes, inclusive ranges,
 // string chains and `..=`, `!==`, `return if` and `return ... unless`.
-// Narrowing in `if` is shown in docs/lang/Types.md: it lowers as `match.is`
+// Narrowing in `if` is shown in docs/lang/Types.md: it lowers as `match`
 // does, which the optimizer simplifies, and the examples hold only code the
 // structural passes leave alone (ir-optimization-structure).
 import Std.Reflect.Core.TypeInfo as reflect;

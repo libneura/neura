@@ -1,5 +1,5 @@
 // A narrowing `if` (docs/design/Expressions030.md, Narrowing): a binding that hides its subject.
-// Built against narrowing-shadow.expanded.nra, the same program written with match.is.
+// Built against narrowing-shadow.expanded.nra, the same program written with match.
 import Std.Io.Console as console;
 import Std.Program as program;
 

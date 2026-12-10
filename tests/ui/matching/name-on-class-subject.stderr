@@ -1,0 +1,9 @@
+error[E0412]: 'Square' names no variant or type
+ --> $DIR/name-on-class-subject.nra:7:5
+  |
+7 |     Square => 1,
+  |     ^^^^^^ the matched value has type Shape
+  |
+  = help: a name alone is a variant of the matched enum or a type; bind the value inside a tuple, a payload or as 'name: Type'
+
+For more information about this error, try `neura explain E0412`.

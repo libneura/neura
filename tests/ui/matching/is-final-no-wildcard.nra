@@ -1,7 +1,8 @@
-// Edge case 2: a subject of a class declared 'const' still needs '_'.
+// Edge case 2: on a subject of a class, a type pattern of that class covers
+// every value, so the match needs no '_'.
 import * from Std.Core.Optional;
 let Shape = class ( export let sides: int = 0; );
 const Leaf = class ( export let value: int = 0; );
-const classify = func(value: Leaf) -> int => match.is (value) {
+const classify = func(value: Leaf) -> int => match (value) {
     leaf: Leaf => leaf.value,
 };

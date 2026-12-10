@@ -65,7 +65,7 @@ A range with `char` bounds, `'a' .. 'z'` or `'a' ..= 'z'`, is a range of charact
 
 Code written for the retired class `Character` ([E0587](../diagnostics/E0587.md)) changes meaning in three places without a diagnostic: `==` on two characters compared the objects and compares the code points, so `character.of(65) == character.of(65)` was `false` and is `true`; a character in an `any` matches a `char` arm and no longer a class arm; and `typeof` gives `char`. A 0.3.0 character literal was an integer, and is a `char` now: where its use fixes a type, as in `let n: int32 = 'A'` or `'A' + 1`, that is an error, and where nothing does, as in `let x = 'A'`, the binding is a `char` without one. No automatic step rewrites these literals; convert a code point with `'A' as uint32`.
 
-`Std.Core.Character` is the companion of `char` (below): `c.is_letter()`, `c.to_upper()` and `c.get_type()` call its functions on the character, and `Character.of(u)`, `try_of(u)` and `from_text(text)` give a `char`, an `Optional<char>` and an `Optional<char>`. A `char` takes part in generics, collections and map keys like any value type, and in a `match.is` arm `c: char`. It is `Ordered<char>`, which the companion declares, and not `Comparable<char>`: a generic function that compares characters bounds its parameter with `Ordered`. A `&char` parameter, binding or field is accepted as a `&uint32` one is, and refers to the storage of a `char`. The image holds a `char` as its code point, one `uint32` word; an `any` holding one carries the tag of `char`, so `a is char` and `a is uint32` stay distinct.
+`Std.Core.Character` is the companion of `char` (below): `c.is_letter()`, `c.to_upper()` and `c.get_type()` call its functions on the character, and `Character.of(u)`, `try_of(u)` and `from_text(text)` give a `char`, an `Optional<char>` and an `Optional<char>`. A `char` takes part in generics, collections and map keys like any value type, and in a `match` arm `c: char`. It is `Ordered<char>`, which the companion declares, and not `Comparable<char>`: a generic function that compares characters bounds its parameter with `Ordered`. A `&char` parameter, binding or field is accepted as a `&uint32` one is, and refers to the storage of a `char`. The image holds a `char` as its code point, one `uint32` word; an `any` holding one carries the tag of `char`, so `a is char` and `a is uint32` stay distinct.
 
 ### Primitive companions
 
@@ -544,7 +544,7 @@ const describe = func(box: Box??) -> int => match (box) {
 
 #### Narrowing
 
-A read of an optional place that a test proves present has the payload type, for as long as the place cannot change. The tests are `x != nil`, `x !== nil`, `x == nil` and `x === nil` negated, `x` as a condition when it is an optional class or interface reference, and `x is T`. A test narrows through `!`, `&&` and `||`: in the first arm of an `if` statement or expression where the condition is true, in the `else` arm where it is false, in the right operand of `&&` or `||`, in a loop whose test is true, and in a `match` arm whose guard is true. It also narrows in the code after an `if` whose other arm cannot complete, as `if (x == nil) { return 0; }` does. A narrowing holds across calls and `yield`, since only the function's own code can assign its bindings.
+A read of an optional place that a test proves present has the payload type, for as long as the place cannot change. The tests are `x != nil`, `x !== nil`, `x == nil` and `x === nil` negated, `x` as a condition when it is an optional class or interface reference, and `x is T`. A test narrows through `!`, `&&` and `||`: in the first arm of an `if` statement or expression where the condition is true, in the `else` arm where it is false, in the right operand of `&&` or `||`, in a loop whose test is true, and in a `match` arm whose guard is true. A `match` arm whose pattern proves the subject present (a literal, tuple, record, variant other than `None`, or a type pattern of a type that is not optional) narrows the subject in its guard and result, and so does every arm after an unguarded `nil` (or `Optional.None`) arm, which can run only when the subject is present; a guarded `nil` arm narrows nothing after it. It also narrows in the code after an `if` whose other arm cannot complete, as `if (x == nil) { return 0; }` does. A narrowing holds across calls and `yield`, since only the function's own code can assign its bindings.
 
 An assignment to the binding ends its narrowing, and a loop that assigns it anywhere does not keep a narrowing from before the loop. A test outside a lambda or generator does not narrow a binding it captures, and neither does a test in a `defer` call; a binding the function passes anywhere as a `&` argument is never narrowed. Inside a lambda or generator, a captured binding is the body's own copy, which nothing can assign ([E0402](../diagnostics/E0402.md)): a test of it there narrows it there, across calls, as a test of a `last` field does, and a `last` or `const` field read through it is narrowed as through a local. That test narrows only the copy, never the enclosing function's binding.
 
@@ -629,7 +629,7 @@ In these rows `C`, `B` and `D` are classes or interfaces, the root `class` inclu
 
 Any other cast through an optional layer is [E0403](../diagnostics/E0403.md): `C??` to `C` (write `(e as C?) as C`), `V?` to a numeric `U` (write `(e as V) as U`), a conversion method through an optional, `C` to `C??`, and an optional to `any`, which needs `??`, a test, or an expected `any?`. `nil as C` is [E0425](../diagnostics/E0425.md).
 
-`e is T` is true exactly when `e as T` would not trap: `x is D` with `x: B?` is present and a `D`, `x is D?` is absent or a `D`, `o is C?` with `o: C??` is the outer layer present, and `v is V` with `v: V?` is present. `v is T` with `v: any?` and a type `T` an `any` can hold is false when `v` is absent and the test of an `any` on its value otherwise, though `v as T` is [E0493](../diagnostics/E0493.md). A row that converts or lifts is not a test, and an optional `T` on an `e` that is never absent is [E0415](../diagnostics/E0415.md), with the fix that removes the `?`. `if (x is v: D?)` binds `v` as a `D?`. In `match.is` on an optional reference, `nil` matches its absence and a type pattern a present reference of that type.
+`e is T` is true exactly when `e as T` would not trap: `x is D` with `x: B?` is present and a `D`, `x is D?` is absent or a `D`, `o is C?` with `o: C??` is the outer layer present, and `v is V` with `v: V?` is present. `v is T` with `v: any?` and a type `T` an `any` can hold is false when `v` is absent and the test of an `any` on its value otherwise, though `v as T` is [E0493](../diagnostics/E0493.md). A row that converts or lifts is not a test, and an optional `T` on an `e` that is never absent is [E0415](../diagnostics/E0415.md), with the fix that removes the `?`. `if (x is v: D?)` binds `v` as a `D?`. In a `match` on an optional reference, `nil` matches its absence and a type pattern a present reference of that type.
 
 <!-- example: check -->
 ```neura
@@ -638,7 +638,7 @@ let Circle = class : Shape ( export let radius: int = 1; );
 
 const radius = func(shape: Shape?) -> int => (shape as Circle).radius;
 const circle = func(shape: Shape?) -> Circle? => shape as Circle?;
-const describe = func(shape: Shape?) -> string => match.is (shape) {
+const describe = func(shape: Shape?) -> string => match (shape) {
     Circle => "a circle",
     nil => "nothing",
     _ => "another shape",
@@ -701,29 +701,85 @@ let item: Length = new Labelled();
 let number = item as int64;
 ```
 
-### match.is
+### Match
 
-`match.is (subject) { arms }` selects an arm by the type of the subject's value ([design](../design/Matching030.md), implemented, proposed). An arm's pattern is a type, `name: Type`, `nil`, or `_`, with an optional guard; `name: Type` binds a constant of that type, made by the checked refinement of the subject, never by a source `as`. The subject is evaluated once, and the arms are tried in written order. The subject is a class or interface reference, an optional one (`C?`), `class`, [`any`](#the-type-any) or `any?`, a scalar or a string; a bare type parameter is [E0411](../diagnostics/E0411.md), and `as any` states the intent. A class or interface pattern matches a live reference of that type or a type derived from it, and is a passive test that runs no initializer. A scalar or string pattern matches a value of exactly that resolved type: `int32` never matches an `int64`, and no conversion takes part. `nil` matches an absent optional reference, and a type pattern never does; a pattern `name: D?` on a `C?` subject matches an absent subject or a `D`, as `x is D?` does ([Casts and optionals](#casts-and-optionals)). On an `any?` subject, `nil` matches its absence and the other patterns are those of an `any`, tried on a present value; an optional type pattern there is E0490, since `nil` is its own arm. A pattern the subject's type can never have is [E0490](../diagnostics/E0490.md), and an arm an earlier unguarded arm covers is [E0491](../diagnostics/E0491.md). A class, interface, `class` or `any` subject ends with an unguarded `_`; a scalar or string subject needs an unguarded arm of its type, or `_` ([E0410](../diagnostics/E0410.md)). A malformed `match.is` is [E0230](../diagnostics/E0230.md).
+`match (value) { arms }` evaluates the subject once, tries the arms in written order, and evaluates only the arm it selects. A match expression uses expression arms with a common type; when no surrounding type is available, the first arm establishes the result type. A match statement uses a statement block in each arm. An arm is `pattern => result` or `pattern if guard => result`.
+
+A pattern is one of:
+
+| Pattern | Matches | Binds |
+| --- | --- | --- |
+| `_` | every value | nothing |
+| a name in a payload, element or component position | every value | the name, a constant |
+| `nil` | the absent value of an optional's outermost layer | nothing |
+| a literal: an integer (with `-`), a string, `true` or `false` | a value of the literal's type equal to it | nothing |
+| `Enum.Variant`, `Enum.Variant(p, ...)`, `Enum.Variant { field: p, label }` | that variant, whose payloads match their sub-patterns | what the sub-patterns bind |
+| `(p, q)`, `(p,)` | a tuple whose elements match the sub-patterns | what the sub-patterns bind |
+| `Record { component: p, label }`, `Record(p, q)` | a record whose components match the sub-patterns; the braced form names the components it tests, the positional form lists all of them in the order of the header | what the sub-patterns bind |
+| `name: Type` | a value of type `Type`, the subject's own type or a type derived from it | `name`, a constant of type `Type` |
+| `Type`, `_: Type` | a value of type `Type` | nothing |
+
+A whole pattern that is a name names a variant of the matched enum, or else a type; a name that is neither is [E0412](../diagnostics/E0412.md), and a name of one of the enum's variants is the variant even where a type has that name, written with its enum. In a payload, element or component position a single unqualified name binds, and a name that names a visible type is [E0499](../diagnostics/E0499.md): write `_: T` to test the type or `n: T` to bind it. A name is bound at most once in a pattern ([E0301](../diagnostics/E0301.md)). Pattern bindings are constant and visible only in their arm. A variant's payload pattern specifies each field, using `_` to ignore one, and named payloads allow `field: pattern` and the shorthand `field`.
+
+A literal pattern compares with the built-in equality of its type: an integer by its value, a string by its bytes, a Boolean. No `equals`, `==` of a class, or other user code takes part, and a literal on a value of another type is [E0490](../diagnostics/E0490.md). The literal takes the type of the value it matches, as an initializer takes its declared type, so a literal out of that type's range is [E0424](../diagnostics/E0424.md). A floating-point literal is not a pattern, since IEEE equality makes `0.0` match `-0.0` and no literal is NaN; range patterns (`1..5`), or-patterns (`p | q`), rest patterns and a binding of a whole pattern (`name @ p`) are not patterns of 0.3.1. A floating-point literal, a range and a rest element are [E0231](../diagnostics/E0231.md); bind the value and test it in a guard.
+
+On an optional, `nil` matches the absent value of the outermost layer, and every other pattern of the payload's type matches a present value whose payload it matches: a literal, a variant of the payload's enum, a tuple, a record, or a type pattern. `Optional.Some(p)` and `Optional.None` stay patterns. Details are in [Optional types](#optional-types).
+
+A type pattern tests the type of the value as `x is T` does, without converting it, and runs no initializer or getter: a class or interface pattern matches a live reference of that type or a type derived from it, a scalar or string pattern matches a value of exactly that type (`int32` never matches an `int64`), and on [`any`](#the-type-any) a pattern matches what the `any` holds. A `name: D?` pattern on a `C?` matches an absent value or a `D`, as `x is D?` does, and binds a `D?`. On an `any?`, `nil` matches absence and an optional type pattern is E0490. On a value of a type parameter's type `T`, `x: T` matches every value; any other type pattern needs a class bound or `as any` ([E0411](../diagnostics/E0411.md)). A pattern that the value's type can never match is [E0490](../diagnostics/E0490.md).
+
+**Order.** The subject is evaluated once, into a constant. The arms are tried in written order. Within an arm, its tests run and its names are bound in written order, payloads, elements and components each projected or read for that arm; a record component is read as `value.component` is read anywhere. The guard is a `bool` expression that runs after the whole pattern has matched and bound, and sees those bindings; when it is false the next arm is tried, with the guard's effects kept. In an arm after an unguarded `nil` arm, and in an arm whose pattern proves the subject present, a subject that is a stable name (a narrowable binding or field, as [Narrowing](#narrowing) lists them) reads as its payload type; any other subject keeps its optional type there ([E0592](../diagnostics/E0592.md)). A `name: T` arm binds `name` as before.
+
+**Coverage.** The unguarded arms must cover every value the subject's type allows, and an arm that the unguarded arms before it already cover is [E0491](../diagnostics/E0491.md), labelled with the arm that covers it; when the arm is a `_` whose result is a literal, `nil` or a name, or whose block is empty or holds one `return`, `break` or `continue` of such a value, its fix removes it. A guarded arm covers nothing. Enums, `bool` and optionals have a known set of values: every variant, `true` and `false`, `nil` and every present value. A tuple or record is covered when every combination of its parts is. Integers and strings are never listed in full, except an 8-bit integer type whose 256 values each have an arm, so a match on them ends with `_` or a binding. A type pattern covers every value when its type is the value's static type or a base of it, on a class, an interface, `class`, `any` or a type parameter alike; one of a type derived from the value's type covers only that part, which never makes a match exhaustive, since a class that is open today may gain subclasses. So a `C?` needs `nil` (or `_`) besides a `c: C` arm, and a `_` after `c: C` on a `C` is unreachable. A match that does not cover every value is [E0410](../diagnostics/E0410.md), which shows one value that no arm covers as a pattern, or, when only a type pattern could cover it, names the type.
+
+A match whose last arm tests its value is exhaustive by its patterns. If an artifact nevertheless brings it a value that no arm matches, which a program checked by the compiler cannot do, it traps with the message `no match arm matches the value` instead of running an arm.
 
 <!-- example: check -->
 ```neura
 let Shape = class ( export let sides: int = 0; );
 let Circle = class : Shape ( export let radius: int = 1; );
+const Light = enum (Red, Yellow, Green);
+const Tree = enum (Leaf(int), Node(Tree, Tree));
+const Point = record (x: int, y: int);
 
-const describe = func(value: class?) -> string => match.is (value) {
-    Circle => "a circle",
-    shape: Shape if shape.sides > 4 => "a large shape",
-    Shape => "a shape",
-    nil => "nothing",
-    _ => "something else",
+const leftmost = func(tree: Tree) -> int => match (tree) {
+    Tree.Leaf(value) => value,
+    Tree.Node(Tree.Leaf(value), _) if value >= 0 => value,
+    Tree.Node(left, _) => leftmost(left),
+};
+
+const pair = func(a: Light, b: Light) -> int => match (a, b) {
+    (Light.Red, _) => 1,
+    (_, Light.Red) => 2,
+    _ => 3,
+};
+
+const describe = func(value: int, text: string, on: bool) -> int => match (value, text, on) {
+    (0, "", _) => 0,
+    (-1, _, true) => 1,
+    (_, "stop", false) => 2,
+    _ => 3,
+};
+
+const size = func(shape: Shape?) -> int => match (shape) {
+    nil => 0,
+    circle: Circle if circle.radius > 4 => 2,
+    Circle => 1,
+    other: Shape => other.sides,
+};
+
+const origin = func(point: Point) -> bool => match (point) {
+    Point { x: 0, y: 0 } => true,
+    Point(_, _) => false,
 };
 ```
 
+A match whose arms all name variants with one level of bindings and no guard keeps the lowering and the errors of 0.2. `match.is (subject)`, the type match of 0.3.0, is retired ([E0299](../diagnostics/E0299.md)); its fix writes `match (subject)`, and each of its arms (`_`, `nil`, `name: Type`, `Type`, guards) keeps its meaning there.
+
 ### Narrowing
 
-`if (x is y: T)` tests `x` as `x is T` does and, where the test succeeded, binds `y`, a constant of type `T` made by the checked refinement of `x`, as the arm `y: T` of a `match.is` binds it ([design](../design/Expressions030.md#narrowing), implemented, proposed). A narrowing is allowed as the whole condition of an `if` (an `else if` included) or as a top-level operand of the `&&` chain that is the whole condition; anywhere else, including inside parentheses, under `!`, as an operand of `||`, and in loop conditions, it is [E0265](../diagnostics/E0265.md), and `x is y` followed by `:` keeps its meaning elsewhere, as in the specification of an interpolated string's hole, `$"{x is T:>8}"`. The subject is evaluated once when its conjunct is reached, conjuncts run left to right and stop at the first false one, and the subject types and rejections are those of `match.is`. `y` is visible in the later conjuncts and in the true branch, not in `else` or after the `if`; it may hide an outer name, the subject included. Assigning `x` in the branch does not change `y`.
+`if (x is y: T)` tests `x` as `x is T` does and, where the test succeeded, binds `y`, a constant of type `T` made by the checked refinement of `x`, as the arm `y: T` of a `match` binds it ([design](../design/Expressions030.md#narrowing), implemented, proposed). A narrowing is allowed as the whole condition of an `if` (an `else if` included) or as a top-level operand of the `&&` chain that is the whole condition; anywhere else, including inside parentheses, under `!`, as an operand of `||`, and in loop conditions, it is [E0265](../diagnostics/E0265.md), and `x is y` followed by `:` keeps its meaning elsewhere, as in the specification of an interpolated string's hole, `$"{x is T:>8}"`. The subject is evaluated once when its conjunct is reached, conjuncts run left to right and stop at the first false one, and the subject types and rejections are those of a type pattern in `match`. `y` is visible in the later conjuncts and in the true branch, not in `else` or after the `if`; it may hide an outer name, the subject included. Assigning `x` in the branch does not change `y`.
 
-`if (x !is y: T) A else B` binds `y` in `B`, and, when `A` cannot complete normally (it ends every path with `return`, `break`, `continue` or a trap), also for the rest of the enclosing block, which makes a guard clause. `!is` with a binding is allowed only as the whole condition ([E0266](../diagnostics/E0266.md)). A narrowing `if` builds the same program as the `match.is` it stands for: `if (x is y: T && rest) A else B` as `match.is (x) { y: T if rest => A, _ => B }`.
+`if (x !is y: T) A else B` binds `y` in `B`, and, when `A` cannot complete normally (it ends every path with `return`, `break`, `continue` or a trap), also for the rest of the enclosing block, which makes a guard clause. `!is` with a binding is allowed only as the whole condition ([E0266](../diagnostics/E0266.md)). A narrowing `if` builds the same program as the `match` it stands for: `if (x is y: T && rest) A else B` as `match (x) { y: T if rest => A, _ => B }`.
 
 <!-- example: check -->
 ```neura
@@ -1014,36 +1070,7 @@ word, and an enum of more than 64 value words is
 [E0449](../diagnostics/E0449.md). See
 [Backend](../Backend.md#tuples-and-enums-are-words).
 
-`match (value)` evaluates the subject once and evaluates only the selected arm.
-Each arm names a different variant, or a final `_` arm covers the remaining
-variants. Without a wildcard, every variant must appear. A payload pattern
-specifies each field, using `_` to ignore a field. Named patterns allow
-`field: binding` and the shorthand `field`. Pattern bindings are constant and
-visible only in their arm. A match expression uses expression arms with a
-common type. When no surrounding type is available, the first arm establishes
-the result type. A match statement uses a statement block in each arm.
-
-An arm is `pattern if condition => result` ([design](../design/Matching030.md), implemented, proposed). The guard is a `bool` expression that sees the arm's bindings; it runs after the whole pattern has matched, and when it is false the next arm is tried, with its effects kept. A payload position, or an element of a tuple pattern `(p, q)`, holds a sub-pattern: `_`, a name, a variant pattern written with its enum, or a tuple pattern. A single name is always a binding, and a whole pattern that is a name must name a variant ([E0412](../diagnostics/E0412.md)). The subject of a `match` may be a tuple, `match (a, b)`, whose arms are tuple patterns or `_`. Within an arm, payloads are projected, tested and bound in written order, and each arm projects for itself. A name is bound at most once in a pattern ([E0301](../diagnostics/E0301.md)). Literal, range, rest and type patterns are not patterns of 0.3.0 ([E0231](../diagnostics/E0231.md)); bind the value and test it in a guard.
-
-Coverage is computed over variants and tuples. A guarded arm covers nothing, so a match without `_` needs an unguarded arm for every value, and the error shows one value that no arm covers as a pattern ([E0410](../diagnostics/E0410.md)). An arm that the unguarded arms before it already cover is [E0491](../diagnostics/E0491.md). A match whose arms all have one level of bindings and no guard keeps the lowering and the errors of 0.2.
-
-<!-- example: check -->
-```neura
-const Light = enum (Red, Yellow, Green);
-const Tree = enum (Leaf(int), Node(Tree, Tree));
-
-const leftmost = func(tree: Tree) -> int => match (tree) {
-    Tree.Leaf(value) => value,
-    Tree.Node(Tree.Leaf(value), _) if value >= 0 => value,
-    Tree.Node(left, _) => leftmost(left),
-};
-
-const pair = func(a: Light, b: Light) -> int => match ((a, b)) {
-    (Light.Red, _) => 1,
-    (_, Light.Red) => 2,
-    _ => 3,
-};
-```
+A `match` selects a variant and reads its payload, and its arms must cover every variant ([Match](#match)).
 
 ### Recursive enums
 
@@ -1107,9 +1134,9 @@ still rejects it ([E0590](../diagnostics/E0590.md)).
 
 A value is packed where an `any` is expected: a binding, field or parameter of type `any`, an assignment to one, a `return` from a function that returns `any`, an element of a collection of `any`, each argument of a variadic `...any`, and each result of a conditional or `match` whose expected type is `any`. `value as any` packs anywhere. Nothing else produces an `any`: inference never solves a type parameter to `any` unless an argument is one, and packing ranks below every other match in overload selection. Packing an `any` gives the same `any`, and packing keeps a scalar's bits, width and signedness, a string's text and a reference's identity. An optional, `C?`, `V?` or `any?`, is not packed into an `any`, and neither is `nil`: an optional where an `any` is expected is [E0403](../diagnostics/E0403.md), with the fixes `??`, a test that proves it present, or an expected `any?`, and `nil` is [E0425](../diagnostics/E0425.md). Where `any?` is expected, a value is packed and lifted, an absent `C?` or `V?` becomes the absent `any?` and a present one packs its value, and `nil` is the absent `any?`; a `C??` there is E0403, since its two layers would become one. An argument of an untyped variadic parameter (`args: ...`) that is a class or interface `C?` is packed as `Argument.Object` with its absence, since that payload is a `class?`; any other optional argument there is E0403. A bare `nil` argument, of `...any` or of an untyped variadic, has no type and is E0425: give it one, as `let missing: Label? = nil;`, and pass `missing`.
 
-A class type test inspects the saved reference without calling its getter. A binding such as `item: Session` in `match.is` reads the reference and admits it to `item` before the guard runs. The getter runs only when `item` is read, so the pattern has matched before it runs, whatever it returns. Using `item` in the guard or result performs its own ordinary read.
+A class type test inspects the saved reference without calling its getter. A binding such as `item: Session` in `match` reads the reference and admits it to `item` before the guard runs. The getter runs only when `item` is read, so the pattern has matched before it runs, whatever it returns. Using `item` in the guard or result performs its own ordinary read.
 
-The only operations on an `any` are to copy, pass, return and store it, `is`, and [`match.is`](#matchis). An `any?` is tested the same way, `is`, which is false when it is absent, and `match.is` with a `nil` arm for its absence, and a test for `nil` narrows it to `any` as it narrows any optional ([Narrowing](#narrowing)). Arithmetic, `==`, member access, `as`, `equals`, `hash_code`, `to_string` and formatting are [E0493](../diagnostics/E0493.md): match first. An `any?` in an interpolated string hole is E0493 too, absent or not. An `any` is not [transferable](#transferable-types), and it is not the result of a spawned call ([E0498](../diagnostics/E0498.md)). A parameter of type `any` takes no default. No type, module, alias or type parameter is named `any` ([E0311](../diagnostics/E0311.md)); a function, field, parameter or local named `any` keeps its meaning.
+The only operations on an `any` are to copy, pass, return and store it, `is`, and [`match`](#match). An `any?` is tested the same way, `is`, which is false when it is absent, and `match` with a `nil` arm for its absence, and a test for `nil` narrows it to `any` as it narrows any optional ([Narrowing](#narrowing)). Arithmetic, `==`, member access, `as`, `equals`, `hash_code`, `to_string` and formatting are [E0493](../diagnostics/E0493.md): match first. An `any?` in an interpolated string hole is E0493 too, absent or not. An `any` is not [transferable](#transferable-types), and it is not the result of a spawned call ([E0498](../diagnostics/E0498.md)). A parameter of type `any` takes no default. No type, module, alias or type parameter is named `any` ([E0311](../diagnostics/E0311.md)); a function, field, parameter or local named `any` keeps its meaning.
 
 <!-- example: check -->
 ```neura

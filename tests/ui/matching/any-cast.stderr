@@ -4,6 +4,6 @@ error[E0493]: operation is not defined for any
 4 | const read = func(v: any) -> int64 => v as int64;
   |                                       ^^^^^^^^^^ 'as' is not defined for any
   |
-  = help: match the value instead: a 'match.is' arm 'name: int64'
+  = help: match the value instead: a 'match' arm 'name: int64'
 
 For more information about this error, try `neura explain E0493`.

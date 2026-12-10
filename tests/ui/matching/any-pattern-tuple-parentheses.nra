@@ -1,7 +1,7 @@
-// A 'match.is' arm reads a tuple type in parentheses, with a comment and a
+// A 'match' arm reads a tuple type in parentheses, with a comment and a
 // line break inside it, as it reads the bracket spelling: a binding arm
 // and a type arm, each an any never holds.
-const read = func(v: any) -> int => match.is (v) {
+const read = func(v: any) -> int => match (v) {
     pair: (int32,
            // the label
            string) => pair[0],

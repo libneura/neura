@@ -6,7 +6,7 @@ let Garbage = class (export let value: int = 0;);
 let stored: any = 0 as uint64;
 
 const place = func { stored = new Payload(); };
-const score = func -> int => match.is (stored) { p: Payload => p.value, _ => 0, };
+const score = func -> int => match (stored) { p: Payload => p.value, _ => 0, };
 const churn = func {
     for (let i in 0..2500) {
         let unused: Garbage = new;

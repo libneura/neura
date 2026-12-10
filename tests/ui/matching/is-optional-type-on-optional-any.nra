@@ -2,7 +2,7 @@
 let Box = class (
     export let n: int = 1;
 );
-const describe = func(value: any?) -> int => match.is (value) {
+const describe = func(value: any?) -> int => match (value) {
     box: Box? => 1,
     _ => 2,
 };

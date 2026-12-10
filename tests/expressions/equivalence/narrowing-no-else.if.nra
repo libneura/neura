@@ -1,5 +1,5 @@
 // A narrowing `if` (docs/design/Expressions030.md, Narrowing): no else branch.
-// Built against narrowing-no-else.expanded.nra, the same program written with match.is.
+// Built against narrowing-no-else.expanded.nra, the same program written with match.
 import Std.Io.Console as console;
 import Std.Program as program;
 

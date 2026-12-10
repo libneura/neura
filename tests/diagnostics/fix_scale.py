@@ -44,6 +44,10 @@ sites alone. The programs:
     A diagnostic shows the line that holds its site, so on one line of n
     sites a renderer that measures the line for each measures n squared
     characters;
+  * `match.is` (E0299 at each), which `neura check --fix` writes as
+    `match`, and a `_` arm after an arm that covers every value (E0491 at
+    each), which the fix removes; the fixed files check clean, and a second
+    `--fix` leaves them as they are;
   * file-level functions declared 'let' (E0582 at each), at 25,000 and at
     100,000 sites, which `neura check --fix` declares 'const', and the
     fixed file checks clean;
@@ -139,6 +143,29 @@ def nested_pattern(n: int) -> str:
     for _ in range(n):
         pattern, kind, value = f"({pattern},)", f"({kind},)", f"({value},)"
     return f"let p: {kind} = {value};\nlet r = match (p) {{ {pattern} => 0, }};\n"
+
+
+MATCH_CLASSES = "let Shape = class (\n    export let sides: int = 0;\n);\n"
+
+
+def match_is(n: int) -> str:
+    return MATCH_CLASSES + "".join(f"const f{name(i)} = func(s: Shape?) -> int => match.is (s) {{\n"
+                                   "    nil => 0,\n    t: Shape => t.sides,\n};\n" for i in range(n))
+
+
+def fallbacks(n: int) -> str:
+    return MATCH_CLASSES + "".join(f"const f{name(i)} = func(s: Shape) -> int => match (s) {{\n"
+                                   "    t: Shape => t.sides,\n    _ => 0,\n};\n" for i in range(n))
+
+
+def fixed_twice(neura: str, directory: Path, name: str, problems: list[str]) -> str:
+    """The text of a fixed file, after a second `--fix` that must leave it as it is."""
+    path = directory / f"{name}.nra"
+    text = path.read_text(encoding="utf-8")
+    subprocess.run([neura, "check", "--fix", str(path)], capture_output=True, timeout=600)
+    if path.read_text(encoding="utf-8") != text:
+        problems.append(f"{name}: a second --fix changed the file")
+    return text
 
 
 def characters(n: int) -> str:
@@ -325,6 +352,14 @@ def main() -> int:
             problems.append("retired-characters-fix: a second --fix changed the fixed file")
         compare(neura, directory, "retired-character-list", retired_character_list, False, problems, lines, errors=True)
         abandoned_sibling(neura, directory, problems)
+        compare(neura, directory, "match-is-fix", match_is, True, problems)
+        text = fixed_twice(neura, directory, f"match-is-fix-{SMALL}", problems)
+        if text.count("=> match (s) {") != SMALL or "match.is" in text:
+            problems.append("match-is-fix: the fix did not rewrite every match.is")
+        compare(neura, directory, "fallback-fix", fallbacks, True, problems)
+        text = fixed_twice(neura, directory, f"fallback-fix-{SMALL}", problems)
+        if "_ =>" in text or text.count("    t: Shape => t.sides,\n};\n") != SMALL:
+            problems.append("fallback-fix: the fix did not remove every '_' arm")
         compare(neura, directory, "closed-fix", open_functions, True, problems, 25_000)
         fixed = directory / "closed-fix-25000.nra"
         if fixed.read_text(encoding="utf-8").count("const f") != 25_000:

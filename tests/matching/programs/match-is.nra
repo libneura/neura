@@ -1,4 +1,4 @@
-// match.is over classes, interfaces, `class`, scalars and strings
+// match over classes, interfaces, `class`, scalars and strings
 // (docs/design/Matching030.md, edge cases 1, 5, 15, 19, 20 and 22).
 import Std.Io.Console as console;
 import Std.Program as program;
@@ -32,7 +32,7 @@ let Other = class (
     export let value: int = 0;
 );
 
-const describe = func(value: class? = nil) -> string => match.is (value) {
+const describe = func(value: class? = nil) -> string => match (value) {
     Circle => "a circle",
     shape: Shape if shape.sides > 4 => "a large shape with " + shape.sides.to_string() + " sides",
     shape: Shape => "a shape with " + shape.sides.to_string() + " sides",
@@ -41,7 +41,7 @@ const describe = func(value: class? = nil) -> string => match.is (value) {
     _ => "something else",
 };
 
-const bounded = func<T: Shape>(value: T) -> int => match.is (value) {
+const bounded = func<T: Shape>(value: T) -> int => match (value) {
     circle: Circle => 1,
     square: Square => square.sides,
     _ => 0,
@@ -53,12 +53,12 @@ const next = func(value: class) -> class {
     return value;
 };
 
-const width = func(value: int32) -> int32 => match.is (value) {
+const width = func(value: int32) -> int32 => match (value) {
     v: int32 if v > 100 => 100,
     v: int32 => v,
 };
 
-const text = func(value: string) -> string => match.is (value) {
+const text = func(value: string) -> string => match (value) {
     s: string => s + s,
 };
 
@@ -72,7 +72,7 @@ export let Main = module : program.Entry (
         console.print_line(describe(none));
         console.print_line(describe(new Other()));
         console.print_line(describe(new Label()));
-        let result = match.is (next(new Square())) {
+        let result = match (next(new Square())) {
             Circle => 1,
             Square => 2,
             Shape => 3,
@@ -81,7 +81,7 @@ export let Main = module : program.Entry (
         console.println("{} {}", result, calls);
         console.println("{} {} {}", bounded(new Circle()), bounded(new Square()), bounded(new Hexagon()));
         console.println("{} {} {}", width(7), width(1000), text("four"));
-        match.is (none) {
+        match (none) {
             Circle => {
                 console.print_line("circle");
             },

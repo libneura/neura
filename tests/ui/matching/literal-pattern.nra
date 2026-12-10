@@ -1,9 +1,9 @@
-// Edge case 30: a literal pattern.
+// Edge case 30: a literal pattern in a payload is accepted.
 import * from Std.Core.Optional;
-let Shape = enum (Dot, Line(int), Box { size: (int, int), label: Optional<string> });
-let Tree = enum (Leaf(int), Node(Tree, Tree));
-let Light = enum (Red, Yellow, Green);
-let length = func(shape: Shape) -> int => match (shape) {
+const Shape = enum (Dot, Line(int), Box { size: (int, int), label: Optional<string> });
+const Tree = enum (Leaf(int), Node(Tree, Tree));
+const Light = enum (Red, Yellow, Green);
+const length = func(shape: Shape) -> int => match (shape) {
     Shape.Line(1) => 1,
     _ => 0,
 };

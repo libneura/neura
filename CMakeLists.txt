@@ -2026,6 +2026,19 @@ if(BUILD_TESTING AND NEURA_SDK)
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/matching/programs.py" "$<TARGET_FILE:neura>"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/matching/programs")
     set_tests_properties(matching-programs PROPERTIES TIMEOUT 180)
+    # Coverage and reachability of the patterns of `match` (docs/lang/
+    # Types.md, Match), table-driven: each row a subject type and its arms,
+    # with the diagnostic and the value it names, or none.
+    add_test(NAME matching-coverage COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/matching/coverage.py" "$<TARGET_FILE:neura>")
+    # Damaged, wide and many matches end with diagnostics, never a crash.
+    add_test(NAME matching-hostile COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/matching/hostile.py" "$<TARGET_FILE:neura>")
+    set_tests_properties(matching-hostile PROPERTIES TIMEOUT 900)
+    # A forged module brings an exhaustive match a value no arm matches: it
+    # traps with a reason at every tier.
+    add_test(NAME matching-forged COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/matching/forged.py" "$<TARGET_FILE:neura>")
     # Programs of the lifetime milestone (docs/design/Lifetime030.md), each
     # in every build and execution mode with the same output, steps and peak
     # cells, and their NeuraIR version. Give every fixture an independent

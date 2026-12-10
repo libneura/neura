@@ -9,7 +9,7 @@ const hold = func(value: any?) -> string {
     if (value == nil) {
         return "absent";
     }
-    return match.is (value as any) {
+    return match (value as any) {
         box: Box => "box " + box.n.to_string(),
         number: int32 => "int " + number.to_string(),
         _ => "other",

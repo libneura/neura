@@ -23,19 +23,19 @@ let App = module:program.Entry (
         box.item = values[0];
         let saved = Choice.Saved(box.item as any);
         let copy: any? = match (saved) { Choice.Saved(v) => v, Choice.Empty => nil, };
-        let same = match.is (copy) { found: Item => found === item, _ => false, };
+        let same = match (copy) { found: Item => found === item, _ => false, };
         if (!same || !(values[1] is Named)) { return program.ExitCode.Failure; }
-        let absent = match.is (list[2]) { nil => true, _ => false, };
+        let absent = match (list[2]) { nil => true, _ => false, };
         if (!absent) { return program.ExitCode.Failure; }
         let long_text = if (args.length == 0) "abcdefgh" else args[0];
         original = long_text;
         erased = long_text;
         list[0] = long_text;
         box.item = list[0];
-        let equal = match.is (box.item) { text: string => text == long_text, _ => false, };
+        let equal = match (box.item) { text: string => text == long_text, _ => false, };
         if (!equal) { return program.ExitCode.Failure; }
         list[0] = "";
-        let empty = match.is (list[0]) { text: string => text == "", _ => false, };
+        let empty = match (list[0]) { text: string => text == "", _ => false, };
         if (!empty) { return program.ExitCode.Failure; }
         console.print_line("identity and text survive storage");
         return program.ExitCode.Ok;

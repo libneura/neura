@@ -1,4 +1,4 @@
-// An enum subject.
+// An enum subject: 'match' takes it, and '_' covers it.
 let Named = interface (
     let name = func -> string;
 );
@@ -12,6 +12,6 @@ let Other = class (
     export let value: int = 0;
 );
 const Light = enum (Red, Green);
-const classify = func(value: Light) -> int => match.is (value) {
+const classify = func(value: Light) -> int => match (value) {
     _ => 2,
 };

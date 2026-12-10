@@ -235,7 +235,7 @@ const h=func(x:bool)->bool=>!(x)&&!![x][0];"""
     def test_matching_operators_patterns_and_match_is(self):
         # docs/design/Matching030.md, Grammar: `a?.b` and `r?` without
         # spaces, `a ?? b` with spaces, single spaces around a guard, and
-        # `match.is (x) {` written as `match (x) {` is.
+        # type patterns in `match (x) {`.
         source = '''const read=func(pet:Pet)->string=>pet  ?.  owner?.name??"x";
 const run=func(text:string)->Result<int>{
 let x=parse(text) ? ;
@@ -247,7 +247,7 @@ Shape.Line(n)  if  n>0=>n,
 Shape.Box{size:(w,h),label}=>w*h,
 _=>0,
 };
-const kind=func(v:class)->int=>match . is(v){
+const kind=func(v:class)->int=>match(v){
 shape:Shape if shape.sides>4=>1,
 _=>0,
 };
@@ -263,7 +263,7 @@ const area = func(shape: Shape) -> int => match (shape) {
     Shape.Box { size: (w, h), label } => w * h,
     _ => 0,
 };
-const kind = func(v: class) -> int => match.is (v) {
+const kind = func(v: class) -> int => match (v) {
     shape: Shape if shape.sides > 4 => 1,
     _ => 0,
 };

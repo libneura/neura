@@ -411,6 +411,30 @@ CATEGORIES = {
         # constructor, or rewrites '=> set'.
         spelling=r"\bclass\b[\s\S]*?=>\s*set\b[\s\S]*?;|=>\s*set\b",
     ),
+    # The retired 'match.is (x)' (E0299) becomes 'match (x)': the fix
+    # removes '.is'. Every arm keeps its meaning. Its own tests keep it.
+    "match-is": Category(
+        codes=("E0299",),
+        skip=HISTORY + ("tests/ui/matching/retired-match-is*", "docs/diagnostics/E0299.md",
+                        "docs/diagnostics/E0230.md", "docs/lang/Neura0.3.1.md"),
+        prose=r"\bmatch\s*\.\s*is\b",
+        # 'match', the '.' and 'is' that the fix removes.
+        spelling=r"\bmatch\s*\.\s*is\b",
+    ),
+    # A '_' arm after an arm that covers every value, such as a type
+    # pattern of the subject's own type (E0491), is removed when it is a
+    # plain fallback: its result is a literal, 'nil' or a name, or its block
+    # is empty or holds one 'return', 'break' or 'continue' of such a value,
+    # and it holds no comment. Every other unreachable arm is listed for a
+    # hand. Run it after match-is, whose rewrite makes these arms
+    # unreachable.
+    "match-fallback": Category(
+        codes=("E0491",),
+        skip=HISTORY + ("tests/ui/matching/unreachable-fallback*", "docs/diagnostics/E0491.md",
+                        "docs/lang/Neura0.3.1.md"),
+        prose=None,
+        spelling=r"\b_\s*=>[^,]*,?",
+    ),
     # 'let' on a declaration that is closed (E0582) becomes 'const', and
     # 'const' on an interface (E0583) becomes 'let'. A 'let' function of a
     # 'let' class or module stays open: no diagnostic reaches it.

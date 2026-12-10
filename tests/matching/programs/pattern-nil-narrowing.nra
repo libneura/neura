@@ -1,0 +1,68 @@
+// An arm after an unguarded `nil` arm runs only for a present subject: a
+// subject that is a stable name reads as present there (docs/lang/
+// Types.md, Narrowing and Match), for a class `C?`, a value `V?` and an
+// `any?`. A guarded `nil` arm narrows nothing after it.
+import Std.Io.Console as console;
+import Std.Program as program;
+import * from Std.Core.Optional;
+
+let Item = class (
+    export last ready = true;
+);
+
+const entry = func(e: Item?) -> string => match (e) {
+    nil => "none",
+    _ => e.ready.to_string(),
+};
+
+const number = func(n: int?, limit: int) -> int {
+    match (n) {
+        nil => {
+            return -1;
+        },
+        0 => {
+            return 0;
+        },
+        _ if n > limit => {
+            return limit;
+        },
+        _ => {
+            return n + 1;
+        },
+    }
+};
+
+const held = func(value: any) -> string => match (value) {
+    n: int => "int " + n.to_string(),
+    _ => "other",
+};
+
+const anything = func(v: any?) -> string => match (v) {
+    nil => "nil",
+    _ => held(v),
+};
+
+const guarded = func(e: Item?, skip: bool) -> string => match (e) {
+    nil if skip => "skipped",
+    nil => "none",
+    _ => e.ready.to_string(),
+};
+
+const constant = func(e: Item?) -> string {
+    const kept = e;
+    return match (kept) {
+        Optional.None => "none",
+        _ => kept.ready.to_string(),
+    };
+};
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        console.println("{} {}", entry(nil), entry(new Item()));
+        console.println("{} {} {} {}", number(nil, 5), number(0, 5), number(9, 5), number(3, 5));
+        console.println("{} {} {}", anything(nil), anything(4 as any), anything("s" as any));
+        console.println("{} {} {}", guarded(nil, true), guarded(nil, false), guarded(new Item(), true));
+        console.println("{} {}", constant(nil), constant(new Item()));
+        return program.ExitCode.Ok;
+    };
+);

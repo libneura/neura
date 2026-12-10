@@ -5704,11 +5704,13 @@ std::vector<InstanceMember> Lowering::instance_members(SymbolId cls) {
 
 // R2 for field initializers: in declaration order, an initializer reads only
 // earlier fields that have a value by then, and uses neither `instance` nor
-// a method (E0593).
+// a method (E0593). A header's components have their values first: its
+// constructor stores them before the body's initializers run.
 void Lowering::check_field_initializers(SymbolId cls, const Declaration& declaration) {
     std::set<std::string, std::less<>> unready;
     for (const auto& member : declaration.members)
-        if (member.kind == DeclKind::Binding && !member.static_member && !member.name.empty()) unready.insert(member.name);
+        if (member.kind == DeclKind::Binding && !member.static_member && !member.component && !member.name.empty())
+            unready.insert(member.name);
     if (unready.empty()) return;
     std::vector<InstanceMember> members;
     bool instance_is_receiver = true;

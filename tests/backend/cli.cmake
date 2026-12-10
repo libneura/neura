@@ -659,6 +659,13 @@ foreach(library IN ITEMS guide/core guide/errors testing/math-tests types/classe
         ${roots} -I "${SOURCE_DIR}/examples/modules/multi-file" "${SOURCE_DIR}/examples/${library}.nra")
 endforeach()
 
+# The tiers and native-code settings the programs and traps of optionals
+# run at, besides the default (docs/lang/Types.md, Optional types).
+set(optional_modes --tier=0 --tier=1 --tier=2 --jit=off)
+if(NOT WIN32)
+    list(APPEND optional_modes --jit=on --tier=2,--jit=on)
+endif()
+
 # Test programs, with and without optimization and source maps.
 file(GLOB programs "${tests}/programs/*.nra")
 list(SORT programs)
@@ -674,6 +681,12 @@ foreach(program IN LISTS programs)
     foreach(variant IN ITEMS "" -unoptimized -no-map)
         expect_run("${name}${variant}" "${TEST_DIR}/${name}${variant}.nvr" "${expected}" 0 "")
     endforeach()
+    if(name MATCHES "^optional-")
+        foreach(mode IN LISTS optional_modes)
+            string(REPLACE "," ";" mode_args "${mode}")
+            expect_run("${name} ${mode}" "${TEST_DIR}/${name}.nvr" "${expected}" 0 "" ${mode_args})
+        endforeach()
+    endif()
 endforeach()
 
 # An iteration releases its allocations on continue and on break. The
@@ -749,6 +762,15 @@ foreach(trap IN LISTS traps)
     separate_arguments(options)
     build_image("${TEST_DIR}/${name}.nvr" "${trap}")
     expect_run("trap ${name}" "${TEST_DIR}/${name}.nvr" "${expected}" "${status}" "${pattern}" ${options})
+    # The traps of absent optionals and nil references stop the same way at
+    # every tier and with native code on and off.
+    if(name MATCHES "^(unwrap-absent|nil-receiver|hook-.*absent|optional-)")
+        foreach(mode IN LISTS optional_modes)
+            string(REPLACE "," ";" mode_args "${mode}")
+            expect_run("trap ${name} ${mode}" "${TEST_DIR}/${name}.nvr" "${expected}" "${status}" "${pattern}"
+                       ${options} ${mode_args})
+        endforeach()
+    endif()
 endforeach()
 
 # Host memory (docs/runtime/NVM.md, "Host memory"): a list past the address

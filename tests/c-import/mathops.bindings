@@ -24,8 +24,8 @@ export let Mathops = module (
     };
 
     let neura_pointer = func(value: c_value.ForeignValue) -> c_segment.MemorySegment? {
-        let neura_segment = c_value.as_segment(value) as c_segment.MemorySegment;
-        return if (neura_segment.address() == 0) nil else neura_segment;
+        let neura_segment = c_value.as_segment(value);
+        return if ((neura_segment?.address() ?? 0) == 0) nil else neura_segment;
     };
 
     /// @brief The C enumerator MATHOPS_RED.

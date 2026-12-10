@@ -5300,7 +5300,10 @@ void FunctionCompiler::compile_value_member(IrOp op) {
             }
             const auto& variant = c_.symbol(layout.variants[i]);
             const bool named = !variant.payload_names.empty();
-            if (hashing) assign(hash, immediate(hash_type, i + 1));
+            // An optional hashes as its payload when present and to 0 when
+            // absent (Types.md, Optional types); another enum starts from
+            // its variant's ordinal plus one.
+            if (hashing) assign(hash, immediate(hash_type, optional_payload ? 0 : i + 1));
             if (printing && optional_payload) {
                 // An optional prints the shortest text that denotes it: nil
                 // when absent, its payload's text when present, and Some(nil)

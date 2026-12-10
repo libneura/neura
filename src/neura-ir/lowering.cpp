@@ -331,6 +331,9 @@ private:
         Names names;
         Resolution resolution = Resolution::Resolved;
         std::optional<IrNode> initializer;
+        // The initializer is the implicit absent value of an optional field
+        // without one, stored before every written field initializer runs.
+        bool starts_absent = false;
         const Statement* destructure = nullptr;
         std::vector<SymbolId> promoted_modules{};
         // `import { A, B as C } from M;` (Modules.md, Imports): each name it
@@ -2484,6 +2487,15 @@ void Lowering::resolve_binding(SymbolId id, const Declaration& decl) {
                 .help("give it a value here, or declare it with an optional type, '" + describe(declared) +
                       "?', to start absent");
         entries_[id].initializer = absent_value(declared, decl.span);
+    } else if (symbol(id).kind == SymbolKind::Field && !decl.static_member && !decl.constant && !decl.last &&
+               optional_payload(declared)) {
+        // A `let` instance field of an optional type starts absent: the
+        // object's field initializers store nil before the constructor body
+        // runs, so a constructor that leaves it alone reads nil and never an
+        // unwritten field (ObjectLifecycle.md, Definite initialization). A
+        // `last` one is the constructor's to bind once.
+        entries_[id].initializer = absent_value(declared, decl.span);
+        entries_[id].starts_absent = true;
     } else if (symbol(id).kind != SymbolKind::Field ||
                (decl.constant && !decl.last && !is_primitive_reference(declared))) {
         throw Diagnostic(decl.span, "binding requires an initializer").with_code("E0404");
@@ -7388,6 +7400,9 @@ void Lowering::lower_declaration(SymbolId id) {
         }
         std::vector<IrNode> initializers;
         std::vector<IrNode> static_initializers;
+        // The optional fields that start absent are stored first, so no
+        // initializer, hook or constructor ever reads one unwritten.
+        std::vector<IrNode> absent_initializers;
         for (const auto& member : declaration.members) {
             if (member.kind == DeclKind::LawProof || member.cast_target ||
                 (symbol(id).kind == SymbolKind::Class && accessor_override_syntax(member)))
@@ -7407,10 +7422,14 @@ void Lowering::lower_declaration(SymbolId id) {
                 const auto instance = entries_[child].singleton_instance;
                 instruction.symbol = instance == no_symbol ? child : instance;
                 instruction.operands.push_back(std::move(*initializer));
-                auto& region = member.static_member ? static_initializers : initializers;
+                auto& region = member.static_member ? static_initializers
+                               : entries_[child].starts_absent ? absent_initializers
+                                                               : initializers;
                 region.push_back(std::move(instruction));
             }
         }
+        initializers.insert(initializers.begin(), std::make_move_iterator(absent_initializers.begin()),
+                            std::make_move_iterator(absent_initializers.end()));
         if (symbol(id).kind == SymbolKind::Class) lower_hooks(id);
         for (const auto& block : declaration.startup_blocks) {
             auto ctx = context(id);

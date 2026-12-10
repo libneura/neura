@@ -112,6 +112,7 @@ project-new 81  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 stdlib-net-dns 81  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 calls-format-corpus 79  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 calls-private-members 10  # estimate: seven small programs, two builds each, four runs per build
+imports-legacy-classes 5  # estimate: three small programs and one check, four runs per build; not yet measured on Windows
 desktop-app 78  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 lifetime-programs-using-deopt 78  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 records-codecs 76  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)

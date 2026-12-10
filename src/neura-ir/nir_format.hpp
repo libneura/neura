@@ -46,8 +46,8 @@ inline constexpr std::uint16_t nir_soft_minor = 19;
 inline constexpr std::uint16_t nir_started_minor = 20;
 // NeuraIR 1.21 (Types.md, Optional types): a class, interface or `any` type
 // is never absent, and `T?` is the optional. A file that names such a type
-// is written as 1.21; an older one meant a type that may be nil, so the
-// reader refuses it and asks for a rebuild.
+// is written as 1.21; in an older one such a type may be nil, and linking
+// reads it as its optional (legacy_optional.hpp).
 inline constexpr std::uint16_t nir_non_null_minor = 21;
 // The highest minor version this code reads and writes. The writer emits the
 // lowest minor version that can represent the program, so a program that

@@ -151,6 +151,7 @@ stdlib-duration 32
 stdlib-bit-set 32
 calls-format-corpus 30
 calls-private-members 5
+imports-legacy-classes 2
 lifetime-programs-using-deopt 28
 stdlib-system-clock 28
 nir-core-roundtrip 28

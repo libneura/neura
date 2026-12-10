@@ -1,3 +1,0 @@
-// 'last' does not introduce a definition (E0582), in a multiple
-// declaration at file level as in a single one.
-last first, second = func() -> int => 1, func() -> int => 2;

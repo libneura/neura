@@ -164,7 +164,7 @@ A `last` instance field follows the same rules within each `init`; [Object lifec
 
 ### Multiple declarations
 
-One `let`, `const`, or `last` declaration can declare several names: `let a, b = x, y;`. It is a statement of a block or a file, or the initializer of an `if` or a `for` loop: `for (let i, j = 0, n - 1; i < j; i, j = i + 1, j - 1) { }`. A class or module member and a declaration with modifiers or tags declare one name each (`E0202`, and `E0909` for tags).
+One `let`, `const`, or `last` declaration can declare several names: `let a, b = x, y;`. It is a statement of a block or a file, or the initializer of an `if` or a `for` loop: `for (let i, j = 0, n - 1; i < j; i, j = i + 1, j - 1) { }`. A multiple declaration is a statement, not a member list: a class or module member, a class header's component, and a declaration with modifiers or tags declare one name each, so each member is declared on its own (`E0202`, and `E0909` for tags).
 
 ```text
 multiple-declaration := ("let" | "const" | "last") group ("," group)* ["=" value ("," value)*] ";"
@@ -176,7 +176,7 @@ group                := name ("," name)* [":" type]
 - **Order.** In a block, the values are evaluated from left to right, and then the names are bound, so no name is in scope in the values. At file level, the names are globals, which every initializer of the file can read; each global is initialized as the single declarations `let a = x; let b = y;` would be, in the order of the names, so a constant value is set before any initializer runs. A single tuple is evaluated where the declaration stands, before its first name is initialized.
 - **`_`** declares no name: its value is evaluated and dropped.
 - **Deferred.** `last a, b: T;` declares each name without a value, to be assigned exactly once later, by the rules of [deferred assignment](#deferred-assignment); every name needs a type (`E0444`). `let` and `const` need values (`E0404`). A primitive reference (`&T`) is declared in a declaration of its own (`E0428`).
-- **Closed names.** At file level, a name given a function literal without a written type is judged as its single declaration `let f = func ...;` would be: `let` and `last` there are [E0582](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0582.md). With `const` the names are constants that hold function values, as lambdas: a parameter takes no default ([E0226](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0226.md)) and the body cannot call the function by its own name ([E0309](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0309.md)); a function that needs either is declared on its own. In a block, `let` and `last` names may hold functions, as single declarations there may.
+- **Values, not definitions.** A multiple declaration declares values. A value that the name's single declaration would make a definition is [E0204](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0204.md), whatever the declaring word: a type form anywhere, and at file level a function literal for a name without a written type, which `const f = func ...;` would make a function. Each definition is declared on its own. A call that returns functions (`const f, g = make_pair();`), a written function type, and a function literal in a block give values.
 
 <!-- example: check -->
 ```neura
@@ -446,7 +446,7 @@ A bare `items: ...` packs mixed types into an array of `Std.Core.Variadic.Argume
 
 ### If initializers
 
-An `if` condition may open with one `let` declaration and a `;` before the condition. The declaration is evaluated once, before the condition. Its names are in scope in the condition, the `if` body, and every `else` branch, and nowhere after the statement.
+An `if` condition may open with one `let` or `const` declaration and a `;` before the condition. The declaration is evaluated once, before the condition. Its names are in scope in the condition, the `if` body, and every `else` branch, and nowhere after the statement.
 
 <!-- example: check -->
 ```neura
@@ -463,7 +463,7 @@ const describe = func(key: int32) -> int32 {
 };
 ```
 
-The declaration is a `let` that binds one name or destructures, under the ordinary rules for `let`. `const`, `last`, a second declaration, and any other statement are rejected there. An `else if` may carry its own initializer, and it also sees the names of the initializers before it. `while` and `return if` take no initializer.
+The declaration is a `let` or a `const` that binds one name, binds [several names](#multiple-declarations), or destructures, under the ordinary rules for that word: a `const` name is a constant scoped to the `if`, as in a `for` initializer. `last` ([E0202](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0202.md)), a second declaration, and any other statement are rejected there. An `else if` may carry its own initializer, and it also sees the names of the initializers before it. `while` and `return if` take no initializer.
 
 ### Nil conditions
 

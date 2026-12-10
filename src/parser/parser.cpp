@@ -1419,6 +1419,7 @@ private:
             // A value may be marked '&', so that binding it to a name of a
             // '&T' type is reported by lowering (E0428).
             do {
+                multiple_declaration_value(result, result.expressions.size());
                 result.expressions.push_back(marked_expression());
             } while (match(","));
         } else if (result.last_bindings && !result.binding_types.back()) {
@@ -1429,6 +1430,34 @@ private:
                       "their values now");
         }
         expect(";");
+    }
+
+    // A multiple declaration declares values, never definitions
+    // (CoreLanguage.md, Multiple declarations): a value that its name's
+    // single declaration would make a definition is E0204, whatever the
+    // declaring word. A type form (class, enum, interface, module,
+    // singleton, record, derive, law, stylesheet) is one anywhere, and is no
+    // expression; a function literal is one at file level for a name without
+    // a written type, as `const f = func ...;` declares a function there. In
+    // a block, and with a written function type, a function literal is a
+    // value, as for one name; so is a call that returns functions.
+    void multiple_declaration_value(const Statement& result, std::size_t index) {
+        const bool type_form = at("class") || at("enum") || at("interface") || at("module") ||
+                               at("singleton") || at_contextual("record") ||
+                               (next_is_word(0, "derive") && kind_at(1, TokenKind::Identifier)) ||
+                               at_law_initializer();
+        const bool typed = index < result.binding_types.size() && result.binding_types[index];
+        const bool function = block_depth_ == 0 && !typed && at("func");
+        if (!type_form && !function) return;
+        auto error = Diagnostic(current().span, "a multiple declaration declares values, not definitions")
+                         .with_code("E0204")
+                         .label(function ? "a function literal here would declare a function"
+                                         : "this declares a type");
+        if (index < result.bindings.size())
+            error.label(result.bindings[index].span, "'" + result.bindings[index].text + "' is given it");
+        error.help("declare each definition in its own declaration");
+        if (type_form) throw error;
+        record(error);
     }
 
     // A tag begins with '.'. The retired sigil '#' is still recognised

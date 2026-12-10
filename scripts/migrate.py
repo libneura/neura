@@ -391,9 +391,7 @@ CATEGORIES = {
     "closed": Category(
         codes=("E0582", "E0583"),
         skip=HISTORY + ("tests/ui/classes/closed-declared-let*", "tests/ui/classes/interface-declared-const*",
-                        "tests/ui/bindings/multiple-declaration-closed-*",
-                        "tests/ui/bindings/multiple-declaration-last-function*", "docs/diagnostics/E0582.md",
-                        "docs/diagnostics/E0583.md", "docs/lang/Neura0.3.1.md"),
+                        "docs/diagnostics/E0582.md", "docs/diagnostics/E0583.md", "docs/lang/Neura0.3.1.md"),
         # The introducer the fix replaces.
         spelling=r"\b(?:let|const)\b",
     ),

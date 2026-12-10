@@ -43,8 +43,9 @@ using Substitution = std::map<SymbolId, IrType>;
 struct Origin {
     Span span;
     std::string name;
-    // The instance as a diagnostic shows it, with each optional written
-    // `T?`; empty for an origin that is not an instantiation.
+    // The instance of a standard library generic as a diagnostic names it,
+    // with each optional written `T?`; empty for any other origin, whose
+    // call shows the instance as the program wrote it.
     std::string shown{};
 };
 
@@ -102,7 +103,7 @@ std::string bounded(const std::string& name) {
 
 // An instantiation as a diagnostic names it.
 InstantiationOrigin named_origin(const Origin& origin) {
-    return {origin.span, bounded(origin.shown.empty() ? origin.name : origin.shown)};
+    return {origin.span, origin.shown.empty() ? std::string{} : bounded(origin.shown)};
 }
 
 bool concrete(const IrType& type) {
@@ -332,6 +333,23 @@ private:
             result = std::max(result, depth(argument));
         }
         return result;
+    }
+
+    // Whether `generic` is declared in a standard library file.
+    bool library_generic(SymbolId generic) const {
+        for (SymbolId id = generic, steps = 0; id < program_.symbols.size() && steps < 256; ++steps) {
+            const auto& item = program_.symbols[id];
+            if (item.kind == SymbolKind::File) return !item.library_path.empty();
+            if (item.owner == id) break;
+            id = item.owner;
+        }
+        return false;
+    }
+
+    // The instance of a standard library generic as a diagnostic names it,
+    // or nothing for a generic of the program.
+    std::string shown_instance(SymbolId generic, const std::vector<IrType>& arguments) const {
+        return library_generic(generic) ? program_.symbols[generic].name + written(arguments) : std::string{};
     }
 
     // A type as the program writes it, an optional as `T?`, for the name of
@@ -701,7 +719,7 @@ private:
         IrSymbol copy = program_.symbols[generic];
         const auto display_name = copy.name + display(arguments);
         const Origin origin =
-            context.copying ? context.origin : Origin{where, display_name, copy.name + written(arguments)};
+            context.copying ? context.origin : Origin{where, display_name, shown_instance(generic, arguments)};
         check_limits(display_name, 1 + depth(arguments), where, origin);
         check_owner_arguments(display_name, arguments, where, origin, generic);
 
@@ -839,7 +857,7 @@ private:
         const auto display_name = program_.symbols[generic].name + display(arguments);
         const Origin origin = context.copying
                                   ? context.origin
-                                  : Origin{where, display_name, program_.symbols[generic].name + written(arguments)};
+                                  : Origin{where, display_name, shown_instance(generic, arguments)};
         check_limits(display_name, depth(arguments), where, origin);
         check_owner_arguments(display_name, arguments, where, origin);
         Substitution substitution;

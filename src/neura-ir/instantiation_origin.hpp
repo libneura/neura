@@ -17,11 +17,11 @@ struct InstantiationOrigin {
 };
 
 // The label an error raised in the body of a generic's instance gets at the
-// program's call that instantiated it, and a note that names the instance
-// with its type arguments, which the call may not write. Every check of
-// specialization and of the passes after it names the instantiation this
-// way (E0403, E0418, E0466, E0492, E0580, E1301, E0461). Nothing is added
-// when the error is already at that call.
+// program's call that instantiated it, and, for a standard library generic,
+// a note that names the instance with its type arguments, which the call may
+// not write. Every check of specialization and of the passes after it names
+// the instantiation this way (E0403, E0418, E0466, E0492, E0580, E1301,
+// E0461). Nothing is added when the error is already at that call.
 inline void label_instantiation(Diagnostic& error, const InstantiationOrigin& origin) {
     if (origin.call.file.empty()) return;
     if (origin.call.file == error.span.file && origin.call.offset == error.span.offset) return;

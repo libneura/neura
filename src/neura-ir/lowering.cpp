@@ -2585,7 +2585,16 @@ void Lowering::resolve_binding(SymbolId id, const Declaration& decl) {
         entries_[id].starts_absent = true;
     } else if (symbol(id).kind != SymbolKind::Field ||
                (decl.constant && !decl.last && !is_primitive_reference(declared))) {
-        throw Diagnostic(decl.span, "binding requires an initializer").with_code("E0404");
+        auto error = Diagnostic(decl.span, "binding requires an initializer").with_code("E0404");
+        // Only fields and class statics start empty (Types.md, Optional
+        // types). An optional file global or module member, as a 0.3.0
+        // global without a value was, states its absence.
+        if (symbol(id).kind == SymbolKind::Global && !decl.static_member && optional_payload(declared) &&
+            user_source(decl.type->span.file)) {
+            if (const auto at = source_span(decl.type->span.file, decl.type->span.offset + decl.type->span.length, 0))
+                error.suggest("write '= nil'", *at, " = nil", Applicability::MachineApplicable);
+        }
+        throw error;
     }
 }
 

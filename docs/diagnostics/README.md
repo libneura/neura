@@ -145,7 +145,7 @@ Errors about types, values, calls, and statements.
 | [E0401](E0401.md) | assignment to a constant binding |
 | [E0402](E0402.md) | invalid assignment target |
 | [E0403](E0403.md) | mismatched types |
-| [E0404](E0404.md) | local binding without an initializer |
+| [E0404](E0404.md) | binding without an initializer |
 | [E0405](E0405.md) | missing return |
 | [E0406](E0406.md) | return does not match the function's result type |
 | [E0407](E0407.md) | wrong number of arguments |

@@ -1,0 +1,12 @@
+error[E0404]: binding requires an initializer
+ --> $DIR/optional-global-without-initializer.nra:8:1
+  |
+8 | let current: Box?;
+  | ^^^^^^^^^^^^^^^^^^
+  |
+help: write '= nil'
+  |
+8 | let current: Box? = nil;
+  |                  ++++++
+
+For more information about this error, try `neura explain E0404`.

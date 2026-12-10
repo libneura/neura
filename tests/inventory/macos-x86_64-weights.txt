@@ -288,6 +288,7 @@ stdlib-environment 4
 ui-records 4
 diagnostics-fix-retired 4
 hook-operations 4
+hook-forms 5
 released-hooks030 3
 matching-nir 3
 expressions-nil-table 3

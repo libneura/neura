@@ -2191,6 +2191,14 @@ if(BUILD_TESTING AND NEURA_SDK)
         "${CMAKE_CURRENT_SOURCE_DIR}")
     set_tests_properties(hook-operations PROPERTIES TIMEOUT 300)
 
+    # The reference state forms of class hooks in images before NVR 1.16: the
+    # loader's refusals, and the run-time policy cast and fallback reads in
+    # every execution mode.
+    add_test(NAME hook-forms COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/backend/hooks/forms.py" "$<TARGET_FILE:neura>"
+        "${CMAKE_CURRENT_SOURCE_DIR}")
+    set_tests_properties(hook-forms PROPERTIES TIMEOUT 300)
+
     # A class hook image that 0.3.0 wrote still runs in every execution mode
     # and reads in the tools (docs/runtime/NVR.md, Class hooks).
     add_test(NAME released-hooks030 COMMAND "${Python3_EXECUTABLE}"

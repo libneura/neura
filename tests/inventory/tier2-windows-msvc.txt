@@ -104,6 +104,7 @@ expressions-returned-conditionals
 expressions-interpolation-text
 frontend
 hook-operations
+hook-forms
 released-hooks030
 host-windows-secret-memory
 hpack-codec

@@ -1,0 +1,6 @@
+let Shapes = module (
+    export let List = class<T> (
+        export let length: int = 42;
+    );
+    export let make = func -> List<int> => new;
+);

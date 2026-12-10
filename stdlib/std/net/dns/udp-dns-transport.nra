@@ -75,7 +75,7 @@ export let UdpDnsTransport = module (
         };
 
         /// @brief Sends the query and reads until a matching datagram arrives.
-        const send_and_receive = func(socket: int64, bytes: uint8[list], id: int) -> Result<messages.Message> {
+        const send_and_receive = func(socket: int64, bytes: List<uint8>, id: int) -> Result<messages.Message> {
             last deadline = new transports.ExchangeDeadline(timeout, clock);
             match (host.udp_send_to(socket, server.host_text(), server.port, bytes)) {
                 host.CountOutcome.Ok(_) => {
@@ -103,7 +103,7 @@ export let UdpDnsTransport = module (
         };
 
         /// @brief Whether a datagram comes from the server and carries the query's ID.
-        const accepts = func(sender: string, port: int, data: uint8[list], id: int) -> bool {
+        const accepts = func(sender: string, port: int, data: List<uint8>, id: int) -> bool {
             if (port != server.port || data.length < 2) {
                 return false;
             }

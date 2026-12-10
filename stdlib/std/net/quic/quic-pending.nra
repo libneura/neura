@@ -25,16 +25,16 @@ import * from Std.Core.Unit;
 export let QuicPending = module (
     /// @brief Starts `stream.read(maximum)`, or `stream.read(maximum, timeout)`.
     .NoDiscard
-    export let start_read = func(stream: QuicStream, maximum: int) -> pending.Pending<Result<uint8[list]?>> =>
+    export let start_read = func(stream: QuicStream, maximum: int) -> pending.Pending<Result<List<uint8>?>> =>
         read_from(stream, maximum, stream.default_nanos())
-        or func(stream: QuicStream, maximum: int, timeout: Duration) -> pending.Pending<Result<uint8[list]?>> =>
+        or func(stream: QuicStream, maximum: int, timeout: Duration) -> pending.Pending<Result<List<uint8>?>> =>
             read_from(stream, maximum, support.timeout_nanos(timeout));
 
     /// @brief Starts `stream.write(data)`, or `stream.write(data, timeout)`.
     .NoDiscard
-    export let start_write = func(stream: QuicStream, data: uint8[list]) -> pending.Pending<Result<Unit>> =>
+    export let start_write = func(stream: QuicStream, data: List<uint8>) -> pending.Pending<Result<Unit>> =>
         write_to(stream, data, stream.default_nanos())
-        or func(stream: QuicStream, data: uint8[list], timeout: Duration) -> pending.Pending<Result<Unit>> =>
+        or func(stream: QuicStream, data: List<uint8>, timeout: Duration) -> pending.Pending<Result<Unit>> =>
             write_to(stream, data, support.timeout_nanos(timeout));
 
     /// @brief Starts `connection.accept()`, or its form with a timeout: the next stream the peer opens.
@@ -52,13 +52,13 @@ export let QuicPending = module (
             accept_of(endpoint, support.timeout_nanos(timeout));
 
     let read_from = func(stream: QuicStream, maximum: int, nanos: int64)
-        -> pending.Pending<Result<uint8[list]?>> {
+        -> pending.Pending<Result<List<uint8>?>> {
         if (maximum < 1) {
             trap_with_message("invalid argument: maximum count below 1");
         }
         last request = calls.start_stream_read(stream.connection_id(), stream.id, maximum, nanos);
-        return pending.of<Result<uint8[list]?>>(started.Seal.Library, request.handle(),
-            new func() -> Result<uint8[list]?> {
+        return pending.of<Result<List<uint8>?>>(started.Seal.Library, request.handle(),
+            new func() -> Result<List<uint8>?> {
                 return match (request.wait()) {
                     started.HostOutcome.Ok(answer) => stream.read_answered(answer, maximum),
                     started.HostOutcome.Error(code) => stream.read_failed(code),
@@ -66,7 +66,7 @@ export let QuicPending = module (
             });
     };
 
-    let write_to = func(stream: QuicStream, data: uint8[list], nanos: int64) -> pending.Pending<Result<Unit>> {
+    let write_to = func(stream: QuicStream, data: List<uint8>, nanos: int64) -> pending.Pending<Result<Unit>> {
         last expected = data.length;
         last request = calls.start_stream_write(stream.connection_id(), stream.id, data, false, nanos);
         return pending.of<Result<Unit>>(started.Seal.Library, request.handle(), new func() -> Result<Unit> {

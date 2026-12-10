@@ -32,8 +32,8 @@ let PathTests = module (
     };
 
     let table = func -> verifiers.Table {
-        let keys: string[list] = new;
-        let values: string[list] = new;
+        let keys: List<string> = new;
+        let values: List<string> = new;
         last rows = vectors.signatures;
         for (let i = 0; i < rows.length; i += 2) {
             keys.append(rows[i]);
@@ -192,7 +192,7 @@ let PathTests = module (
             settings.initial_explicit_policy = rows[i + 4] == "true";
             settings.initial_policy_mapping_inhibit = rows[i + 5] == "true";
             settings.initial_any_policy_inhibit = rows[i + 6] == "true";
-            let pool: Certificate[list] = new;
+            let pool: List<Certificate> = new;
             last names = rows[i + 2];
             let start = 0;
             for (let k = 0; k <= names.byte_length; k++) {

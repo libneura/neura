@@ -482,6 +482,8 @@ util-int128 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 util-line-endings 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 value-members-layered-enums 1  # estimate: Linux x86-64 at 1decb0ee took 0.12 s; not yet measured on Windows
 version-consistency 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
+collections-equivalence 60  # estimate: Linux x86-64 took 4 s; not yet measured on Windows
+collections-scale 60  # estimate: Linux x86-64 took 11 s; not yet measured on Windows
 stdlib-net-fuzz 8  # estimate: not yet measured on Windows; about three times its Linux time
 stdlib-net-fuzz-h2 25  # estimate: not yet measured on Windows; about three times its Linux time
 stdlib-net-fuzz-ws 8  # estimate: not yet measured on Windows; about three times its Linux time

@@ -25,7 +25,7 @@ let App = module:program.Entry (
         console.print_line("on_hold writable " + (described.field("on_hold") as members.FieldInfo).writable().to_string() + ", taps writable " +
             (described.field("taps") as members.FieldInfo).writable().to_string());
         console.print_line("handler invocable " + (described.method("handler") as members.MethodInfo).invocable.to_string());
-        let actions: (func() -> int32)[list] = new([func -> int32 => 1, func -> int32 => 2]);
+        let actions: List<(func() -> int32)> = new([func -> int32 => 1, func -> int32 => 2]);
         console.print_line("actions " + variants.of(actions).length().to_string());
         return program.ExitCode.Ok;
     };

@@ -16,11 +16,11 @@ import Std.Crypto.Symmetric.XChaCha20Poly1305 as xchacha20_poly1305;
 // support/stream-vectors.nra, scripts/crypto-vectors/gen-stream.py), and its rejection of changed, reordered,
 // dropped, appended and truncated segments.
 let StreamTests = module (
-    let decode = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
+    let decode = func(text: string) -> List<uint8> => test.assert_ok(hex.decode(text));
 
     // Splits at ':' keeping empty parts.
-    let split = func(text: string, count: int) -> uint8[list][list] {
-        let parts: uint8[list][list] = new;
+    let split = func(text: string, count: int) -> List<List<uint8>> {
+        let parts: List<List<uint8>> = new;
         let start = 0;
         for (let i = 0; i <= text.byte_length; i++) {
             if (i == text.byte_length || text.byte_at(i) == 58) {
@@ -32,8 +32,8 @@ let StreamTests = module (
         return parts;
     };
 
-    let joined = func(parts: uint8[list][list]) -> uint8[list] {
-        let out: uint8[list] = new;
+    let joined = func(parts: List<List<uint8>>) -> List<uint8> {
+        let out: List<uint8> = new;
         for (let part in parts) {
             for (let b in part) {
                 out.append(b);
@@ -42,8 +42,8 @@ let StreamTests = module (
         return out;
     };
 
-    let check = func<K>(cipher: AeadCipher<K, uint8[list], uint8[list]>, prefix: uint8[list], data: uint8[list],
-            plaintexts: uint8[list][list], expected: uint8[list][list]) {
+    let check = func<K>(cipher: AeadCipher<K, List<uint8>, List<uint8>>, prefix: List<uint8>, data: List<uint8>,
+            plaintexts: List<List<uint8>>, expected: List<List<uint8>>) {
         let encryptor = new online.StreamEncryptor<K>(cipher, prefix, data);
         for (let i = 0; i < plaintexts.length; i++) {
             last sealed_bytes = encryptor.seal_segment(plaintexts[i], i == plaintexts.length - 1);
@@ -54,20 +54,20 @@ let StreamTests = module (
         test.assert_equal_string(whole, hex.encode(test.assert_ok(online.open_segments<K>(cipher, prefix, data, expected))));
         // Truncated: drop the final segment.
         if (expected.length > 1) {
-            let shorter: uint8[list][list] = new;
+            let shorter: List<List<uint8>> = new;
             for (let i = 0; i + 1 < expected.length; i++) {
                 shorter.append(expected[i]);
             }
             let _ = test.assert_err(online.open_segments<K>(cipher, prefix, data, shorter));
             // Reordered: swap the first two.
-            let swapped: uint8[list][list] = new([expected[1], expected[0]]);
+            let swapped: List<List<uint8>> = new([expected[1], expected[0]]);
             for (let i = 2; i < expected.length; i++) {
                 swapped.append(expected[i]);
             }
             let _ = test.assert_err(online.open_segments<K>(cipher, prefix, data, swapped));
         }
         // Appended: the final segment again.
-        let longer: uint8[list][list] = new;
+        let longer: List<List<uint8>> = new;
         for (let segment in expected) {
             longer.append(segment);
         }
@@ -107,8 +107,8 @@ let StreamTests = module (
 
     export let test_seal_segments_round_trip = func {
         let cipher = new chacha20_poly1305.ChaCha20Poly1305(decode("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"));
-        last prefix: uint8[list] = new([1, 2, 3, 4, 5, 6, 7]);
-        let message: uint8[list] = new;
+        last prefix: List<uint8> = new([1, 2, 3, 4, 5, 6, 7]);
+        let message: List<uint8> = new;
         for (let i = 0; i < 100; i++) {
             message.append(i as uint8);
         }

@@ -37,7 +37,7 @@ The following public declarations are taken from the module source; each links t
   The inclusive byte offset of the whole match. Since 0.2.0.
 - **Regex.RegexMatch** · [`export last end: int { get }`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L80)
   The exclusive byte offset of the whole match. Since 0.2.0.
-- **Regex.RegexMatch** · [`export const init = func(text: string, captured: int[list], group_names: string[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L84)
+- **Regex.RegexMatch** · [`export const init = func(text: string, captured: List<int>, group_names: List<string>)`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L84)
   Stores the original input, capture offsets, and capture names.
 - **Regex.RegexMatch** · [`export const text = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L94)
   Returns the whole matched substring. Tagged `.NoDiscard`, `.Pure`.
@@ -59,7 +59,7 @@ The following public declarations are taken from the module source; each links t
   The original pattern text. Since 0.2.0.
 - **Regex.Regex** · [`export last group_count: int { get }`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L162)
   The number of capturing groups, not counting group 0. Since 0.2.0.
-- **Regex.Regex** · [`export const init = func(text: string, compiled: machine.Program, group_names: string[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L166)
+- **Regex.Regex** · [`export const init = func(text: string, compiled: machine.Program, group_names: List<string>)`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L166)
   Called by compile_with; the program type is internal to the library.
 - **Regex.Regex** · [`export const is_match = func(input: string) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L174)
   Tests whether the pattern matches anywhere in the input.
@@ -69,13 +69,13 @@ The following public declarations are taken from the module source; each links t
   Returns the first match or nil when none exists.
 - **Regex.Regex** · [`export const find_from = func(input: string, offset: int) -> RegexMatch?`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L189)
   The first match starting at or after the offset, or nil. The offset must be a character boundary from 0 through the byte length; otherwise the call traps with "invalid argument: offset out of range" or "invalid argument: offset is not a character boundary". ^ and \b still see the text before the offset.
-- **Regex.Regex** · [`export const find_all = func(input: string) -> RegexMatch[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L196)
+- **Regex.Regex** · [`export const find_all = func(input: string) -> List<RegexMatch>`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L196)
   Successive non-overlapping matches. After an empty match the search resumes one scalar value later.
 - **Regex.Regex** · [`export const replace_all = func(input: string, replacement: string) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L223)
   Replaces every match of find_all. In the replacement, $0 through $99 (two digits taken when present) and ${name} or ${number} insert a group, and $$ is a dollar sign; a group that did not participate inserts nothing. A reference to a group the pattern does not have traps with "invalid argument: no such group"; any other $ traps with "invalid argument: malformed replacement". The replacement is checked before matching.
 - **Regex.Regex** · [`export const replace_first = func(input: string, replacement: string) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L227)
   Replaces the first match, with the rules of replace_all.
-- **Regex.Regex** · [`export const split = func(input: string) -> string[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L238)
+- **Regex.Regex** · [`export const split = func(input: string) -> List<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L238)
   The pieces between the matches of find_all, with the rules of Strings.split: empty pieces are kept, and an input without a match gives one piece.
 - **Regex.Regex** · [`export override const equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L251)
   Tests equality of the original pattern and recorded compilation options. Reading the argument can run its class hook.
@@ -104,8 +104,8 @@ These are the intended source-module contracts. Compiler support for the operati
 | `Optional<T>`, `Result<T>`, `Error`, `JsonValue` | Built in when each payload supports value members | No | No | |
 | `ArrayList`, `LinkedList` | As lists | No | Yes | `MutableList`; `LinkedList` also `Deque` |
 | `ArrayDeque`, `PriorityQueue` | Identity | No | Yes | `Deque` or `Queue` |
-| `HashSet`, `TreeSet`, `BitSet` | As sets | No | Yes | `MutableSet`; `TreeSet` also `SortedSet` |
-| `HashMap`, `TreeMap`, `OrdinalMap` | As maps | No | Yes, of `(K, V)` | `MutableMap`; `TreeMap` also `SortedMap` |
+| `Set`, `TreeSet`, `BitSet` | As sets | No | Yes | `MutableSet`; `TreeSet` also `SortedSet` |
+| `Map`, `TreeMap`, `OrdinalMap` | As maps | No | Yes, of `(K, V)` | `MutableMap`; `TreeMap` also `SortedMap` |
 | `BigInteger`, `BigDecimal`, `Duration`, `Instant`, the calendar types, `Path`, `Uuid` | Yes, by value | `compare_to` member | No | `Comparable` |
 | `RegexFlags`, `RegexMatch`, `Regex` | By value | No | No | |
 | `StringBuilder`, `ByteBuffer` | Current byte sequence | No | No | |

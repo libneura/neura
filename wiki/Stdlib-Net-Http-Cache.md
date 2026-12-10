@@ -28,13 +28,13 @@ The following public declarations are taken from the module source; each links t
   The status code.
 - **Cache.StoredResponse** · [`export last fields: header_map.Headers`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/cache.nra#L43)
   The response header fields (a copy owned by the stored response).
-- **Cache.StoredResponse** · [`export last body: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/cache.nra#L45)
+- **Cache.StoredResponse** · [`export last body: List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/cache.nra#L45)
   The response content (a copy owned by the stored response).
 - **Cache.StoredResponse** · [`export last request_time: instant.Instant`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/cache.nra#L47)
   The clock reading when the request was sent ("request_time").
 - **Cache.StoredResponse** · [`export last response_time: instant.Instant`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/cache.nra#L49)
   The clock reading when the response was received ("response_time").
-- **Cache.StoredResponse** · [`export const init = func(code: int, response_fields: header_map.Headers, content: uint8[list], requested: instant.Instant, received: instant.Instant)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/cache.nra#L52)
+- **Cache.StoredResponse** · [`export const init = func(code: int, response_fields: header_map.Headers, content: List<uint8>, requested: instant.Instant, received: instant.Instant)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/cache.nra#L52)
   Copies the header fields and the content.
 - **Cache.StoredResponse** · [`export override const equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/cache.nra#L65)
   Equal status, fields, content and times.

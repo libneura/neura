@@ -25,7 +25,7 @@ let UiFormsTests = module (
     let mounted = func(host: model.Host, target: string, top: ui.Component) -> ui.Root =>
         test.assert_ok<ui.Root>(ui.mount(host, target, top));
 
-    let join = func(items: string[list]) -> string {
+    let join = func(items: List<string>) -> string {
         let text = "";
         for (let i = 0; i < items.length; i++) {
             if (i > 0) {
@@ -98,7 +98,7 @@ let UiFormsTests = module (
     // after the commit; fixing the fields and submitting calls the action once. Each input renders
     // only its own control.
     export let test_form_submit_and_focus = func() -> void {
-        let trace: string[list] = new;
+        let trace: List<string> = new;
         let name = new forms.Field<string>("name", "Name", "", forms.required_text("Enter a name"));
         let email = new forms.Field<string>("email", "E-mail", "", forms.email("Enter an e-mail address"));
         let count = new forms.Field<int64>("count", "Count", "1", forms.integer(1, 99, "1 to 99"));
@@ -154,7 +154,7 @@ let UiFormsTests = module (
         let sizes = frozen.of<controls.Choice>(new controls.Choice("s", "Small"), new controls.Choice("m", "Medium"));
         let picker = controls.select<string>(size, sizes);
         let parts = new ui.State<frozen.FrozenList<Part>>(frozen.of<Part>(new Part("p1", "bolt")));
-        let shown: string[list] = new;
+        let shown: List<string> = new;
         let listing = controls.list<Part>(parts, new func(part: Part) -> string => part.id,
             new func(part: Part) -> ui.View {
                 shown.append(part.name);

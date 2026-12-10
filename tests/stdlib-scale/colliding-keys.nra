@@ -47,7 +47,7 @@ let CollidingKeys = module:program.Entry (
         last bits = args[2].byte_length;
         last n = 1 << bits;
         last lower = kind == "dns" || kind == "wire";
-        last keys: string[list] = new;
+        last keys: List<string> = new;
         for (let i in 0 .. n) {
             keys.append(key(i, bits, collide, lower));
         }
@@ -91,7 +91,7 @@ let CollidingKeys = module:program.Entry (
             let hits = 0;
             for (let i in 0 .. n) {
                 last name = dns_name(keys[i]);
-                last records: messages.ResourceRecord[list] = new;
+                last records: List<messages.ResourceRecord> = new;
                 records.append(new messages.ResourceRecord(name, messages.TypeA, messages.ClassIn, 300,
                     messages.RecordData.A(ipv4.of(192, 0, 2, 1))));
                 let _ = cache.put_answer(new messages.Question(name, messages.TypeA, messages.ClassIn), records);

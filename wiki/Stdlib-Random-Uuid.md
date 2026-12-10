@@ -21,7 +21,7 @@ The following public declarations are taken from the module source; each links t
   An immutable 128-bit identifier ordered by its unsigned big-endian bytes. Tagged `.NoDiscard`, `.Immutable`, `.ThreadSafe`.
 - **Uuid.Uuid** · [`export const init = func(high_bits: uint64, low_bits: uint64)`](https://github.com/libneura/neura/blob/main/stdlib/std/random/uuid.nra#L22)
   Constructs an identifier from its big-endian halves.
-- **Uuid.Uuid** · [`export const to_bytes = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/random/uuid.nra#L29)
+- **Uuid.Uuid** · [`export const to_bytes = func -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/random/uuid.nra#L29)
   The 16 bytes in order, as a new list. Tagged `.Pure`.
 - **Uuid.Uuid** · [`export const compare_to = func(other: Uuid) -> Ordering`](https://github.com/libneura/neura/blob/main/stdlib/std/random/uuid.nra#L38)
   Lexicographic over the bytes, each unsigned. Tagged `.Pure`.
@@ -52,8 +52,8 @@ These are the intended source-module contracts. Compiler support for the operati
 | `Optional<T>`, `Result<T>`, `Error`, `JsonValue` | Built in when each payload supports value members | No | No | |
 | `ArrayList`, `LinkedList` | As lists | No | Yes | `MutableList`; `LinkedList` also `Deque` |
 | `ArrayDeque`, `PriorityQueue` | Identity | No | Yes | `Deque` or `Queue` |
-| `HashSet`, `TreeSet`, `BitSet` | As sets | No | Yes | `MutableSet`; `TreeSet` also `SortedSet` |
-| `HashMap`, `TreeMap`, `OrdinalMap` | As maps | No | Yes, of `(K, V)` | `MutableMap`; `TreeMap` also `SortedMap` |
+| `Set`, `TreeSet`, `BitSet` | As sets | No | Yes | `MutableSet`; `TreeSet` also `SortedSet` |
+| `Map`, `TreeMap`, `OrdinalMap` | As maps | No | Yes, of `(K, V)` | `MutableMap`; `TreeMap` also `SortedMap` |
 | `BigInteger`, `BigDecimal`, `Duration`, `Instant`, the calendar types, `Path`, `Uuid` | Yes, by value | `compare_to` member | No | `Comparable` |
 | `RegexFlags`, `RegexMatch`, `Regex` | By value | No | No | |
 | `StringBuilder`, `ByteBuffer` | Current byte sequence | No | No | |
@@ -79,8 +79,8 @@ These are the intended source-module contracts. Compiler support for the operati
 | `next_float64() → float64` | The top 53 bits of one step, converted to `float64` (exact) and multiplied by 2^-53: uniform in 0 up to but excluding 1. |
 | `next_gaussian() → float64` | Marsaglia's polar method. Each accepted pair yields two values; the second is kept in the generator and returned by the next call. |
 | `fill_bytes(count: int)` | A new built-in `uint8` list. Each step supplies 8 bytes, least significant first; a final partial group uses the low bytes. |
-| `shuffle<T>(items: T[list])` | Fisher–Yates: for `i` from the last index down to 1, swap `i` with `next_int_below(i + 1)`. Generic, with no callback. |
-| `choose<T>(items: T[list]) → T` | Traps with `no such element` for an empty list. |
+| `shuffle<T>(items: List<T>)` | Fisher–Yates: for `i` from the last index down to 1, swap `i` with `next_int_below(i + 1)`. Generic, with no callback. |
+| `choose<T>(items: List<T>) → T` | Traps with `no such element` for an empty list. |
 
 The same seed gives the same sequence of results from every member, on every runtime, in every library version with the same major number. `Random` is not suitable for secrets; use `Std.Crypto.Random` ([section 21.3](Stdlib-Design#213-stdcryptorandom)).
 

@@ -36,46 +36,46 @@ export let Oprf = module (
 
     let fail = func<T>(reason: string) -> Result<T> => Result<T>.Err(error.custom("crypto.oprf", reason));
 
-    let context = func(group: groups.Group, purpose: string, mode: Mode) -> uint8[list] {
+    let context = func(group: groups.Group, purpose: string, mode: Mode) -> List<uint8> {
         let out = words.utf8(purpose + "OPRFV1-");
         out.append((mode as int) as uint8);
         words.append_all(out, words.utf8("-" + group.name()));
         return out;
     };
 
-    let add_u16 = func(out: uint8[list], value: int) {
+    let add_u16 = func(out: List<uint8>, value: int) {
         out.append((value >> 8) as uint8);
         out.append((value & 255) as uint8);
     };
 
-    let add_frame = func(out: uint8[list], bytes: uint8[list]) {
+    let add_frame = func(out: List<uint8>, bytes: List<uint8>) {
         add_u16(out, bytes.length);
         words.append_all(out, bytes);
     };
 
     // RFC 9497 section 5.1 uses a strict upper bound for application inputs.
 
-    let valid_input = func(input: uint8[list]) -> bool => input.length < 65535;
+    let valid_input = func(input: List<uint8>) -> bool => input.length < 65535;
 
-    let valid_info = func(mode: Mode, info: uint8[list]) -> bool => if (mode == Mode.Partial) valid_input(info) else info.length == 0;
+    let valid_info = func(mode: Mode, info: List<uint8>) -> bool => if (mode == Mode.Partial) valid_input(info) else info.length == 0;
 
     let valid_batch = func(count: int) -> bool => count > 0 && count <= 65536;
 
-    let copy_elements = func(values: uint8[list][list]) -> uint8[list][list] {
-        let copies: uint8[list][list] = new;
+    let copy_elements = func(values: List<List<uint8>>) -> List<List<uint8>> {
+        let copies: List<List<uint8>> = new;
         for (let value in values) {
             copies.append(words.copy(value));
         }
         return copies;
     };
 
-    let wipe_scalar = func(value: uint32[list]) {
+    let wipe_scalar = func(value: List<uint32>) {
         for (let i = 0; i < value.length; i++) {
             value[i] = 0;
         }
     };
 
-    let nonzero_scalar = func(group: groups.Group, bytes: uint8[list]) -> uint32[list] {
+    let nonzero_scalar = func(group: groups.Group, bytes: List<uint8>) -> List<uint32> {
         match (group.scalar_canonical(bytes)) {
             Optional.Some(scalar) => {
                 if (mp.is_zero(scalar) == 0) {
@@ -87,7 +87,7 @@ export let Oprf = module (
         trap_with_message("invalid argument: OPRF requires a canonical nonzero scalar");
     };
 
-    let read_element = func(group: groups.Group, bytes: uint8[list]) -> Result<class> {
+    let read_element = func(group: groups.Group, bytes: List<uint8>) -> Result<class> {
         match (group.decode(bytes)) {
             Optional.Some(point) => {
                 if (!group.is_identity(point)) {
@@ -99,14 +99,14 @@ export let Oprf = module (
         return fail<class>("expected a canonical non-identity element for the selected ciphersuite");
     };
 
-    let read_scalar = func(group: groups.Group, bytes: uint8[list]) -> Result<uint32[list]> {
+    let read_scalar = func(group: groups.Group, bytes: List<uint8>) -> Result<List<uint32>> {
         return match (group.scalar_canonical(bytes)) {
-            Optional.Some(scalar) => Result<uint32[list]>.Ok(scalar),
-            Optional.None => fail<uint32[list]>("proof scalar is not canonical"),
+            Optional.Some(scalar) => Result<List<uint32>>.Ok(scalar),
+            Optional.None => fail<List<uint32>>("proof scalar is not canonical"),
         };
     };
 
-    let random_scalar = func(group: groups.Group, source: func(int) -> Result<uint8[list]>) -> Result<uint8[list]> {
+    let random_scalar = func(group: groups.Group, source: func(int) -> Result<List<uint8>>) -> Result<List<uint8>> {
         for (let attempt in 0 .. 128) {
             let bytes = source(group.scalar_length())?;
             group.mask_candidate(bytes);
@@ -115,27 +115,27 @@ export let Oprf = module (
                     last nonzero = mp.is_zero(scalar) == 0;
                     wipe_scalar(scalar);
                     if (nonzero) {
-                        return Result<uint8[list]>.Ok(bytes);
+                        return Result<List<uint8>>.Ok(bytes);
                     }
                 },
                 Optional.None => {},
             }
             words.wipe(bytes);
         }
-        return fail<uint8[list]>("failed to sample a nonzero scalar");
+        return fail<List<uint8>>("failed to sample a nonzero scalar");
     };
 
-    let hash_scalar = func(group: groups.Group, mode: Mode, input: uint8[list]) -> uint32[list] => group.hash_to_scalar(input, context(group, "HashToScalar-", mode));
+    let hash_scalar = func(group: groups.Group, mode: Mode, input: List<uint8>) -> List<uint32> => group.hash_to_scalar(input, context(group, "HashToScalar-", mode));
 
-    let info_scalar = func(group: groups.Group, mode: Mode, info: uint8[list]) -> uint32[list] {
+    let info_scalar = func(group: groups.Group, mode: Mode, info: List<uint8>) -> List<uint32> {
         let framed = words.utf8("Info");
         add_frame(framed, info);
         return hash_scalar(group, mode, framed);
     };
 
-    let finish = func(group: groups.Group, mode: Mode, input: uint8[list], info: uint8[list],
-        element: class) -> uint8[list] {
-        let framed: uint8[list] = new;
+    let finish = func(group: groups.Group, mode: Mode, input: List<uint8>, info: List<uint8>,
+        element: class) -> List<uint8> {
+        let framed: List<uint8> = new;
         add_frame(framed, input);
         if (mode == Mode.Partial) {
             add_frame(framed, info);
@@ -149,15 +149,15 @@ export let Oprf = module (
         return output;
     };
 
-    let composite_seed = func(group: groups.Group, mode: Mode, public_key: class) -> uint8[list] {
-        let framed: uint8[list] = new;
+    let composite_seed = func(group: groups.Group, mode: Mode, public_key: class) -> List<uint8> {
+        let framed: List<uint8> = new;
         add_frame(framed, group.encode(public_key));
         add_frame(framed, context(group, "Seed-", mode));
         return group.hash(framed);
     };
 
-    let composite_weight = func(group: groups.Group, mode: Mode, seed: uint8[list], index: int, input, output: class) -> uint32[list] {
-        let transcript: uint8[list] = new;
+    let composite_weight = func(group: groups.Group, mode: Mode, seed: List<uint8>, index: int, input, output: class) -> List<uint32> {
+        let transcript: List<uint8> = new;
         add_frame(transcript, seed);
         add_u16(transcript, index);
         add_frame(transcript, group.encode(input));
@@ -166,8 +166,8 @@ export let Oprf = module (
         return hash_scalar(group, mode, transcript);
     };
 
-    let challenge = func(group: groups.Group, mode: Mode, public_key, m, z, t2, t3: class) -> uint32[list] {
-        let transcript: uint8[list] = new;
+    let challenge = func(group: groups.Group, mode: Mode, public_key, m, z, t2, t3: class) -> List<uint32> {
+        let transcript: List<uint8> = new;
         for (let point in [public_key, m, z, t2, t3]) {
             add_frame(transcript, group.encode(point));
         }
@@ -175,8 +175,8 @@ export let Oprf = module (
         return hash_scalar(group, mode, transcript);
     };
 
-    let prove = func(group: groups.Group, mode: Mode, k, nonce: uint32[list], public_key: class,
-        inputs, outputs: class [list]) -> Result<uint8[list]> {
+    let prove = func(group: groups.Group, mode: Mode, k, nonce: List<uint32>, public_key: class,
+        inputs, outputs: List<class>) -> Result<List<uint8>> {
         last seed = composite_seed(group, mode, public_key);
         let m = group.identity();
         for (let i = 0; i < inputs.length; i++) {
@@ -184,7 +184,7 @@ export let Oprf = module (
             m = group.add(m, group.multiply(weight, inputs[i]));
         }
         if (group.is_identity(m)) {
-            return fail<uint8[list]>("the batch proof composite is the identity");
+            return fail<List<uint8>>("the batch proof composite is the identity");
         }
         last z = group.multiply(k, m);
         last c = challenge(group, mode, public_key, m, z, group.multiply_base(nonce), group.multiply(nonce, m));
@@ -193,11 +193,11 @@ export let Oprf = module (
         wipe_scalar(product);
         let encoded = group.scalar_bytes(c);
         words.append_all(encoded, group.scalar_bytes(s));
-        return Result<uint8[list]>.Ok(encoded);
+        return Result<List<uint8>>.Ok(encoded);
     };
 
-    let proof_valid = func(group: groups.Group, mode: Mode, public_key: class, inputs, outputs: class [list],
-        proof: uint8[list]) -> Result<bool> {
+    let proof_valid = func(group: groups.Group, mode: Mode, public_key: class, inputs, outputs: List<class>,
+        proof: List<uint8>) -> Result<bool> {
         last width = group.scalar_length();
         if (proof.length != 2 * width) {
             return fail<bool>("incorrect DLEQ proof length for the selected ciphersuite");
@@ -228,11 +228,11 @@ export let Oprf = module (
     /// @see [Std.Crypto.Advanced.Oprf](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
     .[Since("0.3.0")]
     export const Evaluation = class (
-        last elements: uint8[list][list];
-        last proof: uint8[list];
+        last elements: List<List<uint8>>;
+        last proof: List<uint8>;
 
         .Internal
-        export const init = func(evaluated: uint8[list][list], encoded_proof: uint8[list]) {
+        export const init = func(evaluated: List<List<uint8>>, encoded_proof: List<uint8>) {
             elements = copy_elements(evaluated);
             proof = words.copy(encoded_proof);
         };
@@ -240,7 +240,7 @@ export let Oprf = module (
         /// @brief The canonical evaluated element of a single-element response. A batch with multiple elements traps.
         /// @see [Std.Crypto.Advanced.Oprf](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
         .[NoDiscard, Since("0.3.0")]
-        export const evaluated_element = func -> uint8[list] {
+        export const evaluated_element = func -> List<uint8> {
             if (elements.length != 1) {
                 trap_with_message("invalid state: expected one OPRF evaluated element");
             }
@@ -250,12 +250,12 @@ export let Oprf = module (
         /// @brief The canonical evaluated elements in request order.
         /// @see [Std.Crypto.Advanced.Oprf](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
         .[NoDiscard, Since("0.3.0")]
-        export const evaluated_elements = func -> uint8[list][list] => copy_elements(elements);
+        export const evaluated_elements = func -> List<List<uint8>> => copy_elements(elements);
 
         /// @brief Two canonical scalars in the selected ciphersuite, or an empty list in base mode.
         /// @see [Std.Crypto.Advanced.Oprf](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
         .[NoDiscard, Since("0.3.0")]
-        export const encoded_proof = func -> uint8[list] => words.copy(proof);
+        export const encoded_proof = func -> List<uint8> => words.copy(proof);
 
         /// @brief Compares the ordered evaluated elements and proof by value.
         /// @see [Std.Crypto.Advanced.Oprf](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
@@ -303,15 +303,15 @@ export let Oprf = module (
     export const BlindState = class (
         last group: groups.Group;
         last mode: Mode;
-        last inputs: secret.SecretBytes[list];
-        last blinds: secret.SecretBytes[list];
-        last info: uint8[list];
-        last elements: class [list];
+        last inputs: List<secret.SecretBytes>;
+        last blinds: List<secret.SecretBytes>;
+        last info: List<uint8>;
+        last elements: List<class>;
         last proof_key: class;
 
         .Internal
-        export const init = func(curve: groups.Group, selected: Mode, private_inputs, nonces: uint8[list][list],
-            metadata: uint8[list], blinded: class [list], verifier_key: class) {
+        export const init = func(curve: groups.Group, selected: Mode, private_inputs, nonces: List<List<uint8>>,
+            metadata: List<uint8>, blinded: List<class>, verifier_key: class) {
             group = curve;
             mode = selected;
             inputs = new;
@@ -328,7 +328,7 @@ export let Oprf = module (
         /// @brief The canonical single-element request. A batch with multiple elements traps.
         /// @see [Std.Crypto.Advanced.Oprf](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
         .[NoDiscard, Since("0.3.0")]
-        export const blinded_element = func -> uint8[list] {
+        export const blinded_element = func -> List<uint8> {
             if (elements.length != 1) {
                 trap_with_message("invalid state: expected one OPRF blinded element");
             }
@@ -338,8 +338,8 @@ export let Oprf = module (
         /// @brief The canonical blinded elements in input order.
         /// @see [Std.Crypto.Advanced.Oprf](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
         .[NoDiscard, Since("0.3.0")]
-        export const blinded_elements = func -> uint8[list][list] {
-            let encoded: uint8[list][list] = new;
+        export const blinded_elements = func -> List<List<uint8>> {
+            let encoded: List<List<uint8>> = new;
             for (let element in elements) {
                 encoded.append(group.encode(element));
             }
@@ -365,9 +365,9 @@ export let Oprf = module (
         /// A spent state traps. Output size is the ciphersuite hash size.
         /// @see [Std.Crypto.Advanced.Oprf](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
         .[NoDiscard, Since("0.3.0")]
-        export const finalize = func(evaluated_element, proof: uint8[list]) -> Result<uint8[list]> {
+        export const finalize = func(evaluated_element, proof: List<uint8>) -> Result<List<uint8>> {
             last outputs = finalize_batch(new([evaluated_element]), proof)?;
-            return Result<uint8[list]>.Ok(outputs[0]);
+            return Result<List<uint8>>.Ok(outputs[0]);
         };
 
         /// @brief Checks the entire response before returning the outputs in original input order.
@@ -375,27 +375,27 @@ export let Oprf = module (
         /// A spent state traps.
         /// @see [Std.Crypto.Advanced.Oprf](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
         .[NoDiscard, Since("0.3.0")]
-        export const finalize_batch = func(evaluated_elements: uint8[list][list], proof: uint8[list]) -> Result<uint8[list][list]> {
+        export const finalize_batch = func(evaluated_elements: List<List<uint8>>, proof: List<uint8>) -> Result<List<List<uint8>>> {
             if (is_spent()) {
                 trap_with_message("invalid state: OPRF exchange was consumed");
             }
             defer discard();
             if (evaluated_elements.length != elements.length) {
-                return fail<uint8[list][list]>("the OPRF response count does not match the request");
+                return fail<List<List<uint8>>>("the OPRF response count does not match the request");
             }
-            let evaluated: class [list] = new;
+            let evaluated: List<class> = new;
             for (let encoded in evaluated_elements) {
                 evaluated.append(read_element(group, encoded)?);
             }
             if (mode == Mode.Base) {
                 if (proof.length != 0) {
-                    return fail<uint8[list][list]>("base OPRF responses have no proof");
+                    return fail<List<List<uint8>>>("base OPRF responses have no proof");
                 }
             } else {
                 last valid = if (mode == Mode.Verifiable) (proof_valid(group, mode, proof_key, elements, evaluated, proof)?) else (proof_valid(group, mode, proof_key, evaluated, elements, proof)?);
-                return unless (valid) fail<uint8[list][list]>("the OPRF proof is invalid");
+                return unless (valid) fail<List<List<uint8>>>("the OPRF proof is invalid");
             }
-            let outputs: uint8[list][list] = new;
+            let outputs: List<List<uint8>> = new;
             for (let i = 0; i < inputs.length; i++) {
                 last scalar = nonzero_scalar(group, blinds[i].expose());
                 last inverse = group.scalar_invert(scalar);
@@ -404,7 +404,7 @@ export let Oprf = module (
                 wipe_scalar(inverse);
                 outputs.append(finish(group, mode, inputs[i].expose(), info, issued));
             }
-            return Result<uint8[list][list]>.Ok(outputs);
+            return Result<List<List<uint8>>>.Ok(outputs);
         };
 
         /// @brief A fixed placeholder for the private exchange.
@@ -413,7 +413,7 @@ export let Oprf = module (
         export override const to_string = func -> string => "Oprf.BlindState(<redacted>)";
     );
 
-    let configured_key = func(group: groups.Group, mode: Mode, server_key: uint8[list]) -> class {
+    let configured_key = func(group: groups.Group, mode: Mode, server_key: List<uint8>) -> class {
         if (mode == Mode.Base) {
             if (server_key.length != 0) {
                 trap_with_message("invalid argument: base OPRF takes no public key");
@@ -435,11 +435,11 @@ export let Oprf = module (
         /// non-identity key. An invalid configured key traps.
         /// @see [Std.Crypto.Advanced.Oprf](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
         .Since("0.3.0")
-        export const init = func(selected: Mode, server_key: uint8[list]) {
+        export const init = func(selected: Mode, server_key: List<uint8>) {
             suite = Suite.Ristretto255Sha512;
             mode = selected;
             key = configured_key(make_group(suite), mode, server_key);
-        } or func(selected: Mode, server_key: uint8[list], selected_suite: Suite) {
+        } or func(selected: Mode, server_key: List<uint8>, selected_suite: Suite) {
             suite = selected_suite;
             mode = selected;
             key = configured_key(make_group(suite), mode, server_key);
@@ -449,9 +449,9 @@ export let Oprf = module (
         /// Use empty info outside partially oblivious mode.
         /// @see [Std.Crypto.Advanced.Oprf](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
         .[NoDiscard, Since("0.3.0")]
-        export const blind_with = func(input, info, nonce: uint8[list]) -> Result<BlindState> => blind_batch_with(new([input]), info, new([nonce]));
+        export const blind_with = func(input, info, nonce: List<uint8>) -> Result<BlindState> => blind_batch_with(new([input]), info, new([nonce]));
 
-        const valid_inputs = func(inputs: uint8[list][list], info: uint8[list]) -> bool {
+        const valid_inputs = func(inputs: List<List<uint8>>, info: List<uint8>) -> bool {
             if (!valid_batch(inputs.length) || !valid_info(mode, info)) {
                 return false;
             }
@@ -463,8 +463,8 @@ export let Oprf = module (
             return true;
         };
 
-        const blind_items = func(group: groups.Group, inputs: uint8[list][list], info: uint8[list],
-            nonces: uint8[list][list]) -> Result<BlindState> {
+        const blind_items = func(group: groups.Group, inputs: List<List<uint8>>, info: List<uint8>,
+            nonces: List<List<uint8>>) -> Result<BlindState> {
             let verification_key = key;
             if (mode == Mode.Partial) {
                 verification_key = group.add(key, group.multiply_base(info_scalar(group, mode, info)));
@@ -472,7 +472,7 @@ export let Oprf = module (
                     return fail<BlindState>("the tweaked verification key is the identity");
                 }
             }
-            let blinded: class [list] = new;
+            let blinded: List<class> = new;
             last dst = context(group, "HashToGroup-", mode);
             for (let i = 0; i < inputs.length; i++) {
                 last scalar = nonzero_scalar(group, nonces[i]);
@@ -490,19 +490,19 @@ export let Oprf = module (
         /// Use independently generated fresh blinds. Provide empty info outside partially oblivious mode.
         /// @see [Std.Crypto.Advanced.Oprf](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
         .[NoDiscard, Since("0.3.0")]
-        export const blind_batch_with = func(inputs: uint8[list][list], info: uint8[list], nonces: uint8[list][list]) -> Result<BlindState> {
+        export const blind_batch_with = func(inputs: List<List<uint8>>, info: List<uint8>, nonces: List<List<uint8>>) -> Result<BlindState> {
             if (!valid_inputs(inputs, info) || inputs.length != nonces.length) {
                 return fail<BlindState>("the inputs, info, or blind count does not fit the selected mode");
             }
             return blind_items(make_group(suite), inputs, info, nonces);
         };
 
-        const randomized_blind = func(inputs: uint8[list][list], info: uint8[list], source: func(int) -> Result<uint8[list]>) -> Result<BlindState> {
+        const randomized_blind = func(inputs: List<List<uint8>>, info: List<uint8>, source: func(int) -> Result<List<uint8>>) -> Result<BlindState> {
             if (!valid_inputs(inputs, info)) {
                 return fail<BlindState>("the inputs or info do not fit the selected mode");
             }
             last group = make_group(suite);
-            let nonces: uint8[list][list] = new;
+            let nonces: List<List<uint8>> = new;
             defer wipe_bytes(nonces);
             for (let i = 0; i < inputs.length; i++) {
                 nonces.append(random_scalar(group, source)?);
@@ -513,13 +513,13 @@ export let Oprf = module (
         /// @brief Blinds a private input using OS entropy or a caller's DRBG.
         /// @see [Std.Crypto.Advanced.Oprf](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
         .[NoDiscard, Since("0.3.0")]
-        export const blind = func(input, info: uint8[list]) -> Result<BlindState> => blind_batch(new([input]), info) or func(input, info: uint8[list], random: drbg.ChaCha20Drbg) -> Result<BlindState> => blind_batch(new([input]), info, random);
+        export const blind = func(input, info: List<uint8>) -> Result<BlindState> => blind_batch(new([input]), info) or func(input, info: List<uint8>, random: drbg.ChaCha20Drbg) -> Result<BlindState> => blind_batch(new([input]), info, random);
 
         /// @brief Blinds the inputs with independent scalars from OS entropy or a caller's DRBG.
         /// @see [Std.Crypto.Advanced.Oprf](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
         .[NoDiscard, Since("0.3.0")]
-        export const blind_batch = func(inputs: uint8[list][list], info: uint8[list]) -> Result<BlindState> => randomized_blind(inputs, info, func(length: int) -> Result<uint8[list]> => entropy.os_bytes(length)) or func(inputs: uint8[list][list], info: uint8[list], random: drbg.ChaCha20Drbg) -> Result<BlindState> => randomized_blind(inputs, info, new func(length: int) -> Result<uint8[list]> =>
-            Result<uint8[list]>.Ok(random.fill(length)));
+        export const blind_batch = func(inputs: List<List<uint8>>, info: List<uint8>) -> Result<BlindState> => randomized_blind(inputs, info, func(length: int) -> Result<List<uint8>> => entropy.os_bytes(length)) or func(inputs: List<List<uint8>>, info: List<uint8>, random: drbg.ChaCha20Drbg) -> Result<BlindState> => randomized_blind(inputs, info, new func(length: int) -> Result<List<uint8>> =>
+            Result<List<uint8>>.Ok(random.fill(length)));
 
         /// @brief The client type without a printed key or transcript.
         /// @see [Std.Crypto.Advanced.Oprf](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
@@ -527,13 +527,13 @@ export let Oprf = module (
         export override const to_string = func -> string => "Oprf.Client";
     );
 
-    let wipe_bytes = func(items: uint8[list][list]) {
+    let wipe_bytes = func(items: List<List<uint8>>) {
         for (let item in items) {
             words.wipe(item);
         }
     };
 
-    let trusted_key = func(group: groups.Group, server_key: uint8[list]) -> class {
+    let trusted_key = func(group: groups.Group, server_key: List<uint8>) -> class {
         match (read_element(group, server_key)) {
             Result.Ok(point) => {
                 return point;
@@ -557,7 +557,7 @@ export let Oprf = module (
         /// @brief Imports a canonical nonzero server scalar for the selected mode and ciphersuite.
         /// @see [Std.Crypto.Advanced.Oprf](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
         .Since("0.3.0")
-        export const init = func(selected: Mode, scalar: uint8[list]) {
+        export const init = func(selected: Mode, scalar: List<uint8>) {
             suite = Suite.Ristretto255Sha512;
             last group = make_group(suite);
             mode = selected;
@@ -565,7 +565,7 @@ export let Oprf = module (
             public_point = group.multiply_base(key);
             wipe_scalar(key);
             material = new secret.SecretBytes(scalar);
-        } or func(selected: Mode, scalar: uint8[list], selected_suite: Suite) {
+        } or func(selected: Mode, scalar: List<uint8>, selected_suite: Suite) {
             suite = selected_suite;
             last group = make_group(suite);
             mode = selected;
@@ -578,7 +578,7 @@ export let Oprf = module (
         /// @brief A copy of the secret server scalar.
         /// @see [Std.Crypto.Advanced.Oprf](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
         .Since("0.3.0")
-        export const expose = func -> uint8[list] => words.copy(material.expose());
+        export const expose = func -> List<uint8> => words.copy(material.expose());
 
         /// @brief Overwrites the retained server scalar.
         /// @see [Std.Crypto.Advanced.Oprf](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
@@ -598,38 +598,38 @@ export let Oprf = module (
         /// @brief The canonical public key for configuring a verifiable client.
         /// @see [Std.Crypto.Advanced.Oprf](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
         .Since("0.3.0")
-        export const public_key_bytes = func -> uint8[list] => make_group(suite).encode(public_point);
+        export const public_key_bytes = func -> List<uint8> => make_group(suite).encode(public_point);
 
-        const review_info = func(group: groups.Group, info: uint8[list]) -> Result<uint32[list]> {
+        const review_info = func(group: groups.Group, info: List<uint8>) -> Result<List<uint32>> {
             last scalar = nonzero_scalar(group, material.expose());
             if (mode == Mode.Partial) {
                 last tweaked = group.scalar_add(scalar, info_scalar(group, mode, info));
                 wipe_scalar(scalar);
                 if (mp.is_zero(tweaked) != 0) {
-                    return fail<uint32[list]>("the tweaked server key is zero");
+                    return fail<List<uint32>>("the tweaked server key is zero");
                 }
-                return Result<uint32[list]>.Ok(tweaked);
+                return Result<List<uint32>>.Ok(tweaked);
             }
-            return Result<uint32[list]>.Ok(scalar);
+            return Result<List<uint32>>.Ok(scalar);
         };
 
-        const read_batch = func(group: groups.Group, encoded: uint8[list][list], info: uint8[list]) -> Result<class [list]> {
+        const read_batch = func(group: groups.Group, encoded: List<List<uint8>>, info: List<uint8>) -> Result<List<class>> {
             if (!valid_batch(encoded.length) || !valid_info(mode, info)) {
-                return fail<class [list]>("the request or info does not fit the selected mode");
+                return fail<List<class>>("the request or info does not fit the selected mode");
             }
-            let points: class [list] = new;
+            let points: List<class> = new;
             for (let element in encoded) {
                 points.append(read_element(group, element)?);
             }
-            return Result<class [list]>.Ok(points);
+            return Result<List<class>>.Ok(points);
         };
 
-        const evaluate_points = func(group: groups.Group, blinded: class [list], info, proof_nonce: uint8[list]) -> Result<Evaluation> {
+        const evaluate_points = func(group: groups.Group, blinded: List<class>, info, proof_nonce: List<uint8>) -> Result<Evaluation> {
             last scalar = review_info(group, info)?;
             defer wipe_scalar(scalar);
             last multiplier = if (mode == Mode.Partial) group.scalar_invert(scalar) else scalar;
-            let evaluated: class [list] = new;
-            let encoded: uint8[list][list] = new;
+            let evaluated: List<class> = new;
+            let encoded: List<List<uint8>> = new;
             for (let point in blinded) {
                 last element = group.multiply(multiplier, point);
                 evaluated.append(element);
@@ -654,19 +654,19 @@ export let Oprf = module (
         /// an empty nonce and info. Reusing a proof nonce can disclose the server key.
         /// @see [Std.Crypto.Advanced.Oprf](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
         .[NoDiscard, Since("0.3.0")]
-        export const evaluate_with = func(encoded, info, proof_nonce: uint8[list]) -> Result<Evaluation> => evaluate_batch_with(new([encoded]), info, proof_nonce);
+        export const evaluate_with = func(encoded, info, proof_nonce: List<uint8>) -> Result<Evaluation> => evaluate_batch_with(new([encoded]), info, proof_nonce);
 
         /// @brief Evaluates 1 to 65536 ordered blinded elements with a single fresh proof nonce.
         /// In base mode pass an empty proof nonce and info. Reusing a proof nonce can disclose the server key.
         /// @see [Std.Crypto.Advanced.Oprf](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
         .[NoDiscard, Since("0.3.0")]
-        export const evaluate_batch_with = func(encoded: uint8[list][list], info, proof_nonce: uint8[list]) -> Result<Evaluation> {
+        export const evaluate_batch_with = func(encoded: List<List<uint8>>, info, proof_nonce: List<uint8>) -> Result<Evaluation> {
             last group = make_group(suite);
             return evaluate_points(group, read_batch(group, encoded, info)?, info, proof_nonce);
         };
 
-        const randomized_evaluate = func(encoded: uint8[list][list], info: uint8[list],
-            source: func(int) -> Result<uint8[list]>) -> Result<Evaluation> {
+        const randomized_evaluate = func(encoded: List<List<uint8>>, info: List<uint8>,
+            source: func(int) -> Result<List<uint8>>) -> Result<Evaluation> {
             last group = make_group(suite);
             last blinded = read_batch(group, encoded, info)?;
             if (mode == Mode.Base) {
@@ -680,27 +680,27 @@ export let Oprf = module (
         /// @brief Evaluates under the server key, using OS entropy or a caller's DRBG when a proof is needed.
         /// @see [Std.Crypto.Advanced.Oprf](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
         .[NoDiscard, Since("0.3.0")]
-        export const evaluate = func(encoded, info: uint8[list]) -> Result<Evaluation> => evaluate_batch(new([encoded]), info) or func(encoded, info: uint8[list], random: drbg.ChaCha20Drbg) -> Result<Evaluation> => evaluate_batch(new([encoded]), info, random);
+        export const evaluate = func(encoded, info: List<uint8>) -> Result<Evaluation> => evaluate_batch(new([encoded]), info) or func(encoded, info: List<uint8>, random: drbg.ChaCha20Drbg) -> Result<Evaluation> => evaluate_batch(new([encoded]), info, random);
 
         /// @brief Evaluates the ordered batch and produces one proof outside base mode.
         /// The proof nonce comes from OS entropy or a caller's DRBG.
         /// @see [Std.Crypto.Advanced.Oprf](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
         .[NoDiscard, Since("0.3.0")]
-        export const evaluate_batch = func(encoded: uint8[list][list], info: uint8[list]) -> Result<Evaluation> => randomized_evaluate(encoded, info, func(length: int) -> Result<uint8[list]> => entropy.os_bytes(length)) or func(encoded: uint8[list][list], info: uint8[list], random: drbg.ChaCha20Drbg) -> Result<Evaluation> => randomized_evaluate(encoded, info, new func(length: int) -> Result<uint8[list]> =>
-            Result<uint8[list]>.Ok(random.fill(length)));
+        export const evaluate_batch = func(encoded: List<List<uint8>>, info: List<uint8>) -> Result<Evaluation> => randomized_evaluate(encoded, info, func(length: int) -> Result<List<uint8>> => entropy.os_bytes(length)) or func(encoded: List<List<uint8>>, info: List<uint8>, random: drbg.ChaCha20Drbg) -> Result<Evaluation> => randomized_evaluate(encoded, info, new func(length: int) -> Result<List<uint8>> =>
+            Result<List<uint8>>.Ok(random.fill(length)));
 
         /// @brief Computes the PRF result for a known input without running the blinded protocol.
         /// Output size is the ciphersuite hash size.
         /// @see [Std.Crypto.Advanced.Oprf](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
         .[NoDiscard, Since("0.3.0")]
-        export const full_evaluate = func(input, info: uint8[list]) -> Result<uint8[list]> {
+        export const full_evaluate = func(input, info: List<uint8>) -> Result<List<uint8>> {
             if (!valid_input(input) || !valid_info(mode, info)) {
-                return fail<uint8[list]>("the input or info does not fit the selected mode");
+                return fail<List<uint8>>("the input or info does not fit the selected mode");
             }
             last group = make_group(suite);
             last point = group.hash_to_group(input, context(group, "HashToGroup-", mode));
             if (group.is_identity(point)) {
-                return fail<uint8[list]>("the input mapped to the identity");
+                return fail<List<uint8>>("the input mapped to the identity");
             }
             last scalar = review_info(group, info)?;
             last multiplier = if (mode == Mode.Partial) group.scalar_invert(scalar) else scalar;
@@ -709,7 +709,7 @@ export let Oprf = module (
             if (mode == Mode.Partial) {
                 wipe_scalar(multiplier);
             }
-            return Result<uint8[list]>.Ok(output);
+            return Result<List<uint8>>.Ok(output);
         };
 
         /// @brief A fixed placeholder for the private server key.
@@ -722,7 +722,7 @@ export let Oprf = module (
     /// The info is bound to the derived key and is independent of POPRF evaluation info.
     /// @see [Std.Crypto.Advanced.Oprf](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Oprf)
     .[NoDiscard, Since("0.3.0")]
-    export let derive_key_pair = func(mode: Mode, seed, info: uint8[list]) -> Result<Server> => derive_key_pair(mode, seed, info, Suite.Ristretto255Sha512) or func(mode: Mode, seed, info: uint8[list], suite: Suite) -> Result<Server> {
+    export let derive_key_pair = func(mode: Mode, seed, info: List<uint8>) -> Result<Server> => derive_key_pair(mode, seed, info, Suite.Ristretto255Sha512) or func(mode: Mode, seed, info: List<uint8>, suite: Suite) -> Result<Server> {
         last group = make_group(suite);
         if (seed.length != 32 || info.length > 65535) {
             trap_with_message("invalid argument: OPRF derivation requires a 32-byte seed and at most 65535 info bytes");
@@ -745,7 +745,7 @@ export let Oprf = module (
         return fail<Server>("key derivation exhausted the counter");
     };
 
-    let random_key_pair = func(mode: Mode, seed: uint8[list], suite: Suite) -> Result<Server> {
+    let random_key_pair = func(mode: Mode, seed: List<uint8>, suite: Suite) -> Result<Server> {
         defer words.wipe(seed);
         return derive_key_pair(mode, seed, new, suite);
     };

@@ -1,7 +1,7 @@
 /// @brief Fixed-width multiprecision arithmetic for the public-key code of Std.Crypto. Internal: only library
 /// source may import it.
 ///
-/// A number is a `uint32[list]` of limbs, least significant first, whose length is fixed by its use (the limb
+/// A number is a `List<uint32>` of limbs, least significant first, whose length is fixed by its use (the limb
 /// count of a modulus, or a public size), never by its value. Every intermediate is a uint64 by the limb row of
 /// Stdlib.md section 7.2, so no operation can overflow, and every operation runs the same steps for every value
 /// of its operands: loops run over public lengths and choices are made with masks. That makes the code
@@ -14,8 +14,8 @@ export let Mp = module (
     const Mask: uint64 = 4294967295;
 
     /// @brief A new number of `n` zero limbs.
-    export let zeros = func(n: int) -> uint32[list] {
-        let out: uint32[list] = new;
+    export let zeros = func(n: int) -> List<uint32> {
+        let out: List<uint32> = new;
         for (let i = 0; i < n; i++) {
             out.append(0);
         }
@@ -23,15 +23,15 @@ export let Mp = module (
     };
 
     /// @brief A new number of `n` limbs with the value `value` (below 2^32).
-    export let small = func(value: uint32, n: int) -> uint32[list] {
+    export let small = func(value: uint32, n: int) -> List<uint32> {
         let out = zeros(n);
         out[0] = value;
         return out;
     };
 
     /// @brief A copy of the limbs.
-    export let copy = func(a: uint32[list]) -> uint32[list] {
-        let out: uint32[list] = new;
+    export let copy = func(a: List<uint32>) -> List<uint32> {
+        let out: List<uint32> = new;
         for (let limb in a) {
             out.append(limb);
         }
@@ -40,8 +40,8 @@ export let Mp = module (
 
     /// @brief The value as `n` limbs: extra high limbs must be zero (a public check that traps), missing ones are
     /// filled with zeros.
-    export let resize = func(a: uint32[list], n: int) -> uint32[list] {
-        let out: uint32[list] = new;
+    export let resize = func(a: List<uint32>, n: int) -> List<uint32> {
+        let out: List<uint32> = new;
         for (let i = 0; i < n; i++) {
             out.append(if (i < a.length) a[i] else 0);
         }
@@ -55,7 +55,7 @@ export let Mp = module (
 
     /// @brief The number with the hexadecimal digits of `text`, most significant first, as `n` limbs. For
     /// constants in library source; a bad digit or a value too large traps.
-    export let from_hex = func(text: string, n: int) -> uint32[list] {
+    export let from_hex = func(text: string, n: int) -> List<uint32> {
         let out = zeros(n);
         let position = 0;
         for (let i = text.byte_length - 1; i >= 0; i--) {
@@ -82,7 +82,7 @@ export let Mp = module (
     };
 
     /// @brief The big-endian bytes as `n` limbs. More bytes than 4n trap unless the extra leading ones are zero.
-    export let from_bytes_be = func(bytes: uint8[list], n: int) -> uint32[list] {
+    export let from_bytes_be = func(bytes: List<uint8>, n: int) -> List<uint32> {
         let out = zeros(n);
         last length = bytes.length;
         for (let i = 0; i < length; i++) {
@@ -100,7 +100,7 @@ export let Mp = module (
     };
 
     /// @brief The little-endian bytes as `n` limbs, with the same rule for extra bytes.
-    export let from_bytes_le = func(bytes: uint8[list], n: int) -> uint32[list] {
+    export let from_bytes_le = func(bytes: List<uint8>, n: int) -> List<uint32> {
         let out = zeros(n);
         for (let i = 0; i < bytes.length; i++) {
             last b = bytes[i] as uint32;
@@ -116,8 +116,8 @@ export let Mp = module (
     };
 
     /// @brief The low `length` bytes of the number, most significant first.
-    export let to_bytes_be = func(a: uint32[list], length: int) -> uint8[list] {
-        let out: uint8[list] = new;
+    export let to_bytes_be = func(a: List<uint32>, length: int) -> List<uint8> {
+        let out: List<uint8> = new;
         for (let i = length - 1; i >= 0; i--) {
             out.append(if (i / 4 < a.length) ((a[i / 4] >> ((i % 4) * 8)) & 255) as uint8 else 0);
         }
@@ -125,8 +125,8 @@ export let Mp = module (
     };
 
     /// @brief The low `length` bytes of the number, least significant first.
-    export let to_bytes_le = func(a: uint32[list], length: int) -> uint8[list] {
-        let out: uint8[list] = new;
+    export let to_bytes_le = func(a: List<uint32>, length: int) -> List<uint8> {
+        let out: List<uint8> = new;
         for (let i = 0; i < length; i++) {
             out.append(if (i / 4 < a.length) ((a[i / 4] >> ((i % 4) * 8)) & 255) as uint8 else 0);
         }
@@ -135,7 +135,7 @@ export let Mp = module (
 
     /// @brief out = a + b over the length of `out` (all three of one length); returns the carry, 0 or 1. `out` may
     /// be `a` or `b`.
-    export let add_into = func(out: uint32[list], a: uint32[list], b: uint32[list]) -> uint32 {
+    export let add_into = func(out: List<uint32>, a: List<uint32>, b: List<uint32>) -> uint32 {
         let carry: uint64 = 0;
         for (let i = 0; i < out.length; i++) {
             last s = (a[i] as uint64) + (b[i] as uint64) + carry;
@@ -147,7 +147,7 @@ export let Mp = module (
 
     /// @brief out = a - b modulo 2^(32 n) (all three of one length); returns the borrow, 1 when a < b. `out` may
     /// be `a` or `b`.
-    export let sub_into = func(out: uint32[list], a: uint32[list], b: uint32[list]) -> uint32 {
+    export let sub_into = func(out: List<uint32>, a: List<uint32>, b: List<uint32>) -> uint32 {
         let borrow: uint64 = 0;
         for (let i = 0; i < out.length; i++) {
             // a + 2^32 - b - borrow is between 0 and 2^33 - 1.
@@ -159,21 +159,21 @@ export let Mp = module (
     };
 
     /// @brief a + b modulo 2^(32 n), as a new number.
-    export let plain_add = func(a: uint32[list], b: uint32[list]) -> uint32[list] {
+    export let plain_add = func(a: List<uint32>, b: List<uint32>) -> List<uint32> {
         let out = zeros(a.length);
         let _ = add_into(out, a, b);
         return out;
     };
 
     /// @brief a - b modulo 2^(32 n), as a new number.
-    export let plain_sub = func(a: uint32[list], b: uint32[list]) -> uint32[list] {
+    export let plain_sub = func(a: List<uint32>, b: List<uint32>) -> List<uint32> {
         let out = zeros(a.length);
         let _ = sub_into(out, a, b);
         return out;
     };
 
     /// @brief 1 when a < b, otherwise 0 (one length).
-    export let less = func(a: uint32[list], b: uint32[list]) -> uint32 {
+    export let less = func(a: List<uint32>, b: List<uint32>) -> uint32 {
         let borrow: uint64 = 0;
         for (let i = 0; i < a.length; i++) {
             last d = (a[i] as uint64) + 4294967296 - (b[i] as uint64) - borrow;
@@ -183,7 +183,7 @@ export let Mp = module (
     };
 
     /// @brief 1 when every limb is zero, otherwise 0.
-    export let is_zero = func(a: uint32[list]) -> uint32 {
+    export let is_zero = func(a: List<uint32>) -> uint32 {
         let any: uint32 = 0;
         for (let limb in a) {
             any = any | limb;
@@ -193,7 +193,7 @@ export let Mp = module (
     };
 
     /// @brief 1 when a equals b (one length), otherwise 0.
-    export let equal = func(a: uint32[list], b: uint32[list]) -> uint32 {
+    export let equal = func(a: List<uint32>, b: List<uint32>) -> uint32 {
         let any: uint32 = 0;
         for (let i = 0; i < a.length; i++) {
             any = any | (a[i] ^ b[i]);
@@ -205,9 +205,9 @@ export let Mp = module (
     export let eq32 = func(a: uint32, b: uint32) -> uint32 => (((((a ^ b) as uint64) + 4294967295) >> 32) as uint32) ^ 1;
 
     /// @brief A new number: `a` when `choice` is 1, `b` when it is 0 (one length).
-    export let select = func(choice: uint32, a: uint32[list], b: uint32[list]) -> uint32[list] {
+    export let select = func(choice: uint32, a: List<uint32>, b: List<uint32>) -> List<uint32> {
         last mask = choice * 4294967295;
-        let out: uint32[list] = new;
+        let out: List<uint32> = new;
         for (let i = 0; i < a.length; i++) {
             out.append((a[i] & mask) | (b[i] & ~mask));
         }
@@ -215,7 +215,7 @@ export let Mp = module (
     };
 
     /// @brief Sets `target` to `source` when `choice` is 1 and leaves it when it is 0.
-    export let assign_if = func(choice: uint32, target: uint32[list], source: uint32[list]) {
+    export let assign_if = func(choice: uint32, target: List<uint32>, source: List<uint32>) {
         last mask = choice * 4294967295;
         for (let i = 0; i < target.length; i++) {
             target[i] = (source[i] & mask) | (target[i] & ~mask);
@@ -223,7 +223,7 @@ export let Mp = module (
     };
 
     /// @brief Exchanges the contents of `a` and `b` when `choice` is 1.
-    export let cswap = func(choice: uint32, a: uint32[list], b: uint32[list]) {
+    export let cswap = func(choice: uint32, a: List<uint32>, b: List<uint32>) {
         last mask = choice * 4294967295;
         for (let i = 0; i < a.length; i++) {
             last t = (a[i] ^ b[i]) & mask;
@@ -233,11 +233,11 @@ export let Mp = module (
     };
 
     /// @brief Bit `index` of the number (0 is the least significant), 0 beyond its length.
-    export let bit = func(a: uint32[list], index: int) -> uint32 =>
+    export let bit = func(a: List<uint32>, index: int) -> uint32 =>
         if (index / 32 < a.length) (a[index / 32] >> (index % 32)) & 1 else 0;
 
     /// @brief The position of the highest one bit plus one; 0 for zero. Not branch-free: for public values.
-    export let bit_length = func(a: uint32[list]) -> int {
+    export let bit_length = func(a: List<uint32>) -> int {
         for (let i = a.length - 1; i >= 0; i--) {
             if (a[i] != 0) {
                 let bits = 32;
@@ -253,11 +253,11 @@ export let Mp = module (
     };
 
     /// @brief floor(a / 2^count) for 0 <= count < 32, same length.
-    export let shift_right_small = func(a: uint32[list], count: int) -> uint32[list] {
+    export let shift_right_small = func(a: List<uint32>, count: int) -> List<uint32> {
         if (count == 0) {
             return copy(a);
         }
-        let out: uint32[list] = new;
+        let out: List<uint32> = new;
         for (let i = 0; i < a.length; i++) {
             let limb = a[i] >> count;
             if (i + 1 < a.length) {
@@ -269,7 +269,7 @@ export let Mp = module (
     };
 
     /// @brief floor(a / 2^count) for any count >= 0, same length.
-    export let shift_right = func(a: uint32[list], count: int) -> uint32[list] {
+    export let shift_right = func(a: List<uint32>, count: int) -> List<uint32> {
         last limbs = count / 32;
         let moved = zeros(a.length);
         for (let i = 0; i + limbs < a.length; i++) {
@@ -279,7 +279,7 @@ export let Mp = module (
     };
 
     /// @brief The full product a b, with a.length + b.length limbs (schoolbook).
-    export let mul_full = func(a: uint32[list], b: uint32[list]) -> uint32[list] {
+    export let mul_full = func(a: List<uint32>, b: List<uint32>) -> List<uint32> {
         let out = zeros(a.length + b.length);
         for (let i = 0; i < a.length; i++) {
             let carry: uint64 = 0;
@@ -295,7 +295,7 @@ export let Mp = module (
     };
 
     /// @brief a mod d for a nonzero divisor below 2^32. The divisor is public; the loop is over the limbs.
-    export let rem_small = func(a: uint32[list], divisor: uint32) -> uint32 {
+    export let rem_small = func(a: List<uint32>, divisor: uint32) -> uint32 {
         last d = divisor as uint64;
         let rest: uint64 = 0;
         for (let i = a.length - 1; i >= 0; i--) {
@@ -305,7 +305,7 @@ export let Mp = module (
     };
 
     /// @brief [a / d, a mod d] for a nonzero divisor below 2^32, the quotient with a's length.
-    export let divmod_small = func(a: uint32[list], divisor: uint32) -> (uint32[list], uint32) {
+    export let divmod_small = func(a: List<uint32>, divisor: uint32) -> (List<uint32>, uint32) {
         last d = divisor as uint64;
         let quotient = zeros(a.length);
         let rest: uint64 = 0;
@@ -319,7 +319,7 @@ export let Mp = module (
 
     /// @brief [a / m, a mod m] by restoring binary division over every bit of `a`: the quotient has a's length
     /// and the remainder m's. Branch-free in source, for any nonzero m, including even ones (RSA's p - 1).
-    export let divmod = func(a: uint32[list], m: uint32[list]) -> (uint32[list], uint32[list]) {
+    export let divmod = func(a: List<uint32>, m: List<uint32>) -> (List<uint32>, List<uint32>) {
         last n = m.length;
         let quotient = zeros(a.length);
         let rest = zeros(n + 1);
@@ -342,8 +342,8 @@ export let Mp = module (
     };
 
     /// @brief The low `n` limbs.
-    let resize_low = func(a: uint32[list], n: int) -> uint32[list] {
-        let out: uint32[list] = new;
+    let resize_low = func(a: List<uint32>, n: int) -> List<uint32> {
+        let out: List<uint32> = new;
         for (let i = 0; i < n; i++) {
             out.append(a[i]);
         }
@@ -359,22 +359,22 @@ export let Mp = module (
         /// @brief The limb count n.
         export last n: int;
         /// @brief The modulus m.
-        export last m: uint32[list];
+        export last m: List<uint32>;
         /// @brief The bit length of m.
         export last bits: int;
         /// @brief -m^-1 mod 2^32.
         last m0inv: uint64;
         /// @brief R mod m: the Montgomery form of 1.
-        export let one: uint32[list] = new;
+        export let one: List<uint32> = new;
         /// @brief R^2 mod m.
-        let r2: uint32[list] = new;
+        let r2: List<uint32> = new;
         /// @brief The scratch row of `mul`.
-        let t: uint64[list] = new;
+        let t: List<uint64> = new;
         /// @brief The scratch row of `add`.
-        let u: uint64[list] = new;
+        let u: List<uint64> = new;
 
         /// @brief Takes an odd modulus above 1; an even one traps.
-        export const init = func(modulus: uint32[list]) {
+        export const init = func(modulus: List<uint32>) {
             if ((modulus[0] & 1) == 0 || bit_length(modulus) < 2) {
                 trap_with_message("invalid argument: Montgomery modulus must be odd and above 1");
             }
@@ -406,7 +406,7 @@ export let Mp = module (
 
         /// @brief The Montgomery product a b R^-1 mod m, for a below R and b below m (CIOS with the product and
         /// the reduction in one inner loop: each sum is at most (2^32 - 1)^2 + 2 (2^32 - 1) = 2^64 - 1).
-        export const mul = func(a: uint32[list], b: uint32[list]) -> uint32[list] {
+        export const mul = func(a: List<uint32>, b: List<uint32>) -> List<uint32> {
             for (let i = 0; i <= n; i++) {
                 t[i] = 0;
             }
@@ -433,8 +433,8 @@ export let Mp = module (
 
         /// @brief The low n limbs of `value` less m when the value (with `high` as limb n) is at least m,
         /// otherwise the low n limbs; the value must be below 2m.
-        const reduce_once = func(value: uint64[list], high: uint32) -> uint32[list] {
-            let out: uint32[list] = new;
+        const reduce_once = func(value: List<uint64>, high: uint32) -> List<uint32> {
+            let out: List<uint32> = new;
             let borrow: uint64 = 0;
             for (let i = 0; i < n; i++) {
                 last d = value[i] + 4294967296 - (m[i] as uint64) - borrow;
@@ -450,10 +450,10 @@ export let Mp = module (
         };
 
         /// @brief a^2 R^-1 mod m.
-        export const sqr = func(a: uint32[list]) -> uint32[list] => mul(a, a);
+        export const sqr = func(a: List<uint32>) -> List<uint32> => mul(a, a);
 
         /// @brief a + b mod m.
-        export const add = func(a: uint32[list], b: uint32[list]) -> uint32[list] {
+        export const add = func(a: List<uint32>, b: List<uint32>) -> List<uint32> {
             let carry: uint64 = 0;
             for (let i = 0; i < n; i++) {
                 last s = (a[i] as uint64) + (b[i] as uint64) + carry;
@@ -464,8 +464,8 @@ export let Mp = module (
         };
 
         /// @brief a - b mod m.
-        export const sub = func(a: uint32[list], b: uint32[list]) -> uint32[list] {
-            let out: uint32[list] = new;
+        export const sub = func(a: List<uint32>, b: List<uint32>) -> List<uint32> {
+            let out: List<uint32> = new;
             let borrow: uint64 = 0;
             for (let i = 0; i < n; i++) {
                 last d = (a[i] as uint64) + 4294967296 - (b[i] as uint64) - borrow;
@@ -484,19 +484,19 @@ export let Mp = module (
         };
 
         /// @brief -a mod m.
-        export const neg = func(a: uint32[list]) -> uint32[list] => sub(zeros(n), a);
+        export const neg = func(a: List<uint32>) -> List<uint32> => sub(zeros(n), a);
 
         /// @brief The Montgomery form a R mod m of any number a of n limbs (a may exceed m).
-        export const to_mont = func(a: uint32[list]) -> uint32[list] => mul(a, r2);
+        export const to_mont = func(a: List<uint32>) -> List<uint32> => mul(a, r2);
 
         /// @brief The ordinary value of a Montgomery form.
-        export const from_mont = func(a: uint32[list]) -> uint32[list] => mul(a, small(1, n));
+        export const from_mont = func(a: List<uint32>) -> List<uint32> => mul(a, small(1, n));
 
         /// @brief a mod m for a number of n limbs that may exceed m.
-        export const reduce_limbs = func(a: uint32[list]) -> uint32[list] => mul(a, one);
+        export const reduce_limbs = func(a: List<uint32>) -> List<uint32> => mul(a, one);
 
         /// @brief a mod m for a number of any length, as n limbs (Horner's rule over n-limb chunks).
-        export const reduce = func(a: uint32[list]) -> uint32[list] {
+        export const reduce = func(a: List<uint32>) -> List<uint32> {
             last chunks = (a.length + n - 1) / n;
             let acc = zeros(n);
             for (let c = chunks - 1; c >= 0; c--) {
@@ -512,17 +512,17 @@ export let Mp = module (
         };
 
         /// @brief The big-endian bytes reduced mod m, as n limbs.
-        export const reduce_bytes_be = func(bytes: uint8[list]) -> uint32[list] =>
+        export const reduce_bytes_be = func(bytes: List<uint8>) -> List<uint32> =>
             reduce(from_bytes_be(bytes, (bytes.length + 3) / 4 + 1));
 
         /// @brief The little-endian bytes reduced mod m, as n limbs.
-        export const reduce_bytes_le = func(bytes: uint8[list]) -> uint32[list] =>
+        export const reduce_bytes_le = func(bytes: List<uint8>) -> List<uint32> =>
             reduce(from_bytes_le(bytes, (bytes.length + 3) / 4 + 1));
 
         /// @brief base^exponent in Montgomery form for a Montgomery `base` and an exponent of any limb count,
         /// with a fixed 4-bit window and a table scan, so that the steps depend only on the exponent's length.
-        export const pow = func(base: uint32[list], exponent: uint32[list]) -> uint32[list] {
-            let table: uint32[list][list] = new;
+        export const pow = func(base: List<uint32>, exponent: List<uint32>) -> List<uint32> {
+            let table: List<List<uint32>> = new;
             table.append(one);
             table.append(base);
             for (let i in 2 .. 16) {
@@ -543,7 +543,7 @@ export let Mp = module (
 
         /// @brief base^exponent in Montgomery form by square-and-multiply over a public exponent; not
         /// branch-free in the exponent.
-        export const pow_public = func(base: uint32[list], exponent: int) -> uint32[list] {
+        export const pow_public = func(base: List<uint32>, exponent: int) -> List<uint32> {
             let acc = one;
             let started = false;
             for (let i in 30 ..= 0 : -1) {
@@ -559,7 +559,7 @@ export let Mp = module (
         };
 
         /// @brief a^-1 in Montgomery form by Fermat's little theorem, a^(m-2); m must be prime. Zero gives zero.
-        export const inv = func(a: uint32[list]) -> uint32[list] => pow(a, plain_sub(m, small(2, n)));
+        export const inv = func(a: List<uint32>) -> List<uint32> => pow(a, plain_sub(m, small(2, n)));
 
         /// @brief A fixed display for the modulus.
         export override const to_string = func -> string => "Modulus(<redacted>)";

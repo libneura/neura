@@ -68,7 +68,7 @@ export let Main = module:program.Entry (
         while (text.byte_length < 2 * Size) {
             text = text + text;
         }
-        last data = result.expect<uint8[list]>(hex.decode(text), "data");
+        last data = result.expect<List<uint8>>(hex.decode(text), "data");
         const (client, peer) = connected(listener);
         last outcome = client.write(data);
         last count = timed_out_after(outcome);

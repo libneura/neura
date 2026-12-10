@@ -31,7 +31,7 @@ export let Main = module : program.Entry (
         console.print_line(ones.to_string() + " " + typeof(ones).name);
         let nested: ((int32, bool), (string,)) = ((1, true), ("x",));
         console.print_line(nested.to_string() + " " + typeof(nested).name);
-        let list: (int32,)[list] = new;
+        let list: List<(int32,)> = new;
         console.print_line(typeof(list).name);
         let box = new Box<(int32, string)>((1, "a"));
         let small = new Box<(int32,)>((2,));

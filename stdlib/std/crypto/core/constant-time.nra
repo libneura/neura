@@ -37,7 +37,7 @@ export let ConstantTime = module (
     /// @brief A new list holding `a` when `choice` is 1 and `b` when it is 0, byte by byte. The lists must have
     /// one length; otherwise, or for a choice other than 0 or 1, it traps.
     .[NoDiscard, Pure, ThreadSafe]
-    export let ct_select_bytes = func(choice: uint32, a: uint8[list], b: uint8[list]) -> uint8[list] {
+    export let ct_select_bytes = func(choice: uint32, a: List<uint8>, b: List<uint8>) -> List<uint8> {
         if (choice > 1) {
             trap_with_message("invalid argument: choice must be 0 or 1");
         }
@@ -45,7 +45,7 @@ export let ConstantTime = module (
             trap_with_message("invalid argument: lists differ in length");
         }
         last mask = (choice * 255) as uint8;
-        let out: uint8[list] = new;
+        let out: List<uint8> = new;
         for (let i = 0; i < a.length; i++) {
             out.append((a[i] & mask) | (b[i] & ~mask));
         }
@@ -55,7 +55,7 @@ export let ConstantTime = module (
     /// @brief Whether the two lists hold the same bytes. Lists of different lengths are unequal at once: the
     /// length is treated as public. Otherwise every byte is read, whatever the first difference.
     .[NoDiscard, Pure, ThreadSafe]
-    export let ct_eq = func(a: uint8[list], b: uint8[list]) -> bool {
+    export let ct_eq = func(a: List<uint8>, b: List<uint8>) -> bool {
         if (a.length != b.length) {
             return false;
         }

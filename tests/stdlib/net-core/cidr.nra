@@ -22,8 +22,8 @@ let CidrTests = module (
     };
 
     // The addresses that python3 -I cidr.py tests against each network, in its order.
-    let addresses = func -> string[list] {
-        last list: string[list] = new;
+    let addresses = func -> List<string> {
+        last list: List<string> = new;
         list.append("0.0.0.0");
         list.append("10.0.0.0");
         list.append("10.255.255.255");

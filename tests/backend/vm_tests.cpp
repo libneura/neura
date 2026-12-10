@@ -699,7 +699,7 @@ NEURA_TEST(vm, list_versions_count_structural_changes) {
 import Std.Program as program;
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        let values: int32[list] = new([1, 2]);
+        let values: List<int32> = new([1, 2]);
         let seen: int32 = 0;
         for (let value in values) {
             values[1] = 5;
@@ -996,9 +996,9 @@ NEURA_TEST(vm, a_host_answer_must_use_exactly_its_types_representation) {
         cases.push_back({name, {t}, HostValue{1, {}, {}}, {{text, "text"}, {list, "a list"}}});
     cases.push_back({"text", {{Kind::Text}}, HostValue{0, "ok", {}}, {{number, "a number"}, {list, "a list"}}});
     cases.push_back({"bytes", {{Kind::Bytes}}, HostValue{0, "ab", {}}, {{number, "a number"}, {list, "a list"}}});
-    cases.push_back({"uint8[list]", {{Kind::Unsigned, 8}, {Kind::List, 0, 8}}, HostValue{0, "ab", {}},
+    cases.push_back({"List<uint8>", {{Kind::Unsigned, 8}, {Kind::List, 0, 8}}, HostValue{0, "ab", {}},
                      {{number, "a number"}}});
-    cases.push_back({"int32[list]", {{Kind::List, 0, 1}}, HostValue{0, {}, {HostValue{1, {}, {}}, HostValue{2, {}, {}}}},
+    cases.push_back({"List<int32>", {{Kind::List, 0, 1}}, HostValue{0, {}, {HostValue{1, {}, {}}, HostValue{2, {}, {}}}},
                      {{number, "a number"}}});
     cases.push_back({"text[]", {{Kind::Array, 0, 2}}, HostValue{0, {}, {HostValue{0, "a", {}}}}, {{number, "a number"}}});
     const HostValue tuple{0, {}, {HostValue{7, {}, {}}, HostValue{0, "a", {}}}};
@@ -1471,7 +1471,7 @@ NEURA_TEST(vm, parallel_items_inside_their_clamp_but_over_the_sum_trap_at_the_jo
 namespace {
 
 const char* build_worker = R"(const build = func(count: int) -> int {
-    let values: int[list] = new;
+    let values: List<int> = new;
     for (let i = 0; i < count; i++) {
         values.append(i);
     }
@@ -1558,7 +1558,7 @@ const make = func(count: int) -> string {
 // unconstrained one or ends on the heap limit, and the answer does not depend on the worker count.
 NEURA_TEST(vm, every_heap_limit_of_a_parallel_program_ends_as_the_free_run_did_or_on_the_heap_limit) {
     const auto path = ParallelProgram::write("parallel-heap-sweep", R"(const make = func(count: int) -> int {
-    let values: int[list] = new;
+    let values: List<int> = new;
     for (let i = 0; i < count; i++) {
         values.append(i);
     }

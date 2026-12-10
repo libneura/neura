@@ -44,7 +44,7 @@ export let Linker = module (
         /// receives the arguments as ForeignValues and returns the result, or ForeignValue.Void for a void
         /// descriptor; a struct argument is a copy that lives until `target` returns. A trap in `target` ends the run
         /// when the downcall returns. A variadic signature cannot be an upcall.
-        export const upcall_stub = func(target: func(ForeignValue[list]) -> ForeignValue,
+        export const upcall_stub = func(target: func(List<ForeignValue>) -> ForeignValue,
             descriptor: FunctionDescriptor, arena: Arena) -> MemorySegment {
             last signature = codec.signature(descriptor, -1);
             last stub = upcalls.register(target, descriptor);

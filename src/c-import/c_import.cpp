@@ -1,6 +1,7 @@
 #include "c_import.hpp"
 
 #include "libclang_loader.h"
+#include "lexer/builtin_types.hpp"
 #include "lexer/reserved_words.hpp"
 
 #include <algorithm>
@@ -69,19 +70,20 @@ fs::path utf8_path(const std::string& text) {
 }
 
 // Names a Neura program cannot use for a declaration: the keywords, the
-// built-in type names, and the reserved words, which the lexer lists
-// (`reserved_name`) so that the two cannot disagree. A C name that collides
-// gets a trailing underscore.
+// built-in type names and the reserved words. The lexer's headers list the
+// last two (`builtin_type_name`, `reserved_name`) so that this stage and
+// lowering cannot disagree. A C name that collides gets a trailing
+// underscore.
 constexpr auto reserved = std::to_array<std::string_view>({
     "let", "const", "export", "override", "func", "module", "class", "import", "new", "destroy", "if", "else",
     "while", "do", "for", "in", "break", "continue", "return", "true", "false", "as", "is", "nil", "enum",
     "match", "and", "or", "interface", "implements", "static", "singleton", "not", "typeof", "this",
-    "int", "int8", "int16", "int32", "int64", "uint", "uint8", "uint16", "uint32", "uint64", "float16", "bfloat16",
-    "float32", "float64", "float", "bool", "string", "void", "unit", "host", "callback", "init",
+    "uint", "unit", "host", "callback", "init",
 });
 
 std::string neura_name(const std::string& name) {
-    const bool taken = std::ranges::find(reserved, name) != reserved.end() || reserved_name(name);
+    const bool taken = std::ranges::find(reserved, name) != reserved.end() || builtin_type_name(name) ||
+                       reserved_name(name);
     return taken ? name + "_" : name;
 }
 
@@ -947,7 +949,7 @@ private:
         out << "    export let " << record.name << " = class (\n";
         for (const auto& field : record.fields) {
             if (field.count >= 0) {
-                out << "        export let " << field.name << ": " << neura_type(field.type) << "[list] = new;\n";
+                out << "        export let " << field.name << ": List<" << neura_type(field.type) << "> = new;\n";
             } else {
                 out << "        export let " << field.name << ": " << neura_type(field.type) << " = "
                     << default_value(field.type) << ";\n";
@@ -969,8 +971,8 @@ private:
         out << "        export static const of = func(";
         bool first = true;
         for (const auto& field : record.fields) {
-            out << (first ? "" : ", ") << field.name << "_value: " << neura_type(field.type)
-                << (field.count >= 0 ? "[list]" : "");
+            out << (first ? "" : ", ") << field.name << "_value: "
+                << (field.count >= 0 ? "List<" + neura_type(field.type) + ">" : neura_type(field.type));
             first = false;
         }
         out << ") -> " << record.name << " {\n";
@@ -1247,7 +1249,7 @@ private:
             out << "    export let " << name << " = func(";
             for (const auto& [parameter, mapped] : parameters) out << parameter << ": " << neura_type(mapped) << ", ";
             out << "neura_rest: ...) -> " << result_type << " {\n";
-            out << "        let neura_arguments: c_variadic.Argument[list] = new;\n";
+            out << "        let neura_arguments: List<c_variadic.Argument> = new;\n";
             for (const auto& [parameter, mapped] : parameters) out << "        neura_arguments.append(" << pack(mapped, parameter) << ");\n";
             out << "        for (let neura_argument in neura_rest) {\n            neura_arguments.append(neura_argument);\n        }\n";
             const auto call = "c_method.MethodHandle.call_variadic(" + lookup + ", " + descriptor + ", neura_arguments)";

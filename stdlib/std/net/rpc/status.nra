@@ -50,7 +50,7 @@ export let Status = module (
 
     /// @brief Every code in number order.
     .NoDiscard
-    export let all = func -> Code[list] => new([Code.Ok, Code.Cancelled, Code.Unknown, Code.InvalidArgument,
+    export let all = func -> List<Code> => new([Code.Ok, Code.Cancelled, Code.Unknown, Code.InvalidArgument,
         Code.DeadlineExceeded, Code.NotFound, Code.AlreadyExists, Code.PermissionDenied, Code.ResourceExhausted,
         Code.FailedPrecondition, Code.Aborted, Code.OutOfRange, Code.Unimplemented, Code.Internal,
         Code.Unavailable, Code.DataLoss, Code.Unauthenticated]);
@@ -148,7 +148,7 @@ export let Status = module (
     /// 0x7E except `%` stay, every other byte becomes `%XX` with upper-case hex.
     .NoDiscard
     export let encode_message = func(text: string) -> string {
-        last out: uint8[list] = new;
+        last out: List<uint8> = new;
         last digits = "0123456789ABCDEF";
         for (let i = 0; i < text.byte_length; i++) {
             last b = text.byte_at(i);
@@ -168,7 +168,7 @@ export let Status = module (
     /// PROTOCOL-HTTP2.md).
     .NoDiscard
     export let decode_message = func(text: string) -> string {
-        last out: uint8[list] = new;
+        last out: List<uint8> = new;
         let i = 0;
         while (i < text.byte_length) {
             last b = text.byte_at(i);
@@ -192,10 +192,10 @@ export let Status = module (
         /// @brief The message, possibly empty.
         export last message: string;
         /// @brief The serialized `google.rpc.Status`, empty when there are no details.
-        export last details: uint8[list];
+        export last details: List<uint8>;
 
         /// @brief A status with every part given.
-        export const init = func(status_code: Code, text: string, detail_bytes: uint8[list]) {
+        export const init = func(status_code: Code, text: string, detail_bytes: List<uint8>) {
             code = status_code;
             message = text;
             details = detail_bytes;
@@ -282,7 +282,7 @@ export let Status = module (
                 if (number(code) == 0) {
                     return of(code, message);
                 }
-                last details: uint8[list] = match (trailers.get_binary(DetailsHeader)) {
+                last details: List<uint8> = match (trailers.get_binary(DetailsHeader)) {
                     Result.Ok(parts) => if (parts.length == 1) parts[0] else new,
                     Result.Err(e) => new,
                 };
@@ -295,7 +295,7 @@ export let Status = module (
     /// @brief The `google.rpc.Status` message of a status: code (field 1), message (field 2); its `details`
     /// (field 3, `google.protobuf.Any`) are not modelled.
     .NoDiscard
-    export let encode_rpc_status = func(status: RpcStatus) -> uint8[list] {
+    export let encode_rpc_status = func(status: RpcStatus) -> List<uint8> {
         last w = proto.writer();
         if (number(status.code) != 0) {
             w.write_int32(1, number(status.code) as int32);
@@ -381,7 +381,7 @@ export let Status = module (
     };
 
     /// @brief Whether `details` parse as a `google.rpc.Status` whose code field, if present, is `code`.
-    let details_agree = func(details: uint8[list], code: int) -> bool {
+    let details_agree = func(details: List<uint8>, code: int) -> bool {
         last r = proto.reader(details);
         let found = 0;
         while (r.has_next()) {

@@ -1,7 +1,7 @@
 error[E0304]: unknown or inaccessible name 'shapes.Hidden'
  --> $DIR/header-unexported-type-argument.nra:6:27
   |
-6 | const boxes = func(items: shapes.Hidden[list]) -> int => items.length;
+6 | const boxes = func(items: List<shapes.Hidden>) -> int => items.length;
   |                           ^^^^^^^^^^^^^^^^^^^ 'Hidden' is not exported
  ::: $DIR/acme/shapes.nra:2:9
   |

@@ -43,7 +43,7 @@ let LinkedListTests = module (
         test.assert(empty.is_empty());
         test.assert_equal_int32(0, empty.size());
         empty.validate();
-        let source: int[list] = new([1, 2]);
+        let source: List<int> = new([1, 2]);
         let copied = linked_list.of<int>(source);
         source.append(3);
         test.assert_equal_string("[1, 2]", text(copied));
@@ -164,7 +164,7 @@ let LinkedListTests = module (
         test.assert_equal_int32(1, walk.next());
         test.assert_equal_int32(2, walk.next());
         test.assert(!walk.has_next());
-        let seen: int[list] = new;
+        let seen: List<int> = new;
         for (let value in items) {
             seen.append(value);
             // Replacing values is not structural.
@@ -184,7 +184,7 @@ let LinkedListTests = module (
 
     export let test_callbacks = func() -> void {
         let items = numbers();
-        let seen: int[list] = new;
+        let seen: List<int> = new;
         test.assert_equal_int32(2, items.remove_if(func(value: int) -> bool {
             seen.append(value);
             return value == 1;

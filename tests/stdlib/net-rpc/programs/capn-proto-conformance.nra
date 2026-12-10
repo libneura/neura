@@ -23,7 +23,7 @@ export let Main = module:program.Entry (
     const Words: int = 6;
     const Pointers: int = 20;
 
-    let failures: string[list] = new;
+    let failures: List<string> = new;
 
     let expect = func(ok: bool, what: string) {
         if (!ok) {
@@ -31,7 +31,7 @@ export let Main = module:program.Entry (
         }
     };
 
-    let bytes_of = func(text: string) -> uint8[list] => strings.to_bytes(text);
+    let bytes_of = func(text: string) -> List<uint8> => strings.to_bytes(text);
 
     // Text in pointer `index`, or "<none>" or "<error>".
     let text_of = func(s: capnp.CapnpStruct, index: int) -> string => match (s.text_at(index)) {
@@ -125,7 +125,7 @@ export let Main = module:program.Entry (
         expect(texts.length == 3 && optional.value_or<string>(ok_of<string?>(texts.text_at(2)), "")
             == "grault", name + ": textList");
         last blobs = list_of(sub, 16);
-        expect(string.from_utf8(optional.value_or<uint8[list]>(ok_of<uint8[list]?>(blobs.data_at(1)),
+        expect(string.from_utf8(optional.value_or<List<uint8>>(ok_of<List<uint8>?>(blobs.data_at(1)),
             bytes_of("")))[1] == "waldo", name + ": dataList");
         last structs = list_of(sub, 17);
         expect(structs.length == 3 && text_of(ok_of<capnp.CapnpStruct>(structs.struct_at(2)), 0) == "x structlist 3",
@@ -152,7 +152,7 @@ export let Main = module:program.Entry (
     };
 
     // The message, built in the order of the reference's genericInitTestMessage.
-    let build = func -> uint8[list] {
+    let build = func -> List<uint8> {
         last b = new capnp.CapnpBuilder();
         last root = b.init_root(Words, Pointers);
         root.set_bool(0, true, false);
@@ -231,7 +231,7 @@ export let Main = module:program.Entry (
         return b.to_segment();
     };
 
-    let read_file = func(name: string) -> uint8[list] => ok_of<uint8[list]>(fs.read_bytes(path.of(name)));
+    let read_file = func(name: string) -> List<uint8> => ok_of<List<uint8>>(fs.read_bytes(path.of(name)));
 
     export override let main = func(args: string[]) -> program.ExitCode {
         last binary = read_file(args[0]);
@@ -240,7 +240,7 @@ export let Main = module:program.Entry (
         check_root("binary", ok_of<capnp.CapnpStruct>(capnp.read(binary)));
         check_root("segmented", ok_of<capnp.CapnpStruct>(capnp.read(segmented)));
         // `flat` is one segment without its table: frame it.
-        last framed: uint8[list] = new([0, 0, 0, 0]);
+        last framed: List<uint8> = new([0, 0, 0, 0]);
         last words = flat.length / 8;
         for (let k = 0; k < 4; k++) {
             framed.append(((words >> (k * 8)) & 255) as uint8);

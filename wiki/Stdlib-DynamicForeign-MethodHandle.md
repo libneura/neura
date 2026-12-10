@@ -27,11 +27,11 @@ The following public declarations are taken from the module source; each links t
   Calls the function. Integers, floats, and booleans convert to the declared layouts when they fit; a string passes a NUL-terminated copy that lives for the call; a MemorySegment passes its address, or its bytes for a struct; nil passes a null pointer.
 - **MethodHandle.MethodHandle** · [`export const invoke_with = func(allocator: Arena, args: ...) -> ForeignValue`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/method-handle.nra#L59)
   invoke, copying a struct result into `allocator`.
-- **MethodHandle.MethodHandle** · [`export static const call_variadic = func(symbol: MemorySegment, fixed: FunctionDescriptor, args: Argument[list]) -> ForeignValue`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/method-handle.nra#L66)
+- **MethodHandle.MethodHandle** · [`export static const call_variadic = func(symbol: MemorySegment, fixed: FunctionDescriptor, args: List<Argument>) -> ForeignValue`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/method-handle.nra#L66)
   Calls a variadic C function whose named parameters `fixed` describes with `args`: the named arguments, then the variadic ones. Each variadic argument takes the layout C's default argument promotions give it: an int when an integer fits one and a long long (or unsigned long long) otherwise, a double for a float, an int for a bool, and an address for a string, a MemorySegment, or nil.
-- **MethodHandle.MethodHandle** · [`export const invoke_values = func(values: ForeignValue[list]) -> ForeignValue`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/method-handle.nra#L143)
+- **MethodHandle.MethodHandle** · [`export const invoke_values = func(values: List<ForeignValue>) -> ForeignValue`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/method-handle.nra#L143)
   Calls the function with values already tagged by carrier; each must match its layout exactly.
-- **MethodHandle.MethodHandle** · [`export const invoke_values_with = func(allocator: Arena, values: ForeignValue[list]) -> ForeignValue`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/method-handle.nra#L147)
+- **MethodHandle.MethodHandle** · [`export const invoke_values_with = func(allocator: Arena, values: List<ForeignValue>) -> ForeignValue`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/method-handle.nra#L147)
   invoke_values, copying a struct result into `allocator`.
 - **MethodHandle.MethodHandle** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/method-handle.nra#L166)
   Names the handle with its signature and target.

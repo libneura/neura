@@ -44,7 +44,7 @@ The following public declarations are taken from the module source; each links t
   A record's class without the cache-flush bit. Tagged `.NoDiscard`.
 - **Mdns** · [`export let query = func(name: names.DnsName, qtype: int, unicast: bool) -> messages.Message`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/mdns.nra#L96)
   A one-shot multicast query: ID 0, opcode 0, RD clear (section 18), one question. Tagged `.NoDiscard`.
-- **Mdns** · [`export let response = func(answers: messages.ResourceRecord[list]) -> messages.Message`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/mdns.nra#L104)
+- **Mdns** · [`export let response = func(answers: List<messages.ResourceRecord>) -> messages.Message`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/mdns.nra#L104)
   A multicast response carrying `answers`: ID 0, QR and AA set, no questions (section 18). Tagged `.NoDiscard`.
 - **Mdns** · [`export const MdnsQuerier = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/mdns.nra#L119)
   A querier on the local link. Tagged `.NotThreadSafe`.
@@ -52,13 +52,13 @@ The following public declarations are taken from the module source; each links t
   How long to collect responses: positive and at most five seconds.
 - **Mdns.MdnsQuerier** · [`export const init = func(wait: durations.Duration)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/mdns.nra#L124)
   A querier collecting responses for `wait`.
-- **Mdns.MdnsQuerier** · [`export const query_all = func(name: names.DnsName, qtype: int) -> Result<messages.Message[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/mdns.nra#L130)
+- **Mdns.MdnsQuerier** · [`export const query_all = func(name: names.DnsName, qtype: int) -> Result<List<messages.Message>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/mdns.nra#L130)
   Sends a query to the group and returns every response received within the window. Tagged `.NoDiscard`.
-- **Mdns.MdnsQuerier** · [`export const query_all_on = func(name: names.DnsName, qtype: int, address: Ipv4Addr) -> Result<messages.Message[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/mdns.nra#L137)
+- **Mdns.MdnsQuerier** · [`export const query_all_on = func(name: names.DnsName, qtype: int, address: Ipv4Addr) -> Result<List<messages.Message>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/mdns.nra#L137)
   Sends a query through the network interface with the given IPv4 address. Tagged `.NoDiscard`. Since 0.3.1.
 - **Mdns.MdnsQuerier** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/mdns.nra#L150)
   Text such as "MdnsQuerier(1s)".
-- **Mdns** · [`export let responses_in = func(datagrams: uint8[list][list]) -> messages.Message[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/mdns.nra#L155)
+- **Mdns** · [`export let responses_in = func(datagrams: List<List<uint8>>) -> List<messages.Message>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/mdns.nra#L155)
   The decodable responses among datagrams; others are dropped. Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 

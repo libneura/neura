@@ -23,7 +23,7 @@ export let Main = module : program.Entry (
         return z;
     };
 
-    let total = func(values: int[list]) -> int {
+    let total = func(values: List<int>) -> int {
         let sum = 0;
         for (let value in values) {
             sum = sum + (if (value > 3) value else -value);
@@ -36,7 +36,7 @@ export let Main = module : program.Entry (
         let small = 0;
         let u = 0;
         let f: float32 = 0.25;
-        let values: int[list] = new;
+        let values: List<int> = new;
         for (let i: int = 0; i < 200; i++) {
             acc = (acc + mix((i % 100) as int16, (i % 50 - 7) as int16) as int) % 100000;
             small = small + narrow((i % 10) as int8, (3 - i % 7) as int8) as int;
@@ -44,7 +44,7 @@ export let Main = module : program.Entry (
             f = float_mix(f, (i % 5) as float32);
             values.append(i % 11);
         }
-        let names: string[list] = new;
+        let names: List<string> = new;
         names.append("left");
         names.append(if (args.length > 0) args[0] else "right");
         let check = acc + small + u + total(values) + (if (f > 0.0) 1 else 0) +

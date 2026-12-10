@@ -13,7 +13,7 @@ The following public declarations are taken from the module source; each links t
   One attribute type and value. Since 0.3.0.
 - **Name.AttributeTypeAndValue** · [`export last type: Oid`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/name.nra#L26)
   The attribute type, such as 2.5.4.3 (commonName).
-- **Name.AttributeTypeAndValue** · [`export last value_der: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/name.nra#L28)
+- **Name.AttributeTypeAndValue** · [`export last value_der: List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/name.nra#L28)
   The DER encoding of the value.
 - **Name.AttributeTypeAndValue** · [`export last value_tag: int`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/name.nra#L30)
   The universal tag number of the value.
@@ -21,7 +21,7 @@ The following public declarations are taken from the module source; each links t
   The value as text when it is a string type, else empty.
 - **Name.AttributeTypeAndValue** · [`export last is_text: bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/name.nra#L34)
   Whether the value is a string type.
-- **Name.AttributeTypeAndValue** · [`export const init = func(attribute: Oid, encoded: uint8[list], tag: int, value_text: string, string_valued: bool)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/name.nra#L39)
+- **Name.AttributeTypeAndValue** · [`export const init = func(attribute: Oid, encoded: List<uint8>, tag: int, value_text: string, string_valued: bool)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/name.nra#L39)
   Records a checked pair; `parse` and `of` build pairs.
 - **Name.AttributeTypeAndValue** · [`export const matches = func(other: AttributeTypeAndValue) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/name.nra#L49)
   RFC 5280 section 7.1 comparison.
@@ -31,19 +31,19 @@ The following public declarations are taken from the module source; each links t
   `<type>=<value>` in RFC 4514 form.
 - **Name** · [`export const Name = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/name.nra#L76)
   A distinguished name: RDNs from the most general (such as C) to the most specific (such as CN). Since 0.3.0.
-- **Name.Name** · [`export last rdns: AttributeTypeAndValue[list][list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/name.nra#L78)
+- **Name.Name** · [`export last rdns: List<List<AttributeTypeAndValue>>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/name.nra#L78)
   The RDNs in encoding order; each holds one or more pairs.
-- **Name.Name** · [`export last der_bytes: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/name.nra#L80)
+- **Name.Name** · [`export last der_bytes: List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/name.nra#L80)
   The DER encoding of the whole Name.
-- **Name.Name** · [`export const init = func(parts: AttributeTypeAndValue[list][list], encoded: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/name.nra#L83)
+- **Name.Name** · [`export const init = func(parts: List<List<AttributeTypeAndValue>>, encoded: List<uint8>)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/name.nra#L83)
   Records a checked name; `parse` and `of` build names.
 - **Name.Name** · [`export const is_empty = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/name.nra#L89)
   Whether the name has no RDNs.
-- **Name.Name** · [`export const values_of = func(dotted: string) -> string[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/name.nra#L92)
+- **Name.Name** · [`export const values_of = func(dotted: string) -> List<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/name.nra#L92)
   The text values of every pair with the attribute type, in order.
-- **Name.Name** · [`export const common_names = func -> string[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/name.nra#L105)
+- **Name.Name** · [`export const common_names = func -> List<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/name.nra#L105)
   The commonName values.
-- **Name.Name** · [`export const email_addresses = func -> string[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/name.nra#L108)
+- **Name.Name** · [`export const email_addresses = func -> List<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/name.nra#L108)
   The PKCS #9 emailAddress values (legacy e-mail in the subject).
 - **Name.Name** · [`export const starts_with = func(prefix: Name) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/name.nra#L112)
   Whether this name's RDNs begin with all of `prefix`'s RDNs (directoryName subtree match, RFC 5280 section 7.1).
@@ -53,7 +53,7 @@ The following public declarations are taken from the module source; each links t
   RFC 4514 text: the most specific RDN first, RDNs joined by ',' and the pairs of one RDN by '+'.
 - **Name** · [`export let parse = func(element: der.Element) -> Result<Name>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/name.nra#L249)
   Reads a Name (an RDNSequence) from its element. An empty RDN, a non-SET RDN or a pair that is not SEQUENCE { OBJECT IDENTIFIER, value } is a `Parse` error; a string value must be valid for its type. Tagged `.NoDiscard`. Since 0.3.0.
-- **Name** · [`export let parse_der = func(bytes: uint8[list]) -> Result<Name>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/name.nra#L283)
+- **Name** · [`export let parse_der = func(bytes: List<uint8>) -> Result<Name>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/name.nra#L283)
   Parses the DER encoding of a Name. Tagged `.NoDiscard`. Since 0.3.0.
 - **Name** · [`export let of = func(types: string[], values: string[]) -> Name`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/name.nra#L290)
   A name of single-valued RDNs in the order given, such as `of(["C", "O", "CN"], ["US", "Example", "host"])` with attribute types given by short name (C, O, OU, L, ST, CN, DC, UID, serialNumber, emailAddress) or dotted OID. Country and serialNumber are PrintableString, emailAddress and DC are IA5String, the others UTF8String. An unknown short name traps. Tagged `.NoDiscard`. Since 0.3.0.

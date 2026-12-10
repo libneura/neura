@@ -9,8 +9,8 @@ import * from Std.Core.Unit;
 // Each case runs under the step limit above. Before the work of an expression was charged by its size, the
 // first case alone took far more steps than that.
 let BiscuitLimitTests = module (
-    let bytes = func(offset: int) -> uint8[list] {
-        let out: uint8[list] = new;
+    let bytes = func(offset: int) -> List<uint8> {
+        let out: List<uint8> = new;
         for (let i = 0; i < 32; i++) {
             out.append((i + offset) as uint8);
         }

@@ -57,13 +57,13 @@ let where = Geometry.Quadrant.First;
 <!-- example: check -->
 ```neura
 import Std.Io.Console as console;          // standard library module
-import Std.Collections.HashMap as maps;    // module named after its type
+import Std.Collections.Map as maps;    // module named after its type
 import Std.Program as program;
 
 const greet = func {
     console.print_line("Hello");
     let ages = maps.create<string, int>();    // factory function of the module
-    let typed: maps.HashMap<string, int> = ages;   // the class inside the module
+    let typed: maps.Map<string, int> = ages;   // the class inside the module
 };
 ```
 
@@ -111,19 +111,19 @@ Wildcards promote every module directly inside a namespace directory:
 <!-- example: check -->
 ```neura
 import * from Std.Time.*;               // Duration, Instant, Clock, LocalDate, ...
-import Std.Collections.HashMap as maps;
-import * from Std.Collections.HashMap;
+import Std.Collections.Map as maps;
+import * from Std.Collections.Map;
 
 let span: Duration = of_minutes(5);
-let table: HashMap<string, int> = maps.create<string, int>();
+let table: Map<string, int> = maps.create<string, int>();
 ```
 
 Rules and advice:
 
 - `import { name } from M;` with a name `M` does not export fails with `E0711`.
 - Wildcards do not recurse into subdirectories and cannot reach `Internal` standard library modules.
-- Your own declarations and local bindings win over promoted names. Using a name that two promoted modules both export is an error, so be careful promoting many modules that share function names: most collection modules export `create`, and several also export `of`. The pattern that scales is **promote for type names, keep an alias for factories**: `import Std.Collections.HashMap as maps;` and `import { HashMap } from Std.Collections.HashMap;`, then `HashMap<K, V>` as the type and `maps.create<K, V>()` to build one.
-- After `import * from Std.Collections.*;`, the name `HashMap` resolves to the class, so `HashMap.create<...>()` fails with `unknown or inaccessible member 'create'`. Import the module under an alias for its functions.
+- Your own declarations and local bindings win over promoted names. Using a name that two promoted modules both export is an error, so be careful promoting many modules that share function names: most collection modules export `create`, and several also export `of`. The pattern that scales is **promote for type names, keep an alias for factories**: `import Std.Collections.Map as maps;` and `import { Map } from Std.Collections.Map;`, then `Map<K, V>` as the type and `maps.create<K, V>()` to build one.
+- After `import * from Std.Collections.*;`, the name `Map` resolves to the class, so `Map.create<...>()` fails with `unknown or inaccessible member 'create'`. Import the module under an alias for its functions.
 - Promoted names are not re-exported from your module.
 
 ## Module interfaces and inheritance
@@ -276,8 +276,8 @@ let Retry = module (
     .Internal
     export let backoff_ms = func(attempt: int) -> int => 100 * attempt;
 
-    export let delays = func(attempts: int) -> int[list] {
-        let result: int[list] = new;
+    export let delays = func(attempts: int) -> List<int> {
+        let result: List<int> = new;
         for (let attempt = 1; attempt <= attempts; attempt++) {
             result.append(backoff_ms(attempt));
         }

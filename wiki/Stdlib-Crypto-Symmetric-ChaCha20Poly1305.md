@@ -17,7 +17,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **ChaCha20Poly1305** · [`export const ChaCha20Poly1305 = class implements AeadCipher<SymmetricKey<ChaCha20Poly1305>, uint8[list], uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/symmetric/cha-cha20-poly1305.nra#L22)
+- **ChaCha20Poly1305** · [`export const ChaCha20Poly1305 = class implements AeadCipher<SymmetricKey<ChaCha20Poly1305>, List<uint8>, List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/symmetric/cha-cha20-poly1305.nra#L22)
   The AEAD under a 32-byte key. Since 0.3.0.
 - **ChaCha20Poly1305.ChaCha20Poly1305** · [`export const init = func(key: SymmetricKey<ChaCha20Poly1305>)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/symmetric/cha-cha20-poly1305.nra#L26)
   Keys the cipher with a 32-byte key (typed, or raw bytes); another length traps.
@@ -27,8 +27,8 @@ The following public declarations are taken from the module source; each links t
   12.
 - **ChaCha20Poly1305.ChaCha20Poly1305** · [`export const tag_length = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/symmetric/cha-cha20-poly1305.nra#L43)
   16.
-- **ChaCha20Poly1305.ChaCha20Poly1305** · [`export const seal = func(nonce: uint8[list], plaintext: uint8[list], associated_data: uint8[list]) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/symmetric/cha-cha20-poly1305.nra#L45)
-- **ChaCha20Poly1305.ChaCha20Poly1305** · [`export const open = func(nonce: uint8[list], sealed_bytes: uint8[list], associated_data: uint8[list]) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/symmetric/cha-cha20-poly1305.nra#L50)
+- **ChaCha20Poly1305.ChaCha20Poly1305** · [`export const seal = func(nonce: List<uint8>, plaintext: List<uint8>, associated_data: List<uint8>) -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/symmetric/cha-cha20-poly1305.nra#L45)
+- **ChaCha20Poly1305.ChaCha20Poly1305** · [`export const open = func(nonce: List<uint8>, sealed_bytes: List<uint8>, associated_data: List<uint8>) -> Result<List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/symmetric/cha-cha20-poly1305.nra#L50)
 - **ChaCha20Poly1305.ChaCha20Poly1305** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/symmetric/cha-cha20-poly1305.nra#L56)
 <!-- END SOURCE API -->
 

@@ -2,11 +2,11 @@ import * from Std.Collections.Collection;
 import Std.Core.Optional as optional;
 
 /// @brief A read-only sequence with positions (ArrayList, LinkedList, ImmutableList).
-/// @see [Std.Collections.List](https://github.com/libneura/neura/wiki/Stdlib-Collections-List)
+/// @see [Std.Collections.ListView](https://github.com/libneura/neura/wiki/Stdlib-Collections-ListView)
 .Since("0.1.0")
-export let List = module (
+export let ListView = module (
     /// @brief Read-only access to elements by zero-based position.
-    export let List = interface<T>:Collection<T> (
+    export let ListView = interface<T>:Collection<T> (
         /// @brief Returns the element at a valid zero-based index.
         let get = func(index: int) -> T;
         /// @brief Returns the first element. Traps with `no such element` when empty.

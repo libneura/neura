@@ -19,7 +19,7 @@ The following public declarations are taken from the module source; each links t
   The instant at which every certificate must be valid.
 - **PathValidation.ValidationOptions** · [`export let verifier: SignatureVerifier`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/path-validation.nra#L61)
   The signature step.
-- **PathValidation.ValidationOptions** · [`export let initial_policies: string[list] = new([oids.AnyPolicy])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/path-validation.nra#L63)
+- **PathValidation.ValidationOptions** · [`export let initial_policies: List<string> = new([oids.AnyPolicy])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/path-validation.nra#L63)
   user-initial-policy-set (dotted OIDs); anyPolicy by default.
 - **PathValidation.ValidationOptions** · [`export let initial_explicit_policy: bool = false`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/path-validation.nra#L64)
 - **PathValidation.ValidationOptions** · [`export let initial_policy_mapping_inhibit: bool = false`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/path-validation.nra#L65)
@@ -28,7 +28,7 @@ The following public declarations are taken from the module source; each links t
   The extended key usage the leaf must allow (dotted), or empty for none.
 - **PathValidation.ValidationOptions** · [`export let dns_name: string = ""`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/path-validation.nra#L70)
   The DNS name the leaf must match (RFC 9525), or empty.
-- **PathValidation.ValidationOptions** · [`export let ip_address: uint8[list] = new`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/path-validation.nra#L72)
+- **PathValidation.ValidationOptions** · [`export let ip_address: List<uint8> = new`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/path-validation.nra#L72)
   The IP address the leaf must match (4 or 16 bytes), or empty.
 - **PathValidation.ValidationOptions** · [`export let email_address: string = ""`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/path-validation.nra#L74)
   The e-mail address the leaf must match, or empty.
@@ -47,17 +47,17 @@ The following public declarations are taken from the module source; each links t
 - **PathValidation.ValidationOptions** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/path-validation.nra#L100)
 - **PathValidation** · [`export const ValidatedPath = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/path-validation.nra#L106)
   A validated path: the certificates from the leaf to the trust anchor, and the outputs of section 6.1.6. Since 0.3.0.
-- **PathValidation.ValidatedPath** · [`export last chain: Certificate[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/path-validation.nra#L108)
+- **PathValidation.ValidatedPath** · [`export last chain: List<Certificate>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/path-validation.nra#L108)
   Leaf first, trust anchor last.
-- **PathValidation.ValidatedPath** · [`export last policies: string[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/path-validation.nra#L111)
+- **PathValidation.ValidatedPath** · [`export last policies: List<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/path-validation.nra#L111)
   The valid policies at the leaf after the user-initial-policy-set was applied (2.5.29.32.0 stands for any); empty when the policy tree is NULL.
-- **PathValidation.ValidatedPath** · [`export const init = func(certificates: Certificate[list], valid_policies: string[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/path-validation.nra#L113)
+- **PathValidation.ValidatedPath** · [`export const init = func(certificates: List<Certificate>, valid_policies: List<string>)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/path-validation.nra#L113)
 - **PathValidation.ValidatedPath** · [`export const anchor = func -> Certificate`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/path-validation.nra#L119)
   The trust anchor.
 - **PathValidation.ValidatedPath** · [`export override const equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/path-validation.nra#L121)
 - **PathValidation.ValidatedPath** · [`export override const hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/path-validation.nra#L136)
 - **PathValidation.ValidatedPath** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/path-validation.nra#L144)
-- **PathValidation** · [`export let validate = func(leaf: Certificate, intermediates: Certificate[list], anchors: Certificate[list], options: ValidationOptions) -> Result<ValidatedPath>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/path-validation.nra#L223)
+- **PathValidation** · [`export let validate = func(leaf: Certificate, intermediates: List<Certificate>, anchors: List<Certificate>, options: ValidationOptions) -> Result<ValidatedPath>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/path-validation.nra#L223)
   Builds and validates a path from the leaf to one of the anchors. Failures are `Custom` errors whose code names the check: pki.no_path, pki.signature, pki.validity, pki.issuer_name, pki.not_ca, pki.path_length, pki.key_usage, pki.name_constraints, pki.policy, pki.unknown_critical_extension, pki.extended_key_usage, pki.host_name, pki.profile, pki.weak_key or pki.budget. When several candidate paths fail, the error of the first is returned. The verdict follows the certificates' encodings: every certificate given is parsed again from its `der_bytes` when the call starts, and the returned chain holds those parses, not the objects given. An encoding that does not parse is its `Parse` error. Tagged `.NoDiscard`. Since 0.3.0.
 - **PathValidation** · [`export let signature_cost = func(key: SubjectPublicKeyInfo) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/path-validation.nra#L406)
   The budget units one signature check under the key costs (`ValidationOptions.signature_budget`), from the step counts of the library's verifier: for RSA (bits / 2048)^2 rounded up, doubled when the exponent is longer than 32 bits, with the modulus counted as at most 16384 bits; 2 for P-256 and secp256k1, 5 for P-384 and Ed448, 11 for P-521, 3 for SLH-DSA with SHAKE, 2 for ML-DSA-65 with Ed25519, and 1 for Ed25519, ML-DSA, SLH-DSA with SHA-2 and anything else. Tagged `.NoDiscard`. Since 0.3.1.

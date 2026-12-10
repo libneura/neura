@@ -6,16 +6,16 @@ import Std.Program as program;
 // A removal followed by an append leaves the length unchanged, and both go
 // through an alias, but the list's structural version still changes.
 let Alias = module:program.Entry (
-    let rotate = func(values: int32[list]) -> void {
+    let rotate = func(values: List<int32>) -> void {
         let first: int32 = values[0];
         values.remove_at(0);
         values.append(first);
     };
 
     export override let main = func(args: string[]) -> program.ExitCode {
-        let numbers: int32[list] = new([1, 2, 3]);
+        let numbers: List<int32> = new([1, 2, 3]);
         let total: int32 = 0;
-        let alias: int32[list] = numbers;
+        let alias: List<int32> = numbers;
         for (let n in numbers) {
             total = total + n;
             console.print_line("visited one");

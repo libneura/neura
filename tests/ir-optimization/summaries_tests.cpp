@@ -700,7 +700,7 @@ NEURA_TEST(structure, allocation_writes_the_soft_cell_fields) {
             program.symbols[field.owner].name.starts_with("SoftCell<"))
             soft_fields.insert(id);
     }
-    check_equal(soft_fields.size(), std::size_t{3}, "the soft cell of SoftPointer<int64[list]> has three fields");
+    check_equal(soft_fields.size(), std::size_t{3}, "the soft cell of SoftPointer<List<int64>> has three fields");
     const optimization::EffectAnalysis effects(program);
     const auto& allocating = effects.function(find_symbol(program, "Soft.allocating"));
     check(allocating.allocates, "the allocating function allocates");
@@ -713,10 +713,10 @@ NEURA_TEST(structure, allocation_writes_the_soft_cell_fields) {
     for (SymbolId id = 0; id < program.symbols.size(); ++id) {
         const auto& item = program.symbols[id];
         if (item.kind == SymbolKind::Function && item.name == "is_available" && item.owner < program.symbols.size() &&
-            program.symbols[item.owner].name == "SoftPointer<int64[list]>")
+            program.symbols[item.owner].name == "SoftPointer<List<int64>>")
             method = id;
     }
-    check(method != no_symbol, "SoftPointer<int64[list]>.is_available is in the program");
+    check(method != no_symbol, "SoftPointer<List<int64>>.is_available is in the program");
     const auto& available = effects.function(method);
     check(std::ranges::any_of(soft_fields, [&](SymbolId field) { return available.field_reads.contains(field); }),
           "is_available reads the soft cell");

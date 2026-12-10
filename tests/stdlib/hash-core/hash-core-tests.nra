@@ -1,5 +1,5 @@
-import Std.Collections.HashMap as hash_map;
-import Std.Collections.HashSet as hash_set;
+import Std.Collections.Map as hash_map;
+import Std.Collections.Set as hash_set;
 import Std.Test as test;
 
 // The shared hash core (Stdlib.md section 9.6), exercised through its
@@ -8,8 +8,8 @@ import Std.Test as test;
 // entries agree, at least half of the index is Empty, the last entry is
 // live, and no more than max(size, 7) removed entries remain.
 let HashCoreTests = module (
-    let ints = func(start: int, end: int) -> int[list] {
-        let result: int[list] = new;
+    let ints = func(start: int, end: int) -> List<int> {
+        let result: List<int> = new;
         let i = start;
         while (i < end) {
             result.append(i);

@@ -9,7 +9,7 @@ Import `Std.Crypto.Asymmetric.RsaPss` to use this module. The [package specifica
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **RsaPss** · [`export const RsaPssSigner = class implements Signer<rsa.RsaPrivateKey, uint8[list]>, Verifier<rsa.RsaPublicKey, uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/rsa-pss.nra#L34)
+- **RsaPss** · [`export const RsaPssSigner = class implements Signer<rsa.RsaPrivateKey, List<uint8>>, Verifier<rsa.RsaPublicKey, List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/rsa-pss.nra#L34)
   Signs with RSASSA-PSS; it also verifies against the matching public key. Since 0.3.0.
 - **RsaPss.RsaPssSigner** · [`export last hash: Algorithm`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/rsa-pss.nra#L38)
   The hash of the message and of MGF1.
@@ -21,16 +21,16 @@ The following public declarations are taken from the module source; each links t
   `Algorithm.RsaPss`.
 - **RsaPss.RsaPssSigner** · [`export const public_key = func -> rsa.RsaPublicKey`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/rsa-pss.nra#L78)
   The public key.
-- **RsaPss.RsaPssSigner** · [`export const sign_with_salt = func(message: uint8[list], salt: uint8[list]) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/rsa-pss.nra#L83)
+- **RsaPss.RsaPssSigner** · [`export const sign_with_salt = func(message: List<uint8>, salt: List<uint8>) -> Result<List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/rsa-pss.nra#L83)
   The signature with the given salt. Fails when no blinding factor can be drawn or the private operation's check fails. A wiped key or a salt of the wrong length traps. Tagged `.NoDiscard`.
-- **RsaPss.RsaPssSigner** · [`export const try_sign = func(message: uint8[list]) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/rsa-pss.nra#L101)
+- **RsaPss.RsaPssSigner** · [`export const try_sign = func(message: List<uint8>) -> Result<List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/rsa-pss.nra#L101)
   The signature with a fresh salt. Fails when the entropy source or the private operation's check fails. A wiped key traps before requesting a salt. Tagged `.NoDiscard`.
-- **RsaPss.RsaPssSigner** · [`export const sign = func(message: uint8[list]) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/rsa-pss.nra#L116)
+- **RsaPss.RsaPssSigner** · [`export const sign = func(message: List<uint8>) -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/rsa-pss.nra#L116)
   The signature with a fresh salt. Traps with `unavailable: ...` when `try_sign` fails.
-- **RsaPss.RsaPssSigner** · [`export const verify = func(message: uint8[list], signature: uint8[list]) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/rsa-pss.nra#L128)
+- **RsaPss.RsaPssSigner** · [`export const verify = func(message: List<uint8>, signature: List<uint8>) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/rsa-pss.nra#L128)
   Whether the signature is valid for the message under the matching public key.
 - **RsaPss.RsaPssSigner** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/rsa-pss.nra#L131)
-- **RsaPss** · [`export const RsaPssVerifier = class implements Verifier<rsa.RsaPublicKey, uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/rsa-pss.nra#L136)
+- **RsaPss** · [`export const RsaPssVerifier = class implements Verifier<rsa.RsaPublicKey, List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/rsa-pss.nra#L136)
   Verifies RSASSA-PSS signatures under a public key. Since 0.3.0.
 - **RsaPss.RsaPssVerifier** · [`export last hash: Algorithm`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/rsa-pss.nra#L139)
   The hash of the message.
@@ -44,9 +44,9 @@ The following public declarations are taken from the module source; each links t
   `Algorithm.RsaPss`.
 - **RsaPss.RsaPssVerifier** · [`export const public_key = func -> rsa.RsaPublicKey`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/rsa-pss.nra#L186)
   The public key.
-- **RsaPss.RsaPssVerifier** · [`export const verify = func(message: uint8[list], signature: uint8[list]) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/rsa-pss.nra#L189)
+- **RsaPss.RsaPssVerifier** · [`export const verify = func(message: List<uint8>, signature: List<uint8>) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/rsa-pss.nra#L189)
   Whether the signature is valid for the message.
-- **RsaPss.RsaPssVerifier** · [`export const verify_digest = func(digest: uint8[list], signature: uint8[list]) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/rsa-pss.nra#L194)
+- **RsaPss.RsaPssVerifier** · [`export const verify_digest = func(digest: List<uint8>, signature: List<uint8>) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/rsa-pss.nra#L194)
   Whether the signature is valid for a digest computed elsewhere. Tagged `.NoDiscard`.
 - **RsaPss.RsaPssVerifier** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/rsa-pss.nra#L208)
 <!-- END SOURCE API -->

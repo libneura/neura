@@ -955,6 +955,30 @@ class LanguageServerTests(unittest.TestCase):
         for name, text in files.items():
             self.assertEqual((self.root / name).read_text(), text)
 
+    def test_rename_to_a_built_in_type_name_is_refused_with_the_reason(self):
+        # A class or a type parameter renamed to a built-in type name would
+        # be E0589 (Types.md, Built-in type names): the rename is refused and
+        # says why. A function may take such a name.
+        path = self.root / 'box.nra'
+        source = ('let Box = class<T> (\n'
+                  '    export let length: int = 42;\n'
+                  ');\n'
+                  'const size = func(b: Box<int>) -> int => b.length;\n'
+                  'const other = func<E>(n: E) -> E => n;\n')
+        self.client.open(path, source)
+        self.assertEqual(self.published(path), [])
+        for line, word, name in ((0, 'Box', 'List'), (0, 'Box', 'string'), (3, 'Box', 'int32'), (4, 'E', 'byte')):
+            with self.subTest(word=word, name=name):
+                message = self.rename_refusal(path, source, line, word, name)
+                self.assertIn("'%s' is a built-in type name" % name, message)
+        self.assertEqual(self.rename_edits(path, source, 4, 'other', 'List'), [('box.nra', 4, 6, 'List')])
+        path.write_text(source)
+        result = subprocess.run([BINARY, 'rename', 'box.nra', '1:5', 'List'], capture_output=True, text=True,
+                                cwd=self.root)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("'List' is a built-in type name", result.stderr)
+        self.assertEqual(path.read_text(), source)
+
     def test_a_library_inside_the_workspace_is_not_workspace_source(self):
         # The standard library inside the workspace, as in the repository,
         # and outside it: user renames edit only user files, nothing of the

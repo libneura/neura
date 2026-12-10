@@ -5,7 +5,7 @@ import Std.Collections.Sequence as sequence;
 
 export let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        let values: int64[list] = new([-9223372036854775807, -2]);
+        let values: List<int64> = new([-9223372036854775807, -2]);
         sequence.sum_int64(sequence.from_list<int64>(values));
         return program.ExitCode.Ok;
     };

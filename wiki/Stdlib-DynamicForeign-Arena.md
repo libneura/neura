@@ -25,7 +25,7 @@ The following public declarations are taken from the module source; each links t
   Zeroed memory for `count` consecutive values of `layout`.
 - **Arena.Arena** · [`export const allocate_utf8 = func(text: string) -> MemorySegment`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/arena.nra#L50)
   The UTF-8 bytes of `text` followed by a NUL, as a C string. Traps if `text` contains a NUL.
-- **Arena.Arena** · [`export const allocate_bytes = func(bytes: uint8[list]) -> MemorySegment`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/arena.nra#L57)
+- **Arena.Arena** · [`export const allocate_bytes = func(bytes: List<uint8>) -> MemorySegment`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/arena.nra#L57)
   A copy of `bytes` in native memory.
 - **Arena.Arena** · [`export const is_alive = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/arena.nra#L65)
   Whether the arena is still open. Tagged `.Pure`.

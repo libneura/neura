@@ -35,15 +35,15 @@ export let TraceParent = module (
         /// writes version 00.
         export last version: int;
         /// @brief The 16-byte trace id; never all zero.
-        export last trace_id: uint8[list];
+        export last trace_id: List<uint8>;
         /// @brief The 8-byte id of the caller's span; never all zero.
-        export last parent_id: uint8[list];
+        export last parent_id: List<uint8>;
         /// @brief The 8-bit trace flags as received or set.
         export last flags: int;
 
         /// @brief A value with every field given. Wrong lengths, all-zero ids, flags outside 0 to 255 or a version
         /// outside 0 to 254 trap with "invalid argument: <name>"; use `parse` for untrusted text.
-        export const init = func(parsed_version: int, trace: uint8[list], parent: uint8[list], trace_flags: int) {
+        export const init = func(parsed_version: int, trace: List<uint8>, parent: List<uint8>, trace_flags: int) {
             if (parsed_version < 0 || parsed_version > 254) {
                 trap_with_message("invalid argument: version");
             }
@@ -87,13 +87,13 @@ export let TraceParent = module (
         /// known flags kept (the random-trace-id flag must not change while the trace id is kept). Traps like
         /// `init` on a bad `span_id`.
         .NoDiscard
-        export const child = func(span_id: uint8[list]) -> TraceParent =>
+        export const child = func(span_id: List<uint8>) -> TraceParent =>
             new TraceParent(0, trace_id, span_id, flags & KnownFlags);
 
         /// @brief As `child` with the sampled flag set to `sample`; the spec allows changing it only together
         /// with the parent id.
         .NoDiscard
-        export const child_sampled = func(span_id: uint8[list], sample: bool) -> TraceParent =>
+        export const child_sampled = func(span_id: List<uint8>, sample: bool) -> TraceParent =>
             new TraceParent(0, trace_id, span_id, (flags & RandomTraceIdFlag) + (if (sample) SampledFlag else 0));
 
         /// @brief Equal when the version, both ids and the flags are.
@@ -163,7 +163,7 @@ export let TraceParent = module (
 
     /// @brief `count` random bytes from `random` that are not all zero (drawn again in the rare all-zero case).
     .NoDiscard
-    export let random_id = func(random: RandomSource, count: int) -> uint8[list] {
+    export let random_id = func(random: RandomSource, count: int) -> List<uint8> {
         while (true) {
             last bytes = random.fill_bytes(count);
             return unless (all_zero(bytes)) bytes;
@@ -196,8 +196,8 @@ export let TraceParent = module (
     let hex_value = func(b: uint8) -> int => if (b <= 57) (b as int) - 48 else (b as int) - 87;
 
     /// @brief `count` bytes from lowercase hex at `start`, or a shorter list when a digit is not lowercase hex.
-    let read_hex = func(text: string, start: int, count: int) -> uint8[list] {
-        last bytes: uint8[list] = new;
+    let read_hex = func(text: string, start: int, count: int) -> List<uint8> {
+        last bytes: List<uint8> = new;
         for (let i = 0; i < count; i++) {
             last high = text.byte_at(start + 2 * i);
             last low = text.byte_at(start + 2 * i + 1);
@@ -216,7 +216,7 @@ export let TraceParent = module (
     let hex_byte = func(value: int) -> string => digit(value / 16) + digit(value % 16);
 
     /// @brief The bytes as lowercase hex.
-    let hex = func(bytes: uint8[list]) -> string {
+    let hex = func(bytes: List<uint8>) -> string {
         let text = "";
         for (let b in bytes) {
             text += hex_byte(b as int);
@@ -225,7 +225,7 @@ export let TraceParent = module (
     };
 
     /// @brief Whether every byte is zero.
-    let all_zero = func(bytes: uint8[list]) -> bool {
+    let all_zero = func(bytes: List<uint8>) -> bool {
         for (let b in bytes) {
             if (b != 0) {
                 return false;
@@ -235,7 +235,7 @@ export let TraceParent = module (
     };
 
     /// @brief Whether two byte lists are equal.
-    let same_bytes = func(a: uint8[list], b: uint8[list]) -> bool {
+    let same_bytes = func(a: List<uint8>, b: List<uint8>) -> bool {
         if (a.length != b.length) {
             return false;
         }
@@ -248,8 +248,8 @@ export let TraceParent = module (
     };
 
     /// @brief A copy of the bytes.
-    let copy = func(bytes: uint8[list]) -> uint8[list] {
-        last out: uint8[list] = new;
+    let copy = func(bytes: List<uint8>) -> List<uint8> {
+        last out: List<uint8> = new;
         for (let b in bytes) {
             out.append(b);
         }

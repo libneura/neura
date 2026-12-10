@@ -80,7 +80,7 @@ const make_parts = func -> ui.Component {
     };
     last reverse = new func(event: ui.ClickEvent) {
         names.update(func(list: frozen.FrozenList<string>) -> frozen.FrozenList<string> {
-            last reversed: string[list] = new;
+            last reversed: List<string> = new;
             for (let i = list.length() - 1; i >= 0; i--) {
                 reversed.append(list.get(i));
             }
@@ -109,7 +109,7 @@ const make_form = func -> ui.Component {
 
 let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        last opened: ui.Root[list] = new;
+        last opened: List<ui.Root> = new;
         last close = new func(event: ui.ClickEvent) {
             console.print_line("before close: " + opened[0].host_stats().to_string());
             opened[0].close();

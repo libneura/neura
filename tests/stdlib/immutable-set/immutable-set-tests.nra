@@ -1,9 +1,9 @@
 import Std.Core.Cell as cell;
-import Std.Collections.HashSet as hash_set;
+import Std.Collections.Set as hash_set;
 import Std.Collections.ImmutableSet as immutable_set;
 import Std.Core.Int32 as int32;
 import Std.Random.Random as random;
-import Std.Collections.Set as set_interface;
+import Std.Collections.SetView as set_interface;
 import Std.Collections.Sets as sets;
 import Std.Test as test;
 import Std.Collections.TreeSet as tree_set;
@@ -42,7 +42,7 @@ let ImmutableSetTests = module (
     // The set copies its contents: later changes to the source list or to
     // a returned list do not reach it.
     export let test_copies_at_construction = func() -> void {
-        let source: int[list] = new([1, 2]);
+        let source: List<int> = new([1, 2]);
         let set = immutable_set.of<int>(source);
         source.append(3);
         source[0] = 9;
@@ -80,7 +80,7 @@ let ImmutableSetTests = module (
         hashed.add(5);
         test.assert(!sets.same_elements<int>(hashed, sorted));
         test.assert(!sets.same_elements<int>(sorted, hashed));
-        let view: set_interface.Set<int> = fixed;
+        let view: set_interface.SetView<int> = fixed;
         test.assert_equal_int32(3, view.size());
     };
 
@@ -90,8 +90,8 @@ let ImmutableSetTests = module (
         let generator = random.seeded(61);
         let round = 0;
         while (round < 50) {
-            let source: int[list] = new;
-            let model: int[list] = new;
+            let source: List<int> = new;
+            let model: List<int> = new;
             let length = generator.next_int_below(60);
             while (source.length < length) {
                 let value = generator.next_int_below(80);

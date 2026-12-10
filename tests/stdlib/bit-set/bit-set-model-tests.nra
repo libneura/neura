@@ -8,8 +8,8 @@ import Std.Test as test;
 let BitSetModelTests = module (
     const Limit: int = 100;
 
-    let empty_model = func() -> bool[list] {
-        let result: bool[list] = new;
+    let empty_model = func() -> List<bool> {
+        let result: List<bool> = new;
         let i = 0;
         while (i < Limit) {
             result.append(false);
@@ -18,8 +18,8 @@ let BitSetModelTests = module (
         return result;
     };
 
-    let members = func(model: bool[list]) -> int[list] {
-        let result: int[list] = new;
+    let members = func(model: List<bool>) -> List<int> {
+        let result: List<int> = new;
         let i = 0;
         while (i < Limit) {
             if (model[i]) {
@@ -30,7 +30,7 @@ let BitSetModelTests = module (
         return result;
     };
 
-    let check = func(actual: bit_set.BitSet, model: bool[list]) -> void {
+    let check = func(actual: bit_set.BitSet, model: List<bool>) -> void {
         let expected = members(model);
         test.assert_equal_int32(expected.length, actual.size());
         test.assert_equal_bool(expected.length == 0, actual.is_empty());
@@ -44,7 +44,7 @@ let BitSetModelTests = module (
     };
 
     // A random set with its model.
-    let random_pair = func(random: model_random.Generator) -> (bit_set.BitSet, bool[list]) {
+    let random_pair = func(random: model_random.Generator) -> (bit_set.BitSet, List<bool>) {
         let model = empty_model();
         let result = bit_set.create();
         let count = random.below(25);
@@ -91,7 +91,7 @@ let BitSetModelTests = module (
                 actual.clear();
                 model = empty_model();
             } else if (choice < 68) {
-                let extra: int[list] = new([value, (value * 7) % Limit]);
+                let extra: List<int> = new([value, (value * 7) % Limit]);
                 actual.add_all(extra);
                 model[value] = true;
                 model[(value * 7) % Limit] = true;
@@ -180,7 +180,7 @@ let BitSetModelTests = module (
                 let text = expected.to_string();
                 test.assert_equal_string("{" + text.slice(1, text.byte_length - 1) + "}", actual.to_string());
             } else {
-                let seen: int[list] = new;
+                let seen: List<int> = new;
                 actual.for_each(func(element: int) -> void {
                     seen.append(element);
                 });

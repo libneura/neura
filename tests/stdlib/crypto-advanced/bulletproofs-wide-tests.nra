@@ -7,7 +7,7 @@ import Std.Core.UInt64 as uint64s;
 import BulletproofsVectors as vectors;
 
 let BulletproofsWideTests = module (
-    let decode = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
+    let decode = func(text: string) -> List<uint8> => test.assert_ok(hex.decode(text));
 
     let check = func(index: int) {
         last rows = vectors.range_cases;

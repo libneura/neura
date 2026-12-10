@@ -16,10 +16,10 @@ export let JweJson = module (
     const MaxHeaderMembers = 64;
 
     let Recipient = class (
-        export last members: (string, json.JsonValue)[list];
+        export last members: List<(string, json.JsonValue)>;
         export last encrypted_key: string;
 
-        export let init = func(header: (string, json.JsonValue)[list], encoded_key: string) {
+        export let init = func(header: List<(string, json.JsonValue)>, encoded_key: string) {
             members = header;
             encrypted_key = encoded_key;
         };
@@ -28,16 +28,16 @@ export let JweJson = module (
     );
 
     export let Envelope = class (
-        export last members: (string, json.JsonValue)[list];
+        export last members: List<(string, json.JsonValue)>;
         export last encrypted_key: string;
         export last iv: string;
         export last ciphertext: string;
         export last tag: string;
-        export last aad: uint8[list];
-        export last external_aad: uint8[list];
+        export last aad: List<uint8>;
+        export last external_aad: List<uint8>;
 
-        export let init = func(header: (string, json.JsonValue)[list], key_segment, iv_segment, body_segment, tag_segment: string,
-            content_aad, context: uint8[list]) {
+        export let init = func(header: List<(string, json.JsonValue)>, key_segment, iv_segment, body_segment, tag_segment: string,
+            content_aad, context: List<uint8>) {
             members = header;
             encrypted_key = key_segment;
             iv = iv_segment;
@@ -77,50 +77,50 @@ export let JweJson = module (
         return true;
     };
 
-    let object_member = func(members: (string, json.JsonValue)[list], name: string) -> Result<(string, json.JsonValue)[list]> =>
+    let object_member = func(members: List<(string, json.JsonValue)>, name: string) -> Result<List<(string, json.JsonValue)>> =>
         match (json.member(members, name)) {
-            Optional.None => Result<(string, json.JsonValue)[list]>.Ok(new),
-            Optional.Some(json.JsonValue.Object(object)) => Result<(string, json.JsonValue)[list]>.Ok(object),
-            _ => jose.fail<(string, json.JsonValue)[list]>(InvalidJwe, "JWE " + name + " must be a JSON object"),
+            Optional.None => Result<List<(string, json.JsonValue)>>.Ok(new),
+            Optional.Some(json.JsonValue.Object(object)) => Result<List<(string, json.JsonValue)>>.Ok(object),
+            _ => jose.fail<List<(string, json.JsonValue)>>(InvalidJwe, "JWE " + name + " must be a JSON object"),
         };
 
-    let protected_members = func(encoded: string) -> Result<(string, json.JsonValue)[list]> {
+    let protected_members = func(encoded: string) -> Result<List<(string, json.JsonValue)>> {
         if (encoded.byte_length > MaxProtectedSegmentBytes) {
-            return jose.fail<(string, json.JsonValue)[list]>(InvalidJwe, "JWE protected header exceeds the byte limit");
+            return jose.fail<List<(string, json.JsonValue)>>(InvalidJwe, "JWE protected header exceeds the byte limit");
         }
         last bytes = jose.decode(encoded, InvalidJwe, "invalid protected header")?;
         match (utf8.decode(bytes)) {
             Result.Ok(text) => {
                 if (!structure_within_limit(text)) {
-                    return jose.fail<(string, json.JsonValue)[list]>(InvalidJwe, "JWE protected header exceeds the structure limit");
+                    return jose.fail<List<(string, json.JsonValue)>>(InvalidJwe, "JWE protected header exceeds the structure limit");
                 }
                 return jose.parse_object(text, InvalidJwe, true);
             },
             Result.Err(_) => {
-                return jose.fail<(string, json.JsonValue)[list]>(InvalidJwe, "not UTF-8");
+                return jose.fail<List<(string, json.JsonValue)>>(InvalidJwe, "not UTF-8");
             },
         }
     };
 
-    let combine = func(first, second: (string, json.JsonValue)[list]) -> Result<(string, json.JsonValue)[list]> {
+    let combine = func(first, second: List<(string, json.JsonValue)>) -> Result<List<(string, json.JsonValue)>> {
         if (first.length + second.length > MaxHeaderMembers) {
-            return jose.fail<(string, json.JsonValue)[list]>(InvalidJwe, "JWE header has too many members");
+            return jose.fail<List<(string, json.JsonValue)>>(InvalidJwe, "JWE header has too many members");
         }
         last second_index = json.index(second);
-        let combined: (string, json.JsonValue)[list] = new;
+        let combined: List<(string, json.JsonValue)> = new;
         for (let entry in first) {
             if (second_index.contains_key(entry[0])) {
-                return jose.fail<(string, json.JsonValue)[list]>(InvalidJwe, "repeated member name across JWE headers");
+                return jose.fail<List<(string, json.JsonValue)>>(InvalidJwe, "repeated member name across JWE headers");
             }
             combined.append(entry);
         }
         for (let entry in second) {
             combined.append(entry);
         }
-        return Result<(string, json.JsonValue)[list]>.Ok(combined);
+        return Result<List<(string, json.JsonValue)>>.Ok(combined);
     };
 
-    let read_recipient = func(object, shared: (string, json.JsonValue)[list], expected_enc: string) -> Result<Recipient> {
+    let read_recipient = func(object, shared: List<(string, json.JsonValue)>, expected_enc: string) -> Result<Recipient> {
         last header = object_member(object, "header")?;
         last members = combine(shared, header)?;
         last enc = jose.required_text(members, "enc", InvalidJwe)?;
@@ -139,7 +139,7 @@ export let JweJson = module (
         return Result<Recipient>.Ok(new Recipient(members, encrypted_key));
     };
 
-    let select_recipient = func(object, shared: (string, json.JsonValue)[list], index: int, expected_enc: string)
+    let select_recipient = func(object, shared: List<(string, json.JsonValue)>, index: int, expected_enc: string)
         -> Result<Recipient> {
         match (json.member(object, "recipients")) {
             Optional.None => {
@@ -189,7 +189,7 @@ export let JweJson = module (
         }
         last object = jose.parse_object(serialized, InvalidJwe, true)?;
         last protected_segment = jose.text_member(object, "protected", InvalidJwe)?;
-        let protected: (string, json.JsonValue)[list] = new;
+        let protected: List<(string, json.JsonValue)> = new;
         if (jose.has(object, "protected")) {
             protected = protected_members(protected_segment)?;
         }

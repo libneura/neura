@@ -20,7 +20,7 @@ let TransferBackpressure = module (
         builder.set_send_buffer(4096);
         last settings = test.assert_ok<options.SocketOptions>(builder.build(options.SocketKind.TcpStream));
         last client = test.assert_ok<tcp.TcpSocket>(tcp.connect_with(target, duration.of_seconds(2), settings));
-        last data: uint8[list] = new;
+        last data: List<uint8> = new;
         for (let i = 0; i < count; i++) {
             data.append((i % 251) as uint8);
         }
@@ -37,14 +37,14 @@ let TransferBackpressure = module (
             peer.set_read_timeout(duration.of_seconds(5));
             let received = 0;
             while (received < count) {
-                last part = test.assert_ok<uint8[list]>(peer.read(count - received));
+                last part = test.assert_ok<List<uint8>>(peer.read(count - received));
                 test.assert(part.length > 0);
                 for (let byte in part) {
                     test.assert_equal<uint8>((received % 251) as uint8, byte);
                     received++;
                 }
             }
-            test.assert_equal<int>(0, test.assert_ok<uint8[list]>(peer.read(1)).length);
+            test.assert_equal<int>(0, test.assert_ok<List<uint8>>(peer.read(1)).length);
             test.assert_ok<unit.Unit>(peer.close());
         }
         test.assert_ok<unit.Unit>(listener.close());

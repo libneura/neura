@@ -69,8 +69,8 @@ export let Metadata = module (
     /// base64 and joins the bytes of the parts in order. Padding is at most two `=` and only what completes the
     /// last group of four; more fails with the Parse error base64 gives.
     .NoDiscard
-    export let decode_binary = func(value: string) -> Result<uint8[list][list]> {
-        last parts: uint8[list][list] = new;
+    export let decode_binary = func(value: string) -> Result<List<List<uint8>>> {
+        last parts: List<List<uint8>> = new;
         for (let part in strings.split(value, ",")) {
             last trimmed = strings.trim(part);
             let end = trimmed.byte_length;
@@ -79,21 +79,21 @@ export let Metadata = module (
             }
             last padding = trimmed.byte_length - end;
             if (padding > 2 || (padding > 0 && trimmed.byte_length % 4 != 0)) {
-                return Result<uint8[list][list]>.Err(errors.Error.Parse { kind: errors.ParseErrorKind.Syntax,
+                return Result<List<List<uint8>>>.Err(errors.Error.Parse { kind: errors.ParseErrorKind.Syntax,
                     offset: end, message: "base64 padding that does not complete a group" });
             }
             parts.append(base64.decode_unpadded(trimmed.slice(0, end))?);
         }
-        return Result<uint8[list][list]>.Ok(parts);
+        return Result<List<List<uint8>>>.Ok(parts);
     };
 
     /// @brief Ordered gRPC metadata entries as they travel: names lower-case, binary values base64.
     .[NotThreadSafe]
     export const Metadata = class (
         /// @brief The names, lower-case.
-        let names: string[list] = new;
+        let names: List<string> = new;
         /// @brief The values as sent; binary values are base64.
-        let values: string[list] = new;
+        let values: List<string> = new;
 
         /// @brief Empty metadata.
         export const init = func {
@@ -122,7 +122,7 @@ export let Metadata = module (
         /// @brief Adds a binary entry, stored as unpadded base64. The name must end in `-bin` and not be reserved
         /// (`is_reserved_name`, such as `grpc-status-details-bin`).
         .NoDiscard
-        export const add_binary = func(name: string, value: uint8[list]) -> Result<Unit> {
+        export const add_binary = func(name: string, value: List<uint8>) -> Result<Unit> {
             last lower = strings.to_ascii_lower(name);
             if (!is_valid_name(lower) || !is_binary_name(lower)) {
                 return invalid("binary metadata name '" + name + "' must be valid and end in -bin");
@@ -147,9 +147,9 @@ export let Metadata = module (
 
         /// @brief Every value of `name` in order.
         .NoDiscard
-        export const get_all = func(name: string) -> string[list] {
+        export const get_all = func(name: string) -> List<string> {
             last lower = strings.to_ascii_lower(name);
-            last out: string[list] = new;
+            last out: List<string> = new;
             for (let i = 0; i < names.length; i++) {
                 if (names[i] == lower) {
                     out.append(values[i]);
@@ -160,14 +160,14 @@ export let Metadata = module (
 
         /// @brief Every decoded value of the binary header `name`, after splitting joined values on `,`.
         .NoDiscard
-        export const get_binary = func(name: string) -> Result<uint8[list][list]> {
-            last out: uint8[list][list] = new;
+        export const get_binary = func(name: string) -> Result<List<List<uint8>>> {
+            last out: List<List<uint8>> = new;
             for (let value in get_all(name)) {
                 for (let part in decode_binary(value)?) {
                     out.append(part);
                 }
             }
-            return Result<uint8[list][list]>.Ok(out);
+            return Result<List<List<uint8>>>.Ok(out);
         };
 
         /// @brief Whether an entry named `name` exists.
@@ -177,8 +177,8 @@ export let Metadata = module (
         /// @brief Removes every entry named `name`; returns how many were removed.
         export const remove = func(name: string) -> int {
             last lower = strings.to_ascii_lower(name);
-            last kept_names: string[list] = new;
-            last kept_values: string[list] = new;
+            last kept_names: List<string> = new;
+            last kept_values: List<string> = new;
             for (let i = 0; i < names.length; i++) {
                 if (names[i] != lower) {
                     kept_names.append(names[i]);
@@ -209,8 +209,8 @@ export let Metadata = module (
 
         /// @brief The entries as `[name, value]` pairs in order (a copy).
         .NoDiscard
-        export const entries = func -> (string, string)[list] {
-            last out: (string, string)[list] = new;
+        export const entries = func -> List<(string, string)> {
+            last out: List<(string, string)> = new;
             for (let i = 0; i < names.length; i++) {
                 out.append((names[i], values[i]));
             }
@@ -255,7 +255,7 @@ export let Metadata = module (
 
         /// @brief `name: value` lines joined by `, `.
         export override const to_string = func -> string {
-            last parts: string[list] = new;
+            last parts: List<string> = new;
             for (let i = 0; i < names.length; i++) {
                 parts.append(names[i] + ": " + values[i]);
             }
@@ -271,7 +271,7 @@ export let Metadata = module (
     /// and ASCII entries with invalid values are dropped; binary values are kept as received and decoded by
     /// `get_binary`.
     .NoDiscard
-    export let from_entries = func(pairs: (string, string)[list]) -> Metadata {
+    export let from_entries = func(pairs: List<(string, string)>) -> Metadata {
         last out: Metadata = new;
         for (let pair in pairs) {
             last lower = strings.to_ascii_lower(pair[0]);

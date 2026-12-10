@@ -7,7 +7,7 @@ import Std.Test as test;
 import Ristretto255Vectors as vectors;
 
 let HashToCurveTests = module (
-    let decode = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
+    let decode = func(text: string) -> List<uint8> => test.assert_ok(hex.decode(text));
 
     export let test_sha512_expansion = func {
         last rows = vectors.expansion;

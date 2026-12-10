@@ -24,7 +24,7 @@ The following public declarations are taken from the module source; each links t
   The address as a number: the first octet is the most significant byte.
 - **Ipv4Addr.Ipv4Addr** · [`export const init = func(value: uint32)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/ipv4-addr.nra#L25)
   Constructs the address with the given numeric value.
-- **Ipv4Addr.Ipv4Addr** · [`export const octets = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/ipv4-addr.nra#L31)
+- **Ipv4Addr.Ipv4Addr** · [`export const octets = func -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/ipv4-addr.nra#L31)
   The four octets in network order, as a new list. Tagged `.Pure`.
 - **Ipv4Addr.Ipv4Addr** · [`export const is_unspecified = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/ipv4-addr.nra#L42)
   Tests for `0.0.0.0`. Tagged `.Pure`.
@@ -52,7 +52,7 @@ The following public declarations are taken from the module source; each links t
   The dotted-decimal form, for example `192.0.2.1`. Tagged `.Pure`.
 - **Ipv4Addr** · [`export let of = func(a: int, b: int, c: int, d: int) -> Ipv4Addr`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/ipv4-addr.nra#L114)
   The address `a.b.c.d`; traps when a part is outside 0 to 255. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **Ipv4Addr** · [`export let from_bytes = func(bytes: uint8[list], offset: int) -> Ipv4Addr`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/ipv4-addr.nra#L124)
+- **Ipv4Addr** · [`export let from_bytes = func(bytes: List<uint8>, offset: int) -> Ipv4Addr`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/ipv4-addr.nra#L124)
   The address held in `bytes[offset]` to `bytes[offset + 3]`, network order; traps when fewer than four bytes follow `offset`. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
 - **Ipv4Addr** · [`export let localhost = func -> Ipv4Addr`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/ipv4-addr.nra#L137)
   `127.0.0.1`. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.

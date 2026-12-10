@@ -67,7 +67,7 @@ export let Query = module (
     .[Since("0.3.0"), NotThreadSafe]
     export const QueryString = class (
         /// @brief The pairs in order.
-        let entries: QueryPair[list] = new;
+        let entries: List<QueryPair> = new;
 
         /// @brief An empty query.
         export const init = func {
@@ -90,8 +90,8 @@ export let Query = module (
         };
 
         /// @brief Every value for the key in order, flags as empty text.
-        export const get_all = func(key: string) -> string[list] {
-            last values: string[list] = new;
+        export const get_all = func(key: string) -> List<string> {
+            last values: List<string> = new;
             for (let pair in entries) {
                 if (pair.key == key) {
                     values.append(pair.value_or_empty());
@@ -122,7 +122,7 @@ export let Query = module (
 
         /// @brief Removes every pair with the key and returns how many were removed.
         export const remove_all = func(key: string) -> int {
-            last kept: QueryPair[list] = new;
+            last kept: List<QueryPair> = new;
             for (let pair in entries) {
                 if (pair.key != key) {
                     kept.append(pair);
@@ -135,7 +135,7 @@ export let Query = module (
 
         /// @brief Replaces the pairs with the key by one pair at the place of the first, or appends it.
         export const set = func(key: string, value: string) {
-            last replaced: QueryPair[list] = new;
+            last replaced: List<QueryPair> = new;
             let placed = false;
             for (let pair in entries) {
                 if (pair.key != key) {
@@ -152,7 +152,7 @@ export let Query = module (
         };
 
         /// @brief Makes the entries equal to the given pairs.
-        const replace_entries = func(pairs: QueryPair[list]) {
+        const replace_entries = func(pairs: List<QueryPair>) {
             while (entries.length > 0) {
                 entries.remove_at(entries.length - 1);
             }
@@ -222,9 +222,9 @@ export let Query = module (
         /// @brief The node's segment name; the root's is empty.
         export last name: string;
         /// @brief The values assigned at exactly this path, in order (a flag adds the empty text).
-        export last values: string[list] = new;
+        export last values: List<string> = new;
         /// @brief The child nodes in first-seen order.
-        export last children: QueryNode[list] = new;
+        export last children: List<QueryNode> = new;
 
         /// @brief A node with no values or children.
         export const init = func(node_name: string) {
@@ -248,8 +248,8 @@ export let Query = module (
         };
 
         /// @brief The names of the children in order.
-        export const child_names = func -> string[list] {
-            last names: string[list] = new;
+        export const child_names = func -> List<string> {
+            last names: List<string> = new;
             for (let c in children) {
                 names.append(c.name);
             }
@@ -330,8 +330,8 @@ export let Query = module (
     /// @brief The path segments of a key under the bracket convention; a key that does not fit it is one
     /// segment.
     .[Pure, ThreadSafe]
-    export let key_path = func(key: string) -> string[list] {
-        last path: string[list] = new;
+    export let key_path = func(key: string) -> List<string> {
+        last path: List<string> = new;
         last length = key.byte_length;
         let open = -1;
         for (let i = 0; i < length; i++) {
@@ -347,7 +347,7 @@ export let Query = module (
         let i = open;
         while (i < length) {
             if (key.byte_at(i) != 91) {
-                last whole: string[list] = new;
+                last whole: List<string> = new;
                 whole.append(key);
                 return whole;
             }
@@ -356,7 +356,7 @@ export let Query = module (
                 close++;
             }
             if (close >= length || key.byte_at(close) != 93) {
-                last whole: string[list] = new;
+                last whole: List<string> = new;
                 whole.append(key);
                 return whole;
             }

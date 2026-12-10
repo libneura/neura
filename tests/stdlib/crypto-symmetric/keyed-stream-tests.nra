@@ -17,11 +17,11 @@ import Std.Crypto.Symmetric.XChaCha20Poly1305 as xchacha20_poly1305;
 // scripts/crypto-vectors/gen-stream.py: HKDF-SHA256 per stream from a salted header), and its rejection of a
 // changed, cut or unknown header as well as changed, dropped and appended segments.
 let KeyedStreamTests = module (
-    let decode = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
+    let decode = func(text: string) -> List<uint8> => test.assert_ok(hex.decode(text));
 
     // Splits at ':' keeping empty parts.
-    let split = func(text: string, count: int) -> uint8[list][list] {
-        let parts: uint8[list][list] = new;
+    let split = func(text: string, count: int) -> List<List<uint8>> {
+        let parts: List<List<uint8>> = new;
         let start = 0;
         for (let i = 0; i <= text.byte_length; i++) {
             if (i == text.byte_length || text.byte_at(i) == 58) {
@@ -33,8 +33,8 @@ let KeyedStreamTests = module (
         return parts;
     };
 
-    let joined = func(parts: uint8[list][list], first: int) -> uint8[list] {
-        let out: uint8[list] = new;
+    let joined = func(parts: List<List<uint8>>, first: int) -> List<uint8> {
+        let out: List<uint8> = new;
         for (let i = first; i < parts.length; i++) {
             for (let b in parts[i]) {
                 out.append(b);
@@ -43,10 +43,10 @@ let KeyedStreamTests = module (
         return out;
     };
 
-    let copied = func(items: uint8[list][list]) -> uint8[list][list] {
-        let out: uint8[list][list] = new;
+    let copied = func(items: List<List<uint8>>) -> List<List<uint8>> {
+        let out: List<List<uint8>> = new;
         for (let item in items) {
-            let bytes: uint8[list] = new;
+            let bytes: List<uint8> = new;
             for (let b in item) {
                 bytes.append(b);
             }
@@ -55,8 +55,8 @@ let KeyedStreamTests = module (
         return out;
     };
 
-    let check = func<K>(key: uint8[list], make: func(uint8[list]) -> AeadCipher<K, uint8[list], uint8[list]>,
-        seed: uint8[list], data: uint8[list], plaintexts: uint8[list][list], expected: uint8[list][list]) {
+    let check = func<K>(key: List<uint8>, make: func(List<uint8>) -> AeadCipher<K, List<uint8>, List<uint8>>,
+        seed: List<uint8>, data: List<uint8>, plaintexts: List<List<uint8>>, expected: List<List<uint8>>) {
         // Sealing segment by segment with the seeded salt gives the reference bytes.
         last encryptor = online.keyed_encryptor_with<K>(key, make, data, new drbg.ChaCha20Drbg(seed));
         test.assert_equal_int32(online.HeaderLength, encryptor.header().length);
@@ -85,7 +85,7 @@ let KeyedStreamTests = module (
         test.assert_equal_string("parse error at 32: a keyed STREAM header is 33 bytes",
             error.message(test.assert_err(online.keyed_decryptor<K>(key, make, cut[0], data))));
         let _ = test.assert_err(online.open_segments_keyed<K>(key, make, data, cut));
-        let only_header: uint8[list][list] = new([expected[0]]);
+        let only_header: List<List<uint8>> = new([expected[0]]);
         let _ = test.assert_err(online.open_segments_keyed<K>(key, make, data, only_header));
         let _ = test.assert_err(online.open_segments_keyed<K>(key, make, data, new));
         // A changed segment, a dropped final segment, an appended one, another key or associated data fail.
@@ -108,7 +108,7 @@ let KeyedStreamTests = module (
         last first = test.assert_ok(online.keyed_encryptor<K>(key, make, data));
         last second = test.assert_ok(online.keyed_encryptor<K>(key, make, data));
         test.assert(hex.encode(first.header()) != hex.encode(second.header()));
-        last own: uint8[list][list] = new([first.header(), first.seal_segment(whole, true)]);
+        last own: List<List<uint8>> = new([first.header(), first.seal_segment(whole, true)]);
         test.assert_equal_string(hex.encode(whole),
             hex.encode(test.assert_ok(online.open_segments_keyed<K>(key, make, data, own))));
     };
@@ -124,20 +124,20 @@ let KeyedStreamTests = module (
             last plaintexts = split(rows[i + 5], count);
             last sealed_bytes = split(rows[i + 6], count + 1);
             if (rows[i] == "aes-gcm") {
-                check<SymmetricKey<aes_gcm.AesGcm>>(key, new func(k: uint8[list])
-                    -> AeadCipher<SymmetricKey<aes_gcm.AesGcm>, uint8[list], uint8[list]> => new aes_gcm.AesGcm(k), seed,
+                check<SymmetricKey<aes_gcm.AesGcm>>(key, new func(k: List<uint8>)
+                    -> AeadCipher<SymmetricKey<aes_gcm.AesGcm>, List<uint8>, List<uint8>> => new aes_gcm.AesGcm(k), seed,
                     data, plaintexts, sealed_bytes);
             } else if (rows[i] == "aes-gcm-siv") {
-                check<SymmetricKey<aes_gcm_siv.AesGcmSiv>>(key, new func(k: uint8[list])
-                    -> AeadCipher<SymmetricKey<aes_gcm_siv.AesGcmSiv>, uint8[list], uint8[list]>
+                check<SymmetricKey<aes_gcm_siv.AesGcmSiv>>(key, new func(k: List<uint8>)
+                    -> AeadCipher<SymmetricKey<aes_gcm_siv.AesGcmSiv>, List<uint8>, List<uint8>>
                     => new aes_gcm_siv.AesGcmSiv(k), seed, data, plaintexts, sealed_bytes);
             } else if (rows[i] == "chacha20-poly1305") {
-                check<SymmetricKey<chacha20_poly1305.ChaCha20Poly1305>>(key, new func(k: uint8[list])
-                    -> AeadCipher<SymmetricKey<chacha20_poly1305.ChaCha20Poly1305>, uint8[list], uint8[list]>
+                check<SymmetricKey<chacha20_poly1305.ChaCha20Poly1305>>(key, new func(k: List<uint8>)
+                    -> AeadCipher<SymmetricKey<chacha20_poly1305.ChaCha20Poly1305>, List<uint8>, List<uint8>>
                     => new chacha20_poly1305.ChaCha20Poly1305(k), seed, data, plaintexts, sealed_bytes);
             } else {
-                check<SymmetricKey<xchacha20_poly1305.XChaCha20Poly1305>>(key, new func(k: uint8[list])
-                    -> AeadCipher<SymmetricKey<xchacha20_poly1305.XChaCha20Poly1305>, uint8[list], uint8[list]>
+                check<SymmetricKey<xchacha20_poly1305.XChaCha20Poly1305>>(key, new func(k: List<uint8>)
+                    -> AeadCipher<SymmetricKey<xchacha20_poly1305.XChaCha20Poly1305>, List<uint8>, List<uint8>>
                     => new xchacha20_poly1305.XChaCha20Poly1305(k), seed, data, plaintexts, sealed_bytes);
             }
         }
@@ -145,7 +145,7 @@ let KeyedStreamTests = module (
 
     export let test_unknown_header_version = func {
         let header = decode("02" + "00000000000000000000000000000000" + "00000000000000000000000000000000");
-        last make = new func(k: uint8[list]) -> AeadCipher<SymmetricKey<aes_gcm.AesGcm>, uint8[list], uint8[list]>
+        last make = new func(k: List<uint8>) -> AeadCipher<SymmetricKey<aes_gcm.AesGcm>, List<uint8>, List<uint8>>
             => new aes_gcm.AesGcm(k);
         test.assert_equal_string("parse error at 0: unknown keyed STREAM header version 2", error.message(test.assert_err(
             online.keyed_decryptor<SymmetricKey<aes_gcm.AesGcm>>(decode("000102030405060708090a0b0c0d0e0f"), make,

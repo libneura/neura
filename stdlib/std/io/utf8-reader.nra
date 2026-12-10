@@ -11,14 +11,14 @@ export let Utf8Reader = module (
     .[NotThreadSafe]
     export const Utf8Reader = class (
         /// @brief The underlying byte source called when more input is needed.
-        last source: func(int) -> result.Result<uint8[list]>;
+        last source: func(int) -> result.Result<List<uint8>>;
         /// @brief Stores the buffered bytes.
-        let buffer: uint8[list] = new;
+        let buffer: List<uint8> = new;
         /// @brief The index of the next unread byte in the buffer.
         let start: int = 0;
 
         /// @brief Initializes the reader with a byte source and an empty buffer.
-        export const init = func(input: func(int) -> result.Result<uint8[list]>) {
+        export const init = func(input: func(int) -> result.Result<List<uint8>>) {
             source = input;
         };
 
@@ -86,7 +86,7 @@ export let Utf8Reader = module (
         /// without an LF is returned. Invalid UTF-8 fails with InvalidData and consumes the line.
         .NoDiscard
         export const read_line = func -> result.Result<string?> {
-            last line: uint8[list] = new;
+            last line: List<uint8> = new;
             loop {
                 match (fill()) {
                     result.Result.Ok(available) => {
@@ -115,7 +115,7 @@ export let Utf8Reader = module (
         /// @brief The rest of the stream as text.
         .NoDiscard
         export const read_to_end = func -> result.Result<string> {
-            last all: uint8[list] = new;
+            last all: List<uint8> = new;
             loop {
                 match (fill()) {
                     result.Result.Ok(available) => {
@@ -146,14 +146,14 @@ export let Utf8Reader = module (
         };
 
         /// @brief Installs a new chunk and reports whether any byte is available.
-        const refilled = func(chunk: uint8[list]) -> result.Result<bool> {
+        const refilled = func(chunk: List<uint8>) -> result.Result<bool> {
             buffer = chunk;
             start = 0;
             return result.Result<bool>.Ok(chunk.length > 0);
         };
 
         /// @brief Strips a final CR from an LF-terminated line and decodes the line.
-        const finish_line = func(line: uint8[list]) -> result.Result<string?> {
+        const finish_line = func(line: List<uint8>) -> result.Result<string?> {
             if (line.length > 0 && line[line.length - 1] == 13) {
                 line.remove_at(line.length - 1);
             }
@@ -176,6 +176,6 @@ export let Utf8Reader = module (
 
     /// @brief Creates a UTF-8 reader over the supplied byte source.
     .[Pure, ThreadSafe]
-    export let create = func(source: func(int) -> result.Result<uint8[list]>) -> Utf8Reader =>
+    export let create = func(source: func(int) -> result.Result<List<uint8>>) -> Utf8Reader =>
         new(source);
 );

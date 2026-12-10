@@ -15,5 +15,5 @@ let Handler = class implements proxies.InvocationHandler (
 );
 
 const describe = func -> string => types.of<int32[]>().name + types.of<Secret>().name;
-const hold = func(points: Point[list]) -> int => variants.of(points).length();
+const hold = func(points: List<Point>) -> int => variants.of(points).length();
 const make = func -> Named => proxies.create<Named>(new Handler());

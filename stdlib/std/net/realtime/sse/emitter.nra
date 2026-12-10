@@ -92,10 +92,10 @@ export let Emitter = module (
     .[NotThreadSafe]
     export const EventWriter = class (
         /// @brief Receives the UTF-8 bytes of each block.
-        last sink: func(uint8[list]) -> Result<Unit>;
+        last sink: func(List<uint8>) -> Result<Unit>;
 
         /// @brief Writes through the sink.
-        export const init = func(target: func(uint8[list]) -> Result<Unit>) {
+        export const init = func(target: func(List<uint8>) -> Result<Unit>) {
             sink = target;
         };
 
@@ -153,8 +153,8 @@ export let Emitter = module (
 
     /// @brief The lines of the text split at CRLF, LF and CR; the empty text is one empty line.
     .[NoDiscard, Pure]
-    export let split_lines = func(text: string) -> string[list] {
-        last pieces: string[list] = new;
+    export let split_lines = func(text: string) -> List<string> {
+        last pieces: List<string> = new;
         last length = text.byte_length;
         let start = 0;
         let i = 0;

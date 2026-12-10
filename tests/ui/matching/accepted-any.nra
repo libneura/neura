@@ -1,7 +1,7 @@
 // Edge cases 42, 43, 47, 50, 52 to 58, 63 and 64: any forms that are accepted. They are checked; executing them needs the converter step.
 import * from Std.Core.Optional;
 let Shape = class ( export let sides: int = 0; );
-let Wrapper = class ( export let items: int[list] = new int[list](); );
+let Wrapper = class ( export let items: List<int> = new List<int>(); );
 let Holder = class ( export let value: any? = nil; );
 let global: any = 1;
 const log_all = func(values: ...any) -> int {
@@ -31,7 +31,7 @@ const forms = func(ready: bool, shape: Shape, sequence: int[]) {
     let wrapped: any = new Wrapper();
     let both = [v is int64, v is Shape];
     let array: any[] = [v, w];
-    let list = new any?[list]([1, "a", nil]);
+    let list = new List<any?>([1, "a", nil]);
     let tuple: (any, int) = (1, 2);
     let maybe = Optional<any>.Some(v);
     let count = log_all(7 as int64, "seven", 7.0, c);

@@ -28,17 +28,17 @@ let OptionalSocketFeatures = module (
         _ => errors.IoErrorKind.Other,
     };
 
-    let check_bytes = func(expected: uint8[list], actual: uint8[list]) {
+    let check_bytes = func(expected: List<uint8>, actual: List<uint8>) {
         test.assert_equal<int>(expected.length, actual.length);
         for (let i = 0; i < expected.length; i++) {
             test.assert_equal<uint8>(expected[i], actual[i]);
         }
     };
 
-    let read_exact = func(socket: tcp.TcpSocket, count: int) -> uint8[list] {
-        let bytes: uint8[list] = new;
+    let read_exact = func(socket: tcp.TcpSocket, count: int) -> List<uint8> {
+        let bytes: List<uint8> = new;
         while (bytes.length < count) {
-            last next = test.assert_ok<uint8[list]>(socket.read(count - bytes.length));
+            last next = test.assert_ok<List<uint8>>(socket.read(count - bytes.length));
             test.assert(next.length > 0);
             for (let byte in next) {
                 bytes.append(byte);
@@ -81,7 +81,7 @@ let OptionalSocketFeatures = module (
         test.assert_equal<int>(5, test.assert_ok<int>(sender.send_segmented(new([2, 3, 4, 5, 6]), 2, address)));
         let seen = 0;
         for (let wave = 0; wave < 3 && seen < 3; wave++) {
-            for (let packet in test.assert_ok<uint8[list][list]>(receiver.receive_coalesced(64))) {
+            for (let packet in test.assert_ok<List<List<uint8>>>(receiver.receive_coalesced(64))) {
                 if (seen == 0) {
                     check_bytes(new([2, 3]), packet);
                 } else if (seen == 1) {
@@ -94,17 +94,17 @@ let OptionalSocketFeatures = module (
         }
         test.assert_equal<int>(3, seen);
         test.assert_equal<int>(0, test.assert_ok<int>(sender.send_to(new, address)));
-        last received = test.assert_ok<uint8[list][list]>(receiver.receive_coalesced(64));
+        last received = test.assert_ok<List<List<uint8>>>(receiver.receive_coalesced(64));
         test.assert_equal<int>(1, received.length);
         test.assert_equal<int>(0, received[0].length);
-        test.assert(kind_of(test.assert_err<uint8[list][list]>(receiver.receive_coalesced(64)))
+        test.assert(kind_of(test.assert_err<List<List<uint8>>>(receiver.receive_coalesced(64)))
             == errors.IoErrorKind.TimedOut);
         test.assert_ok<unit.Unit>(receiver.close());
         test.assert_ok<unit.Unit>(sender.close());
     };
 
     // The Internet checksum (RFC 1071) of `data` from byte `start`: 0 over a message with a valid checksum.
-    let checksum = func(data: uint8[list], start: int) -> int {
+    let checksum = func(data: List<uint8>, start: int) -> int {
         let sum = 0;
         for (let i = start; i < data.length; i = i + 2) {
             last low = if (i + 1 < data.length) data[i + 1] as int else 0;
@@ -118,7 +118,7 @@ let OptionalSocketFeatures = module (
 
     // Whether `data` (an IPv4 datagram as raw sockets deliver it, header included) holds an ICMP echo reply
     // to `request`: type 0, code 0, a valid checksum, and the request's identifier, sequence and payload.
-    let is_echo_reply = func(data: uint8[list], request: uint8[list]) -> bool {
+    let is_echo_reply = func(data: List<uint8>, request: List<uint8>) -> bool {
         if (data.length < 20 || ((data[0] >> 4) as int) != 4) {
             return false;
         }
@@ -139,7 +139,7 @@ let OptionalSocketFeatures = module (
         last socket = test.assert_ok<raw.RawSocket>(raw.open(net_address.AddressFamily.Ipv4, 1));
         last loop_ = test.assert_ok<ip.IpAddr>(ip.parse("127.0.0.1"));
         // Echo request: type 8, code 0, identifier 0x4E52, sequence 7, payload "neura".
-        last echo: uint8[list] = new([8, 0, 0, 0, 78, 82, 0, 7, 110, 101, 117, 114, 97]);
+        last echo: List<uint8> = new([8, 0, 0, 0, 78, 82, 0, 7, 110, 101, 117, 114, 97]);
         last sum = checksum(echo, 0);
         echo[2] = (sum >> 8) as uint8;
         echo[3] = (sum & 255) as uint8;
@@ -222,8 +222,8 @@ let OptionalSocketFeatures = module (
         return unix_addr.abstract_name("neura-seqpacket-test-" + port.to_string());
     };
 
-    let receive_one = func(socket: seq_socket.UnixSeqPacketSocket) -> uint8[list] =>
-        test.assert_some<uint8[list]>(test.assert_ok<uint8[list]?>(socket.receive()));
+    let receive_one = func(socket: seq_socket.UnixSeqPacketSocket) -> List<uint8> =>
+        test.assert_some<List<uint8>>(test.assert_ok<List<uint8>?>(socket.receive()));
 
     // Run where AF_UNIX has SOCK_SEQPACKET (Linux): records keep their boundaries both ways, a record longer than
     // the receive limit is cut and flagged, an empty record is refused before the host, and the peer's close
@@ -245,8 +245,8 @@ let OptionalSocketFeatures = module (
         check_bytes(new([1, 2, 3]), receive_one(served));
         test.assert(!served.truncated);
         check_bytes(new([4]), receive_one(served));
-        last cut = test.assert_some<uint8[list]>(
-            test.assert_ok<uint8[list]?>(served.receive_record(2)));
+        last cut = test.assert_some<List<uint8>>(
+            test.assert_ok<List<uint8>?>(served.receive_record(2)));
         check_bytes(new([5, 6]), cut);
         test.assert(served.truncated);
 
@@ -254,11 +254,11 @@ let OptionalSocketFeatures = module (
         check_bytes(new([10, 11]), receive_one(client));
 
         // An empty record is refused: a peer could not tell it from the end of the connection.
-        last empty: uint8[list] = new;
+        last empty: List<uint8> = new;
         test.assert(kind_of(test.assert_err<unit.Unit>(client.send(empty))) == errors.IoErrorKind.InvalidInput);
 
         test.assert_ok<unit.Unit>(client.close());
-        test.assert_none<uint8[list]>(test.assert_ok<uint8[list]?>(served.receive()));
+        test.assert_none<List<uint8>>(test.assert_ok<List<uint8>?>(served.receive()));
         test.assert(kind_of(test.assert_err<unit.Unit>(client.send(new([1])))) == errors.IoErrorKind.Closed);
         test.assert_ok<unit.Unit>(served.close());
         test.assert_ok<unit.Unit>(listener.close());
@@ -275,7 +275,7 @@ let OptionalSocketFeatures = module (
 
     // eBPF (feature ebpf). The two-instruction programs `mov r0, 1; exit` pass every socket and message, so
     // attaching them changes no traffic.
-    let pass_code = func -> uint8[list] => new([183, 0, 0, 0, 1, 0, 0, 0, 149, 0, 0, 0, 0, 0, 0, 0]);
+    let pass_code = func -> List<uint8> => new([183, 0, 0, 0, 1, 0, 0, 0, 149, 0, 0, 0, 0, 0, 0, 0]);
 
     let io_kind = func(error: errors.Error) -> errors.IoErrorKind => match (error) {
         errors.Error.Io { kind, message, path } => kind,

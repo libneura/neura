@@ -62,7 +62,7 @@ export let Fs = module (
     /// @brief Carries the provider's entry kind, byte size and timestamp fields, or an error code.
     const StatOutcome = enum (Ok((int, int64, int64, int)), Error(uint32));
     /// @brief Carries the provider's directory entry names or an error code.
-    const NamesOutcome = enum (Ok(string[list]), Error(uint32));
+    const NamesOutcome = enum (Ok(List<string>), Error(uint32));
     /// @brief Represents host success without a value or an unsigned host error code.
     const DoneOutcome = enum (Ok, Error(uint32));
     /// @brief Requests entry metadata, optionally resolving the final link.
@@ -85,13 +85,13 @@ export let Fs = module (
 
     /// @brief Reads all bytes from the path and closes the file before returning.
     .NoDiscard
-    export let read_bytes = func(path: Path) -> result.Result<uint8[list]> {
+    export let read_bytes = func(path: Path) -> result.Result<List<uint8>> {
         match (files.open(path, files.OpenMode.Read)) {
             result.Result.Ok(file) => {
                 return read_open(file);
             },
             result.Result.Err(failure) => {
-                return result.Result<uint8[list]>.Err(failure);
+                return result.Result<List<uint8>>.Err(failure);
             },
         }
     };
@@ -113,7 +113,7 @@ export let Fs = module (
 
     /// @brief Creates or truncates the file and writes the bytes.
     .NoDiscard
-    export let write_bytes = func(path: Path, data: uint8[list]) -> result.Result<Unit> {
+    export let write_bytes = func(path: Path, data: List<uint8>) -> result.Result<Unit> {
         return write_mode(path, data, files.OpenMode.Write);
     };
 
@@ -149,17 +149,17 @@ export let Fs = module (
 
     /// @brief The directory's entries joined to `path`, sorted by name bytes.
     .NoDiscard
-    export let list = func(path: Path) -> result.Result<Path[list]> {
+    export let list = func(path: Path) -> result.Result<List<Path>> {
         match (list_names(path.to_string())) {
             NamesOutcome.Ok(names) => {
-                last entries: Path[list] = new;
+                last entries: List<Path> = new;
                 for (let name in names) {
                     entries.append(path.join(name));
                 }
-                return result.Result<Path[list]>.Ok(entries);
+                return result.Result<List<Path>>.Ok(entries);
             },
             NamesOutcome.Error(code) => {
-                return result.Result<Path[list]>.Err(host_error.io(code, "list directory failed", path.to_string()));
+                return result.Result<List<Path>>.Err(host_error.io(code, "list directory failed", path.to_string()));
             },
         }
     };
@@ -321,8 +321,8 @@ export let Fs = module (
     };
 
     /// @brief Reads an open file in chunks until EOF or a read error.
-    let read_open = func(file: files.File) -> result.Result<uint8[list]> {
-        let data: uint8[list] = new;
+    let read_open = func(file: files.File) -> result.Result<List<uint8>> {
+        let data: List<uint8> = new;
         loop {
             match (file.read(CopyBufferSize)) {
                 result.Result.Ok(chunk) => {
@@ -337,18 +337,18 @@ export let Fs = module (
                 },
                 result.Result.Err(failure) => {
                     let _ = file.close();
-                    return result.Result<uint8[list]>.Err(failure);
+                    return result.Result<List<uint8>>.Err(failure);
                 },
             }
         }
         return match (file.close()) {
-            result.Result.Ok(_) => result.Result<uint8[list]>.Ok(data),
-            result.Result.Err(failure) => result.Result<uint8[list]>.Err(failure),
+            result.Result.Ok(_) => result.Result<List<uint8>>.Ok(data),
+            result.Result.Err(failure) => result.Result<List<uint8>>.Err(failure),
         };
     };
 
     /// @brief A failed write is reported after the file is closed.
-    let write_mode = func(path: Path, data: uint8[list], mode: files.OpenMode) -> result.Result<Unit> {
+    let write_mode = func(path: Path, data: List<uint8>, mode: files.OpenMode) -> result.Result<Unit> {
         match (files.open(path, mode)) {
             result.Result.Ok(file) => {
                 match (file.write(data)) {

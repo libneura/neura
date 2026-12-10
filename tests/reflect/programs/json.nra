@@ -14,7 +14,7 @@ const User = record (id: int64, name: string, score: float64, active: bool, span
 const Shape = enum (Dot, Circle { radius: float64 }, Rect(int32, int32));
 let Account = class (
     export let owner: string = "";
-    export let notes: string[list] = new;
+    export let notes: List<string> = new;
     export let balance: int64 = 0;
     .Sensitive
     export let pin: string = "0000";

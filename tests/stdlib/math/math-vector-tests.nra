@@ -41,7 +41,7 @@ let MathVectorTests = module (
         }
     };
 
-    let check_unary = func(name: string, f: func(float64) -> float64, cases: uint64[list], libm_ulps: uint64) -> void {
+    let check_unary = func(name: string, f: func(float64) -> float64, cases: List<uint64>, libm_ulps: uint64) -> void {
         test.assert(cases.length > 0);
         let i = 0;
         while (i < cases.length) {
@@ -51,7 +51,7 @@ let MathVectorTests = module (
         }
     };
 
-    let check_binary = func(name: string, f: func(float64, float64) -> float64, cases: uint64[list], libm_ulps: uint64) -> void {
+    let check_binary = func(name: string, f: func(float64, float64) -> float64, cases: List<uint64>, libm_ulps: uint64) -> void {
         test.assert(cases.length > 0);
         let i = 0;
         while (i < cases.length) {

@@ -21,10 +21,10 @@ export let Csv = module (
     /// closing quote that is not a comma or a line break.
     /// - UnexpectedEnd, "unterminated quoted field": at the text's length.
     .[NoDiscard, Pure, ThreadSafe]
-    export let parse = func(text: string) -> Result<string[list][list]> {
-        last records: string[list][list] = new;
+    export let parse = func(text: string) -> Result<List<List<string>>> {
+        last records: List<List<string>> = new;
         last count = text.byte_length;
-        let row: string[list] = new;
+        let row: List<string> = new;
         let i = 0;
         while (i < count) {
             // i is at the start of a field.
@@ -58,7 +58,7 @@ export let Csv = module (
             // end is at a comma, a line break, or the end of the text.
             if (end == count) {
                 records.append(row);
-                return Result<string[list][list]>.Ok(records);
+                return Result<List<List<string>>>.Ok(records);
             }
             last b = text.byte_at(end);
             if (b == 44) {
@@ -67,7 +67,7 @@ export let Csv = module (
                     // A final comma ends an empty last field.
                     row.append("");
                     records.append(row);
-                    return Result<string[list][list]>.Ok(records);
+                    return Result<List<List<string>>>.Ok(records);
                 }
             } else {
                 records.append(row);
@@ -79,7 +79,7 @@ export let Csv = module (
                 }
             }
         }
-        return Result<string[list][list]>.Ok(records);
+        return Result<List<List<string>>>.Ok(records);
     };
 
     /// @brief The rows as CSV text: fields joined by commas, each record followed by LF.
@@ -87,7 +87,7 @@ export let Csv = module (
     /// A field is quoted, with each quote doubled, only when it contains a comma, a quote, a CR, or an LF. A
     /// row with no fields is written as an empty line, which parses as one empty field.
     .[NoDiscard, Pure, ThreadSafe]
-    export let write = func(rows: string[list][list]) -> string {
+    export let write = func(rows: List<List<string>>) -> string {
         last out = builders.create();
         for (let row in rows) {
             let first = true;
@@ -158,6 +158,6 @@ export let Csv = module (
     };
 
     /// @brief Creates a CSV parse error at the offending UTF-8 byte offset.
-    let failure = func(kind: ParseErrorKind, offset: int, message: string) -> Result<string[list][list]> =>
-        Result<string[list][list]>.Err(Error.Parse { kind: kind, offset: offset, message: message });
+    let failure = func(kind: ParseErrorKind, offset: int, message: string) -> Result<List<List<string>>> =>
+        Result<List<List<string>>>.Err(Error.Parse { kind: kind, offset: offset, message: message });
 );

@@ -4,7 +4,7 @@
 // asks about B (lane lang q07; without `peek`, see
 // transfer-cycle-asked-directly.nra).
 let Cycle = module (
-    const A = enum (Nil, X(B), Y(int[list]));
+    const A = enum (Nil, X(B), Y(List<int>));
     const B = enum (Z(A), W(int));
 
     const ga: A = A.Nil;

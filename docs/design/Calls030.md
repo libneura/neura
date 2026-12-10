@@ -87,15 +87,15 @@ A positional call is unchanged by this table: its arguments are written in param
 
 <!-- example: check -->
 ```neura
-const transform = func<T, U>(items: T[list], convert: func(T) -> U) -> U[list] {
-    let result: U[list] = new;
+const transform = func<T, U>(items: List<T>, convert: func(T) -> U) -> List<U> {
+    let result: List<U> = new;
     for (let item: T in items) {
         result.append(convert(item));
     }
     return result;
 };
 
-let lengths = transform(new string[list](["a", "bc"]), func(word) => word.byte_length);
+let lengths = transform(new List<string>(["a", "bc"]), func(word) => word.byte_length);
 ```
 
 Here `T` is `string` from the first argument, the lambda's parameter is then `string`, and `U` is `int32` from the lambda's result.

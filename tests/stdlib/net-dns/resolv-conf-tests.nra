@@ -9,7 +9,7 @@ import Std.Test as test;
 // last search/domain wins, options with caps, unknown options, and defaults.
 let ResolvConfTests = module (
     let servers_text = func(conf: resolv.ResolvConf) -> string {
-        last names: string[list] = new;
+        last names: List<string> = new;
         for (let ip in conf.nameservers()) {
             names.append(ips.to_string(ip));
         }
@@ -125,9 +125,9 @@ let ResolvConfTests = module (
     };
 
     export let test_constructor_caps_and_equality = func {
-        last servers: ips.IpAddr[list] = new;
+        last servers: List<ips.IpAddr> = new;
         servers.append(test.assert_ok<ips.IpAddr>(ips.parse("192.0.2.53")));
-        last search: string[list] = new;
+        last search: List<string> = new;
         search.append("corp.example");
         last built = new resolv.ResolvConf(servers, search, 40, 5, 2, false, true, new, new);
         test.assert_equal<int>(15, built.ndots);

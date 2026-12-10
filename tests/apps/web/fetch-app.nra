@@ -12,7 +12,7 @@ import Std.Core.Result as result;
 import Std.Text.Strings as strings;
 import Std.Time.SystemClock as system_clock;
 
-let lines: string[list] = new;
+let lines: List<string> = new;
 
 const say = func(line: string) {
     console.print_line(line);
@@ -53,7 +53,7 @@ export let Main = module : program.Entry (
         // Same origin: a text body, a status that is not 2xx, a binary echo.
         say("hello: " + outcome(http.get("/api/hello")));
         say("missing: " + outcome(http.get("/api/missing")));
-        let bytes: uint8[list] = new;
+        let bytes: List<uint8> = new;
         for (let i: int = 0; i < 256; i++) {
             bytes.append(i as uint8);
         }

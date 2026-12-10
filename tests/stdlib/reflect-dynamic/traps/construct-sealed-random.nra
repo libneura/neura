@@ -15,7 +15,7 @@ export let Main = module:program.Entry (
         console.print_line(if (registry.find_name("Random.Seal") == nil) "no Random.Seal" else "Random.Seal");
         last real = variants.of(random.seeded(1));
         last zero: uint64 = 0;
-        last parts: variants.Variant[list] = new([variants.of(zero), variants.of(zero), variants.of(zero),
+        last parts: List<variants.Variant> = new([variants.of(zero), variants.of(zero), variants.of(zero),
             variants.of(zero), variants.of(zero)]);
         last forged = variants.construct(real.descriptor(), 0, parts).get<random.Random>();
         console.print_line(forged.next_uint64().to_string());

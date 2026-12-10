@@ -46,19 +46,19 @@ The following public declarations are taken from the module source; each links t
   The current size, which is also the offset of the object written last. Tagged `.NoDiscard`.
 - **FlatBuffersWire.FlatBuilder** · [`export const create_string = func(value: string) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L120)
   Writes `value` as a string and returns its offset.
-- **FlatBuffersWire.FlatBuilder** · [`export const create_bytes = func(values: uint8[list]) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L133)
+- **FlatBuffersWire.FlatBuilder** · [`export const create_bytes = func(values: List<uint8>) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L133)
   Writes a vector of bytes (`[ubyte]`) and returns its offset.
-- **FlatBuffersWire.FlatBuilder** · [`export const create_int32_vector = func(values: int32[list]) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L144)
+- **FlatBuffersWire.FlatBuilder** · [`export const create_int32_vector = func(values: List<int32>) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L144)
   Writes a vector of `int32` and returns its offset.
-- **FlatBuffersWire.FlatBuilder** · [`export const create_uint32_vector = func(values: uint32[list]) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L153)
+- **FlatBuffersWire.FlatBuilder** · [`export const create_uint32_vector = func(values: List<uint32>) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L153)
   Writes a vector of `uint32` and returns its offset.
-- **FlatBuffersWire.FlatBuilder** · [`export const create_int64_vector = func(values: int64[list]) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L162)
+- **FlatBuffersWire.FlatBuilder** · [`export const create_int64_vector = func(values: List<int64>) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L162)
   Writes a vector of `int64` and returns its offset.
-- **FlatBuffersWire.FlatBuilder** · [`export const create_uint64_vector = func(values: uint64[list]) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L171)
+- **FlatBuffersWire.FlatBuilder** · [`export const create_uint64_vector = func(values: List<uint64>) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L171)
   Writes a vector of `uint64` and returns its offset.
-- **FlatBuffersWire.FlatBuilder** · [`export const create_float64_vector = func(values: float64[list]) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L174)
+- **FlatBuffersWire.FlatBuilder** · [`export const create_float64_vector = func(values: List<float64>) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L174)
   Writes a vector of `float64` and returns its offset.
-- **FlatBuffersWire.FlatBuilder** · [`export const create_offset_vector = func(offsets: int[list]) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L184)
+- **FlatBuffersWire.FlatBuilder** · [`export const create_offset_vector = func(offsets: List<int>) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L184)
   Writes a vector of references to strings, vectors or tables written earlier and returns its offset.
 - **FlatBuffersWire.FlatBuilder** · [`export const start_table = func(field_count: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L196)
   Opens a table with `field_count` slots; a table already open traps with "invalid argument: nested table".
@@ -88,19 +88,19 @@ The following public declarations are taken from the module source; each links t
   Adds a reference to a string, vector or table written before the table was opened.
 - **FlatBuffersWire.FlatBuilder** · [`export const end_table = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L264)
   Closes the open table, writes its vtable and returns the table's offset. With no table open it traps with "invalid argument: no table".
-- **FlatBuffersWire.FlatBuilder** · [`export const finish = func(root: int) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L291)
+- **FlatBuffersWire.FlatBuilder** · [`export const finish = func(root: int) -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L291)
   The finished buffer whose root is the table at `root`. Tagged `.NoDiscard`.
 - **FlatBuffersWire.FlatBuilder** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L303)
   `FlatBuilder(N bytes)`.
-- **FlatBuffersWire** · [`export let root = func(buffer: uint8[list]) -> Result<FlatTable>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L380)
+- **FlatBuffersWire** · [`export let root = func(buffer: List<uint8>) -> Result<FlatTable>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L380)
   The root table of a finished buffer, after checking that the root offset, the table and its vtable lie inside it. Its reads share a `ReadBudget` of `MaxDepth` and `ReadFactor` units per buffer byte, at least `MinReadBudget`. Tagged `.NoDiscard`.
-- **FlatBuffersWire** · [`export let root_within = func(buffer: uint8[list], budget: ReadBudget) -> Result<FlatTable>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L387)
+- **FlatBuffersWire** · [`export let root_within = func(buffer: List<uint8>, budget: ReadBudget) -> Result<FlatTable>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L387)
   As `root`, with the reads of the buffer bounded by `budget`. Tagged `.NoDiscard`. Since 0.3.1.
 - **FlatBuffersWire** · [`export const FlatTable = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L399)
   One table of a buffer; every read checks the buffer's bounds. Tagged `.NotThreadSafe`.
 - **FlatBuffersWire.FlatTable** · [`export last position: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L403)
   The table's position.
-- **FlatBuffersWire.FlatTable** · [`export const init = func(bytes: uint8[list], at: int, table_vtable: int, vtable_bytes: int, inline_bytes: int, shared: ReadBudget, nesting: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L418)
+- **FlatBuffersWire.FlatTable** · [`export const init = func(bytes: List<uint8>, at: int, table_vtable: int, vtable_bytes: int, inline_bytes: int, shared: ReadBudget, nesting: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L418)
   Use `root` or a reader; the positions come from a checked buffer. The table's reads share `shared` at nesting `nesting`: there is no form with a budget of its own, so a new budget for the same bytes comes only from an explicit `root`, `root_within` or `ReadBudget`.
 - **FlatBuffersWire.FlatTable** · [`export const has = func(slot: int) -> Result<bool>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L431)
   Whether the field in `slot` is present. Tagged `.NoDiscard`.
@@ -128,7 +128,7 @@ The following public declarations are taken from the module source; each links t
   A `float64` field, or `default_value` when absent. Tagged `.NoDiscard`.
 - **FlatBuffersWire.FlatTable** · [`export const string_at = func(slot: int) -> Result<string?>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L534)
   A string field, or `None` when absent. Tagged `.NoDiscard`.
-- **FlatBuffersWire.FlatTable** · [`export const bytes_at = func(slot: int) -> Result<uint8[list]?>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L544)
+- **FlatBuffersWire.FlatTable** · [`export const bytes_at = func(slot: int) -> Result<List<uint8>?>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L544)
   A `[ubyte]` field, or `None` when absent. Tagged `.NoDiscard`.
 - **FlatBuffersWire.FlatTable** · [`export const table_at = func(slot: int) -> Result<FlatTable?>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L553)
   A table field, or `None` when absent. Tagged `.NoDiscard`.
@@ -140,7 +140,7 @@ The following public declarations are taken from the module source; each links t
   A vector of a buffer: its length and checked element reads. Tagged `.NotThreadSafe`.
 - **FlatBuffersWire.FlatVector** · [`export last length: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L625)
   The number of elements.
-- **FlatBuffersWire.FlatVector** · [`export const init = func(bytes: uint8[list], first: int, count: int, shared: ReadBudget, nesting: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L633)
+- **FlatBuffersWire.FlatVector** · [`export const init = func(bytes: List<uint8>, first: int, count: int, shared: ReadBudget, nesting: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L633)
   Use a reader; the positions come from a checked buffer. The vector's reads share `shared`, in a table at nesting `nesting`; as for `FlatTable`, no form starts a budget of its own.
 - **FlatBuffersWire.FlatVector** · [`export const uint8_at = func(index: int) -> Result<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L643)
   Element `index` as `uint8`. Tagged `.NoDiscard`.
@@ -158,7 +158,7 @@ The following public declarations are taken from the module source; each links t
   Element `index` as a string reference. Tagged `.NoDiscard`.
 - **FlatBuffersWire.FlatVector** · [`export const table_at = func(index: int) -> Result<FlatTable>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L672)
   Element `index` as a table reference. Tagged `.NoDiscard`.
-- **FlatBuffersWire.FlatVector** · [`export const to_bytes = func -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L677)
+- **FlatBuffersWire.FlatVector** · [`export const to_bytes = func -> Result<List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L677)
   The elements as bytes, for a `[ubyte]` vector. Tagged `.NoDiscard`.
 - **FlatBuffersWire.FlatVector** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L688)
   `FlatVector(N elements)`.

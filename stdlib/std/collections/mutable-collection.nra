@@ -22,7 +22,7 @@ export let MutableCollection = module (
         let retain_if = func(keep: func(T) -> bool) -> int;
 
         /// @brief Adds each element of `items` in its list order.
-        let add_all = func(items: T[list]) {
+        let add_all = func(items: List<T>) {
             for (let item in items) {
                 add(item);
             }

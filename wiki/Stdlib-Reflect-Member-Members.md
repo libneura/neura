@@ -29,6 +29,6 @@ The following public declarations are taken from the module source; each links t
   The visibility of a field. Since 0.3.0.
 - **Members** · [`export let flags = func(field: FieldInfo) -> FieldFlags`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/member/members.nra#L43)
   The flags of a field. Since 0.3.0.
-- **Members** · [`export let properties = func(type: model.TypeDescriptor) -> FieldInfo[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/member/members.nra#L50)
+- **Members** · [`export let properties = func(type: model.TypeDescriptor) -> List<FieldInfo>`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/member/members.nra#L50)
   The fields that are properties: read and written through accessor clauses rather than storage. Since 0.3.0.
 <!-- END SOURCE API -->

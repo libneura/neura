@@ -16,7 +16,7 @@ export let Main = module:program.Entry (
         console.print_line(if (registry.find_name("Uri.Seal") == nil) "no Uri.Seal" else "Uri.Seal");
         last real = result.expect<uri.Uri>(uri.parse("http://example.com/a"), "parse");
         last none = optional.Optional<string>.None;
-        last parts: variants.Variant[list] = new([variants.of(0 as int32),
+        last parts: List<variants.Variant> = new([variants.of(0 as int32),
             variants.of(optional.Optional<string>.Some("http")), variants.of(none),
             variants.of(optional.Optional<string>.Some("example.com\r\nX-Injected: 1")),
             variants.of(optional.Optional<int>.None), variants.of("/"), variants.of(none), variants.of(none)]);

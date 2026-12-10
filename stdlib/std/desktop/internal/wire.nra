@@ -27,7 +27,7 @@ export let Wire = module (
     export const Event: uint8 = 7;
 
     /// @brief Appends `value` as four little-endian bytes.
-    export let put_u32 = func(target: uint8[list], value: uint32) {
+    export let put_u32 = func(target: List<uint8>, value: uint32) {
         target.append((value & 255) as uint8);
         target.append(((value >> 8) & 255) as uint8);
         target.append(((value >> 16) & 255) as uint8);
@@ -35,7 +35,7 @@ export let Wire = module (
     };
 
     /// @brief Appends `value` as eight little-endian two's-complement bytes.
-    export let put_i64 = func(target: uint8[list], value: int64) {
+    export let put_i64 = func(target: List<uint8>, value: int64) {
         last word = value as uint64;
         for (let i in 0 .. 8) {
             target.append(((word >> ((i * 8) as uint64)) & 255) as uint8);
@@ -43,7 +43,7 @@ export let Wire = module (
     };
 
     /// @brief Appends the byte count of `text` and its UTF-8 bytes.
-    export let put_text = func(target: uint8[list], text: string) {
+    export let put_text = func(target: List<uint8>, text: string) {
         put_u32(target, text.byte_length as uint32);
         last count = text.byte_length;
         for (let i in 0 .. count) {
@@ -55,14 +55,14 @@ export let Wire = module (
     /// cursor failed and answers zero or the empty text; the caller checks `failed` once at the end.
     export const Cursor = class (
         /// @brief The body being read.
-        last body: uint8[list];
+        last body: List<uint8>;
         /// @brief The offset of the next unread byte.
         export let offset: int = 0;
         /// @brief Whether any read ran past the end or met invalid UTF-8.
         export let failed: bool = false;
 
         /// @brief Reads `source` from its first byte.
-        export const init = func(source: uint8[list]) {
+        export const init = func(source: List<uint8>) {
             body = source;
         };
 
@@ -112,7 +112,7 @@ export let Wire = module (
         };
 
         /// @brief Every byte not yet read.
-        export const rest = func -> uint8[list] {
+        export const rest = func -> List<uint8> {
             last value = bytes.copy_range(body, offset, body.length);
             offset = body.length;
             return value;
@@ -126,8 +126,8 @@ export let Wire = module (
     );
 
     /// @brief The complete frame of `kind` with `body`.
-    export let frame = func(kind: uint8, body: uint8[list]) -> uint8[list] {
-        last bytes_out: uint8[list] = new;
+    export let frame = func(kind: uint8, body: List<uint8>) -> List<uint8> {
+        last bytes_out: List<uint8> = new;
         put_u32(bytes_out, (body.length + 1) as uint32);
         bytes_out.append(kind);
         bytes.append_range(bytes_out, body, 0, body.length);
@@ -135,8 +135,8 @@ export let Wire = module (
     };
 
     /// @brief The body of Hello: the protocol version and the 32 raw digest bytes.
-    export let hello = func(registry_digest: uint8[list]) -> uint8[list] {
-        last body: uint8[list] = new;
+    export let hello = func(registry_digest: List<uint8>) -> List<uint8> {
+        last body: List<uint8> = new;
         put_u32(body, Version);
         bytes.append_range(body, registry_digest, 0, registry_digest.length);
         return body;
@@ -147,10 +147,10 @@ export let Wire = module (
         /// @brief The kind byte.
         export last kind: uint8;
         /// @brief The body after the kind byte.
-        export last body: uint8[list];
+        export last body: List<uint8>;
 
         /// @brief A frame of `frame_kind` carrying `frame_body`.
-        export const init = func(frame_kind: uint8, frame_body: uint8[list]) {
+        export const init = func(frame_kind: uint8, frame_body: List<uint8>) {
             kind = frame_kind;
             body = frame_body;
         };
@@ -162,7 +162,7 @@ export let Wire = module (
     /// @brief Splits a byte stream into frames. It keeps only the bytes of frames not yet complete.
     export const Reader = class (
         /// @brief Received bytes not yet returned as frames.
-        let buffer: uint8[list] = new;
+        let buffer: List<uint8> = new;
         /// @brief The offset in `buffer` of the first unread byte.
         let start: int = 0;
         /// @brief The largest frame accepted, including its length field.
@@ -177,7 +177,7 @@ export let Wire = module (
 
         /// @brief Adds received bytes. The bytes of frames already returned are dropped first, so the buffer
         /// holds at most one incomplete frame and the chunk.
-        export const feed = func(chunk: uint8[list]) {
+        export const feed = func(chunk: List<uint8>) {
             if (start > 0) {
                 buffer = bytes.copy_range(buffer, start, buffer.length);
                 start = 0;
@@ -205,7 +205,7 @@ export let Wire = module (
             last body = bytes.copy_range(buffer, start + 5, start + 4 + size);
             start = start + 4 + size;
             if (start == buffer.length) {
-                last empty: uint8[list] = new;
+                last empty: List<uint8> = new;
                 buffer = empty;
                 start = 0;
             }

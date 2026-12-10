@@ -16,8 +16,8 @@ let Orphan = interface (
 
 let Counter = class (
     // A runtime static initializer: the first use of the class runs it.
-    export static let created: int64[list] = new;
-    export let items: int64[list] = new;
+    export static let created: List<int64> = new;
+    export let items: List<int64> = new;
 );
 
 // An immutable class: its instances are values that a summary does not track.
@@ -39,13 +39,13 @@ let Square = class implements Shape (
 
 let Blob = class implements Shape (
     export let area = func() -> int64 {
-        let cells: int64[list] = new([1, 2, 3]);
+        let cells: List<int64> = new([1, 2, 3]);
         return cells[0];
     };
 );
 
 let Facts = module (
-    export let registry: int64[list] = new;
+    export let registry: List<int64> = new;
 
     // No fact at all: it reads two numbers and compares them.
     export let quiet = func(a: int8, b: int8) -> bool => a < b;
@@ -56,46 +56,46 @@ let Facts = module (
 
     // Allocates a list and hands it to the caller.
 
-    export let fresh_list = func(n: int64) -> int64[list] {
-        let items: int64[list] = new([n]);
+    export let fresh_list = func(n: int64) -> List<int64> {
+        let items: List<int64> = new([n]);
         return items;
     };
 
     // Reads its argument and keeps nothing.
 
-    export let reads_only = func(items: int64[list]) -> bool => items.length == 0;
+    export let reads_only = func(items: List<int64>) -> bool => items.length == 0;
 
     // The result is the argument.
 
-    export let identity = func(items: int64[list]) -> int64[list] => items;
+    export let identity = func(items: List<int64>) -> List<int64> => items;
 
     // The argument becomes the global list.
 
-    export let store_global = func(items: int64[list]) {
+    export let store_global = func(items: List<int64>) {
         registry = items;
     };
 
     // The result is the global list.
 
-    export let static_list = func -> int64[list] => registry;
+    export let static_list = func -> List<int64> => registry;
 
     // The argument becomes a field of another argument.
 
-    export let store_field = func(target: Counter, items: int64[list]) {
+    export let store_field = func(target: Counter, items: List<int64>) {
         target.items = items;
     };
 
     // The argument goes to a function value.
 
-    export let call_value = func(callback: func(int64[list]) -> int64, items: int64[list]) -> int64 => callback(items);
+    export let call_value = func(callback: func(List<int64>) -> int64, items: List<int64>) -> int64 => callback(items);
 
     // The result is whatever a function value returns.
 
-    export let value_result = func(maker: func() -> int64[list]) -> int64[list] => maker();
+    export let value_result = func(maker: func() -> List<int64>) -> List<int64> => maker();
 
     // A kernel sorts the list it is given and keeps nothing.
 
-    export let sorts = func(items: int64[list]) {
+    export let sorts = func(items: List<int64>) {
         sorting.sort_ascending(items);
     };
 
@@ -115,7 +115,7 @@ let Facts = module (
 
     // Reading a static field runs the class's static initializer.
 
-    export let touches_static = func -> int64[list] => Counter.created;
+    export let touches_static = func -> List<int64> => Counter.created;
 
     // Two functions that call each other and nothing else: both are free.
 
@@ -143,7 +143,7 @@ let Facts = module (
     };
 
     export let pong = func(n: int8) -> int64 {
-        let cells: int64[list] = new([n as int64]);
+        let cells: List<int64> = new([n as int64]);
         return cells[0] + ping(n);
     };
 

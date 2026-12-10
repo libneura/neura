@@ -13,7 +13,7 @@ import Std.Test as test;
 // same error at the same offset, for a fixed edge corpus and for seeded
 // random bytes and texts.
 let HexKernelOracle = module (
-    let show = func(value: result.Result<uint8[list]>) -> string => match (value) {
+    let show = func(value: result.Result<List<uint8>>) -> string => match (value) {
         result.Result.Ok(bytes) => "Ok(" + bytes.to_string() + ")",
         result.Result.Err(failure) => "Err(" + error.message(failure) + ")",
     };
@@ -22,7 +22,7 @@ let HexKernelOracle = module (
         test.assert_equal_string(show(reference.decode(text)), show(hexes.decode(text)));
     };
 
-    let agree = func(bytes: uint8[list]) {
+    let agree = func(bytes: List<uint8>) {
         let text = hexes.encode(bytes);
         test.assert_equal_string(reference.encode(bytes), text);
         agree_decode(text);
@@ -33,7 +33,7 @@ let HexKernelOracle = module (
     // digit in the high and low position, and odd lengths.
     export let test_edge_corpus = func {
         agree(new);
-        let all: uint8[list] = new;
+        let all: List<uint8> = new;
         for (let b = 0; b < 256; b++) {
             agree(new([b as uint8]));
             all.append(b as uint8);

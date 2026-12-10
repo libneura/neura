@@ -19,22 +19,22 @@ export let JoseJson = module (
     /// @brief The members of a JSON object text, or `Custom` code `code`: not JSON, not an object, or a repeated
     /// member name.
     export let parse_object = func(text: string, code: string, reject_nested_duplicates: bool = false)
-        -> Result<(string, json.JsonValue)[list]> {
+        -> Result<List<(string, json.JsonValue)>> {
         match (json.parse(text)) {
             Result.Err(_) => {
-                return fail<(string, json.JsonValue)[list]>(code, "not valid JSON");
+                return fail<List<(string, json.JsonValue)>>(code, "not valid JSON");
             },
             Result.Ok(value) => {
                 match (value) {
                     json.JsonValue.Object(members) => {
                         last parsed_names = if (reject_nested_duplicates) tree_names(value) else members.length;
                         if (text_names(text, reject_nested_duplicates) != parsed_names) {
-                            return fail<(string, json.JsonValue)[list]>(code, "repeated member name");
+                            return fail<List<(string, json.JsonValue)>>(code, "repeated member name");
                         }
-                        return Result<(string, json.JsonValue)[list]>.Ok(members);
+                        return Result<List<(string, json.JsonValue)>>.Ok(members);
                     },
                     _ => {
-                        return fail<(string, json.JsonValue)[list]>(code, "not a JSON object");
+                        return fail<List<(string, json.JsonValue)>>(code, "not a JSON object");
                     },
                 }
             },
@@ -42,11 +42,11 @@ export let JoseJson = module (
     };
 
     /// @brief `parse_object` of UTF-8 bytes; bytes that are not UTF-8 fail with the code.
-    export let parse_object_bytes = func(bytes: uint8[list], code: string, reject_nested_duplicates: bool = false)
-        -> Result<(string, json.JsonValue)[list]> {
+    export let parse_object_bytes = func(bytes: List<uint8>, code: string, reject_nested_duplicates: bool = false)
+        -> Result<List<(string, json.JsonValue)>> {
         match (utf8.decode(bytes)) {
             Result.Err(_) => {
-                return fail<(string, json.JsonValue)[list]>(code, "not UTF-8");
+                return fail<List<(string, json.JsonValue)>>(code, "not UTF-8");
             },
             Result.Ok(text) => {
                 return parse_object(text, code, reject_nested_duplicates);
@@ -87,7 +87,7 @@ export let JoseJson = module (
     // The JSON parser combines repeated keys. Counting members across the resulting tree detects any
     // parsed key lost at any depth, including objects within arrays.
     let tree_names = func(root: json.JsonValue) -> int {
-        let pending: json.JsonValue[list] = new([root]);
+        let pending: List<json.JsonValue> = new([root]);
         let count = 0;
         while (pending.length > 0) {
             last index = pending.length - 1;
@@ -112,7 +112,7 @@ export let JoseJson = module (
     };
 
     /// @brief Whether the object has a member of the name.
-    export let has = func(members: (string, json.JsonValue)[list], name: string) -> bool {
+    export let has = func(members: List<(string, json.JsonValue)>, name: string) -> bool {
         for (let entry in members) {
             if (entry[0] == name) {
                 return true;
@@ -123,7 +123,7 @@ export let JoseJson = module (
 
     /// @brief The string member: Ok(None) when absent, Ok(Some(text)) when a string, and `Custom` code `code`
     /// when present with another type.
-    export let string_member = func(members: (string, json.JsonValue)[list], name: string, code: string)
+    export let string_member = func(members: List<(string, json.JsonValue)>, name: string, code: string)
         -> Result<string?> {
         match (json.member(members, name)) {
             Optional.None => {
@@ -143,7 +143,7 @@ export let JoseJson = module (
     };
 
     /// @brief The string member, or "" when absent; another type fails with the code.
-    export let text_member = func(members: (string, json.JsonValue)[list], name: string, code: string) -> Result<string> {
+    export let text_member = func(members: List<(string, json.JsonValue)>, name: string, code: string) -> Result<string> {
         match (string_member(members, name, code)) {
             Result.Err(e) => {
                 return Result<string>.Err(e);
@@ -158,7 +158,7 @@ export let JoseJson = module (
     };
 
     /// @brief The required string member; absent or another type fails with the code.
-    export let required_text = func(members: (string, json.JsonValue)[list], name: string, code: string)
+    export let required_text = func(members: List<(string, json.JsonValue)>, name: string, code: string)
         -> Result<string> {
         if (!has(members, name)) {
             return fail<string>(code, "member \"" + name + "\" is missing");
@@ -168,11 +168,11 @@ export let JoseJson = module (
 
     /// @brief The bytes of a required base64url member (unpadded, strict); absent, another type or bad
     /// base64url fails with the code.
-    export let required_bytes = func(members: (string, json.JsonValue)[list], name: string, code: string)
-        -> Result<uint8[list]> {
+    export let required_bytes = func(members: List<(string, json.JsonValue)>, name: string, code: string)
+        -> Result<List<uint8>> {
         match (required_text(members, name, code)) {
             Result.Err(e) => {
-                return Result<uint8[list]>.Err(e);
+                return Result<List<uint8>>.Err(e);
             },
             Result.Ok(text) => {
                 return decode(text, code, "member \"" + name + "\" is not base64url");
@@ -181,23 +181,23 @@ export let JoseJson = module (
     };
 
     /// @brief Unpadded base64url (RFC 7515, section 2) of the bytes.
-    export let encode = func(bytes: uint8[list]) -> string => base64.encode_url_unpadded(bytes);
+    export let encode = func(bytes: List<uint8>) -> string => base64.encode_url_unpadded(bytes);
 
     /// @brief The bytes of strict unpadded base64url text, or `Custom` code `code` with the message.
-    export let decode = func(text: string, code: string, message: string) -> Result<uint8[list]> {
+    export let decode = func(text: string, code: string, message: string) -> Result<List<uint8>> {
         match (base64.decode_url_unpadded(text)) {
             Result.Err(_) => {
-                return fail<uint8[list]>(code, message);
+                return fail<List<uint8>>(code, message);
             },
             Result.Ok(bytes) => {
-                return Result<uint8[list]>.Ok(bytes);
+                return Result<List<uint8>>.Ok(bytes);
             },
         }
     };
 
     /// @brief The text split at every `.` byte.
-    export let split_dots = func(text: string) -> string[list] {
-        let parts: string[list] = new;
+    export let split_dots = func(text: string) -> List<string> {
+        let parts: List<string> = new;
         let start = 0;
         last n = text.byte_length;
         for (let i = 0; i < n; i++) {

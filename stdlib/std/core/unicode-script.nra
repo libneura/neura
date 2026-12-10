@@ -122,8 +122,8 @@ export let UnicodeScript = module (
 
     /// @brief Every variant in declaration order.
     .[Pure, ThreadSafe]
-    export let all = func() -> UnicodeScript[list] {
-        last result: UnicodeScript[list] = new;
+    export let all = func() -> List<UnicodeScript> {
+        last result: List<UnicodeScript> = new;
         for (let index in 0 .. 175) {
             result.append(variant(index));
         }

@@ -24,7 +24,7 @@ The following public declarations are taken from the module source; each links t
   Parses an IPv6 address (with optional zone) when the text contains `:`, otherwise a strict dotted-decimal IPv4 address; the error is that of the parser chosen. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
 - **IpAddr** · [`export let to_string = func(ip: IpAddr) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/ip-addr.nra#L48)
   The address's canonical text (dotted decimal, or RFC 5952 with any zone). Tagged `.Pure`, `.ThreadSafe`.
-- **IpAddr** · [`export let octets = func(ip: IpAddr) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/ip-addr.nra#L55)
+- **IpAddr** · [`export let octets = func(ip: IpAddr) -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/ip-addr.nra#L55)
   The address bytes in network order: 4 for IPv4, 16 for IPv6 (the zone is not included). Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
 - **IpAddr** · [`export let family = func(ip: IpAddr) -> AddressFamily`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/ip-addr.nra#L62)
   `AddressFamily.Ipv4` or `AddressFamily.Ipv6`. Tagged `.Pure`, `.ThreadSafe`.

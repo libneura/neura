@@ -28,7 +28,7 @@ The following public declarations are taken from the module source; each links t
   The combined length every vendor should propagate at least.
 - **TraceState** · [`export const TraceState = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-state.nra#L31)
   An ordered list of vendor entries, leftmost first.
-- **TraceState.TraceState** · [`export const init = func(key_list: string[list], value_list: string[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-state.nra#L38)
+- **TraceState.TraceState** · [`export const init = func(key_list: List<string>, value_list: List<string>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-state.nra#L38)
   A state over parallel key and value lists (copied). Use `parse`, `empty` and `put`.
 - **TraceState.TraceState** · [`export const size = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-state.nra#L52)
   The number of list-members. Tagged `.NoDiscard`.

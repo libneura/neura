@@ -9,7 +9,7 @@ import * from Std.Core.Result;
 // position, and huge or overlong lengths spliced in. Each must give a Result (Ok or a Parse error), never a
 // trap; every truncation must fail.
 let DerFuzzTests = module (
-    let certificate = func(index: int) -> uint8[list] => test.assert_ok(hex.decode(vectors.certificates[index * 2 + 1]));
+    let certificate = func(index: int) -> List<uint8> => test.assert_ok(hex.decode(vectors.certificates[index * 2 + 1]));
 
     /// @brief Calls every value reader on every element; each returns a Result, so no outcome traps.
     let walk = func(e: der.Element) -> int {
@@ -39,7 +39,7 @@ let DerFuzzTests = module (
         return 1;
     };
 
-    let copy_with = func(bytes: uint8[list], at: int, value: uint8) -> uint8[list] {
+    let copy_with = func(bytes: List<uint8>, at: int, value: uint8) -> List<uint8> {
         let out = der.copy_range(bytes, 0, bytes.length);
         out[at] = value;
         return out;
@@ -85,9 +85,9 @@ let DerFuzzTests = module (
             }
         }
         // Lengths claiming 2^31 - 1 and 2^24 bytes inside a valid prefix.
-        let huge: uint8[list] = new([48, 132, 127, 255, 255, 255, 2, 1, 0]);
+        let huge: List<uint8> = new([48, 132, 127, 255, 255, 255, 2, 1, 0]);
         let _ = test.assert_err(der.parse(huge));
-        let mid: uint8[list] = new([48, 131, 255, 255, 255, 2, 1, 0]);
+        let mid: List<uint8> = new([48, 131, 255, 255, 255, 2, 1, 0]);
         let _ = test.assert_err(der.parse(mid));
     };
 

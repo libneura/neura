@@ -9,6 +9,6 @@ export let Signer = module (
     .Since("0.3.0")
     export let Signer = interface<PrivKey, Sig>:CryptographicPrimitive<Sig> (
         /// @brief The signature of the message.
-        let sign = func(message: uint8[list]) -> Sig;
+        let sign = func(message: List<uint8>) -> Sig;
     );
 );

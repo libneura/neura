@@ -20,11 +20,11 @@ export let Weierstrass = module (
 
     /// @brief A point in projective coordinates (Montgomery-form field elements). Immutable by convention.
     export const Point = class (
-        export last x: uint32[list];
-        export last y: uint32[list];
-        export last z: uint32[list];
+        export last x: List<uint32>;
+        export last y: List<uint32>;
+        export last z: List<uint32>;
 
-        export const init = func(px: uint32[list], py: uint32[list], pz: uint32[list]) {
+        export const init = func(px: List<uint32>, py: List<uint32>, pz: List<uint32>) {
             x = px;
             y = py;
             z = pz;
@@ -34,7 +34,7 @@ export let Weierstrass = module (
     );
 
     /// @brief The hexadecimal constants of a curve: p, a, b, n, Gx, Gy.
-    let constants = func(id: CurveId) -> string[list] => match (id) {
+    let constants = func(id: CurveId) -> List<string> => match (id) {
         CurveId.P256 => new([
             "ffffffff00000001000000000000000000000000ffffffffffffffffffffffff",
             "ffffffff00000001000000000000000000000000fffffffffffffffffffffffc",
@@ -76,12 +76,12 @@ export let Weierstrass = module (
         export last order: mp.Modulus;
         /// @brief The byte length of a field element and of a scalar: 32, 48, 66 or 32.
         export last size: int;
-        last b: uint32[list];
-        last b3: uint32[list];
-        last gx: uint32[list];
-        last gy: uint32[list];
+        last b: List<uint32>;
+        last b3: List<uint32>;
+        last gx: List<uint32>;
+        last gy: List<uint32>;
         /// @brief (p + 1) / 4: every curve here has p = 3 mod 4.
-        last sqrt_exponent: uint32[list];
+        last sqrt_exponent: List<uint32>;
         /// @brief Whether a = 0 (secp256k1); otherwise a = -3 (the NIST curves).
         last a_is_zero: bool;
 
@@ -101,7 +101,7 @@ export let Weierstrass = module (
         };
 
         /// @brief a x: -3 x by additions on the NIST curves, 0 on secp256k1. Which one is public.
-        export const mul_a = func(value: uint32[list]) -> uint32[list] {
+        export const mul_a = func(value: List<uint32>) -> List<uint32> {
             if (a_is_zero) {
                 return mp.zeros(field.n);
             }
@@ -109,7 +109,7 @@ export let Weierstrass = module (
         };
 
         /// @brief A copy of B in y^2 = x^3 + A*x + B, in Montgomery form.
-        export const coefficient_b = func -> uint32[list] => mp.copy(b);
+        export const coefficient_b = func -> List<uint32> => mp.copy(b);
 
         /// @brief The limb count of field elements and scalars.
         export const limbs = func -> int => field.n;
@@ -214,7 +214,7 @@ export let Weierstrass = module (
 
         /// @brief k P for a scalar of any limb count, with a fixed 4-bit window; the steps depend only on the
         /// scalar's limb count.
-        export const multiply = func(k: uint32[list], p: Point) -> Point {
+        export const multiply = func(k: List<uint32>, p: Point) -> Point {
             last table = window_table(p);
             let acc = identity();
             for (let window = k.length * 8 - 1; window >= 0; window--) {
@@ -230,12 +230,12 @@ export let Weierstrass = module (
         };
 
         /// @brief k G.
-        export const multiply_generator = func(k: uint32[list]) -> Point => multiply(k, generator());
+        export const multiply_generator = func(k: List<uint32>) -> Point => multiply(k, generator());
 
         /// @brief k1 P1 + k2 P2 with shared doublings (Straus), scalars of one limb count; the steps depend only
         /// on that count. Table entries are read by index, so use it for verification, where the scalars are
         /// public.
-        export const multiply_two = func(k1: uint32[list], p1: Point, k2: uint32[list], p2: Point) -> Point {
+        export const multiply_two = func(k1: List<uint32>, p1: Point, k2: List<uint32>, p2: Point) -> Point {
             last first = window_table(p1);
             last second = window_table(p2);
             let acc = identity();
@@ -248,8 +248,8 @@ export let Weierstrass = module (
         };
 
         /// @brief [0 P, 1 P, ..., 15 P].
-        const window_table = func(p: Point) -> Point[list] {
-            let table: Point[list] = new;
+        const window_table = func(p: Point) -> List<Point> {
+            let table: List<Point> = new;
             table.append(identity());
             table.append(p);
             for (let i in 2 .. 16) {
@@ -270,11 +270,11 @@ export let Weierstrass = module (
         };
 
         /// @brief The affine x-coordinate of a point other than the identity, as an ordinary value.
-        export const affine_x = func(p: Point) -> uint32[list] => field.from_mont(field.mul(p.x, field.inv(p.z)));
+        export const affine_x = func(p: Point) -> List<uint32> => field.from_mont(field.mul(p.x, field.inv(p.z)));
 
         /// @brief The SEC1 encoding (SEC 1 v2, section 2.3.3) of a point other than the identity: 0x04 || x || y,
         /// or 0x02 / 0x03 || x when compressed. The identity traps.
-        export const encode = func(p: Point, compressed: bool) -> uint8[list] {
+        export const encode = func(p: Point, compressed: bool) -> List<uint8> {
             if (is_identity(p)) {
                 trap_with_message("invalid argument: the identity has no SEC1 encoding here");
             }
@@ -282,7 +282,7 @@ export let Weierstrass = module (
             last zi = f.inv(p.z);
             last x = f.from_mont(f.mul(p.x, zi));
             last y = f.from_mont(f.mul(p.y, zi));
-            let out: uint8[list] = new;
+            let out: List<uint8> = new;
             if (compressed) {
                 out.append((2 + (y[0] & 1)) as uint8);
                 words.append_all(out, mp.to_bytes_be(x, size));
@@ -297,7 +297,7 @@ export let Weierstrass = module (
         /// @brief The point of a SEC1 encoding (SEC 1 v2, section 2.3.4), or None when the form or length is
         /// wrong, a coordinate is not below p, or the point is not on the curve. The identity (0x00) is
         /// refused, so every result is a valid point of the prime-order group.
-        export const decode = func(bytes: uint8[list]) -> Point? {
+        export const decode = func(bytes: List<uint8>) -> Point? {
             last f = field;
             if (bytes.length == 1 + 2 * size && bytes[0] == 4) {
                 last x = mp.from_bytes_be(words.slice(bytes, 1, 1 + size), f.n);
@@ -333,21 +333,21 @@ export let Weierstrass = module (
         };
 
         /// @brief x^3 + a x + b for a Montgomery-form x.
-        const rhs = func(x: uint32[list]) -> uint32[list] {
+        const rhs = func(x: List<uint32>) -> List<uint32> {
             last f = field;
             return f.add(f.add(f.mul(f.sqr(x), x), mul_a(x)), b);
         };
 
         /// @brief The scalar of big-endian bytes (at most `size`) when it is from 1 to n - 1, else None.
-        export const scalar_in_range = func(bytes: uint8[list]) -> uint32[list]? {
+        export const scalar_in_range = func(bytes: List<uint8>) -> List<uint32>? {
             if (bytes.length > size) {
-                return Optional<uint32[list]>.None;
+                return Optional<List<uint32>>.None;
             }
             last s = mp.from_bytes_be(bytes, order.n);
             if (mp.is_zero(s) == 1 || mp.less(s, order.m) == 0) {
-                return Optional<uint32[list]>.None;
+                return Optional<List<uint32>>.None;
             }
-            return Optional<uint32[list]>.Some(s);
+            return Optional<List<uint32>>.Some(s);
         };
 
         export override const to_string = func -> string => "Weierstrass.Curve(" + id.to_string() + ")";

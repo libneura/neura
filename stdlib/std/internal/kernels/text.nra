@@ -82,6 +82,6 @@ export let Text = module (
     /// with an empty list to count, then with a list of that length. An empty separator gives
     /// NEURA_TRAP_EMPTY_SEPARATOR.
     /// Step charge: `1 + (s + offsets) / 16`.
-    export let split = func(s: string, separator: string, limit: int64, offsets: int64[list]) -> int64
+    export let split = func(s: string, separator: string, limit: int64, offsets: List<int64>) -> int64
         kernel("neura.text.split", 1);
 );

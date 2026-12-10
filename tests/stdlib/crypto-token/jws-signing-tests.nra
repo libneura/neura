@@ -88,7 +88,7 @@ let JwsSigningTests = module (
     };
 
     export let test_ecdsa_rejects_an_unsupported_curve_before_signing = func {
-        let scalar: uint8[list] = new;
+        let scalar: List<uint8> = new;
         for (let i in 0 .. 31) {
             scalar.append(0);
         }

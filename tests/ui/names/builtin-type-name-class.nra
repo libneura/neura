@@ -1,0 +1,10 @@
+// `List` is the built-in list's name: a program's own generic class cannot
+// take it, or `List<int>` would silently mean another type (E0589).
+let List = class<T> (
+    export let first: T;
+    export let init = func(value: T) {
+        first = value;
+    };
+);
+
+let a = new List<int>(7);

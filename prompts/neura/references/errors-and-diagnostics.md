@@ -178,7 +178,7 @@ Every message and code below was produced by `neura check --error-format=short` 
 | `E0433` `duplicate overload parameter signature for 'f'` | `int` and `int32` are the same type. |
 | `E0423` `expression is not callable` | Calling a field: `buffer.size()` where `size` is now a field. Write `buffer.size`. |
 | `E0422` `expected a value` | A `void` call used as a value, such as `let v = list.remove_at(i);`. Read the element first, then call `remove_at`. |
-| `E0450` `a list is constructed with 'new'` | A bare literal or range where a list is expected, as in `let xs: int[list] = [1, 2];`. Write `new([1, 2])`, `new(0 .. n)`, or `new` for an empty list; `neura check --fix` inserts it. |
+| `E0450` `a list is constructed with 'new'` | A bare literal or range where a list is expected, as in `let xs: List<int> = [1, 2];`. Write `new([1, 2])`, `new(0 .. n)`, or `new` for an empty list; `neura check --fix` inserts it. |
 | `E0586` `empty collection literal needs an expected type` | `let xs: int[] = [];`. |
 | `E0425` `nil requires an optional type` | `nil` is the absent value of the expected `T?`; write the type with `?` where the value may be absent. |
 | `E0421` `'Store' is not a type` | Modules are not types; use an interface. |
@@ -215,6 +215,8 @@ Every message and code below was produced by `neura check --error-format=short` 
 | `E0592` `a member read or call through an optional` | `box.size` with `box: Box?`: write `box?.size`, test `box != nil` first, or unwrap with `(box as Box).size`. |
 | `E0273` `the dot modifier 'let.override' is retired` | Write the word first: `override let`, `virtual get`, `invariant law`, `reverse rewrite`. `neura check --fix` rewrites it. |
 | `E0294` `the tag '.Sealed' is retired` | Write `sealed let` or `synchronized let`. `neura check --fix` rewrites it. |
+| `E0297` `the list suffix '[list]' is retired; write 'List<T>'` | Write `List<T>`: `List<int>`, `List<List<string>>`, `List<int>[]`. `neura check --fix` rewrites it. |
+| `E0589` `'List' is a built-in type name` | No class, record, interface, tagged union, type alias, type parameter or import of a type may take a built-in type name (`List`, `string`, `bool`, `int32`, `float`, ...). Rename the declaration. |
 | `E0274` `the modifier 'override' is written twice` | Write each modifier once, and drop one of a pair that does not combine, such as `static override`. |
 | `E0505` `cannot instantiate abstract class A with unimplemented method 'f'` | Implement every bodyless method in a subclass and construct that. |
 | `E0503` `cannot inherit a constant module` | The base module was declared with `const`. |

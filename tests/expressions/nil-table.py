@@ -112,7 +112,7 @@ const f = func() { let items: Box[] = [new Box(), nil]; };
 """, {"local items[]": ("nil", "nil", None, 2)})
 
 check("seed-element-append", """
-const f = func() { let items: Box[list] = new(); items.append(nil); };
+const f = func() { let items: List<Box> = new(); items.append(nil); };
 """, {"local items[]": ("nil", "nil", None, 2)})
 
 # Propagation: each edge carries nil from one declaration to another.
@@ -139,7 +139,7 @@ const f = func() { let items: Box[] = [nil]; let b = items[0]; };
 """, {"local b": ("nil", "initializer", "local items[]", None)})
 
 check("edge-alias", """
-const f = func() { let first: Box[list] = new(); let second = first; second.append(nil); };
+const f = func() { let first: List<Box> = new(); let second = first; second.append(nil); };
 """, {"local second[]": ("nil", "nil", None, None), "local first[]": ("nil", "alias", "local second[]", None)})
 
 # Override: the base's result and parameter are marked through the override set.
@@ -230,7 +230,7 @@ let Holder = class (
     export let keep = func(b: Box) -> int => b.v;
 );
 const f = func() -> int {
-    last arguments: variants.Variant[list] = new;
+    last arguments: List<variants.Variant> = new;
     arguments.append(variants.of(new Box()));
     return variants.of(new Holder()).invoke_named("keep", arguments).get<int>();
 };
@@ -313,7 +313,7 @@ let Derived = class : Base (
     };
 );
 let Holder = class (
-    export let fields: int[list] = new;
+    export let fields: List<int> = new;
     export let headers: int;
         | get: fields.length;
     export let kept: int;
@@ -358,7 +358,7 @@ assert re.search(r'^  class %\d+ "Bare" open no-init unassigned=%\d+:"count":val
 with tempfile.TemporaryDirectory(prefix="neura-nil-table-") as temporary:
     path = Path(temporary) / "same.nra"
     path.write_text(PRELUDE + """
-let Holder = class ( export let item: Box = nil; export let all: Box[list] = new(); );
+let Holder = class ( export let item: Box = nil; export let all: List<Box> = new(); );
 const f = func(h: Holder) -> Box { h.all.append(h.item); return h.all[0]; };
 """, encoding="utf-8")
     for optimize in ([], ["--no-optimize"]):

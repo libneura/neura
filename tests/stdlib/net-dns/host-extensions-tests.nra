@@ -17,12 +17,12 @@ let DnsHostExtensions = module (
 
     export let test_multicast_querier_on_loopback = func {
         last querier = new mdns.MdnsQuerier(duration.of_millis(25));
-        test.assert_ok<messages.Message[list]>(querier.query_all_on(names.root(), messages.TypeA, ipv4.localhost()));
+        test.assert_ok<List<messages.Message>>(querier.query_all_on(names.root(), messages.TypeA, ipv4.localhost()));
     };
 
     export let test_multicast_rejects_zero_window = func {
         last querier = new mdns.MdnsQuerier(duration.of_nanos(0));
-        last failure = test.assert_err<messages.Message[list]>(
+        last failure = test.assert_err<List<messages.Message>>(
             querier.query_all_on(names.root(), messages.TypeA, ipv4.localhost()));
         test.assert(kind_of(failure) == errors.IoErrorKind.InvalidInput);
         test.assert_equal_string("InvalidInput: mDNS query failed (224.0.0.251:5353)", errors.message(failure));

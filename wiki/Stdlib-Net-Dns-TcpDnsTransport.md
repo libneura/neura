@@ -34,13 +34,13 @@ The following public declarations are taken from the module source; each links t
   Connects, sends the framed query, reads the framed response and closes.
 - **TcpDnsTransport.TcpDnsTransport** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/tcp-dns-transport.nra#L81)
   Text such as "TcpDnsTransport(192.0.2.53:53)".
-- **TcpDnsTransport** · [`export let exchange_on = func(read: func(int) -> Result<uint8[list]>, write: func(uint8[list]) -> Result<Unit>, query: messages.Message) -> Result<messages.Message>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/tcp-dns-transport.nra#L86)
+- **TcpDnsTransport** · [`export let exchange_on = func(read: func(int) -> Result<List<uint8>>, write: func(List<uint8>) -> Result<Unit>, query: messages.Message) -> Result<messages.Message>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/tcp-dns-transport.nra#L86)
   Encodes `query`, writes it framed, and reads and decodes one framed response. Tagged `.NoDiscard`.
-- **TcpDnsTransport** · [`export let write_framed = func(write: func(uint8[list]) -> Result<Unit>, message: uint8[list]) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/tcp-dns-transport.nra#L94)
+- **TcpDnsTransport** · [`export let write_framed = func(write: func(List<uint8>) -> Result<Unit>, message: List<uint8>) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/tcp-dns-transport.nra#L94)
   Writes the two-byte length and the message in one write. A message above 65,535 bytes traps with "invalid argument: message length".
-- **TcpDnsTransport** · [`export let frame = func(message: uint8[list]) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/tcp-dns-transport.nra#L99)
+- **TcpDnsTransport** · [`export let frame = func(message: List<uint8>) -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/tcp-dns-transport.nra#L99)
   The two-byte length followed by the message. Tagged `.NoDiscard`.
-- **TcpDnsTransport** · [`export let read_framed = func(read: func(int) -> Result<uint8[list]>) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/tcp-dns-transport.nra#L115)
+- **TcpDnsTransport** · [`export let read_framed = func(read: func(int) -> Result<List<uint8>>) -> Result<List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/tcp-dns-transport.nra#L115)
   Reads one framed message, however the bytes are split across reads. Err (Io UnexpectedEnd) when the stream ends inside the length or the message. Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 

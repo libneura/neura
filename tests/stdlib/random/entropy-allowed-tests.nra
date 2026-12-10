@@ -41,7 +41,7 @@ let EntropyAllowedTests = module (
     // the counts are near uniform (each bound is five standard deviations from the mean).
     export let test_secure_distribution = func() -> void {
         let r = test.assert_ok<secure_randoms.SecureRandom>(secure_randoms.create());
-        let counts: int[list] = new([0, 0, 0, 0, 0, 0, 0]);
+        let counts: List<int> = new([0, 0, 0, 0, 0, 0, 0]);
         let low = 1.0;
         let high = 0.0;
         for (let i = 0; i < 7000; i = i + 1) {
@@ -121,7 +121,7 @@ let EntropyAllowedTests = module (
         last server = new transports.MemoryTransport("main", false);
         server.add(new messages.ResourceRecord(name, messages.TypeA, messages.ClassIn, 300,
             messages.RecordData.A(ipv4.of(192, 0, 2, 9))));
-        last servers: resolvers.Upstream[list] = new;
+        last servers: List<resolvers.Upstream> = new;
         servers.append(new resolvers.Upstream(server));
         last clock = fixed_clock.of(instant.of_epoch_seconds(1700000000, 0));
         last resolver = new resolvers.StubResolver(resolv_confs.parse(""), hosts_files.parse(""),
@@ -135,7 +135,7 @@ let EntropyAllowedTests = module (
     export let test_secure_websocket_masks_and_keys = func() -> void {
         last r = test.assert_ok<secure_randoms.SecureRandom>(secure_randoms.create());
         last payload = strings.to_bytes("masked by the DRBG");
-        last encoded = test.assert_ok<uint8[list]>(frames.encode_as(frames.Role.Client, frames.of(frames.Text, payload), r));
+        last encoded = test.assert_ok<List<uint8>>(frames.encode_as(frames.Role.Client, frames.of(frames.Text, payload), r));
         // The mask bit is set, and the server-side decoder unmasks the payload.
         test.assert((encoded[1] & 128) != 0);
         last decoder = new frames.FrameDecoder(frames.Role.Server, 1048576, 0);

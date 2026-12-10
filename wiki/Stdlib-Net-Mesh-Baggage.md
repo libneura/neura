@@ -46,7 +46,7 @@ The following public declarations are taken from the module source; each links t
   The key, a token.
 - **Baggage.Entry** · [`export last value: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/baggage.nra#L76)
   The decoded value.
-- **Baggage.Entry** · [`export const init = func(name: string, decoded: string, properties: Property[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/baggage.nra#L82)
+- **Baggage.Entry** · [`export const init = func(name: string, decoded: string, properties: List<Property>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/baggage.nra#L82)
   An entry (the property list is copied). A key that is not a token traps with "invalid argument: key".
 - **Baggage.Entry** · [`export const property_count = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/baggage.nra#L96)
   The number of properties. Tagged `.NoDiscard`.
@@ -62,7 +62,7 @@ The following public declarations are taken from the module source; each links t
   The encoded member.
 - **Baggage** · [`export const Baggage = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/baggage.nra#L128)
   The list-members of one baggage, in order; duplicate keys are kept as received.
-- **Baggage.Baggage** · [`export const init = func(entries: Entry[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/baggage.nra#L133)
+- **Baggage.Baggage** · [`export const init = func(entries: List<Entry>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/baggage.nra#L133)
   A baggage over `entries` (copied).
 - **Baggage.Baggage** · [`export const size = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/baggage.nra#L142)
   The number of list-members. Tagged `.NoDiscard`.

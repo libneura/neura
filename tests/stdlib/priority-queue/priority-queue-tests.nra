@@ -21,16 +21,16 @@ let PriorityQueueTests = module (
         return compare(a[0], b[0]);
     };
 
-    let ids = func(pairs: (int, int)[list]) -> string {
-        let result: int[list] = new;
+    let ids = func(pairs: List<(int, int)>) -> string {
+        let result: List<int> = new;
         for (let pair in pairs) {
             result.append(pair[1]);
         }
         return result.to_string();
     };
 
-    let tagged = func() -> (int, int)[list] {
-        let items: (int, int)[list] = new;
+    let tagged = func() -> List<(int, int)> {
+        let items: List<(int, int)> = new;
         let i = 0;
         while (i < 24) {
             items.append(((i * 7) % 4, i));
@@ -84,7 +84,7 @@ let PriorityQueueTests = module (
         }
         test.assert_equal_string("[0, 4, 12, 8, 20, 11, 6, 16, 7, 3, 10, 23, 2, 13, 14, 1, 15, 17, 18, 9, 19, 21, 22, 5]",
                                  ids(items.to_list()));
-        let first: (int, int)[list] = new;
+        let first: List<(int, int)> = new;
         let i = 0;
         while (i < 5) {
             first.append(items.dequeue());
@@ -103,14 +103,14 @@ let PriorityQueueTests = module (
 
     // from_list copies its input.
     export let test_from_list_copies = func() -> void {
-        let source: int[list] = new([3, 1, 2]);
+        let source: List<int> = new([3, 1, 2]);
         let items = priority_queue.from_list<int>(source, compare);
         source.append(0);
         source[0] = 7;
         test.assert_equal_int32(3, items.size());
         test.assert_equal_string("[1, 2, 3]", items.drain_sorted().to_string());
         test.assert_equal_int32(4, source.length);
-        let empty: int[list] = new;
+        let empty: List<int> = new;
         test.assert(priority_queue.from_list<int>(empty, compare).is_empty());
     };
 
@@ -120,12 +120,12 @@ let PriorityQueueTests = module (
         let walk = items.iterator();
         test.assert(walk.has_next());
         test.assert(walk.has_next());
-        let seen: int[list] = new;
+        let seen: List<int> = new;
         while (walk.has_next()) {
             seen.append(walk.next());
         }
         test.assert(seen.equals(order));
-        let again: int[list] = new;
+        let again: List<int> = new;
         for (let value in items) {
             again.append(value);
         }

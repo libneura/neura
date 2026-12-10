@@ -98,11 +98,11 @@ export let FlatBuffersWire = module (
     .[NotThreadSafe]
     export const FlatBuilder = class (
         /// @brief The bytes written so far, last byte of the buffer first.
-        last data: uint8[list] = new;
+        last data: List<uint8> = new;
         /// @brief The largest alignment any written value needs.
         let min_align: int = 1;
         /// @brief The builder offset of each field of the open table, 0 when absent.
-        let fields: int[list] = new;
+        let fields: List<int> = new;
         /// @brief The builder offset where the open table's fields begin.
         let table_start: int = 0;
         /// @brief Whether a table is open.
@@ -130,7 +130,7 @@ export let FlatBuffersWire = module (
         };
 
         /// @brief Writes a vector of bytes (`[ubyte]`) and returns its offset.
-        export const create_bytes = func(values: uint8[list]) -> int {
+        export const create_bytes = func(values: List<uint8>) -> int {
             check_outside_table();
             prep(4, values.length);
             for (let i = values.length - 1; i >= 0; i--) {
@@ -141,8 +141,8 @@ export let FlatBuffersWire = module (
         };
 
         /// @brief Writes a vector of `int32` and returns its offset.
-        export const create_int32_vector = func(values: int32[list]) -> int {
-            last bits: uint64[list] = new;
+        export const create_int32_vector = func(values: List<int32>) -> int {
+            last bits: List<uint64> = new;
             for (let v in values) {
                 bits.append(proto.int64_bits(v as int64));
             }
@@ -150,8 +150,8 @@ export let FlatBuffersWire = module (
         };
 
         /// @brief Writes a vector of `uint32` and returns its offset.
-        export const create_uint32_vector = func(values: uint32[list]) -> int {
-            last bits: uint64[list] = new;
+        export const create_uint32_vector = func(values: List<uint32>) -> int {
+            last bits: List<uint64> = new;
             for (let v in values) {
                 bits.append(v as uint64);
             }
@@ -159,8 +159,8 @@ export let FlatBuffersWire = module (
         };
 
         /// @brief Writes a vector of `int64` and returns its offset.
-        export const create_int64_vector = func(values: int64[list]) -> int {
-            last bits: uint64[list] = new;
+        export const create_int64_vector = func(values: List<int64>) -> int {
+            last bits: List<uint64> = new;
             for (let v in values) {
                 bits.append(proto.int64_bits(v));
             }
@@ -168,11 +168,11 @@ export let FlatBuffersWire = module (
         };
 
         /// @brief Writes a vector of `uint64` and returns its offset.
-        export const create_uint64_vector = func(values: uint64[list]) -> int => scalar_vector(values, 8);
+        export const create_uint64_vector = func(values: List<uint64>) -> int => scalar_vector(values, 8);
 
         /// @brief Writes a vector of `float64` and returns its offset.
-        export const create_float64_vector = func(values: float64[list]) -> int {
-            last bits: uint64[list] = new;
+        export const create_float64_vector = func(values: List<float64>) -> int {
+            last bits: List<uint64> = new;
             for (let v in values) {
                 bits.append(v.to_bits());
             }
@@ -181,7 +181,7 @@ export let FlatBuffersWire = module (
 
         /// @brief Writes a vector of references to strings, vectors or tables written earlier and returns its
         /// offset.
-        export const create_offset_vector = func(offsets: int[list]) -> int {
+        export const create_offset_vector = func(offsets: List<int>) -> int {
             check_outside_table();
             prep(4, offsets.length * 4);
             for (let i = offsets.length - 1; i >= 0; i--) {
@@ -288,11 +288,11 @@ export let FlatBuffersWire = module (
 
         /// @brief The finished buffer whose root is the table at `root`.
         .NoDiscard
-        export const finish = func(root: int) -> uint8[list] {
+        export const finish = func(root: int) -> List<uint8> {
             check_outside_table();
             prep(min_align, 4);
             place_reference(root);
-            last out: uint8[list] = new;
+            last out: List<uint8> = new;
             for (let i = data.length - 1; i >= 0; i--) {
                 out.append(data[i]);
             }
@@ -361,7 +361,7 @@ export let FlatBuffersWire = module (
         };
 
         /// @brief A vector of scalars of `width` bytes each.
-        const scalar_vector = func(values: uint64[list], width: int) -> int {
+        const scalar_vector = func(values: List<uint64>, width: int) -> int {
             check_outside_table();
             prep(4, values.length * width);
             prep(width, values.length * width);
@@ -377,14 +377,14 @@ export let FlatBuffersWire = module (
     /// vtable lie inside it. Its reads share a `ReadBudget` of `MaxDepth` and `ReadFactor` units per buffer byte,
     /// at least `MinReadBudget`.
     .NoDiscard
-    export let root = func(buffer: uint8[list]) -> Result<FlatTable> {
+    export let root = func(buffer: List<uint8>) -> Result<FlatTable> {
         last units = (buffer.length as int64) * ReadFactor;
         return root_within(buffer, new ReadBudget(MaxDepth, if (units > MinReadBudget) units else MinReadBudget));
     };
 
     /// @brief As `root`, with the reads of the buffer bounded by `budget`.
     .[NoDiscard, Since("0.3.1")]
-    export let root_within = func(buffer: uint8[list], budget: ReadBudget) -> Result<FlatTable> {
+    export let root_within = func(buffer: List<uint8>, budget: ReadBudget) -> Result<FlatTable> {
         if ((buffer.length as int64) > MaxBufferBytes) {
             return Result<FlatTable>.Err(failure(0, "buffer larger than 2^31 - 1 bytes"));
         }
@@ -398,7 +398,7 @@ export let FlatBuffersWire = module (
     .[NotThreadSafe]
     export const FlatTable = class (
         /// @brief The whole buffer.
-        last buffer: uint8[list];
+        last buffer: List<uint8>;
         /// @brief The table's position.
         export last position: int;
         /// @brief The position of its vtable.
@@ -415,7 +415,7 @@ export let FlatBuffersWire = module (
         /// @brief Use `root` or a reader; the positions come from a checked buffer. The table's reads share
         /// `shared` at nesting `nesting`: there is no form with a budget of its own, so a new budget for the same
         /// bytes comes only from an explicit `root`, `root_within` or `ReadBudget`.
-        export const init = func(bytes: uint8[list], at: int, table_vtable: int, vtable_bytes: int, inline_bytes: int,
+        export const init = func(bytes: List<uint8>, at: int, table_vtable: int, vtable_bytes: int, inline_bytes: int,
             shared: ReadBudget, nesting: int) {
             buffer = bytes;
             position = at;
@@ -541,10 +541,10 @@ export let FlatBuffersWire = module (
 
         /// @brief A `[ubyte]` field, or `None` when absent.
         .NoDiscard
-        export const bytes_at = func(slot: int) -> Result<uint8[list]?> {
+        export const bytes_at = func(slot: int) -> Result<List<uint8>?> {
             return match (vector_at(slot)?) {
-                Optional.Some(vector) => Result<uint8[list]?>.Ok(Optional<uint8[list]>.Some(vector.to_bytes()?)),
-                Optional.None => Result<uint8[list]?>.Ok(Optional<uint8[list]>.None),
+                Optional.Some(vector) => Result<List<uint8>?>.Ok(Optional<List<uint8>>.Some(vector.to_bytes()?)),
+                Optional.None => Result<List<uint8>?>.Ok(Optional<List<uint8>>.None),
             };
         };
 
@@ -618,7 +618,7 @@ export let FlatBuffersWire = module (
     .[NotThreadSafe]
     export const FlatVector = class (
         /// @brief The whole buffer.
-        last buffer: uint8[list];
+        last buffer: List<uint8>;
         /// @brief The position of the first element.
         last start: int;
         /// @brief The number of elements.
@@ -630,7 +630,7 @@ export let FlatBuffersWire = module (
 
         /// @brief Use a reader; the positions come from a checked buffer. The vector's reads share `shared`, in a
         /// table at nesting `nesting`; as for `FlatTable`, no form starts a budget of its own.
-        export const init = func(bytes: uint8[list], first: int, count: int, shared: ReadBudget, nesting: int) {
+        export const init = func(bytes: List<uint8>, first: int, count: int, shared: ReadBudget, nesting: int) {
             buffer = bytes;
             start = first;
             length = count;
@@ -674,14 +674,14 @@ export let FlatBuffersWire = module (
 
         /// @brief The elements as bytes, for a `[ubyte]` vector.
         .NoDiscard
-        export const to_bytes = func -> Result<uint8[list]> {
+        export const to_bytes = func -> Result<List<uint8>> {
             check_span(1)?;
             budget.take(start, depth, length as int64)?;
-            last out: uint8[list] = new;
+            last out: List<uint8> = new;
             for (let i = 0; i < length; i++) {
                 out.append(buffer[start + i]);
             }
-            return Result<uint8[list]>.Ok(out);
+            return Result<List<uint8>>.Ok(out);
         };
 
         /// @brief `FlatVector(N elements)`.
@@ -717,7 +717,7 @@ export let FlatBuffersWire = module (
     const Low32: uint64 = 4294967295;
 
     /// @brief The little-endian unsigned value of `width` bytes at `at`, which the caller has bounds-checked.
-    let uint_at = func(buffer: uint8[list], at: int, width: int) -> uint64 {
+    let uint_at = func(buffer: List<uint8>, at: int, width: int) -> uint64 {
         let value: uint64 = 0;
         for (let k = width - 1; k >= 0; k--) {
             value = (value << 8) | (buffer[at + k] as uint64);
@@ -733,7 +733,7 @@ export let FlatBuffersWire = module (
     };
 
     /// @brief The table at `at`, after checking it and its vtable.
-    let table_at_position = func(buffer: uint8[list], at: int64, budget: ReadBudget, depth: int) -> Result<FlatTable> {
+    let table_at_position = func(buffer: List<uint8>, at: int64, budget: ReadBudget, depth: int) -> Result<FlatTable> {
         last size = buffer.length as int64;
         budget.take(clamp(at, size), depth, 1)?;
         if (at < 0 || at + 4 > size) {
@@ -758,7 +758,7 @@ export let FlatBuffersWire = module (
     };
 
     /// @brief The vector at `at`, after checking its length word.
-    let vector_at_position = func(buffer: uint8[list], at: int64, budget: ReadBudget, depth: int) -> Result<FlatVector> {
+    let vector_at_position = func(buffer: List<uint8>, at: int64, budget: ReadBudget, depth: int) -> Result<FlatVector> {
         last size = buffer.length as int64;
         budget.take(clamp(at, size), depth, 1)?;
         if (at < 0 || at + 4 > size) {
@@ -774,7 +774,7 @@ export let FlatBuffersWire = module (
     };
 
     /// @brief The string at `at`: its length, UTF-8 bytes and NUL must lie inside the buffer.
-    let read_string = func(buffer: uint8[list], at: int64, budget: ReadBudget) -> Result<string> {
+    let read_string = func(buffer: List<uint8>, at: int64, budget: ReadBudget) -> Result<string> {
         last vector = vector_at_position(buffer, at, budget, 0)?;
         last start = (at as int) + 4;
         if ((start as int64) + (vector.length as int64) + 1 > (buffer.length as int64)) {

@@ -35,14 +35,14 @@ import * from Std.Core.Unit;
 export let TcpPending = module (
     /// @brief Starts `stream.read(max)`. A maximum below 1 traps.
     .NoDiscard
-    export let start_read = func(stream: TcpStream, max: int) -> pending.Pending<Result<uint8[list]>> {
+    export let start_read = func(stream: TcpStream, max: int) -> pending.Pending<Result<List<uint8>>> {
         bytes.check_maximum(max);
         last socket = stream.started_socket();
         if (socket < 0) {
-            return pending.of<Result<uint8[list]>>(started.Seal.Library, 0, new func() -> Result<uint8[list]> => stream.read_closed());
+            return pending.of<Result<List<uint8>>>(started.Seal.Library, 0, new func() -> Result<List<uint8>> => stream.read_closed());
         }
         last request = calls.start_read(socket, max, stream.started_timeout());
-        return pending.of<Result<uint8[list]>>(started.Seal.Library, request.handle(), new func() -> Result<uint8[list]> {
+        return pending.of<Result<List<uint8>>>(started.Seal.Library, request.handle(), new func() -> Result<List<uint8>> {
             return match (request.wait()) {
                 started.HostOutcome.Ok(chunk) => stream.read_answered(chunk, max),
                 started.HostOutcome.Error(code) => stream.read_failed(code),
@@ -56,7 +56,7 @@ export let TcpPending = module (
     /// while an earlier started write has not been waited for, this one is not started and its `wait()` returns
     /// that error. Its `abandon()` or `close()` ends the stream's writing side.
     .NoDiscard
-    export let start_write = func(stream: TcpStream, data: uint8[list]) -> pending.Pending<Result<Unit>> {
+    export let start_write = func(stream: TcpStream, data: List<uint8>) -> pending.Pending<Result<Unit>> {
         last socket = stream.started_socket();
         if (socket < 0) {
             return pending.of<Result<Unit>>(started.Seal.Library, 0, new func() -> Result<Unit> => stream.write_closed());

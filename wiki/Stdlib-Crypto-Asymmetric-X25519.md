@@ -20,22 +20,22 @@ The following public declarations are taken from the module source; each links t
 - **X25519.X25519** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/x25519.nra#L43)
 - **X25519** · [`export const X25519PublicKey = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/x25519.nra#L48)
   An X25519 public key: 32 bytes, the u-coordinate little-endian. Equal keys have equal bytes. Since 0.3.0.
-- **X25519.X25519PublicKey** · [`export const init = func(bytes: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/x25519.nra#L52)
+- **X25519.X25519PublicKey** · [`export const init = func(bytes: List<uint8>)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/x25519.nra#L52)
   Copies the 32 bytes; another length traps (use `parse_public_key` for outside input).
-- **X25519.X25519PublicKey** · [`export const to_bytes = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/x25519.nra#L62)
+- **X25519.X25519PublicKey** · [`export const to_bytes = func -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/x25519.nra#L62)
   A copy of the 32 bytes. Tagged `.NoDiscard`.
 - **X25519.X25519PublicKey** · [`export override const equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/x25519.nra#L64)
 - **X25519.X25519PublicKey** · [`export override const hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/x25519.nra#L71)
 - **X25519.X25519PublicKey** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/x25519.nra#L79)
 - **X25519** · [`export const X25519PrivateKey = class implements PrivateKey<X25519>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/x25519.nra#L85)
   An X25519 private key: 32 bytes in secret memory, with its public key. `to_string` never prints it. Since 0.3.0.
-- **X25519.X25519PrivateKey** · [`export const init = func(bytes: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/x25519.nra#L90)
+- **X25519.X25519PrivateKey** · [`export const init = func(bytes: List<uint8>)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/x25519.nra#L90)
   Copies the 32 bytes and computes the public key; another length traps.
-- **X25519.X25519PrivateKey** · [`export const expose = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/x25519.nra#L99)
+- **X25519.X25519PrivateKey** · [`export const expose = func -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/x25519.nra#L99)
 - **X25519.X25519PrivateKey** · [`export const wipe = func`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/x25519.nra#L100)
 - **X25519.X25519PrivateKey** · [`export const is_wiped = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/x25519.nra#L101)
 - **X25519.X25519PrivateKey** · [`export const lock = func`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/x25519.nra#L102)
-- **X25519.X25519PrivateKey** · [`export const public_key_bytes = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/x25519.nra#L103)
+- **X25519.X25519PrivateKey** · [`export const public_key_bytes = func -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/x25519.nra#L103)
 - **X25519.X25519PrivateKey** · [`export const public_key = func -> X25519PublicKey`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/x25519.nra#L107)
   The matching public key. Tagged `.NoDiscard`.
 - **X25519.X25519PrivateKey** · [`export const diffie_hellman = func(peer: X25519PublicKey) -> Result<SecretBytes>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/x25519.nra#L112)
@@ -44,9 +44,9 @@ The following public declarations are taken from the module source; each links t
   A fixed placeholder, never the key.
 - **X25519** · [`export let generate_key_pair = func -> Result<X25519PrivateKey>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/x25519.nra#L137)
   A new private key from 32 bytes of `Entropy.os_bytes`, or from the given generator. Fails when the entropy source fails. Tagged `.NoDiscard`. Since 0.3.0.
-- **X25519** · [`export let parse_public_key = func(bytes: uint8[list]) -> Result<X25519PublicKey>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/x25519.nra#L157)
+- **X25519** · [`export let parse_public_key = func(bytes: List<uint8>) -> Result<X25519PublicKey>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/x25519.nra#L157)
   A public key from outside the program. A wrong length is `Custom` code `crypto.invalid_key`. Tagged `.NoDiscard`. Since 0.3.0.
-- **X25519** · [`export let x25519 = func(scalar: uint8[list], u: uint8[list]) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/x25519.nra#L167)
+- **X25519** · [`export let x25519 = func(scalar: List<uint8>, u: List<uint8>) -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/x25519.nra#L167)
   The X25519 function of RFC 7748, section 5, on raw 32-byte strings: the scalar is clamped, the result is returned even when it is all zero. Other lengths trap. Tagged `.NoDiscard`. Since 0.3.0.
 <!-- END SOURCE API -->
 

@@ -13,7 +13,7 @@ import DcapVectors as vectors;
 let DcapTests = module (
     const Columns = 8;
 
-    let bytes = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
+    let bytes = func(text: string) -> List<uint8> => test.assert_ok(hex.decode(text));
 
     let at = func(seconds: string) -> instant.Instant => instant.of_epoch_seconds(test.assert_ok(int64s.parse(seconds)), 0);
 
@@ -83,7 +83,7 @@ let DcapTests = module (
     };
 
     let RejectCollateral = class implements dcap.CollateralVerifier (
-        export let verify = func(quote: dcap.Quote, pck_der: uint8[list], trusted_root_der: uint8[list], at: instant.Instant)
+        export let verify = func(quote: dcap.Quote, pck_der: List<uint8>, trusted_root_der: List<uint8>, at: instant.Instant)
                 -> Result<Unit> {
             test.assert(quote.platform == dcap.Platform.Sgx);
             test.assert(pck_der.length > 0 && trusted_root_der.length > 0 && at.epoch_seconds > 0);

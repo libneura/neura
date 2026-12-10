@@ -35,7 +35,7 @@ export let Main = module : program.Entry (
         show("interface value", typeof(named));
         show("enum", typeof(Shapes.Color.Green));
         show("optional", typeof(optional.Optional<int32>.Some(3)));
-        let items: int[list] = new();
+        let items: List<int> = new();
         show("list", typeof(items));
         let twice = func(x: int) -> int => x * 2;
         show("function", typeof(twice));

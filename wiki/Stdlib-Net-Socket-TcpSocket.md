@@ -22,13 +22,13 @@ The following public declarations are taken from the module source; each links t
   One connected TCP socket. Made by `connect` of this module, `TcpConnector.connect` and `TcpServer.accept`; its constructor is internal. Tagged `.NoDiscard(reason: "a socket must be closed")`, `.NotThreadSafe`.
 - **TcpSocket.TcpSocket** · [`export last multipath: bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/tcp-socket.nra#L51)
   True when the socket was created with Multipath TCP.
-- **TcpSocket.TcpSocket** · [`export const read = func(max: int) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/tcp-socket.nra#L69)
+- **TcpSocket.TcpSocket** · [`export const read = func(max: int) -> Result<List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/tcp-socket.nra#L69)
   Up to `max` bytes; an empty list once the peer has finished sending. A maximum below 1 traps. Tagged `.NoDiscard`.
-- **TcpSocket.TcpSocket** · [`export const write = func(data: uint8[list]) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/tcp-socket.nra#L73)
+- **TcpSocket.TcpSocket** · [`export const write = func(data: List<uint8>) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/tcp-socket.nra#L73)
   Writes every byte, as `TcpStream.write`. Tagged `.NoDiscard`.
-- **TcpSocket.TcpSocket** · [`export const receive = func -> Result<uint8[list]?>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/tcp-socket.nra#L77)
+- **TcpSocket.TcpSocket** · [`export const receive = func -> Result<List<uint8>?>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/tcp-socket.nra#L77)
   The next bytes the peer sent (at most `ReceiveChunk`), or `None` at the end of its data. Tagged `.NoDiscard`.
-- **TcpSocket.TcpSocket** · [`export const send = func(data: uint8[list]) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/tcp-socket.nra#L85)
+- **TcpSocket.TcpSocket** · [`export const send = func(data: List<uint8>) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/tcp-socket.nra#L85)
   Sends every byte; the `Std.Net.Transport` form of `write`. Tagged `.NoDiscard`.
 - **TcpSocket.TcpSocket** · [`export const read_timeout = func -> Duration`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/tcp-socket.nra#L88)
   The longest a read waits; zero waits without limit.
@@ -48,7 +48,7 @@ The following public declarations are taken from the module source; each links t
   Sends up to `count` bytes of the file at `path`, from byte `offset`, and returns the count sent, which is short only at the end of the file. Linux moves the bytes in the kernel (`sendfile(2)`); other hosts copy through a bounded buffer. The transfer parks only the calling task, and fails with TimedOut when the socket accepts nothing for 30 seconds; a transfer that keeps making progress has no time limit. On a timeout, cancellation or other failure the I/O error's message reports the bytes already sent. Opening the file needs the fs capability. A negative offset or count traps with "invalid argument". Tagged `.NoDiscard`.
 - **TcpSocket.TcpSocket** · [`export const splice_to = func(target: TcpSocket, count: int64) -> Result<int64>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/tcp-socket.nra#L201)
   Moves up to `count` bytes from this socket to `target` and returns the count moved. The relay uses a bounded temporary buffer and consumes only the prefix accepted by the target. It waits at most 30 seconds for a quiet source or backpressured destination. Tagged `.NoDiscard`.
-- **TcpSocket.TcpSocket** · [`export const send_zerocopy = func(data: uint8[list]) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/tcp-socket.nra#L217)
+- **TcpSocket.TcpSocket** · [`export const send_zerocopy = func(data: List<uint8>) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/tcp-socket.nra#L217)
   Sends all bytes with the platform's copy-avoidance mechanism when available. The host copies the Neura value at the boundary. Partial sends share one 30-second deadline. On failure the typed I/O error includes the number of bytes already accepted. Tagged `.NoDiscard`.
 - **TcpSocket.TcpSocket** · [`export const close = func -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/tcp-socket.nra#L244)
   Releases the connection, as `TcpStream.close`. Closing again returns Ok.

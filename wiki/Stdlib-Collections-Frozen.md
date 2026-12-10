@@ -37,7 +37,7 @@ The following public declarations are taken from the module source; each links t
   Calls `action` once for each element in index order. `action` is not retained.
 - **Frozen.FrozenList** · [`export const slice = func(start: int, end: int) -> FrozenList<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/frozen.nra#L86)
   A new FrozenList with the elements from `start` inclusive to `end` exclusive. Traps with "invalid argument: range" unless 0 <= start <= end <= length().
-- **Frozen.FrozenList** · [`export const to_list = func -> T[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/frozen.nra#L100)
+- **Frozen.FrozenList** · [`export const to_list = func -> List<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/frozen.nra#L100)
   A fresh built-in list with the elements in order; changing it changes nothing here.
 - **Frozen.FrozenList** · [`export const appended = func(value: T) -> FrozenList<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/frozen.nra#L112)
   A new FrozenList with `value` after the last element. This list is unchanged.
@@ -57,7 +57,7 @@ The following public declarations are taken from the module source; each links t
   `[a, b, c]`.
 - **Frozen** · [`export let copy_of = func<T>(source: T[]) -> FrozenList<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/frozen.nra#L205)
   Copies the elements of `source` into a new FrozenList.
-- **Frozen** · [`export let copy_of_list = func<T>(source: T[list]) -> FrozenList<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/frozen.nra#L217)
+- **Frozen** · [`export let copy_of_list = func<T>(source: List<T>) -> FrozenList<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/frozen.nra#L217)
   Copies the elements of the list `source` into a new FrozenList; later changes to `source` are not seen.
 - **Frozen** · [`export let empty = func<T>() -> FrozenList<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/frozen.nra#L220)
   Returns a FrozenList with no elements.

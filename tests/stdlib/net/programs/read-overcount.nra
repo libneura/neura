@@ -14,7 +14,7 @@ import Std.Net.TcpListener as tcp_listener;
 import Std.Net.TcpPending as tcp_pending;
 import Std.Net.TcpStream as tcp_stream;
 
-const text_of = func(outcome: result.Result<uint8[list]>) -> string => match (outcome) {
+const text_of = func(outcome: result.Result<List<uint8>>) -> string => match (outcome) {
     result.Result.Ok(bytes) => "Ok, " + bytes.length.to_string() + " bytes",
     result.Result.Err(failure) => errors.message(failure),
 };

@@ -27,10 +27,10 @@ export let ForeignCall = module (
         export last target: abi.Target;
         export last returns_void: bool;
         export last result: abi.CType;
-        export last parameters: abi.CType[list];
+        export last parameters: List<abi.CType>;
 
         export let init = func(label: string, at: segments.MemorySegment, on: abi.Target, no_result: bool,
-            result_type: abi.CType, parameter_types: abi.CType[list]) {
+            result_type: abi.CType, parameter_types: List<abi.CType>) {
             name = label;
             address = at;
             target = on;
@@ -57,7 +57,7 @@ export let ForeignCall = module (
     .Since("0.3.0")
     export let CallFrame = class (
         export last symbol: ForeignSymbol;
-        export last arguments: model.Variant[list];
+        export last arguments: List<model.Variant>;
 
         export let init = func(target: ForeignSymbol) {
             symbol = target;
@@ -77,7 +77,7 @@ export let ForeignCall = module (
                 trap_with_message("invalid argument: " + symbol.name + " takes " +
                     symbol.parameters.length.to_string() + " argument(s)");
             }
-            last values: foreign_values.ForeignValue[list] = new;
+            last values: List<foreign_values.ForeignValue> = new;
             for (let i in 0 .. arguments.length) {
                 values.append(to_foreign(symbol.parameters[i], symbol.target, arguments[i]));
             }
@@ -94,13 +94,13 @@ export let ForeignCall = module (
     /// program's own native code), or None.
     .Since("0.3.0")
     export let lookup = func(name: string, on: abi.Target, returns_void: bool, result: abi.CType,
-        parameters: abi.CType[list]) -> ForeignSymbol? =>
+        parameters: List<abi.CType>) -> ForeignSymbol? =>
             lookup_in(lookups.default_lookup(), name, on, returns_void, result, parameters);
 
     /// @brief The native function `name` in `library`, or None.
     .Since("0.3.0")
     export let lookup_in = func(library: lookups.SymbolLookup, name: string, on: abi.Target, returns_void: bool,
-        result: abi.CType, parameters: abi.CType[list]) -> ForeignSymbol? {
+        result: abi.CType, parameters: List<abi.CType>) -> ForeignSymbol? {
         match (library.find(name)) {
             Optional.Some(address) => {
                 return Optional<ForeignSymbol>.Some(new ForeignSymbol(name, address, on, returns_void, result, parameters));
@@ -144,7 +144,7 @@ export let ForeignCall = module (
         type == abi.CType.Int32 || type == abi.CType.Int64;
 
     let descriptor_of = func(symbol: ForeignSymbol) -> descriptors.FunctionDescriptor {
-        last layouts: memory_layouts.MemoryLayout[list] = new;
+        last layouts: List<memory_layouts.MemoryLayout> = new;
         for (let type in symbol.parameters) {
             layouts.append(value_layout(type, symbol.target));
         }

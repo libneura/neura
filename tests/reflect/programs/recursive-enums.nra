@@ -25,7 +25,7 @@ let Main = module:program.Entry (
         console.print_line("variant " + value.variant_index().to_string() + " payloads " + value.length().to_string());
         console.print_line("head " + value.element(0).get<int32>().to_string() + " tail " +
             value.element(1).get<Ints>().to_string() + " " + value.element(1).element(0).get<int32>().to_string());
-        last parts: variants.Variant[list] = new;
+        last parts: List<variants.Variant> = new;
         parts.append(variants.of(0 as int32));
         parts.append(variants.of(list));
         last made = variants.construct(ints, 1, parts).get<Ints>();

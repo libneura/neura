@@ -28,8 +28,8 @@ export let Ipv4Addr = module (
 
         /// @brief The four octets in network order, as a new list.
         .Pure
-        export const octets = func -> uint8[list] {
-            last bytes: uint8[list] = new;
+        export const octets = func -> List<uint8> {
+            last bytes: List<uint8> = new;
             bytes.append(((bits >> 24) & 255) as uint8);
             bytes.append(((bits >> 16) & 255) as uint8);
             bytes.append(((bits >> 8) & 255) as uint8);
@@ -121,7 +121,7 @@ export let Ipv4Addr = module (
     /// @brief The address held in `bytes[offset]` to `bytes[offset + 3]`, network order; traps when fewer
     /// than four bytes follow `offset`.
     .[NoDiscard, Pure, ThreadSafe]
-    export let from_bytes = func(bytes: uint8[list], offset: int) -> Ipv4Addr {
+    export let from_bytes = func(bytes: List<uint8>, offset: int) -> Ipv4Addr {
         if (offset < 0 || offset + 4 > bytes.length) {
             trap_with_message("Ipv4Addr.from_bytes: fewer than 4 bytes at the offset");
         }

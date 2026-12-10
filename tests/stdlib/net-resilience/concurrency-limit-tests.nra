@@ -147,9 +147,9 @@ let ConcurrencyLimitTests = module (
     // A limit that records its samples and holds a fixed limit.
     let Recording = class implements limits.AdaptiveLimit (
         last fixed: int;
-        export last rtts: int64[list] = new;
-        export last in_flights: int[list] = new;
-        export last drops: bool[list] = new;
+        export last rtts: List<int64> = new;
+        export last in_flights: List<int> = new;
+        export last drops: List<bool> = new;
 
         export let init = func(value: int) {
             fixed = value;
@@ -171,7 +171,7 @@ let ConcurrencyLimitTests = module (
     let Backend = class implements services.Service<string, string> (
         last clock: fixed_clock.FixedClock;
         last latency: durations.Duration;
-        export last outer: services.Service<string, string>[list] = new;
+        export last outer: List<services.Service<string, string>> = new;
 
         export let init = func(source: fixed_clock.FixedClock, took: durations.Duration) {
             clock = source;

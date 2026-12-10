@@ -13,6 +13,6 @@ const make = func -> UniquePointer<Point> {
 };
 
 const run = func -> int64 {
-    let owners: UniquePointer<Point>[list] = new;
+    let owners: List<UniquePointer<Point>> = new;
     return 0;
 };

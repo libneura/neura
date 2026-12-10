@@ -217,14 +217,14 @@ const Shape = enum (Circle(int), Dot);
 ]=] "7:30" "spawn requires a call of a function, a method, or a function value")
 
 check_rejection(argument_not_transferable_map [=[
-import Std.Collections.HashMap as maps;
-const update = func(cache: maps.HashMap<string, string>) { };
+import Std.Collections.Map as maps;
+const update = func(cache: maps.Map<string, string>) { };
 ]=] [=[
         let cache = maps.create<string, string>();
         scope {
             spawn update(cache);
         }
-]=] "9:26" "HashMap<string, string> is not transferable")
+]=] "9:26" "Map<string, string> is not transferable")
 
 check_rejection(argument_not_transferable_array "const total = func(items: int[]) -> int => items.length;\n" [=[
         let items: int[] = [1, 2, 3];
@@ -383,7 +383,7 @@ import Std.Concurrent.Task as tasks;
 const work = func(x: int) -> int => x + 1;
 ]=] [=[
         scope {
-            let pending: tasks.Task<int>[list] = new;
+            let pending: List<tasks.Task<int>> = new;
             scope {
                 pending.append(spawn work(2));
             }
@@ -392,7 +392,7 @@ const work = func(x: int) -> int => x + 1;
 
 check_rejection(task_stored_through_parameter [=[
 import Std.Concurrent.Task as tasks;
-const keep = func(pending: tasks.Task<int>[list], task: tasks.Task<int>) {
+const keep = func(pending: List<tasks.Task<int>>, task: tasks.Task<int>) {
     pending.append(task);
 };
 ]=] "" "5:20" "can be stored only in a local declared inside that scope")
@@ -456,7 +456,7 @@ endif()
 # function that a spawned task can no longer call.
 file(WRITE "${TEST_DIR}/audit.nra" "import Std.Io.Console as console;
 import Std.Program as program;
-import Std.Collections.HashMap as maps;
+import Std.Collections.Map as maps;
 import Std.Collections.ArrayList as lists;
 import Std.Collections.TreeMap as trees;
 import Std.Core.Float64 as floats;
@@ -754,8 +754,8 @@ check_rejection(channel_of_array "${channels_import}" [=[
 ]=] "6:42" "a value of type int32\\[\\] is not transferable, so it cannot be a channel's element type")
 
 check_rejection(channel_of_list "${channels_import}" [=[
-        let (sender, receiver, closer) = channels.open<string[list]>(1);
-]=] "6:42" "a value of type string\\[list\\] is not transferable, so it cannot be a channel's element type")
+        let (sender, receiver, closer) = channels.open<List<string>>(1);
+]=] "6:42" "a value of type List<string> is not transferable, so it cannot be a channel's element type")
 
 check_rejection(channel_of_task [=[
 import Std.Concurrent.Channel as channels;
@@ -970,7 +970,7 @@ check_rejection(tasks_all_call_writes_a_global "${groups_import}\
 let total: int = 0;
 const add = func -> int { total = total + 1; return total; };
 " [=[
-        let calls: (func() -> int)[list] = new([add]);
+        let calls: List<(func() -> int)> = new([add]);
         tasks.all<int>(calls);
 ]=] "11:9"
     "the spawned call is not task-safe: it reaches 'add', which uses the reassignable binding 'total'")
@@ -981,7 +981,7 @@ check_labels(tasks_all_call_writes_a_global
 
 check_rejection(tasks_all_ok_call_captures_an_object "${box_class}${groups_import}" [=[
         let box = new Box(1);
-        let calls: (func() -> result.Result<int>)[list] = new([new func() -> result.Result<int> => result.Result<int>.Ok(box.value)]);
+        let calls: List<(func() -> result.Result<int>)> = new([new func() -> result.Result<int> => result.Result<int>.Ok(box.value)]);
         tasks.all_ok<int>(calls);
 ]=] "14:9"
     "a value of type func\\(\\) -> Result<int32> is not transferable, so it cannot be given to a spawned task")
@@ -995,9 +995,9 @@ check_labels(tasks_all_ok_call_captures_an_object
 # through a Utf8Reader in a task; one that does ask for it cannot.
 set(reader_declarations "import Std.Io.Utf8Reader as readers;
 import Std.Core.Result as result;
-const nothing = func(max: int) -> result.Result<uint8[list]> {
-    let empty: uint8[list] = new;
-    return result.Result<uint8[list]>.Ok(empty);
+const nothing = func(max: int) -> result.Result<List<uint8>> {
+    let empty: List<uint8> = new;
+    return result.Result<List<uint8>>.Ok(empty);
 };
 const lines = func -> int => match (readers.create(nothing).read_line()) {
     result.Result.Ok(_) => 1,

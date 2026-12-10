@@ -14,13 +14,13 @@ let ClientTests = module (
     // Answers each fetch with the next scripted status (0 for a connection error of the scripted kind) and
     // records the requests.
     let Scripted = class implements http.Transport (
-        last statuses: int[list];
-        last kinds: errors.IoErrorKind[list];
-        export last seen: http.ClientRequest[list] = new;
+        last statuses: List<int>;
+        last kinds: List<errors.IoErrorKind>;
+        export last seen: List<http.ClientRequest> = new;
         last retry_after: string;
         let next: int = 0;
 
-        export let init = func(answers: int[list], failures: errors.IoErrorKind[list], wait: string) {
+        export let init = func(answers: List<int>, failures: List<errors.IoErrorKind>, wait: string) {
             statuses = answers;
             kinds = failures;
             retry_after = wait;
@@ -48,8 +48,8 @@ let ClientTests = module (
 
     let none = errors.IoErrorKind.Other;
 
-    let scripted = func(answers: int[list]) -> Scripted {
-        last kinds: errors.IoErrorKind[list] = new;
+    let scripted = func(answers: List<int>) -> Scripted {
+        last kinds: List<errors.IoErrorKind> = new;
         for (let a in answers) {
             kinds.append(none);
         }
@@ -158,11 +158,11 @@ let ClientTests = module (
 
     export let test_connection_errors = func {
         // A refused connection never sent the request: retried even for POST. A reset POST is not retried.
-        last kinds: errors.IoErrorKind[list] = new([errors.IoErrorKind.ConnectionRefused, none]);
+        last kinds: List<errors.IoErrorKind> = new([errors.IoErrorKind.ConnectionRefused, none]);
         last refused = new Scripted(new([0, 200]), kinds, "");
         last client = new pool.PooledClient(refused, new pool.HostLimits(), new pool.RetryPolicy(), clock());
         test.assert_equal<int>(200, test.assert_ok<http.Response>(client.send(new http.ClientRequest("POST", "https://e.example/"))).status);
-        last reset_kinds: errors.IoErrorKind[list] = new([errors.IoErrorKind.ConnectionReset, none]);
+        last reset_kinds: List<errors.IoErrorKind> = new([errors.IoErrorKind.ConnectionReset, none]);
         last reset = new Scripted(new([0, 200]), reset_kinds, "");
         last post_client = new pool.PooledClient(reset, new pool.HostLimits(), new pool.RetryPolicy(), clock());
         test.assert_err<http.Response>(post_client.send(new http.ClientRequest("POST", "https://e.example/")));

@@ -434,16 +434,16 @@ A lambda may leave all of its parameters untyped, `func(a, b) => a + b`, where a
 
 <!-- example: check -->
 ```neura
-const transform = func<T, U>(items: T[list], convert: func(T) -> U) -> U[list] {
-    let result: U[list] = new;
+const transform = func<T, U>(items: List<T>, convert: func(T) -> U) -> List<U> {
+    let result: List<U> = new;
     for (let item: T in items) {
         result.append(convert(item));
     }
     return result;
 };
 
-let words: string[list] = new(["a", "bc"]);
-let lengths = transform(words, func(word) => word.byte_length);   // int32[list]
+let words: List<string> = new(["a", "bc"]);
+let lengths = transform(words, func(word) => word.byte_length);   // List<int32>
 let add: func(int, int) -> int = func(a, b) => a + b;
 ```
 
@@ -553,7 +553,7 @@ Neura supports pre-test, post-test, infinite, three-part, and for-each loops. Th
 ```neura
 import Std.Io.Console as console;
 
-const sum_to = func(limit: int32, names: string[list]) -> int32 {
+const sum_to = func(limit: int32, names: List<string>) -> int32 {
     let total: int32 = 0;
     let current: int32 = 0;
 
@@ -1047,7 +1047,7 @@ true
 | Rule | Detail |
 | --- | --- |
 | A class or interface reference, `class` and `any` are described dynamically. | `typeof(shape)` of a `Circle` held as `Shape` is `Circle`; an `any` describes the value it holds. An optional, absent or present, is described by its static type, such as `Shape?` of kind `Enum`; once a test narrows it, it is a class reference again and is described by its class. `typeof` never traps. |
-| Every other value is described by its static type. | Scalars, `string`, tuples (`(int32, string)`), arrays (`int32[]`), lists (`int32[list]`), enums (`Optional<int32>`) and function values (`func(int32) -> int32`). In a generic function, `typeof(value)` and `typeof(T)` describe the type argument of each specialization. |
+| Every other value is described by its static type. | Scalars, `string`, tuples (`(int32, string)`), arrays (`int32[]`), lists (`List<int32>`), enums (`Optional<int32>`) and function values (`func(int32) -> int32`). In a generic function, `typeof(value)` and `typeof(T)` describe the type argument of each specialization. |
 | A type operand is described statically. | A built-in type name, a class, interface, record, enum or type parameter, a dotted path to one, an applied generic (`Box<int32>`), an array or a tuple type. A name that is both a type and a value is the type. |
 | `===` compares types. | `TypeInfo` is a record, so `typeof(a) === typeof(b)` compares kind and names and `==` compares identity. |
 | The description is program data. | The kind and names are constants of the image: they stay when names and source maps are stripped and are the same through `.nir`. |

@@ -261,8 +261,7 @@ private:
             list(type.arguments, type.arguments.size());
             result += '>';
         }
-        for (const auto suffix : type.suffixes) result += suffix_text(suffix);
-        return result;
+        return with_suffixes(type, std::move(result));
     }
 
     // A field's accessor clauses (Types.md, Accessors), getter first.

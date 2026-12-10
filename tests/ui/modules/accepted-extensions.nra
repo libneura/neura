@@ -14,7 +14,7 @@ let Local = module (
     export let use = func -> int => 4.twice();
 );
 
-const use = func(square: shapes.Square, sized: shapes.Sized, box: shapes.Box, items: int[list], file: path.Path) {
+const use = func(square: shapes.Square, sized: shapes.Sized, box: shapes.Box, items: List<int>, file: path.Path) {
     let loud = "ready".shout();
     let qualified = words.shout("ready", marks: 2);
     let member = box.label();

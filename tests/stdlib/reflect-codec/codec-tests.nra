@@ -22,7 +22,7 @@ const Shape = enum (Dot, Circle { radius: float64 }, Rect(int32, int32));
 
 let Account = class (
     export let owner: string = "";
-    export let notes: string[list] = new;
+    export let notes: List<string> = new;
     export let balance: int64 = 0;
     .Sensitive
     export let pin: string = "0000";
@@ -38,7 +38,7 @@ const Status = enum (Open, Closed);
 
 let Order = class (
     export let id: int64 = 0;
-    export let items: string[list] = new;
+    export let items: List<string> = new;
     export let discount: float64? = Optional<float64>.None;
     .SerialName("ship_to")
     export let address: Address? = nil;
@@ -160,7 +160,7 @@ let Fill = class implements walks.ReflectMutVisitor (
 );
 
 let Names = class implements walks.ReflectVisitor (
-    export let seen: string[list] = new;
+    export let seen: List<string> = new;
     export let cycles: int32 = 0;
     export let enter = func(path: string, value: variants.Variant, control: walks.WalkControl) -> walks.WalkControl {
         if (control == walks.WalkControl.Cycle) {

@@ -52,8 +52,8 @@ let MultipartVectorTests = module (
         + "...text encoded in iso-8859-1 ...\r\n"
         + "AaB03x--\r\n";
 
-    let parts_of = func(body: string, boundary: string) -> multipart.Part[list] =>
-        test.assert_ok<multipart.Part[list]>(multipart.parse_all(strings.to_bytes(body), boundary));
+    let parts_of = func(body: string, boundary: string) -> List<multipart.Part> =>
+        test.assert_ok<List<multipart.Part>>(multipart.parse_all(strings.to_bytes(body), boundary));
 
     let text = func(part: multipart.Part) -> string => strings.from_bytes_lossy(part.body);
 
@@ -146,7 +146,7 @@ let MultipartVectorTests = module (
         test.assert_equal_string("application/octet-stream", a.content_type());
         test.assert(strings.starts_with(a.to_string(), "Part{Headers{Content-Disposition: "));
         test.assert(strings.ends_with(a.to_string(), ", 3 bytes}"));
-        last broken = new multipart.Part(http_headers.of(new(["Content-Disposition"]), new(["form-data; name"])), new uint8[list]());
+        last broken = new multipart.Part(http_headers.of(new(["Content-Disposition"]), new(["form-data; name"])), new List<uint8>());
         test.assert_none<string>(broken.name());
         test.assert_equal_string("form-data", test.assert_some<string>(broken.disposition()));
         test.assert(strings.starts_with(new multipart.MultipartLimits().to_string(), "MultipartLimits{parts=1000"));

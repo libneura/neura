@@ -20,7 +20,7 @@ export let StringBuilder = module (
     .[Since("0.1.0"), NotThreadSafe]
     export const StringBuilder = class (
         /// @brief Stores the current UTF-8 bytes.
-        let bytes: uint8[list] = new;
+        let bytes: List<uint8> = new;
         /// @brief Tracks the builder through a shared cell for bound operations that need its identity.
         last link: Cell<StringBuilder?>;
 
@@ -161,8 +161,8 @@ export let StringBuilder = module (
         };
 
         /// @brief Copies the requested prefix of the backing bytes.
-        const copy_prefix = func(count: int) -> uint8[list] {
-            last kept: uint8[list] = new;
+        const copy_prefix = func(count: int) -> List<uint8> {
+            last kept: List<uint8> = new;
             for (let i = 0; i < count; i++) {
                 kept.append(bytes[i]);
             }

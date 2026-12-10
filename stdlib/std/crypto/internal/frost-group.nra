@@ -111,14 +111,14 @@ export let FrostGroup = module (
             Backend.Weierstrass(g) => new Point(g.add(p.inner as weierstrass.Point, q.inner as weierstrass.Point)),
         };
 
-        export const multiply = func(k: uint32[list], p: Point) -> Point => match (backend) {
+        export const multiply = func(k: List<uint32>, p: Point) -> Point => match (backend) {
             Backend.Ristretto(g) => new Point(g.multiply(k, p.inner as ed25519.Point)),
             Backend.E25519(g) => new Point(g.multiply(k, p.inner as ed25519.Point)),
             Backend.E448(g) => new Point(g.multiply(k, p.inner as ed448.Point)),
             Backend.Weierstrass(g) => new Point(g.multiply(k, p.inner as weierstrass.Point)),
         };
 
-        export const multiply_base = func(k: uint32[list]) -> Point => match (backend) {
+        export const multiply_base = func(k: List<uint32>) -> Point => match (backend) {
             Backend.Ristretto(g) => new Point(g.multiply_base(k)),
             Backend.E25519(g) => new Point(g.multiply_base(k)),
             Backend.E448(g) => new Point(g.multiply_base(k)),
@@ -133,7 +133,7 @@ export let FrostGroup = module (
         };
 
         // RFC 9591 sections 6.1 and 6.3 use the RFC 8032 cofactored equations.
-        export const signature_equation = func(z: uint32[list], r: Point, c: uint32[list], pk: Point) -> bool {
+        export const signature_equation = func(z: List<uint32>, r: Point, c: List<uint32>, pk: Point) -> bool {
             let left = multiply_base(z);
             let right = add(r, multiply(c, pk));
             last doublings = if (suite == Suite.Ed25519Sha512) 3 else (if (suite == Suite.Ed448Shake256) 2 else 0);
@@ -144,14 +144,14 @@ export let FrostGroup = module (
             return equal(left, right);
         };
 
-        export const encode = func(p: Point) -> uint8[list] => match (backend) {
+        export const encode = func(p: Point) -> List<uint8> => match (backend) {
             Backend.Ristretto(g) => g.encode(p.inner as ed25519.Point),
             Backend.E25519(g) => g.encode(p.inner as ed25519.Point),
             Backend.E448(g) => g.encode(p.inner as ed448.Point),
             Backend.Weierstrass(g) => g.encode(p.inner as weierstrass.Point, true),
         };
 
-        export const decode = func(bytes: uint8[list]) -> Point? {
+        export const decode = func(bytes: List<uint8>) -> Point? {
             if (bytes.length != element_length) {
                 return Optional<Point>.None;
             }
@@ -200,43 +200,43 @@ export let FrostGroup = module (
             return Optional<Point>.None;
         };
 
-        export const scalar_unchecked = func(bytes: uint8[list]) -> uint32[list] =>
+        export const scalar_unchecked = func(bytes: List<uint8>) -> List<uint32> =>
             if (big_endian) mp.from_bytes_be(bytes, limbs) else mp.from_bytes_le(bytes, limbs);
 
-        export const scalar_canonical = func(bytes: uint8[list]) -> uint32[list]? {
+        export const scalar_canonical = func(bytes: List<uint8>) -> List<uint32>? {
             if (bytes.length != scalar_length || (suite == Suite.Ed448Shake256 && bytes[56] != 0)) {
-                return Optional<uint32[list]>.None;
+                return Optional<List<uint32>>.None;
             }
             last scalar = scalar_unchecked(bytes);
             if (mp.less(scalar, order.m) == 0) {
-                return Optional<uint32[list]>.None;
+                return Optional<List<uint32>>.None;
             }
-            return Optional<uint32[list]>.Some(scalar);
+            return Optional<List<uint32>>.Some(scalar);
         };
 
-        export const scalar_bytes = func(s: uint32[list]) -> uint8[list] =>
+        export const scalar_bytes = func(s: List<uint32>) -> List<uint8> =>
             if (big_endian) mp.to_bytes_be(s, scalar_length) else mp.to_bytes_le(s, scalar_length);
 
-        export const scalar_reduce = func(bytes: uint8[list]) -> uint32[list] =>
+        export const scalar_reduce = func(bytes: List<uint8>) -> List<uint32> =>
             if (big_endian) order.reduce_bytes_be(bytes) else order.reduce_bytes_le(bytes);
 
-        export const scalar_add = func(a: uint32[list], b: uint32[list]) -> uint32[list] => order.add(a, b);
-        export const scalar_subtract = func(a: uint32[list], b: uint32[list]) -> uint32[list] => order.sub(a, b);
-        export const scalar_multiply = func(a: uint32[list], b: uint32[list]) -> uint32[list] =>
+        export const scalar_add = func(a: List<uint32>, b: List<uint32>) -> List<uint32> => order.add(a, b);
+        export const scalar_subtract = func(a: List<uint32>, b: List<uint32>) -> List<uint32> => order.sub(a, b);
+        export const scalar_multiply = func(a: List<uint32>, b: List<uint32>) -> List<uint32> =>
             order.mul(order.to_mont(a), b);
 
-        export const scalar_invert = func(s: uint32[list]) -> uint32[list] =>
+        export const scalar_invert = func(s: List<uint32>) -> List<uint32> =>
             order.from_mont(order.inv(order.to_mont(s)));
 
-        export const domain_hash = func(label: string, bytes: uint8[list]) -> uint8[list] {
+        export const domain_hash = func(label: string, bytes: List<uint8>) -> List<uint8> {
             last input = words.concat(words.utf8(context + label), bytes);
             last digest = hash(input);
             words.wipe(input);
             return digest;
         };
 
-        export const hash_scalar = func(label: string, bytes: uint8[list]) -> uint32[list] {
-            let digest: uint8[list] = new;
+        export const hash_scalar = func(label: string, bytes: List<uint8>) -> List<uint32> {
+            let digest: List<uint8> = new;
             if (big_endian) {
                 digest = xmd.expand<sha2.Sha256>(bytes, words.utf8(context + label), 48);
             } else if (label == "chal" && suite == Suite.Ed25519Sha512) {
@@ -255,7 +255,7 @@ export let FrostGroup = module (
             return scalar;
         };
 
-        const hash = func(bytes: uint8[list]) -> uint8[list] {
+        const hash = func(bytes: List<uint8>) -> List<uint8> {
             if (big_endian) {
                 return sha2.sha256(bytes);
             }

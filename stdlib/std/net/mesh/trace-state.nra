@@ -30,12 +30,12 @@ export let TraceState = module (
     /// @brief An ordered list of vendor entries, leftmost first.
     export const TraceState = class (
         /// @brief The keys in order.
-        last keys: string[list];
+        last keys: List<string>;
         /// @brief The values, parallel to `keys`.
-        last values: string[list];
+        last values: List<string>;
 
         /// @brief A state over parallel key and value lists (copied). Use `parse`, `empty` and `put`.
-        export const init = func(key_list: string[list], value_list: string[list]) {
+        export const init = func(key_list: List<string>, value_list: List<string>) {
             if (key_list.length != value_list.length || key_list.length > MaxMembers) {
                 trap_with_message("invalid argument: entries");
             }
@@ -76,8 +76,8 @@ export let TraceState = module (
         export const put = func(key: string, value: string) -> Result<TraceState> {
             return unless (is_valid_key(key)) fail(0, "invalid key '" + key + "'");
             return unless (is_valid_value(value)) fail(0, "invalid value for key '" + key + "'");
-            last new_keys: string[list] = new;
-            last new_values: string[list] = new;
+            last new_keys: List<string> = new;
+            last new_values: List<string> = new;
             new_keys.append(key);
             new_values.append(value);
             for (let i = 0; i < keys.length && new_keys.length < MaxMembers; i++) {
@@ -92,8 +92,8 @@ export let TraceState = module (
         /// @brief A state without `key`; the others keep their order.
         .NoDiscard
         export const remove = func(key: string) -> TraceState {
-            last new_keys: string[list] = new;
-            last new_values: string[list] = new;
+            last new_keys: List<string> = new;
+            last new_values: List<string> = new;
             for (let i = 0; i < keys.length; i++) {
                 if (keys[i] != key) {
                     new_keys.append(keys[i]);
@@ -107,8 +107,8 @@ export let TraceState = module (
         /// longer than 128 characters (right to left), then from the right (spec "tracestate Limits").
         .NoDiscard
         export const truncated = func(max_length: int) -> TraceState {
-            last kept_keys: string[list] = new;
-            last kept_values: string[list] = new;
+            last kept_keys: List<string> = new;
+            last kept_values: List<string> = new;
             for (let i = 0; i < keys.length; i++) {
                 kept_keys.append(keys[i]);
                 kept_values.append(values[i]);
@@ -170,8 +170,8 @@ export let TraceState = module (
     /// @brief Parses a combined `tracestate` value by the rules described for the module.
     .NoDiscard
     export let parse = func(text: string) -> Result<TraceState> {
-        last keys: string[list] = new;
-        last values: string[list] = new;
+        last keys: List<string> = new;
+        last values: List<string> = new;
         let start = 0;
         while (start <= text.byte_length) {
             let end = start;
@@ -236,7 +236,7 @@ export let TraceState = module (
     };
 
     /// @brief The header length of the parallel lists.
-    let length_of = func(keys: string[list], values: string[list]) -> int {
+    let length_of = func(keys: List<string>, values: List<string>) -> int {
         let total = if (keys.length > 0) keys.length - 1 else 0;
         for (let i = 0; i < keys.length; i++) {
             total += keys[i].byte_length + 1 + values[i].byte_length;

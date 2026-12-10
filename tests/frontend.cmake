@@ -303,7 +303,7 @@ let View = class (
 # NeuraIR 1.1 operations; a for loop's step is a latch.
 set(loops "${TEST_DIR}/loops.nra")
 file(WRITE "${loops}" [=[
-const count = func(values: int32[list], limit: int) -> int {
+const count = func(values: List<int32>, limit: int) -> int {
     let total: int = 0;
     for (let i: int = 0; i < limit; i = i + 1) {
         total = total + i % 3;
@@ -1156,8 +1156,8 @@ check_rejection(tag-pure-host "import Std.Io.Console as console;\n.Pure\nconst f
 check_rejection(tag-pure-closure ".Pure\nconst f = func(g: func(int32) -> int32) -> int32 {\n    return g(1);\n};" "2:1" "E0917.*calls a function value")
 # A kernel writes the list it receives for a writable view or a state, so a
 # #Pure function may pass it only a list it allocated (docs/lang/Tags.md).
-check_rejection(tag-pure-kernel-write "import Std.Collections.Sorting as sorting;\n.Pure\nconst f = func(items: int64[list]) -> int64 {\n    sorting.sort_ascending(items);\n    return items[0];\n};" "3:1" "E0917.*it reaches 'sort_ascending', which passes a list it did not allocate to the kernel neura[.]sort[.]i64, which writes it")
-check_rejection(tag-pure-kernel-state "import Std.Digest.Sha256 as sha;\n.Pure\nconst feed = func(hasher: sha.Sha256, data: uint8[list]) -> int {\n    hasher.update(data);\n    return 0;\n};" "3:1" "E0917.*it reaches 'update', which passes a list it did not allocate to the kernel neura[.]digest[.]sha256_update")
+check_rejection(tag-pure-kernel-write "import Std.Collections.Sorting as sorting;\n.Pure\nconst f = func(items: List<int64>) -> int64 {\n    sorting.sort_ascending(items);\n    return items[0];\n};" "3:1" "E0917.*it reaches 'sort_ascending', which passes a list it did not allocate to the kernel neura[.]sort[.]i64, which writes it")
+check_rejection(tag-pure-kernel-state "import Std.Digest.Sha256 as sha;\n.Pure\nconst feed = func(hasher: sha.Sha256, data: List<uint8>) -> int {\n    hasher.update(data);\n    return 0;\n};" "3:1" "E0917.*it reaches 'update', which passes a list it did not allocate to the kernel neura[.]digest[.]sha256_update")
 # A callee that writes only its parameter's objects keeps a caller pure that
 # passes it objects of its own, and makes impure one that passes its own
 # parameter or a value stored into one of its objects.
@@ -1165,7 +1165,7 @@ file(WRITE "${TEST_DIR}/tag-pure-fresh.nra" [=[
 import Std.Collections.Sorting as sorting;
 
 let Box = class (
-    export let items: int64[list] = new;
+    export let items: List<int64> = new;
 );
 
 const fill = func(box: Box, value: int64) {
@@ -1174,7 +1174,7 @@ const fill = func(box: Box, value: int64) {
 
 .Pure
 const smallest = func(a: int64, b: int64) -> int64 {
-    let items: int64[list] = new([a, b]);
+    let items: List<int64> = new([a, b]);
     sorting.sort_ascending(items);
     return items[0];
 };
@@ -1188,8 +1188,8 @@ const filled = func(value: int64) -> int64 {
 };
 ]=])
 run_success(unused check tag-pure-fresh.nra)
-check_rejection(tag-pure-helper-write "let Box = class (\n    export let items: int64[list] = new;\n);\nconst fill = func(box: Box, value: int64) {\n    box.items.append(value);\n};\n.Pure\nconst f = func(box: Box) -> int64 {\n    fill(box, 1);\n    return 0;\n};" "8:1" "E0917.*it reaches 'fill', which changes a list it did not allocate")
-check_rejection(tag-pure-stored-argument "let Box = class (\n    export let inner: int64[list] = new;\n);\n.Pure\nconst f = func(items: int64[list]) -> int64 {\n    let box = new Box();\n    box.inner = items;\n    box.inner.append(1);\n    return 0;\n};" "5:1" "E0917.*changes a list it did not allocate")
+check_rejection(tag-pure-helper-write "let Box = class (\n    export let items: List<int64> = new;\n);\nconst fill = func(box: Box, value: int64) {\n    box.items.append(value);\n};\n.Pure\nconst f = func(box: Box) -> int64 {\n    fill(box, 1);\n    return 0;\n};" "8:1" "E0917.*it reaches 'fill', which changes a list it did not allocate")
+check_rejection(tag-pure-stored-argument "let Box = class (\n    export let inner: List<int64> = new;\n);\n.Pure\nconst f = func(items: List<int64>) -> int64 {\n    let box = new Box();\n    box.inner = items;\n    box.inner.append(1);\n    return 0;\n};" "5:1" "E0917.*changes a list it did not allocate")
 # #Pure on a generic function holds for each specialization, which is checked
 # when the program is built: a call through a type parameter reaches the type
 # argument's member.

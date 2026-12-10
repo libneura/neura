@@ -32,7 +32,7 @@ export let Main = module : program.Entry (
         limit.stop = 4;
         console.print_line(show(stop_or(2, nil)) + " / " + show(stop_or(2, limit)));
 
-        let list: int[list] = new(0 ..= 3);
+        let list: List<int> = new(0 ..= 3);
         console.print_line(list.length.to_string() + " " + list[3].to_string());
 
         let total = 0;

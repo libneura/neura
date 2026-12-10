@@ -92,8 +92,8 @@ export let IntRange = module (
 
         /// @brief A new built-in list of the values in order.
         .Pure
-        export const to_list = func -> int[list] {
-            last values: int[list] = new;
+        export const to_list = func -> List<int> {
+            last values: List<int> = new;
             let current = start as int64;
             last stop = end as int64;
             last stride = step as int64;

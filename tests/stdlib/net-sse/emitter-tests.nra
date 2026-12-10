@@ -31,7 +31,7 @@ let EmitterTests = module (
         last bad_type = test.assert_err<string>(emitter.format(sse_event.of("a\nb", "x", "")));
         test.assert(strings.contains(errors.message(bad_type), "event type"));
         test.assert_err<string>(emitter.format(sse_event.of("a", "x", "1\r2")));
-        last nul_bytes: uint8[list] = new([49, 0, 50]);
+        last nul_bytes: List<uint8> = new([49, 0, 50]);
         last nul_id = test.assert_ok<string>(strings.from_bytes(nul_bytes));
         test.assert_err<string>(emitter.format(sse_event.of("a", "x", nul_id)));
         test.assert_err<string>(emitter.format_fields("a", "x", none_id(), optional.Optional<int64>.Some(-1)));
@@ -41,13 +41,13 @@ let EmitterTests = module (
     let round_trip = func(event: sse_event.SseEvent) -> sse_event.SseEvent {
         last text = test.assert_ok<string>(emitter.format(event));
         last p = parser.create();
-        last events = test.assert_ok<sse_event.SseEvent[list]>(p.feed(strings.to_bytes(text)));
+        last events = test.assert_ok<List<sse_event.SseEvent>>(p.feed(strings.to_bytes(text)));
         test.assert_equal<int>(1, events.length);
         return events[0];
     };
 
     export let test_round_trips = func {
-        last samples: string[list] = new(["", "plain", " leading space", "  two", "trailing\n", "\n", "a\nb\nc",
+        last samples: List<string> = new(["", "plain", " leading space", "  two", "trailing\n", "\n", "a\nb\nc",
             "colon: inside", ": looks like a comment", "data: nested", "é ü ✓", "x\r\ny"]);
         for (let data in samples) {
             last back = round_trip(sse_event.of("token", data, "id-1"));
@@ -81,8 +81,8 @@ let EmitterTests = module (
     };
 
     export let test_writers = func {
-        last written: uint8[list] = new;
-        last sink = new func(bytes: uint8[list]) -> result.Result<unit.Unit> {
+        last written: List<uint8> = new;
+        last sink = new func(bytes: List<uint8>) -> result.Result<unit.Unit> {
             for (let b in bytes) {
                 written.append(b);
             }
@@ -99,7 +99,7 @@ let EmitterTests = module (
         test.assert_err<unit.Unit>(writer.send(sse_event.of("a\nb", "x", "")));
         test.assert_equal_string(": hello\ndata: first\n\nevent: token\nid: 1\ndata: Hel\n\nevent: token\nid: 2\ndata: lo\n\n:\n",
             strings.from_bytes_lossy(written));
-        last events = test.assert_ok<sse_event.SseEvent[list]>(parser.create().feed(written));
+        last events = test.assert_ok<List<sse_event.SseEvent>>(parser.create().feed(written));
         test.assert_equal<int>(3, events.length);
         test.assert_equal_string("lo", events[2].data);
         test.assert_equal_string("2", events[2].id);

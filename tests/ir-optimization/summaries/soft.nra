@@ -7,7 +7,7 @@ import Std.Program as program;
 let Soft = module (
     // Allocates a list: it writes the soft cell fields.
     export let allocating = func(size: int64) -> int64 {
-        let values: int64[list] = new([size, size]);
+        let values: List<int64> = new([size, size]);
         return values.length as int64;
     };
 
@@ -15,13 +15,13 @@ let Soft = module (
     export let arithmetic = func(size: int64) -> int64 => size * 2;
 
     // Reads the soft cell through the library.
-    export let available = func(cache: SoftPointer<int64[list]>) -> bool => cache.is_available();
+    export let available = func(cache: SoftPointer<List<int64>>) -> bool => cache.is_available();
 );
 
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        let strong: SharedPointer<int64[list]> = new(new([1, 2]));
-        let cache: SoftPointer<int64[list]> = new(strong);
+        let strong: SharedPointer<List<int64>> = new(new([1, 2]));
+        let cache: SoftPointer<List<int64>> = new(strong);
         let total = Soft.allocating(2) + Soft.arithmetic(3);
         return if (Soft.available(cache) && total > 0) program.ExitCode.Ok else program.ExitCode.Ok;
     };

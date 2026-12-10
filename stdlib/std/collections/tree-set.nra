@@ -56,7 +56,7 @@ export let TreeSet = module (
         };
 
         /// @brief Adds each element in order.
-        export let add_all = func(items: T[list]) {
+        export let add_all = func(items: List<T>) {
             last total = items.length;
             let i = 0;
             while (i < total) {
@@ -69,7 +69,7 @@ export let TreeSet = module (
         export let remove = func(value: T) -> bool => map.delete(value);
 
         /// @brief A new built-in list in ascending order.
-        export let to_list = func -> T[list] => map.keys();
+        export let to_list = func -> List<T> => map.keys();
 
         /// @brief Returns a fail-fast iterator over the elements in ascending order.
         export let iterator = func -> Iterator<T> => map.key_iterator();
@@ -127,10 +127,10 @@ export let TreeSet = module (
 
         /// @brief Returns a new list in ascending order from `from` inclusive to `to` exclusive.
         /// Returns an empty list when `to` is at or below `from`.
-        export let range = func(from: T, to: T) -> T[list] => map.key_range(from, to);
+        export let range = func(from: T, to: T) -> List<T> => map.key_range(from, to);
 
         /// @brief Copies the elements into a new list in descending order.
-        export let descending = func -> T[list] => map.descending_keys();
+        export let descending = func -> List<T> => map.descending_keys();
 
         /// @brief Returns the greatest element at most `value` as `Some`, or `None` when absent.
         .NoDiscard

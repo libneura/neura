@@ -60,7 +60,7 @@ export let HostName = module (
     /// @brief Whether the certificate's subjectAltName has an iPAddress equal to the address (4 or 16 bytes). The
     /// names are read from the certificate's encoding; an encoding that does not parse matches nothing.
     .[NoDiscard, Since("0.3.0")]
-    export let matches_ip = func(certificate: Certificate, address: uint8[list]) -> bool {
+    export let matches_ip = func(certificate: Certificate, address: List<uint8>) -> bool {
         match (certificates.from_encoding(certificate)) {
             Result.Ok(parsed) => {
                 return ip_in(parsed, address);
@@ -72,7 +72,7 @@ export let HostName = module (
 
     /// @brief `matches_ip` for a certificate the caller has just parsed from its encoding.
     .[Internal, NoDiscard]
-    export let ip_in = func(certificate: Certificate, address: uint8[list]) -> bool {
+    export let ip_in = func(certificate: Certificate, address: List<uint8>) -> bool {
         match (certificate.subject_alt_names) {
             Optional.Some(names) => {
                 for (let n in names) {
@@ -209,7 +209,7 @@ export let HostName = module (
     /// no leading zeros) or an IPv6 address in RFC 4291 text (with "::" and an optional dotted IPv4 tail),
     /// or None.
     .[NoDiscard, Since("0.3.0")]
-    export let parse_ip = func(text: string) -> uint8[list]? {
+    export let parse_ip = func(text: string) -> List<uint8>? {
         for (let i = 0; i < text.byte_length; i++) {
             if (text.byte_at(i) == 58) {
                 return parse_ipv6(text);
@@ -218,15 +218,15 @@ export let HostName = module (
         return parse_ipv4(text);
     };
 
-    let parse_ipv4 = func(text: string) -> uint8[list]? {
-        let out: uint8[list] = new;
+    let parse_ipv4 = func(text: string) -> List<uint8>? {
+        let out: List<uint8> = new;
         let value = 0;
         let digits = 0;
         let leading_zero = false;
         for (let i = 0; i <= text.byte_length; i++) {
             if (i == text.byte_length || text.byte_at(i) == 46) {
                 if (digits == 0 || (leading_zero && digits > 1) || value > 255) {
-                    return Optional<uint8[list]>.None;
+                    return Optional<List<uint8>>.None;
                 }
                 out.append(value as uint8);
                 value = 0;
@@ -236,7 +236,7 @@ export let HostName = module (
             }
             last c = text.byte_at(i);
             if (c < 48 || c > 57 || digits >= 3) {
-                return Optional<uint8[list]>.None;
+                return Optional<List<uint8>>.None;
             }
             if (digits == 0 && c == 48) {
                 leading_zero = true;
@@ -245,26 +245,26 @@ export let HostName = module (
             digits++;
         }
         if (out.length != 4) {
-            return Optional<uint8[list]>.None;
+            return Optional<List<uint8>>.None;
         }
-        return Optional<uint8[list]>.Some(out);
+        return Optional<List<uint8>>.Some(out);
     };
 
-    let parse_ipv6 = func(text: string) -> uint8[list]? {
+    let parse_ipv6 = func(text: string) -> List<uint8>? {
         // Split at "::" into a head and a tail of 16-bit groups.
-        let head: int[list] = new;
-        let tail: int[list] = new;
+        let head: List<int> = new;
+        let tail: List<int> = new;
         let seen_gap = false;
         let i = 0;
         last n = text.byte_length;
         if (n >= 2 && text.byte_at(0) == 58) {
             if (text.byte_at(1) != 58) {
-                return Optional<uint8[list]>.None;
+                return Optional<List<uint8>>.None;
             }
             seen_gap = true;
             i = 2;
         }
-        let v4: uint8[list] = new;
+        let v4: List<uint8> = new;
         while (i < n) {
             let j = i;
             while (j < n && text.byte_at(j) != 58) {
@@ -279,19 +279,19 @@ export let HostName = module (
             }
             if (is_v4) {
                 if (j != n) {
-                    return Optional<uint8[list]>.None;
+                    return Optional<List<uint8>>.None;
                 }
                 match (parse_ipv4(part)) {
                     Optional.Some(bytes) => {
                         v4 = bytes;
                     },
                     Optional.None => {
-                        return Optional<uint8[list]>.None;
+                        return Optional<List<uint8>>.None;
                     },
                 }
             } else {
                 if (part.byte_length < 1 || part.byte_length > 4) {
-                    return Optional<uint8[list]>.None;
+                    return Optional<List<uint8>>.None;
                 }
                 let value = 0;
                 for (let k = 0; k < part.byte_length; k++) {
@@ -305,7 +305,7 @@ export let HostName = module (
                         d = (c - 55) as int;
                     }
                     if (d < 0) {
-                        return Optional<uint8[list]>.None;
+                        return Optional<List<uint8>>.None;
                     }
                     value = value * 16 + d;
                 }
@@ -321,22 +321,22 @@ export let HostName = module (
             // At a ':'; "::" opens the gap once.
             if (j + 1 < n && text.byte_at(j + 1) == 58) {
                 if (seen_gap) {
-                    return Optional<uint8[list]>.None;
+                    return Optional<List<uint8>>.None;
                 }
                 seen_gap = true;
                 i = j + 2;
             } else {
                 if (j + 1 == n) {
-                    return Optional<uint8[list]>.None;
+                    return Optional<List<uint8>>.None;
                 }
                 i = j + 1;
             }
         }
         last groups = head.length + tail.length + v4.length / 2;
         if ((seen_gap && groups > 7) || (!seen_gap && groups != 8)) {
-            return Optional<uint8[list]>.None;
+            return Optional<List<uint8>>.None;
         }
-        let out: uint8[list] = new;
+        let out: List<uint8> = new;
         for (let g in head) {
             out.append((g >> 8) as uint8);
             out.append((g & 255) as uint8);
@@ -352,12 +352,12 @@ export let HostName = module (
         for (let b in v4) {
             out.append(b);
         }
-        return Optional<uint8[list]>.Some(out);
+        return Optional<List<uint8>>.Some(out);
     };
 
     /// @brief ASCII lowercase, byte by byte (other bytes unchanged).
     let lower = func(text: string) -> string {
-        let out: uint8[list] = new;
+        let out: List<uint8> = new;
         for (let i = 0; i < text.byte_length; i++) {
             last c = text.byte_at(i);
             out.append(if (c >= 65 && c <= 90) c + 32 else c);
@@ -365,7 +365,7 @@ export let HostName = module (
         return utf8.decode_lossy(out);
     };
 
-    let same = func(a: uint8[list], b: uint8[list]) -> bool {
+    let same = func(a: List<uint8>, b: List<uint8>) -> bool {
         if (a.length != b.length) {
             return false;
         }

@@ -110,9 +110,9 @@ The following public declarations are taken from the module source; each links t
   The fields by name.
 - **H3** · [`export const Settings = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L152)
   The identifiers and values of a SETTINGS frame, in order. Tagged `.NotThreadSafe`.
-- **H3.Settings** · [`export last ids: uint64[list] = new`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L154)
+- **H3.Settings** · [`export last ids: List<uint64> = new`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L154)
   The identifiers.
-- **H3.Settings** · [`export last values: uint64[list] = new`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L156)
+- **H3.Settings** · [`export last values: List<uint64> = new`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L156)
   The values, parallel to `ids`.
 - **H3.Settings** · [`export const init = func`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L159)
   An empty list.
@@ -126,19 +126,19 @@ The following public declarations are taken from the module source; each links t
   The hash of the text form.
 - **H3.Settings** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L190)
   "Settings{id=value, ...}".
-- **H3** · [`export let encode_varint = func(value: uint64) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L205)
+- **H3** · [`export let encode_varint = func(value: uint64) -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L205)
   The shortest encoding of `value` (RFC 9000 section 16): 1, 2, 4 or 8 bytes with the length in the two high bits. Traps with "invalid argument: varint out of range" above 2^62 - 1. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **H3** · [`export let append_varint = func(out: uint8[list], value: uint64)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L212)
+- **H3** · [`export let append_varint = func(out: List<uint8>, value: uint64)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L212)
   Appends the shortest encoding of `value` to `out`; traps as `encode_varint` does.
-- **H3** · [`export let decode_varint = func(bytes: uint8[list], offset: int) -> Result<Decoded>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L238)
+- **H3** · [`export let decode_varint = func(bytes: List<uint8>, offset: int) -> Result<Decoded>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L238)
   The variable-length integer at `offset` (RFC 9000 section 16, Appendix A.1). Err (UnexpectedEnd) when the bytes end inside it. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **H3** · [`export let encode_frame_header = func(frame_type: uint64, length: uint64) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L256)
+- **H3** · [`export let encode_frame_header = func(frame_type: uint64, length: uint64) -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L256)
   The frame header Type (i), Length (i) (RFC 9114 section 7.1). Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **H3** · [`export let decode_frame_header = func(bytes: uint8[list], offset: int) -> Result<FrameHeader>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L266)
+- **H3** · [`export let decode_frame_header = func(bytes: List<uint8>, offset: int) -> Result<FrameHeader>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L266)
   The frame header at `offset`; errors are those of `decode_varint`. The payload may extend past the end of `bytes`. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **H3** · [`export let encode_settings = func(settings: Settings) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L274)
+- **H3** · [`export let encode_settings = func(settings: Settings) -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L274)
   The SETTINGS frame payload holding `settings` in order (section 7.2.4). Tagged `.NoDiscard`.
-- **H3** · [`export let decode_settings = func(payload: uint8[list]) -> Result<Settings>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L287)
+- **H3** · [`export let decode_settings = func(payload: List<uint8>) -> Result<Settings>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L287)
   The settings of a SETTINGS frame payload (section 7.2.4). Err for a truncated pair (UnexpectedEnd), a repeated identifier, or an HTTP/2 identifier reserved by section 11.2.2 (0x00, 0x02 through 0x05); the last two are H3_SETTINGS_ERROR conditions (Syntax, at the identifier). Unknown identifiers are kept. Tagged `.NoDiscard`.
 - **H3** · [`export let is_reserved_setting = func(id: uint64) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L309)
   Whether `id` is an HTTP/2 setting identifier reserved in HTTP/3 (section 11.2.2). Tagged `.Pure`, `.ThreadSafe`.
@@ -150,7 +150,7 @@ The following public declarations are taken from the module source; each links t
   The authority recorded by the descriptor.
 - **H3.H3Connection** · [`export const init = func(target: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L323)
   Records an authority only; this value owns no native connection.
-- **H3.H3Connection** · [`export const send_frame = func(stream_id: uint64, frame_type: uint64, payload: uint8[list]) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L330)
+- **H3.H3Connection** · [`export const send_frame = func(stream_id: uint64, frame_type: uint64, payload: List<uint8>) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L330)
   Returns `Io(Unsupported)` because general HTTP/3 QUIC stream I/O is unavailable. Tagged `.NoDiscard`. Since 0.3.1.
 - **H3.H3Connection** · [`export const close = func(error_code: uint64) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L336)
   Returns `Io(Unsupported)` because this value owns no native QUIC connection to close. Tagged `.NoDiscard`. Since 0.3.1.
@@ -158,9 +158,9 @@ The following public declarations are taken from the module source; each links t
   The authority.
 - **H3** · [`export let connect = func(authority: string, settings: Settings) -> Result<H3Connection>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L348)
   Returns `Io(Unsupported)` because HTTP/3 connection establishment, control streams and QPACK state are unavailable. The DNS-over-QUIC provider is not a general HTTP/3 transport. No connection is opened and no request leaves the process. Tagged `.NoDiscard`. Since 0.3.1.
-- **H3** · [`export let encode_field_section = func(fields: header_map.Headers) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L356)
-  Returns `Io(Unsupported)` because QPACK field compression is unavailable. Since 0.3.1 this returns `Result<uint8[list]>` so callers can handle unavailable compression without trapping; the former unwrapped byte-list result never produced a value. Tagged `.NoDiscard`. Since 0.3.1.
-- **H3** · [`export let decode_field_section = func(encoded: uint8[list]) -> Result<header_map.Headers>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L362)
+- **H3** · [`export let encode_field_section = func(fields: header_map.Headers) -> Result<List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L356)
+  Returns `Io(Unsupported)` because QPACK field compression is unavailable. Since 0.3.1 this returns `Result<List<uint8>>` so callers can handle unavailable compression without trapping; the former unwrapped byte-list result never produced a value. Tagged `.NoDiscard`. Since 0.3.1.
+- **H3** · [`export let decode_field_section = func(encoded: List<uint8>) -> Result<header_map.Headers>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L362)
   Returns `Io(Unsupported)` because QPACK field decompression is unavailable. Tagged `.NoDiscard`. Since 0.3.1.
 <!-- END SOURCE API -->
 

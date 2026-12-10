@@ -18,16 +18,16 @@ export let BufferedReader = module (
     .[NotThreadSafe]
     export const BufferedReader = class (
         /// @brief The underlying byte source called when more input is needed.
-        last source: func(int) -> Result<uint8[list]>;
+        last source: func(int) -> Result<List<uint8>>;
         /// @brief The configured maximum buffer size in bytes.
         last capacity: int;
         /// @brief Stores the buffered bytes.
-        let buffer: uint8[list] = new;
+        let buffer: List<uint8> = new;
         /// @brief The index of the next unread byte in the buffer.
         let start: int = 0;
 
         /// @brief Use create or with_capacity.
-        export const init = func(input: func(int) -> Result<uint8[list]>, size: int) {
+        export const init = func(input: func(int) -> Result<List<uint8>>, size: int) {
             if (size < MinimumCapacity) {
                 trap_with_message("invalid argument: capacity below 16");
             }
@@ -37,7 +37,7 @@ export let BufferedReader = module (
 
         /// @brief Up to `max` bytes, at least one unless the source has ended. A maximum below 1 traps.
         .NoDiscard
-        export const read = func(max: int) -> Result<uint8[list]> {
+        export const read = func(max: int) -> Result<List<uint8>> {
             bytes.check_maximum(max);
             if (start == buffer.length) {
                 if (max >= capacity) {
@@ -49,11 +49,11 @@ export let BufferedReader = module (
                         start = 0;
                     },
                     Result.Err(failure) => {
-                        return Result<uint8[list]>.Err(failure);
+                        return Result<List<uint8>>.Err(failure);
                     },
                 }
                 if (buffer.length == 0) {
-                    return Result<uint8[list]>.Ok(buffer);
+                    return Result<List<uint8>>.Ok(buffer);
                 }
             }
             let end = buffer.length;
@@ -62,47 +62,47 @@ export let BufferedReader = module (
             }
             last chunk = bytes.copy_range(buffer, start, end);
             start = end;
-            return Result<uint8[list]>.Ok(chunk);
+            return Result<List<uint8>>.Ok(chunk);
         };
 
         /// @brief Exactly `count` bytes; the source ending first fails with UnexpectedEnd. A negative count
         /// traps.
         .NoDiscard
-        export const read_exact = func(count: int) -> Result<uint8[list]> {
+        export const read_exact = func(count: int) -> Result<List<uint8>> {
             if (count < 0) {
                 trap_with_message("invalid argument: negative count");
             }
-            last collected: uint8[list] = new;
+            last collected: List<uint8> = new;
             while (collected.length < count) {
                 match (read(count - collected.length)) {
                     Result.Ok(chunk) => {
                         if (chunk.length == 0) {
-                            return Result<uint8[list]>.Err(unexpected_end());
+                            return Result<List<uint8>>.Err(unexpected_end());
                         }
                         bytes.append_range(collected, chunk, 0, chunk.length);
                     },
                     Result.Err(failure) => {
-                        return Result<uint8[list]>.Err(failure);
+                        return Result<List<uint8>>.Err(failure);
                     },
                 }
             }
-            return Result<uint8[list]>.Ok(collected);
+            return Result<List<uint8>>.Ok(collected);
         };
 
         /// @brief Every remaining byte.
         .NoDiscard
-        export const read_all = func -> Result<uint8[list]> {
-            last collected: uint8[list] = new;
+        export const read_all = func -> Result<List<uint8>> {
+            last collected: List<uint8> = new;
             loop {
                 match (read(capacity)) {
                     Result.Ok(chunk) => {
                         if (chunk.length == 0) {
-                            return Result<uint8[list]>.Ok(collected);
+                            return Result<List<uint8>>.Ok(collected);
                         }
                         bytes.append_range(collected, chunk, 0, chunk.length);
                     },
                     Result.Err(failure) => {
-                        return Result<uint8[list]>.Err(failure);
+                        return Result<List<uint8>>.Err(failure);
                     },
                 }
             }
@@ -118,11 +118,11 @@ export let BufferedReader = module (
 
     /// @brief A reader holding up to 8,192 bytes.
     .[Pure, ThreadSafe]
-    export let create = func(source: func(int) -> Result<uint8[list]>) -> BufferedReader =>
+    export let create = func(source: func(int) -> Result<List<uint8>>) -> BufferedReader =>
         new(source, DefaultCapacity);
 
     /// @brief A capacity below 16 traps with "invalid argument: capacity below 16".
     .[Pure, ThreadSafe]
-    export let with_capacity = func(source: func(int) -> Result<uint8[list]>, capacity: int) -> BufferedReader =>
+    export let with_capacity = func(source: func(int) -> Result<List<uint8>>, capacity: int) -> BufferedReader =>
         new(source, capacity);
 );

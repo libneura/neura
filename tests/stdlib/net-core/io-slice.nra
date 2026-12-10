@@ -5,15 +5,15 @@ import Std.Test as test;
 
 // IoSlice views over one backing list, IoSliceList, and the writev-style gather write with short writes.
 let IoSliceTests = module (
-    let bytes_of = func(text: string) -> uint8[list] {
-        last bytes: uint8[list] = new;
+    let bytes_of = func(text: string) -> List<uint8> {
+        last bytes: List<uint8> = new;
         for (let i = 0; i < text.byte_length; i++) {
             bytes.append(text.byte_at(i));
         }
         return bytes;
     };
 
-    let text_of = func(bytes: uint8[list]) -> string {
+    let text_of = func(bytes: List<uint8>) -> string {
         let (valid, text) = string.from_utf8(bytes);
         test.assert(valid);
         return text;
@@ -81,8 +81,8 @@ let IoSliceTests = module (
         list.add(io.of(bytes_of("")));
         list.add(io.view(bytes_of("--world--"), 2, 5));
         list.add(io.of(bytes_of("!")));
-        last sink: uint8[list] = new;
-        last calls: int[list] = new;
+        last sink: List<uint8> = new;
+        last calls: List<int> = new;
         last writer = func(slice: io.IoSlice) -> Result<int> {
             test.assert(slice.length() > 0);
             last limit = calls.length % 3 + 1;
@@ -99,7 +99,7 @@ let IoSliceTests = module (
     };
 
     export let test_writer_errors = func {
-        last parts: io.IoSlice[list] = new;
+        last parts: List<io.IoSlice> = new;
         parts.append(io.of(bytes_of("abc")));
         last zero = test.assert_err<int>(io.write_gather(parts, func(slice: io.IoSlice) -> Result<int> =>
             Result<int>.Ok(0)));
@@ -112,7 +112,7 @@ let IoSliceTests = module (
         last passed = test.assert_err<int>(io.write_gather(parts, func(slice: io.IoSlice) -> Result<int> =>
             Result<int>.Err(failure)));
         test.assert(errors.equals(failure, passed));
-        last empty: io.IoSlice[list] = new;
+        last empty: List<io.IoSlice> = new;
         test.assert_equal_int64(0, test.assert_ok<int>(io.write_gather(empty, func(slice: io.IoSlice) -> Result<int> =>
             Result<int>.Ok(0))) as int64);
     };

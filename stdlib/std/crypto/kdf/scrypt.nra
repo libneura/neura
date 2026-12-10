@@ -16,8 +16,8 @@ export let Scrypt = module (
     /// r and parallelism p. Other parameters, r * p of 2^30 or more, or a V or B array above 1 GiB trap with
     /// "invalid argument: scrypt parameters".
     .[NoDiscard, Since("0.3.0")]
-    export let derive = func(password: uint8[list], salt: uint8[list], n: int, r: int, p: int, length: int)
-        -> uint8[list] {
+    export let derive = func(password: List<uint8>, salt: List<uint8>, n: int, r: int, p: int, length: int)
+        -> List<uint8> {
         crypto_policy.require(Algorithm.Scrypt);
         if (n < 2 || (n & (n - 1)) != 0 || r < 1 || p < 1 || (r as int64) * (p as int64) >= 1073741824
             || (n as int64) * (r as int64) * 128 > 1073741824 || (p as int64) * (r as int64) * 128 > 1073741824
@@ -26,10 +26,10 @@ export let Scrypt = module (
         }
         let blocks = pbkdf2.derive<sha2.Sha256>(password, salt, 1, p * 128 * r);
         last words_per_block = 32 * r;
-        let x: uint32[list] = new;
-        let v: uint32[list] = new;
-        let y: uint32[list] = new;
-        let scratch: uint32[list] = new;
+        let x: List<uint32> = new;
+        let v: List<uint32> = new;
+        let y: List<uint32> = new;
+        let scratch: List<uint32> = new;
         for (let i in 0 .. 16) {
             scratch.append(0);
         }
@@ -59,7 +59,7 @@ export let Scrypt = module (
                 }
                 block_mix(x, y, scratch, r);
             }
-            let encoded: uint8[list] = new;
+            let encoded: List<uint8> = new;
             for (let w in x) {
                 words.append32_le(encoded, w);
             }
@@ -76,8 +76,8 @@ export let Scrypt = module (
     };
 
     /// @brief scryptBlockMix: X becomes (Y0, Y2, ..., Y1, Y3, ...), where Yi = Salsa20/8(Y(i-1) xor Xi).
-    let block_mix = func(x: uint32[list], y: uint32[list], scratch: uint32[list], r: int) {
-        let t: uint32[list] = new;
+    let block_mix = func(x: List<uint32>, y: List<uint32>, scratch: List<uint32>, r: int) {
+        let t: List<uint32> = new;
         for (let k in 0 .. 16) {
             t.append(x[(2 * r - 1) * 16 + k]);
         }

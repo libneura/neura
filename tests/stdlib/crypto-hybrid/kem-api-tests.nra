@@ -6,8 +6,8 @@ import Std.Crypto.Pqc.X25519MlKem768 as tls;
 import Std.Crypto.Pqc.XWing as x_wing;
 
 let HybridKemApiTests = module (
-    let seed = func(count: int) -> uint8[list] {
-        let bytes: uint8[list] = new;
+    let seed = func(count: int) -> List<uint8> {
+        let bytes: List<uint8> = new;
         for (let i = 0; i < count; i++) {
             bytes.append(i as uint8);
         }

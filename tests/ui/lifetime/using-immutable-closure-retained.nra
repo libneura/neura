@@ -13,7 +13,7 @@ const Resource = class implements closeable.Closeable (
 );
 
 let Callbacks = class (
-    let handlers: (func() -> int64)[list] = new();
+    let handlers: List<(func() -> int64)> = new();
     export let subscribe = func(handler: func() -> int64) -> void {
         handlers.append(handler);
     };

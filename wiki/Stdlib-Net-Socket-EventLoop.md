@@ -38,11 +38,11 @@ The following public declarations are taken from the module source; each links t
   A hash consistent with equals.
 - **EventLoop.Platform** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/event-loop.nra#L63)
   Text such as "linux 6.1".
-- **EventLoop** · [`export let default_order = func -> EventLoopBackend[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/event-loop.nra#L68)
+- **EventLoop** · [`export let default_order = func -> List<EventLoopBackend>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/event-loop.nra#L68)
   The default preference: `IoUring`, `Epoll`, `Kqueue`, `Poll`. Tagged `.NoDiscard`.
 - **EventLoop** · [`export let is_available = func(backend: EventLoopBackend, platform: Platform) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/event-loop.nra#L73)
   Whether `platform` has `backend` (see the module documentation). Tagged `.Pure`.
-- **EventLoop** · [`export let select = func(platform: Platform, preference: EventLoopBackend[list]) -> Result<EventLoopBackend>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/event-loop.nra#L88)
+- **EventLoop** · [`export let select = func(platform: Platform, preference: List<EventLoopBackend>) -> Result<EventLoopBackend>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/event-loop.nra#L88)
   The first backend of `preference` that `platform` has, else the first of the default order it has. The portable backend on Windows waits with WSAPoll and Win32 handle events. Tagged `.NoDiscard`.
 - **EventLoop** · [`export let install = func(backend: EventLoopBackend) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/event-loop.nra#L104)
   Selects the runtime wait backend in this execution. Returns Unsupported if the provider lacks it. Tagged `.NoDiscard`.

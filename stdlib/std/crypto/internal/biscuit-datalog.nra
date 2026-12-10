@@ -22,9 +22,9 @@ export let BiscuitDatalog = module (
 
     export let Predicate = class (
         export last name: string;
-        export last terms: expr.Term[list];
+        export last terms: List<expr.Term>;
 
-        export let init = func(identifier: string, arguments: expr.Term[list]) {
+        export let init = func(identifier: string, arguments: List<expr.Term>) {
             name = identifier;
             terms = arguments;
         };
@@ -49,11 +49,11 @@ export let BiscuitDatalog = module (
     );
 
     export let Query = class (
-        export last body: Predicate[list];
-        export last scopes: Scope[list] = new;
-        export last expressions: expr.Operation[list][list] = new;
+        export last body: List<Predicate>;
+        export last scopes: List<Scope> = new;
+        export last expressions: List<List<expr.Operation>> = new;
 
-        export let init = func(predicates: Predicate[list]) {
+        export let init = func(predicates: List<Predicate>) {
             body = predicates;
         };
 
@@ -76,9 +76,9 @@ export let BiscuitDatalog = module (
 
     export let Check = class (
         export last kind: CheckKind;
-        export last queries: Query[list];
+        export last queries: List<Query>;
 
-        export let init = func(category: CheckKind, alternatives: Query[list]) {
+        export let init = func(category: CheckKind, alternatives: List<Query>) {
             kind = category;
             queries = alternatives;
         };
@@ -87,10 +87,10 @@ export let BiscuitDatalog = module (
     );
 
     export let Block = class (
-        export last facts: Predicate[list] = new;
-        export last rules: Rule[list] = new;
-        export last checks: Check[list] = new;
-        export last scopes: Scope[list] = new;
+        export last facts: List<Predicate> = new;
+        export last rules: List<Rule> = new;
+        export last checks: List<Check> = new;
+        export last scopes: List<Scope> = new;
         export let signer: string = "";
         export let revocation: string = "";
 
@@ -99,9 +99,9 @@ export let BiscuitDatalog = module (
 
     export let Policy = class (
         export last allow: bool;
-        export last queries: Query[list];
+        export last queries: List<Query>;
 
-        export let init = func(grant_access: bool, alternatives: Query[list]) {
+        export let init = func(grant_access: bool, alternatives: List<Query>) {
             allow = grant_access;
             queries = alternatives;
         };
@@ -111,7 +111,7 @@ export let BiscuitDatalog = module (
 
     export let Authorizer = class (
         export last logic: Block = new;
-        export last policies: Policy[list] = new;
+        export last policies: List<Policy> = new;
 
         export override let to_string = func -> string => "Biscuit Authorizer";
     );
@@ -151,7 +151,7 @@ export let BiscuitDatalog = module (
     };
 
     export let safe_query = func(query: Query) -> bool {
-        let variables: string[list] = new;
+        let variables: List<string> = new;
         for (let predicate in query.body) {
             for (let term in predicate.terms) {
                 if (term.kind == expr.Kind.Variable) {
@@ -176,7 +176,7 @@ export let BiscuitDatalog = module (
         return safe_query(rule.query);
     };
 
-    let bound = func(bindings: (string, expr.Term)[list], name: string, budget: Budget) -> Result<expr.Term?> {
+    let bound = func(bindings: List<(string, expr.Term)>, name: string, budget: Budget) -> Result<expr.Term?> {
         for (let pair in bindings) {
             budget.step()?;
             if (pair[0] == name) {
@@ -186,7 +186,7 @@ export let BiscuitDatalog = module (
         return Result<expr.Term?>.Ok(Optional<expr.Term>.None);
     };
 
-    let bind_terms = func(pattern: Predicate, fact: Predicate, bindings: (string, expr.Term)[list], budget: Budget)
+    let bind_terms = func(pattern: Predicate, fact: Predicate, bindings: List<(string, expr.Term)>, budget: Budget)
         -> Result<bool> {
         for (let i = 0; i < pattern.terms.length; i++) {
             budget.step()?;
@@ -228,7 +228,7 @@ export let BiscuitDatalog = module (
 
     let origin = func(index: int) -> uint32 => (1 as uint32) << index;
 
-    let trust = func(scopes: Scope[list], inherited: uint32, block: int, blocks: Block[list]) -> uint32 {
+    let trust = func(scopes: List<Scope>, inherited: uint32, block: int, blocks: List<Block>) -> uint32 {
         if (scopes.length == 0) {
             return inherited;
         }
@@ -270,8 +270,8 @@ export let BiscuitDatalog = module (
     );
 
     // A successful continuation can stop the search early for checks and policies.
-    let visit = func(query: Query, index: int, facts: Fact[list], visible: uint32, origins: uint32,
-        bindings: (string, expr.Term)[list], on_match: func((string, expr.Term)[list], uint32) -> Result<bool>, budget: Budget)
+    let visit = func(query: Query, index: int, facts: List<Fact>, visible: uint32, origins: uint32,
+        bindings: List<(string, expr.Term)>, on_match: func(List<(string, expr.Term)>, uint32) -> Result<bool>, budget: Budget)
         -> Result<bool> {
         if (index == query.body.length) {
             return on_match(bindings, origins);
@@ -297,7 +297,7 @@ export let BiscuitDatalog = module (
         return Result<bool>.Ok(false);
     };
 
-    let evaluate = func(query: Query, bindings: (string, expr.Term)[list], budget: Budget,
+    let evaluate = func(query: Query, bindings: List<(string, expr.Term)>, budget: Budget,
         registry: externals.Registry) -> Result<bool> {
         for (let code in query.expressions) {
             last result = expr.evaluate(code, bindings, budget.meter, registry)?;
@@ -308,8 +308,8 @@ export let BiscuitDatalog = module (
         return Result<bool>.Ok(true);
     };
 
-    let substitute = func(head: Predicate, bindings: (string, expr.Term)[list], budget: Budget) -> Result<Predicate> {
-        let terms: expr.Term[list] = new;
+    let substitute = func(head: Predicate, bindings: List<(string, expr.Term)>, budget: Budget) -> Result<Predicate> {
+        let terms: List<expr.Term> = new;
         for (let term in head.terms) {
             if (term.kind == expr.Kind.Variable) {
                 match (bound(bindings, term.text, budget)?) {
@@ -327,7 +327,7 @@ export let BiscuitDatalog = module (
         return Result<Predicate>.Ok(new Predicate(head.name, terms));
     };
 
-    let add = func(facts: Fact[list], fact: Fact, budget: Budget) -> Result<Unit> {
+    let add = func(facts: List<Fact>, fact: Fact, budget: Budget) -> Result<Unit> {
         for (let current in facts) {
             budget.step()?;
             last candidate = current.predicate;
@@ -349,12 +349,12 @@ export let BiscuitDatalog = module (
         return Result<Unit>.Ok(Unit.Value);
     };
 
-    let close = func(facts: Fact[list], rules: ScopedRule[list], budget: Budget, registry: externals.Registry) -> Result<Unit> {
+    let close = func(facts: List<Fact>, rules: List<ScopedRule>, budget: Budget, registry: externals.Registry) -> Result<Unit> {
         for (let round in 0 .. MaxRounds) {
-            let generated: Fact[list] = new;
+            let generated: List<Fact> = new;
             for (let entry in rules) {
                 let _ = visit(entry.rule.query, 0, facts, entry.trust, entry.origin, new,
-                    func(bindings: (string, expr.Term)[list], origins: uint32) -> Result<bool> {
+                    func(bindings: List<(string, expr.Term)>, origins: uint32) -> Result<bool> {
                         if (evaluate(entry.rule.query, bindings, budget, registry)?) {
                             last fact = substitute(entry.rule.head, bindings, budget)?;
                             add(generated, new Fact(fact, origins), budget)?;
@@ -373,12 +373,12 @@ export let BiscuitDatalog = module (
         return fail<Unit>("biscuit.limit", "Datalog did not reach a fixed point");
     };
 
-    let block_trust = func(block: Block, index: int, blocks: Block[list]) -> uint32 {
+    let block_trust = func(block: Block, index: int, blocks: List<Block>) -> uint32 {
         last fallback = origin(0) | origin(index) | origin(AuthorizerBlock);
         return trust(block.scopes, fallback, index, blocks);
     };
 
-    let load_block = func(block: Block, index: int, blocks: Block[list], facts: Fact[list], rules: ScopedRule[list],
+    let load_block = func(block: Block, index: int, blocks: List<Block>, facts: List<Fact>, rules: List<ScopedRule>,
         budget: Budget) -> Result<Unit> {
         last marker = origin(index);
         last inherited = block_trust(block, index, blocks);
@@ -386,7 +386,7 @@ export let BiscuitDatalog = module (
             add(facts, new Fact(value, marker), budget)?;
         }
         if (block.revocation != "") {
-            let tuple: expr.Term[list] = new([
+            let tuple: List<expr.Term> = new([
                 new expr.Term(expr.Kind.Integer, index.to_string()), new expr.Term(expr.Kind.Bytes, block.revocation)
             ]);
             add(facts, new Fact(new Predicate("revocation_id", tuple), marker), budget)?;
@@ -397,11 +397,11 @@ export let BiscuitDatalog = module (
         return Result<Unit>.Ok(Unit.Value);
     };
 
-    let query_matches = func(query: Query, kind: CheckKind, facts: Fact[list], visible: uint32, budget: Budget,
+    let query_matches = func(query: Query, kind: CheckKind, facts: List<Fact>, visible: uint32, budget: Budget,
         registry: externals.Registry) -> Result<bool> {
-        let found: bool[list] = new([false]);
+        let found: List<bool> = new([false]);
         last stopped = visit(query, 0, facts, visible, 0, new,
-            func(bindings: (string, expr.Term)[list], origins: uint32) -> Result<bool> {
+            func(bindings: List<(string, expr.Term)>, origins: uint32) -> Result<bool> {
                 found[0] = true;
                 last condition = evaluate(query, bindings, budget, registry)?;
                 return Result<bool>.Ok(if (kind == CheckKind.All) !condition else condition);
@@ -412,8 +412,8 @@ export let BiscuitDatalog = module (
         return Result<bool>.Ok(if (kind == CheckKind.Reject) !stopped else stopped);
     };
 
-    let matches = func(queries: Query[list], kind: CheckKind, facts: Fact[list], index: int, inherited: uint32,
-        blocks: Block[list], budget: Budget, registry: externals.Registry) -> Result<bool> {
+    let matches = func(queries: List<Query>, kind: CheckKind, facts: List<Fact>, index: int, inherited: uint32,
+        blocks: List<Block>, budget: Budget, registry: externals.Registry) -> Result<bool> {
         for (let query in queries) {
             last visible = trust(query.scopes, inherited, index, blocks);
             last success = query_matches(query, kind, facts, visible, budget, registry)?;
@@ -427,7 +427,7 @@ export let BiscuitDatalog = module (
         return Result<bool>.Ok(kind == CheckKind.Reject);
     };
 
-    let check_all = func(block: Block, index: int, blocks: Block[list], facts: Fact[list], budget: Budget,
+    let check_all = func(block: Block, index: int, blocks: List<Block>, facts: List<Fact>, budget: Budget,
         registry: externals.Registry) -> Result<Unit> {
         last inherited = block_trust(block, index, blocks);
         for (let check in block.checks) {
@@ -458,7 +458,7 @@ export let BiscuitDatalog = module (
     };
 
     /// @brief Evaluates facts and rules with explicit provenance. Only trusted origins may support a query.
-    export let authorize = func(blocks: Block[list], authorizer: Authorizer, registry: externals.Registry) -> Result<Unit> {
+    export let authorize = func(blocks: List<Block>, authorizer: Authorizer, registry: externals.Registry) -> Result<Unit> {
         require_block_functions(authorizer.logic, registry)?;
         for (let block in blocks) {
             require_block_functions(block, registry)?;
@@ -469,8 +469,8 @@ export let BiscuitDatalog = module (
             }
         }
         let budget: Budget = new;
-        let facts: Fact[list] = new;
-        let rules: ScopedRule[list] = new;
+        let facts: List<Fact> = new;
+        let rules: List<ScopedRule> = new;
         load_block(authorizer.logic, AuthorizerBlock, blocks, facts, rules, budget)?;
         for (let i = 0; i < blocks.length; i++) {
             load_block(blocks[i], i, blocks, facts, rules, budget)?;

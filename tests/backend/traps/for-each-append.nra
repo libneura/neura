@@ -7,7 +7,7 @@ import Std.Program as program;
 // before the next element is visited.
 let Grow = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        let queue: string[list] = new(["first", "second"]);
+        let queue: List<string> = new(["first", "second"]);
         let seen: int32 = 0;
         for (let item in queue) {
             console.print_line("visit " + item);

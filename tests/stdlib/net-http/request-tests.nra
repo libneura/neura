@@ -11,12 +11,12 @@ import Std.Core.Unit as unit;
 
 // Std.Net.Http requests and responses with in-memory bodies, and the message conversions.
 let RequestTests = module (
-    let bytes_of = func(text: string) -> uint8[list] => strings.to_bytes(text);
+    let bytes_of = func(text: string) -> List<uint8> => strings.to_bytes(text);
 
     export let test_host_body_adapters_require_server_worker = func {
         last source = new http.HostBody();
         last sink = new http.HostSink();
-        assert_host_denied(test.assert_err<uint8[list]>(source.read(4)));
+        assert_host_denied(test.assert_err<List<uint8>>(source.read(4)));
         assert_host_denied(test.assert_err<unit.Unit>(sink.write(bytes_of("data"))));
         assert_host_denied(test.assert_err<unit.Unit>(sink.close()));
     };
@@ -60,7 +60,7 @@ let RequestTests = module (
         last fields = new http.Headers();
         fields.add("Host", "Example.COM:443");
         fields.add("Accept", "a");
-        last request = http.request_with("GET", "/", fields, new uint8[list]());
+        last request = http.request_with("GET", "/", fields, new List<uint8>());
         fields.add("X-Later", "1");
         test.assert_none<string>(request.header("X-Later"));
         last copy = request.headers;
@@ -73,44 +73,44 @@ let RequestTests = module (
     export let test_body_whole_and_again = func {
         last request = http.request_with("POST", "/p", new http.Headers(), bytes_of("hello"));
         test.assert_equal_string("hello", test.assert_ok<string>(request.body_text()));
-        test.assert_equal<int>(5, test.assert_ok<uint8[list]>(request.body()).length);
+        test.assert_equal<int>(5, test.assert_ok<List<uint8>>(request.body()).length);
         // After body(), open_body() reads the kept bytes.
         last reader = test.assert_ok<http.BodyReader>(request.open_body());
-        test.assert_equal<int>(2, test.assert_ok<uint8[list]>(reader.read(2)).length);
-        test.assert_equal<int>(3, test.assert_ok<uint8[list]>(reader.read(10)).length);
-        test.assert_equal<int>(0, test.assert_ok<uint8[list]>(reader.read(10)).length);
+        test.assert_equal<int>(2, test.assert_ok<List<uint8>>(reader.read(2)).length);
+        test.assert_equal<int>(3, test.assert_ok<List<uint8>>(reader.read(10)).length);
+        test.assert_equal<int>(0, test.assert_ok<List<uint8>>(reader.read(10)).length);
         test.assert_ok<unit.Unit>(reader.close());
-        test.assert_err<uint8[list]>(reader.read(1));
+        test.assert_err<List<uint8>>(reader.read(1));
         test.assert_ok<unit.Unit>(reader.close());
     };
 
     export let test_open_body_streams_once = func {
         last request = http.request_with("POST", "/p", new http.Headers(), bytes_of("abcdef"));
         last reader = test.assert_ok<http.BodyReader>(request.open_body());
-        test.assert_equal<int>(4, test.assert_ok<uint8[list]>(reader.read(4)).length);
+        test.assert_equal<int>(4, test.assert_ok<List<uint8>>(reader.read(4)).length);
         test.assert_equal<int64>(4, reader.bytes_read());
         test.assert_err<http.BodyReader>(request.open_body());
-        test.assert_err<uint8[list]>(request.body());
+        test.assert_err<List<uint8>>(request.body());
         test.assert_ok<unit.Unit>(reader.close());
     };
 
     export let test_body_limit = func {
         last fields = new http.Headers();
         last at_limit = new http.Request("POST", "/p", fields, new http.MemoryBody(bytes_of("12345")), 5, "", "http", "r1");
-        test.assert_equal<int>(5, test.assert_ok<uint8[list]>(at_limit.body()).length);
+        test.assert_equal<int>(5, test.assert_ok<List<uint8>>(at_limit.body()).length);
         last over = new http.Request("POST", "/p", fields, new http.MemoryBody(bytes_of("123456")), 5, "", "http", "r2");
-        last problem = test.assert_err<uint8[list]>(over.body());
+        last problem = test.assert_err<List<uint8>>(over.body());
         test.assert(strings.contains(errors.message(problem), "exceeds 5 bytes"));
         last streamed = new http.Request("POST", "/p", fields, new http.MemoryBody(bytes_of("123456")), 5, "", "http", "r3");
         last reader = test.assert_ok<http.BodyReader>(streamed.open_body());
-        test.assert_ok<uint8[list]>(reader.read(5));
-        test.assert_err<uint8[list]>(reader.read(5));
+        test.assert_ok<List<uint8>>(reader.read(5));
+        test.assert_err<List<uint8>>(reader.read(5));
     };
 
     export let test_with_principal_shares_body = func {
         last request = http.request_with("POST", "/p", new http.Headers(), bytes_of("data"));
         test.assert_none<http.Principal>(request.principal());
-        test.assert_ok<uint8[list]>(request.body());
+        test.assert_ok<List<uint8>>(request.body());
         last who = new http.Principal("u1", "bearer", new(["read"]));
         last signed = request.with_principal(who);
         test.assert_equal_string("data", test.assert_ok<string>(signed.body_text()));
@@ -141,7 +141,7 @@ let RequestTests = module (
     );
 
     let encode_part = func(part: Part) -> result.Result<string> {
-        last members: (string, json.JsonValue)[list] = new;
+        last members: List<(string, json.JsonValue)> = new;
         members.append(("id", json.number_of_int64(part.id as int64)));
         members.append(("name", json.JsonValue.Text(part.name)));
         return result.Result<string>.Ok(json.write(json.JsonValue.Object(members)));
@@ -179,7 +179,7 @@ let RequestTests = module (
         last head = answer.without_body();
         test.assert(!head.is_streamed());
         test.assert_none<string>(head.headers.get("Content-Length"));
-        last message = test.assert_ok<messages.HttpResponse<uint8[list]>>(http.response_to_message(answer));
+        last message = test.assert_ok<messages.HttpResponse<List<uint8>>>(http.response_to_message(answer));
         test.assert_equal<int>(4, message.body.length);
     };
 
@@ -187,7 +187,7 @@ let RequestTests = module (
         last fields = new http.Headers();
         fields.add("X-A", "1");
         last request = http.request_with("PATCH", "/p?q=1", fields, bytes_of("xy"));
-        last message = test.assert_ok<messages.HttpRequest<uint8[list]>>(http.to_message(request));
+        last message = test.assert_ok<messages.HttpRequest<List<uint8>>>(http.to_message(request));
         test.assert_equal_string("PATCH", methods.name(message.method));
         test.assert_equal_string("/p?q=1", message.target);
         test.assert_equal_string("HTTP/1.1", messages.version_text(message.version));
@@ -197,8 +197,8 @@ let RequestTests = module (
         test.assert_equal_string("1", test.assert_some<string>(back.header("x-a")));
         test.assert_equal_string("xy", test.assert_ok<string>(back.body_text()));
         last custom = http.to_message(http.request("PURGE", "/c"));
-        test.assert_equal_string("PURGE", methods.name(test.assert_ok<messages.HttpRequest<uint8[list]>>(custom).method));
-        last reply = new messages.HttpResponse<uint8[list]>(201, new http.Headers(), bytes_of("ok"), messages.Version.Http2);
+        test.assert_equal_string("PURGE", methods.name(test.assert_ok<messages.HttpRequest<List<uint8>>>(custom).method));
+        last reply = new messages.HttpResponse<List<uint8>>(201, new http.Headers(), bytes_of("ok"), messages.Version.Http2);
         test.assert_equal_string("Created", reply.reason());
         test.assert_equal<int>(201, http.response_from_message(reply).status);
         test.assert_equal_string("HttpResponse(201 HTTP/2)", reply.to_string());
@@ -206,7 +206,7 @@ let RequestTests = module (
         reply.trailers.add("grpc-status", "0");
         test.assert_equal_string("0", test.assert_some<string>(reply.trailers.get("grpc-status")));
         test.assert_equal<int>(0, reply.headers.size());
-        last other = new messages.HttpResponse<uint8[list]>(200, new http.Headers(), bytes_of(""), messages.Version.Http2);
+        last other = new messages.HttpResponse<List<uint8>>(200, new http.Headers(), bytes_of(""), messages.Version.Http2);
         test.assert_equal<int>(0, other.trailers.size());
         test.assert_equal_string("h2", if (test.assert_some<messages.Version>(messages.of_alpn("h2")) == messages.Version.Http2) "h2" else "?");
         test.assert_none<messages.Version>(messages.of_alpn("spdy/3"));

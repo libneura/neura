@@ -104,6 +104,8 @@ diagnostics-unit-source-map
 diagnostics-unit-width
 doc-examples
 expressions-equivalence
+collections-equivalence
+collections-scale
 expressions-nil-dispatch
 expressions-nil-elision
 expressions-nil-loop-scaling
